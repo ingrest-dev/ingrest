@@ -67,6 +67,10 @@ for rt in ${INGREST_RUNTIME-docker}; do
 	[ "$rt" = docker ] && command -v docker >/dev/null 2>&1 && continue
 	"$BIN" runtime install "$rt" || die "installing $rt failed"
 done
+if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] && [ -d /sys/kernel/security/apparmor ] &&
+	! command -v apparmor_parser >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+	apt-get install -y -q apparmor >/dev/null || echo "install: warning: apparmor was not installed; the web server runs without kernel rules" >&2
+fi
 
 "$BIN" init --config "$CONFIG" --quiet
 "$BIN" service install --config "$CONFIG"
