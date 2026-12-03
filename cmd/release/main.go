@@ -95,6 +95,7 @@ func sha256File(path string) (string, int64, error) {
 const (
 	noticesFile = "THIRD_PARTY_NOTICES.txt"
 	installFile = "install.sh"
+	sumsFile    = "checksums.txt"
 )
 
 func distSums(dist string) ([]string, error) {
@@ -214,18 +215,22 @@ func manifest(args []string) error {
 	}
 	data = append(data, '\n')
 	file := *channel + ".json"
-	if err := os.WriteFile(filepath.Join(*dist, file), data, 0o600); err != nil {
+	if err := writeSigned(sk, *dist, file, data, *ver); err != nil {
 		return err
 	}
-	sig := sk.Sign(data, fmt.Sprintf("timestamp:%d\tfile:%s\tversion:%s", time.Now().Unix(), file, *ver))
-	if err := os.WriteFile(filepath.Join(*dist, file+".minisig"), []byte(sig), 0o600); err != nil {
+	if err := writeSigned(sk, *dist, sumsFile, []byte(strings.Join(sums, "\n")+"\n"), *ver); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(*dist, "checksums.txt"), []byte(strings.Join(sums, "\n")+"\n"), 0o600); err != nil {
-		return err
-	}
-	fmt.Printf("wrote %s, %s.minisig and checksums.txt in %s\n", file, file, *dist)
+	fmt.Printf("wrote %s and %s with signatures in %s\n", file, sumsFile, *dist)
 	return nil
+}
+
+func writeSigned(sk *minisign.SecretKey, dir, file string, data []byte, ver string) error {
+	if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
+		return err
+	}
+	sig := sk.Sign(data, fmt.Sprintf("timestamp:%d\tfile:%s\tversion:%s", time.Now().Unix(), file, ver))
+	return os.WriteFile(filepath.Join(dir, file+".minisig"), []byte(sig), 0o600)
 }
 
 func readPrevious(path string) (*panel.Release, error) {
