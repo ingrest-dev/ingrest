@@ -1,0 +1,32 @@
+slug: vaultwarden
+name: Vaultwarden
+version: 1.37.5
+category: security
+description: Password manager server compatible with the Bitwarden apps and browser extensions.
+website: https://github.com/dani-garcia/vaultwarden
+icon: key-round
+license: AGPL-3.0
+requirements: {memory: 64}
+params:
+  type: object
+  properties:
+    SIGNUPS_ALLOWED: {type: boolean, title: Allow sign-ups, default: true, x-order: 1}
+    ADMIN_TOKEN: {type: string, title: Admin panel token, description: Opens /admin, x-generate: 48, x-secret: true, x-order: 2}
+web: {service: vaultwarden, port: 80, websocket: true, max_body_size: 128m}
+backup: {volumes: [data]}
+notes: Bitwarden clients need HTTPS, so install with a domain and a certificate. Turn sign-ups off after creating your accounts.
+compose: |
+  services:
+    vaultwarden:
+      image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:80
+      environment:
+        DOMAIN: ${INGREST_URL}
+        SIGNUPS_ALLOWED: ${SIGNUPS_ALLOWED}
+        ADMIN_TOKEN: ${ADMIN_TOKEN}
+      volumes:
+        - data:/data
+  volumes:
+    data:

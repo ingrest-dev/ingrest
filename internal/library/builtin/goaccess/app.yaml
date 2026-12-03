@@ -1,0 +1,51 @@
+slug: goaccess
+name: GoAccess
+version: 1.12.0-2
+category: analytics
+description: Traffic report built from the web server access log with visitors, pages, referrers, browsers and status codes; no tracking script.
+website: https://goaccess.io
+icon: chart-no-axes-column
+license: MIT
+requirements: {memory: 128}
+web_logs: true
+params:
+  type: object
+  properties:
+    TITLE: {type: string, title: Report title, default: Traffic, maxLength: 64, pattern: "^[^\"'`$\\\\]*$", x-order: 1}
+    INTERVAL: {type: integer, title: Update interval, description: Seconds between report updates, default: 60, minimum: 10, maximum: 3600, x-order: 2}
+web: {service: web, port: 8080}
+backup: {volumes: [data]}
+notes: The report reads the access log of all sites read-only and is rebuilt every update interval. It shows client addresses, so keep the site private or behind access rules.
+compose: |
+  services:
+    goaccess:
+      image: allinurl/goaccess:1.12@sha256:9e6dfd4abce94bd7c2907c1840b7b35f666587d56b24ffbb930b4782a87ea172
+      restart: unless-stopped
+      cpus: ${INGREST_CPUS}
+      mem_limit: ${INGREST_MEMORY}
+      entrypoint: [sh, -c]
+      command:
+        - |
+          while true; do
+            goaccess /logs/access.log --no-global-config \
+              --log-format='{"time":"%dT%t+%^","remote_addr":"%h","host":"%v","method":"%m","uri":"%U","protocol":"%H","status":"%s","bytes":"%b","request_time":"%T","referer":"%R","user_agent":"%u"}' \
+              --date-format=%Y-%m-%d --time-format=%H:%M:%S \
+              --persist --restore --db-path=/data \
+              --html-report-title="${TITLE}" -o /www/.next.html && mv /www/.next.html /www/index.html
+            sleep ${INTERVAL}
+          done
+      volumes:
+        - ${INGREST_WEB_LOGS}:/logs:ro
+        - data:/data
+        - report:/www
+    web:
+      image: busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+      restart: unless-stopped
+      command: [httpd, -f, -p, "8080", -h, /www]
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:8080
+      volumes:
+        - report:/www:ro
+  volumes:
+    data:
+    report:

@@ -1,0 +1,656 @@
+[
+  {
+    "id": "s3-r2",
+    "name": "Cloudflare R2",
+    "group": "object",
+    "kind": "s3",
+    "docs": "https://developers.cloudflare.com/r2/",
+    "preset": {
+      "region": "auto"
+    },
+    "placeholder": {
+      "endpoint": "https://\u003caccount id\u003e.r2.cloudflarestorage.com"
+    },
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "s3",
+    "name": "S3-compatible",
+    "group": "object",
+    "kind": "s3",
+    "placeholder": {
+      "endpoint": "https://s3.example.com"
+    },
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": true
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "gcs",
+    "name": "Google Cloud Storage",
+    "group": "object",
+    "kind": "rclone",
+    "backend": "google cloud storage",
+    "docs": "https://rclone.org/googlecloudstorage/",
+    "path_hint": "bucket/prefix",
+    "fields": [
+      {
+        "name": "service_account_credentials",
+        "help": "Service Account Credentials JSON blob.",
+        "type": "json",
+        "required": true,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "project_number",
+        "help": "Project number.",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "location",
+        "help": "Location for the newly created buckets.",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false,
+        "examples": [
+          {
+            "value": "",
+            "help": "Empty for default location (US)"
+          },
+          {
+            "value": "asia",
+            "help": "Multi-regional location for Asia"
+          },
+          {
+            "value": "eu",
+            "help": "Multi-regional location for Europe"
+          },
+          {
+            "value": "us",
+            "help": "Multi-regional location for United States"
+          },
+          {
+            "value": "asia-east1",
+            "help": "Taiwan"
+          },
+          {
+            "value": "asia-east2",
+            "help": "Hong Kong"
+          },
+          {
+            "value": "asia-northeast1",
+            "help": "Tokyo"
+          },
+          {
+            "value": "asia-northeast2",
+            "help": "Osaka"
+          },
+          {
+            "value": "asia-northeast3",
+            "help": "Seoul"
+          },
+          {
+            "value": "asia-south1",
+            "help": "Mumbai"
+          },
+          {
+            "value": "asia-south2",
+            "help": "Delhi"
+          },
+          {
+            "value": "asia-southeast1",
+            "help": "Singapore"
+          },
+          {
+            "value": "asia-southeast2",
+            "help": "Jakarta"
+          },
+          {
+            "value": "australia-southeast1",
+            "help": "Sydney"
+          },
+          {
+            "value": "australia-southeast2",
+            "help": "Melbourne"
+          },
+          {
+            "value": "europe-north1",
+            "help": "Finland"
+          },
+          {
+            "value": "europe-west1",
+            "help": "Belgium"
+          },
+          {
+            "value": "europe-west2",
+            "help": "London"
+          },
+          {
+            "value": "europe-west3",
+            "help": "Frankfurt"
+          },
+          {
+            "value": "europe-west4",
+            "help": "Netherlands"
+          },
+          {
+            "value": "europe-west6",
+            "help": "Zürich"
+          },
+          {
+            "value": "europe-central2",
+            "help": "Warsaw"
+          },
+          {
+            "value": "us-central1",
+            "help": "Iowa"
+          },
+          {
+            "value": "us-east1",
+            "help": "South Carolina"
+          },
+          {
+            "value": "us-east4",
+            "help": "Northern Virginia"
+          },
+          {
+            "value": "us-east5",
+            "help": "Ohio"
+          },
+          {
+            "value": "us-west1",
+            "help": "Oregon"
+          },
+          {
+            "value": "us-west2",
+            "help": "California"
+          },
+          {
+            "value": "us-west3",
+            "help": "Salt Lake City"
+          },
+          {
+            "value": "us-west4",
+            "help": "Las Vegas"
+          },
+          {
+            "value": "northamerica-northeast1",
+            "help": "Montréal"
+          },
+          {
+            "value": "northamerica-northeast2",
+            "help": "Toronto"
+          },
+          {
+            "value": "southamerica-east1",
+            "help": "São Paulo"
+          },
+          {
+            "value": "southamerica-west1",
+            "help": "Santiago"
+          },
+          {
+            "value": "asia1",
+            "help": "Dual region: asia-northeast1 and asia-northeast2."
+          },
+          {
+            "value": "eur4",
+            "help": "Dual region: europe-north1 and europe-west4."
+          },
+          {
+            "value": "nam4",
+            "help": "Dual region: us-central1 and us-east1."
+          }
+        ]
+      },
+      {
+        "name": "storage_class",
+        "help": "The storage class to use when storing objects in Google Cloud Storage.",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "location": false,
+        "advanced": true,
+        "exclusive": false,
+        "examples": [
+          {
+            "value": "",
+            "help": "Default"
+          },
+          {
+            "value": "MULTI_REGIONAL",
+            "help": "Multi-regional storage class"
+          },
+          {
+            "value": "REGIONAL",
+            "help": "Regional storage class"
+          },
+          {
+            "value": "NEARLINE",
+            "help": "Nearline storage class"
+          },
+          {
+            "value": "COLDLINE",
+            "help": "Coldline storage class"
+          },
+          {
+            "value": "ARCHIVE",
+            "help": "Archive storage class"
+          },
+          {
+            "value": "DURABLE_REDUCED_AVAILABILITY",
+            "help": "Durable reduced availability storage class"
+          }
+        ]
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "sftp",
+    "name": "SFTP server",
+    "group": "server",
+    "kind": "sftp",
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "rest",
+    "name": "restic REST server",
+    "group": "server",
+    "kind": "rest",
+    "docs": "https://github.com/restic/rest-server",
+    "features": {
+      "restic": true,
+      "archive": false,
+      "pitr": false,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "webdav",
+    "name": "WebDAV",
+    "group": "server",
+    "kind": "rclone",
+    "backend": "webdav",
+    "docs": "https://rclone.org/webdav/",
+    "placeholder": {
+      "url": "https://dav.example.com/remote.php/webdav"
+    },
+    "path_hint": "folder",
+    "fields": [
+      {
+        "name": "url",
+        "help": "URL of http host to connect to.",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "vendor",
+        "help": "Name of the WebDAV site/service/software you are using.",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false,
+        "examples": [
+          {
+            "value": "fastmail",
+            "help": "Fastmail Files"
+          },
+          {
+            "value": "nextcloud",
+            "help": "Nextcloud"
+          },
+          {
+            "value": "owncloud",
+            "help": "Owncloud 10 PHP based WebDAV server"
+          },
+          {
+            "value": "infinitescale",
+            "help": "ownCloud Infinite Scale"
+          },
+          {
+            "value": "sharepoint",
+            "help": "Sharepoint Online, authenticated by Microsoft account"
+          },
+          {
+            "value": "sharepoint-ntlm",
+            "help": "Sharepoint with NTLM authentication, usually self-hosted or on-premises"
+          },
+          {
+            "value": "rclone",
+            "help": "rclone WebDAV server to serve a remote over HTTP via the WebDAV protocol"
+          },
+          {
+            "value": "other",
+            "help": "Other site/service or software"
+          }
+        ]
+      },
+      {
+        "name": "user",
+        "help": "User name.",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "pass",
+        "help": "Password.",
+        "type": "string",
+        "required": false,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "bearer_token",
+        "help": "Bearer token instead of user/pass (e.g. a Macaroon).",
+        "type": "string",
+        "required": false,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  },
+  {
+    "id": "nextcloud",
+    "name": "Nextcloud",
+    "group": "drive",
+    "kind": "rclone",
+    "backend": "webdav",
+    "docs": "https://rclone.org/webdav/#nextcloud",
+    "placeholder": {
+      "url": "https://cloud.example.com/remote.php/dav/files/\u003cuser\u003e"
+    },
+    "path_hint": "folder",
+    "fields": [
+      {
+        "name": "url",
+        "help": "URL of http host to connect to.",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "user",
+        "help": "User name.",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "pass",
+        "help": "Password.",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": true,
+    "serial": false
+  },
+  {
+    "id": "mega",
+    "name": "MEGA",
+    "group": "drive",
+    "kind": "rclone",
+    "backend": "mega",
+    "docs": "https://rclone.org/mega/",
+    "placeholder": {
+      "user": "you@example.com"
+    },
+    "path_hint": "folder",
+    "fields": [
+      {
+        "name": "user",
+        "help": "User name.",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "pass",
+        "help": "Password.",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": true,
+    "serial": false
+  },
+  {
+    "id": "drive",
+    "name": "Google Drive",
+    "group": "drive",
+    "kind": "rclone",
+    "backend": "drive",
+    "docs": "https://rclone.org/drive/",
+    "path_hint": "folder",
+    "fields": [
+      {
+        "name": "client_id",
+        "help": "Google Application Client Id",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "client_secret",
+        "help": "Google Application Client Secret",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": true,
+    "connect": "oauth",
+    "redirect_uri": "http://127.0.0.1:53682/",
+    "serial": false
+  },
+  {
+    "id": "jottacloud",
+    "name": "Jottacloud",
+    "group": "drive",
+    "kind": "rclone",
+    "backend": "jottacloud",
+    "docs": "https://rclone.org/jottacloud/",
+    "path_hint": "folder",
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": false,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": true,
+    "connect": "login",
+    "serial": true
+  },
+  {
+    "id": "protondrive",
+    "name": "Proton Drive",
+    "group": "drive",
+    "kind": "rclone",
+    "backend": "protondrive",
+    "docs": "https://rclone.org/protondrive/",
+    "placeholder": {
+      "username": "you@proton.me"
+    },
+    "path_hint": "folder",
+    "fields": [
+      {
+        "name": "username",
+        "help": "The username of your proton account",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "location": true,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "password",
+        "help": "The password of your proton account.",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "otp_secret_key",
+        "help": "The OTP secret key",
+        "type": "string",
+        "required": false,
+        "secret": true,
+        "location": false,
+        "advanced": false,
+        "exclusive": false
+      },
+      {
+        "name": "mailbox_password",
+        "help": "The mailbox password of your two-password proton account.",
+        "type": "string",
+        "required": false,
+        "secret": true,
+        "location": false,
+        "advanced": true,
+        "exclusive": false
+      }
+    ],
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": false,
+      "free_space": false,
+      "protection": false
+    },
+    "encrypt": false,
+    "connect": "login",
+    "serial": true
+  },
+  {
+    "id": "local",
+    "name": "Local directory",
+    "group": "local",
+    "kind": "local",
+    "features": {
+      "restic": true,
+      "archive": true,
+      "pitr": true,
+      "free_space": true,
+      "protection": false
+    },
+    "encrypt": false,
+    "serial": false
+  }
+]

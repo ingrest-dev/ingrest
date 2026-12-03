@@ -1,0 +1,17 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/store/migrations
+    queries: internal/store/queries
+    gen:
+      go:
+        package: db
+        out: internal/store/db
+        emit_json_tags: false
+        emit_empty_slices: true
+        rename:
+          ip: IP
+          last_used_ip: LastUsedIP
+          api_token: APIToken
+          known_ip: KnownIP
+          webauthn_user_id: WebAuthnUserID

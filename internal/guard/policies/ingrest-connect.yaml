@@ -1,0 +1,35 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: ingrest-connect
+spec:
+  kprobes:
+    - call: security_socket_connect
+      syscall: false
+      args:
+        - index: 0
+          type: socket
+        - index: 1
+          type: sockaddr
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: Protocol
+              values:
+                - IPPROTO_TCP
+            - index: 1
+              operator: Family
+              values:
+                - AF_INET
+                - AF_INET6
+            - index: 1
+              operator: NotSAddr
+              values:
+                - 127.0.0.0/8
+                - ::1/128
+                - 0.0.0.0/32
+                - ::/128
+          matchActions:
+            - action: Post
+              rateLimit: 1m
+              rateLimitScope: process

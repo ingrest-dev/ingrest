@@ -1,0 +1,29 @@
+slug: nats
+name: NATS
+version: 2.15.3
+category: development
+description: Message broker with JetStream persistence for services and event streams.
+website: https://nats.io
+icon: radio-tower
+license: Apache-2.0
+requirements: {memory: 128}
+params:
+  type: object
+  required: [NATS_PASSWORD]
+  properties:
+    NATS_USER: {type: string, title: User, default: app, pattern: "^[a-zA-Z0-9_-]+$", x-order: 1}
+    NATS_PASSWORD: {type: string, title: Password, x-generate: 32, x-secret: true, pattern: "^[a-zA-Z0-9]+$", x-order: 2}
+backup: {volumes: [data]}
+notes: Clients connect to nats://127.0.0.1 at the app port with the user and password.
+compose: |
+  services:
+    nats:
+      image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+      restart: unless-stopped
+      command: ["-js", "-sd", "/data", "--user", "${NATS_USER}", "--pass", "${NATS_PASSWORD}"]
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:4222
+      volumes:
+        - data:/data
+  volumes:
+    data:

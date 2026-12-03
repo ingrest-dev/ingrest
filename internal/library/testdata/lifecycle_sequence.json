@@ -1,0 +1,1077 @@
+[
+  {
+    "step": "install a",
+    "rows": [
+      "a installed stack=stack-a site=site-a db=a backup=set1 error="
+    ],
+    "stacks": [
+      "stack-a"
+    ],
+    "deletes": null,
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": [
+      "site-a"
+    ]
+  },
+  {
+    "step": "install b, compose up fails",
+    "err": "compose up: pull failed",
+    "rows": [
+      "a installed stack=stack-a site=site-a db=a backup=set1 error=",
+      "b failed stack= site= db= backup= error=compose up: pull failed"
+    ],
+    "stacks": [
+      "stack-a"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": [
+      "site-a"
+    ]
+  },
+  {
+    "step": "install c, compose up and the stack removal fail",
+    "err": "compose up: pull failed; not removed: stack: docker down",
+    "rows": [
+      "a installed stack=stack-a site=site-a db=a backup=set1 error=",
+      "b failed stack= site= db= backup= error=compose up: pull failed",
+      "c failed stack=stack-c site= db= backup= error=compose up: pull failed; not removed: stack: docker down"
+    ],
+    "stacks": [
+      "stack-a",
+      "stack-c"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": [
+      "site-a"
+    ]
+  },
+  {
+    "step": "uninstall a, keep volumes, database and backups",
+    "rows": [
+      "b failed stack= site= db= backup= error=compose up: pull failed",
+      "c failed stack=stack-c site= db= backup= error=compose up: pull failed; not removed: stack: docker down"
+    ],
+    "stacks": [
+      "stack-c"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install a again over its kept directory",
+    "err": "name: stack directory \u003cstacks\u003e/a exists, kept from an earlier install with its data: remove it or choose another name",
+    "rows": [
+      "b failed stack= site= db= backup= error=compose up: pull failed",
+      "c failed stack=stack-c site= db= backup= error=compose up: pull failed; not removed: stack: docker down"
+    ],
+    "stacks": [
+      "stack-c"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall c",
+    "rows": [
+      "b failed stack= site= db= backup= error=compose up: pull failed"
+    ],
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall b",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install d",
+    "rows": [
+      "d installed stack=stack-d site=site-d db=d backup=set2 error="
+    ],
+    "stacks": [
+      "stack-d"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "d"
+    ],
+    "roles": [
+      "a",
+      "d"
+    ],
+    "sets": [
+      "set1",
+      "set2"
+    ],
+    "sites": [
+      "site-d"
+    ]
+  },
+  {
+    "step": "uninstall d, the database drop fails",
+    "err": "not removed: database: instance stopped",
+    "rows": [
+      "d failed stack=stack-d site= db=d backup= error=not removed: database: instance stopped"
+    ],
+    "stacks": [
+      "stack-d"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "d"
+    ],
+    "roles": [
+      "a",
+      "d"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall d again",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install e",
+    "rows": [
+      "e installed stack=stack-e site=site-e db=e backup=set3 error="
+    ],
+    "stacks": [
+      "stack-e"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "e"
+    ],
+    "roles": [
+      "a",
+      "e"
+    ],
+    "sets": [
+      "set1",
+      "set3"
+    ],
+    "sites": [
+      "site-e"
+    ]
+  },
+  {
+    "step": "uninstall e, the role drop fails",
+    "err": "not removed: database: role: instance stopped",
+    "rows": [
+      "e failed stack=stack-e site= db=e backup= error=not removed: database: role: instance stopped"
+    ],
+    "stacks": [
+      "stack-e"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a",
+      "e"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall e again",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install f",
+    "rows": [
+      "f installed stack=stack-f site=site-f db=f backup=set4 error="
+    ],
+    "stacks": [
+      "stack-f"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "f"
+    ],
+    "roles": [
+      "a",
+      "f"
+    ],
+    "sets": [
+      "set1",
+      "set4"
+    ],
+    "sites": [
+      "site-f"
+    ]
+  },
+  {
+    "step": "uninstall f, site and backup set removal fail",
+    "err": "not removed: backup set: backup running; site: edge down",
+    "rows": [
+      "f failed stack=stack-f site=site-f db= backup=set4 error=not removed: backup set: backup running; site: edge down"
+    ],
+    "stacks": [
+      "stack-f"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1",
+      "set4"
+    ],
+    "sites": [
+      "site-f"
+    ]
+  },
+  {
+    "step": "uninstall f again",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install h",
+    "rows": [
+      "h installed stack=stack-h site=site-h db=h backup=set5 error="
+    ],
+    "stacks": [
+      "stack-h"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "h"
+    ],
+    "roles": [
+      "a",
+      "h"
+    ],
+    "sets": [
+      "set1",
+      "set5"
+    ],
+    "sites": [
+      "site-h"
+    ]
+  },
+  {
+    "step": "uninstall h after its role was dropped by hand",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "panel restarts during the install of i, after its stack",
+    "rows": [
+      "i failed stack=stack-i site= db= backup= error=interrupted by a panel restart"
+    ],
+    "stacks": [
+      "stack-i"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall i",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install j",
+    "rows": [
+      "j installed stack=stack-j site=site-j db=j backup=set6 error="
+    ],
+    "stacks": [
+      "stack-j"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "j"
+    ],
+    "roles": [
+      "a",
+      "j"
+    ],
+    "sets": [
+      "set1",
+      "set6"
+    ],
+    "sites": [
+      "site-j"
+    ]
+  },
+  {
+    "step": "panel restarts during the uninstall of j",
+    "rows": [
+      "j failed stack=stack-j site=site-j db=j backup=set6 error=interrupted by a panel restart"
+    ],
+    "stacks": [
+      "stack-j"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "j"
+    ],
+    "roles": [
+      "a",
+      "j"
+    ],
+    "sets": [
+      "set1",
+      "set6"
+    ],
+    "sites": [
+      "site-j"
+    ]
+  },
+  {
+    "step": "uninstall j again",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install k, Shield and the backup set fail",
+    "rows": [
+      "k installed stack=stack-k site=site-k db=k backup= error=installed, but Shield was not turned on: shield off; the backup set was not created: storage gone"
+    ],
+    "stacks": [
+      "stack-k"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "k"
+    ],
+    "roles": [
+      "a",
+      "k"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": [
+      "site-k"
+    ]
+  },
+  {
+    "step": "uninstall k",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install l over a site named l",
+    "err": "name: a site named l exists: choose another name",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install n",
+    "rows": [
+      "n installed stack=stack-n site=site-n db=n backup=set7 error="
+    ],
+    "stacks": [
+      "stack-n"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "n"
+    ],
+    "roles": [
+      "a",
+      "n"
+    ],
+    "sets": [
+      "set1",
+      "set7"
+    ],
+    "sites": [
+      "site-n"
+    ]
+  },
+  {
+    "step": "uninstall n without volumes, the database drop fails",
+    "err": "not removed: database: instance stopped",
+    "rows": [
+      "n failed stack=stack-n site= db=n backup=set7 error=not removed: database: instance stopped"
+    ],
+    "stacks": [
+      "stack-n"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "n"
+    ],
+    "roles": [
+      "a",
+      "n"
+    ],
+    "sets": [
+      "set1",
+      "set7"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall n again, now with volumes",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install g",
+    "rows": [
+      "g installed stack=stack-g site=site-g db=g backup=set8 error="
+    ],
+    "stacks": [
+      "stack-g"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "g"
+    ],
+    "roles": [
+      "a",
+      "g"
+    ],
+    "sets": [
+      "set1",
+      "set8"
+    ],
+    "sites": [
+      "site-g"
+    ]
+  },
+  {
+    "step": "uninstall g, the stack removal fails",
+    "err": "not removed: stack: docker down",
+    "rows": [
+      "g failed stack=stack-g site= db= backup= error=not removed: stack: docker down"
+    ],
+    "stacks": [
+      "stack-g"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "uninstall g again",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-g volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "install m without a domain",
+    "rows": [
+      "m installed stack=stack-m site= db=m backup= error="
+    ],
+    "stacks": [
+      "stack-m"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-g volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "m"
+    ],
+    "roles": [
+      "a",
+      "m"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "configure m with a domain over a site named m",
+    "err": "domain: a site named m exists: rename or remove it to give the app a domain",
+    "rows": [
+      "m installed stack=stack-m site= db=m backup= error="
+    ],
+    "stacks": [
+      "stack-m"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-g volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "m"
+    ],
+    "roles": [
+      "a",
+      "m"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  },
+  {
+    "step": "configure m with a domain",
+    "rows": [
+      "m installed stack=stack-m site=site-m db=m backup= error="
+    ],
+    "stacks": [
+      "stack-m"
+    ],
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-g volumes=true purge=true"
+    ],
+    "dbs": [
+      "a",
+      "m"
+    ],
+    "roles": [
+      "a",
+      "m"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": [
+      "site-m"
+    ]
+  },
+  {
+    "step": "uninstall m",
+    "rows": null,
+    "stacks": null,
+    "deletes": [
+      "stack-b volumes=true purge=true",
+      "stack-c volumes=true purge=true",
+      "stack-a volumes=false purge=false",
+      "stack-c volumes=true purge=true",
+      "stack-d volumes=true purge=true",
+      "stack-e volumes=true purge=true",
+      "stack-f volumes=true purge=true",
+      "stack-h volumes=true purge=true",
+      "stack-i volumes=true purge=true",
+      "stack-j volumes=true purge=true",
+      "stack-k volumes=true purge=true",
+      "stack-n volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-g volumes=true purge=true",
+      "stack-m volumes=true purge=true"
+    ],
+    "dbs": [
+      "a"
+    ],
+    "roles": [
+      "a"
+    ],
+    "sets": [
+      "set1"
+    ],
+    "sites": null
+  }
+]

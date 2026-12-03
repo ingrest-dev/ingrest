@@ -1,0 +1,95 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":pinAllExceptPeerDependencies"],
+  "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "rclone binary, then make tool-sums",
+      "managerFilePatterns": ["/^internal/backups/restic\\.go$/"],
+      "matchStrings": ["rcloneVersion = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "rclone/rclone",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "restic binary, then make tool-sums",
+      "managerFilePatterns": ["/^internal/backups/restic\\.go$/"],
+      "matchStrings": ["resticVersion = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "restic/restic",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "WAL-G binary, then make tool-sums",
+      "managerFilePatterns": ["/^internal/postgres/walg\\.go$/"],
+      "matchStrings": ["walgVersion = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "wal-g/wal-g",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Images pinned by tag and digest in Go code",
+      "managerFilePatterns": ["/^internal/(postgres/(model|pooler)|apps/tools|vulns/trivy)\\.go$/"],
+      "matchStrings": [
+        "\"(?<depName>(?:docker\\.io|ghcr\\.io)/[^:\"]+):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Library app images",
+      "managerFilePatterns": ["/^internal/library/builtin/[^/]+/app\\.yaml$/"],
+      "matchStrings": [
+        "image:\\s*(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "nfpm for release packages",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": ["NFPM := (?<depName>github\\.com/goreleaser/nfpm/v2)/cmd/nfpm@(?<currentValue>v[0-9.]+)"],
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "description": "API client generator",
+      "managerFilePatterns": ["/^web/scripts/gen-api\\.sh$/"],
+      "matchStrings": ["\"(?<depName>@hey-api/openapi-ts|typescript)\": \"(?<currentValue>[^\"]+)\""],
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One image per PostgreSQL major",
+      "matchDepNames": ["docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "CNPG tags carry a build timestamp",
+      "matchDepNames": ["ghcr.io/cloudnative-pg/pgbouncer"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)-(?<compatibility>[a-z]+)$"
+    },
+    {
+      "description": "openapi-ts needs TypeScript 6",
+      "matchFileNames": ["web/scripts/gen-api.sh"],
+      "matchDepNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "Wiki.js 3 has no in-place upgrade from 2.x",
+      "matchDepNames": ["ghcr.io/requarks/wiki"],
+      "allowedVersions": "<3"
+    },
+    {
+      "description": "ClickHouse follows the version Plausible CE tests",
+      "matchDepNames": ["clickhouse/clickhouse-server"],
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+slug: listmonk
+name: listmonk
+version: 6.2.0
+category: communication
+description: Newsletter and mailing list manager with templates, campaigns and analytics.
+website: https://listmonk.app
+icon: mails
+license: AGPL-3.0
+requirements: {memory: 128}
+needs: [postgres]
+pooler: transaction
+params:
+  type: object
+  required: [ADMIN_PASSWORD]
+  properties:
+    ADMIN_USER: {type: string, title: Admin user, default: admin, pattern: "^[a-zA-Z0-9_.-]+$", x-order: 1}
+    ADMIN_PASSWORD: {type: string, title: Admin password, minLength: 8, x-generate: 20, x-secret: true, x-order: 2}
+    TIMEZONE: {type: string, title: Time zone, default: Etc/UTC, maxLength: 64, x-order: 3}
+web: {service: listmonk, port: 9000, max_body_size: 32m}
+backup: {volumes: [uploads]}
+notes: Set the root URL and SMTP servers in Settings after the first sign-in.
+compose: |
+  services:
+    listmonk:
+      image: listmonk/listmonk:v6.2.0@sha256:f535d59e14991337a9f2d570273685378ae86b0d7698c3e00da444e3bc205286
+      restart: unless-stopped
+      command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:9000
+      environment:
+        LISTMONK_app__address: 0.0.0.0:9000
+        LISTMONK_db__host: ${DB_HOST}
+        LISTMONK_db__port: ${DB_PORT}
+        LISTMONK_db__user: ${DB_USER}
+        LISTMONK_db__password: ${DB_PASSWORD}
+        LISTMONK_db__database: ${DB_NAME}
+        LISTMONK_db__ssl_mode: disable
+        LISTMONK_ADMIN_USER: ${ADMIN_USER}
+        LISTMONK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+        TZ: ${TIMEZONE}
+      volumes:
+        - uploads:/listmonk/uploads
+      networks: [default, pg]
+  volumes:
+    uploads:
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

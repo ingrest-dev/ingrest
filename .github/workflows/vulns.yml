@@ -1,0 +1,51 @@
+name: vulns
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GOTELEMETRY: "off"
+      OSV_SCANNER_VERSION: v2.7.1
+      OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/$OSV_SCANNER_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SCANNER_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OSV_SCANNER="$RUNNER_TEMP/osv-scanner" GOVULNCHECK="$(go env GOPATH)/bin/govulncheck" bash scripts/vulns.sh >body.md
+          title="Vulnerable dependencies"
+          num=$(gh issue list --state open --label security --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ ! -s body.md ]; then
+            echo "no findings"
+            if [ -n "$num" ]; then gh issue close "$num" --comment "No findings in the latest scan."; fi
+            exit 0
+          fi
+          cat body.md >>"$GITHUB_STEP_SUMMARY"
+          if [ -z "$num" ]; then
+            gh issue create --title "$title" --label security --body-file body.md
+          elif [ "$(gh issue view "$num" --json body --jq .body)" != "$(cat body.md)" ]; then
+            gh issue edit "$num" --body-file body.md
+            gh issue comment "$num" --body "Findings changed: the description lists the current scan."
+          fi

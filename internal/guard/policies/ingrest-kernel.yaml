@@ -1,0 +1,44 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: ingrest-kernel
+spec:
+  kprobes:
+    - call: do_init_module
+      syscall: false
+      args:
+        - index: 0
+          type: module
+      selectors:
+        - matchActions:
+            - action: Post
+              rateLimit: 1m
+              rateLimitScope: process
+    - call: bpf_check
+      syscall: false
+      args:
+        - index: 1
+          type: bpf_attr
+      selectors:
+        - matchActions:
+            - action: Post
+              rateLimit: 1m
+              rateLimitScope: process
+    - call: sys_kexec_load
+      syscall: true
+      ignore:
+        callNotFound: true
+      selectors:
+        - matchActions:
+            - action: Post
+              rateLimit: 1m
+              rateLimitScope: process
+    - call: sys_kexec_file_load
+      syscall: true
+      ignore:
+        callNotFound: true
+      selectors:
+        - matchActions:
+            - action: Post
+              rateLimit: 1m
+              rateLimitScope: process

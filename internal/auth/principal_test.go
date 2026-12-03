@@ -1,0 +1,53 @@
+package auth
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestScopeGrants(t *testing.T) {
+	cases := []struct {
+		granted, need string
+		want          bool
+	}{
+		{"*", "sites:write", true},
+		{"sites:write", "sites:read", true},
+		{"sites:read", "sites:write", false},
+		{"sites:read", "certs:read", false},
+		{"*:read", "certs:read", true},
+		{"*:read", "certs:write", false},
+		{"*:write", "certs:read", true},
+		{"*:write", "mcp:destructive", false},
+		{"mcp:destructive", "mcp:destructive", true},
+		{"bogus", "sites:read", false},
+		{"*", "mcp:destructive", false},
+	}
+	for _, c := range cases {
+		if got := ScopeGrants(c.granted, c.need); got != c.want {
+			t.Errorf("ScopeGrants(%q, %q) = %v, want %v", c.granted, c.need, got, c.want)
+		}
+	}
+}
+
+func TestActorAndElevatedFromContext(t *testing.T) {
+	bg := context.Background()
+	if ActorOf(bg) != "" || Elevated(bg) {
+		t.Fatal("a context without a principal has an actor or sudo")
+	}
+	for _, c := range []struct {
+		name string
+		p    *Principal
+		want bool
+	}{
+		{"session in sudo", &Principal{Actor: "admin", SessionID: "s", SudoUntil: time.Now().Add(time.Minute)}, true},
+		{"session after sudo", &Principal{Actor: "admin", SessionID: "s", SudoUntil: time.Now().Add(-time.Minute)}, false},
+		{"token with sudo", &Principal{Actor: "token:ci", TokenID: "t", Scopes: []string{"*", ScopeSudo}}, true},
+		{"token without sudo", &Principal{Actor: "token:ci", TokenID: "t", Scopes: []string{"*"}}, false},
+	} {
+		ctx := WithPrincipal(bg, c.p)
+		if ActorOf(ctx) != c.p.Actor || Elevated(ctx) != c.want {
+			t.Errorf("%s: actor %q, elevated %v", c.name, ActorOf(ctx), Elevated(ctx))
+		}
+	}
+}

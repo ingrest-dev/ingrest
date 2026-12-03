@@ -1,0 +1,325 @@
+{
+  "getThing": {
+    "node": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "From listThings",
+          "type": "string"
+        },
+        "node": {
+          "description": "Node id from nodes_list; omit for this server",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "From listThings",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "listThings": {
+    "node": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "Most items to return",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "node": {
+          "description": "Node id from nodes_list; omit for this server",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Items to skip",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "Most items to return",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Items to skip",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "makeThing": {
+    "node": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Unique key that makes a retry safe",
+          "maxLength": 128,
+          "type": "string"
+        },
+        "node": {
+          "description": "Node id from nodes_list; omit for this server",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Unique key that makes a retry safe",
+          "maxLength": 128,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "mcp_get_plan": {
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "plan_id": {
+          "description": "From the first call of a destructive tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id"
+      ],
+      "type": "object"
+    }
+  },
+  "mcp_whoami": {
+    "schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "meta:ingrest_destroy": {
+    "additionalProperties": false,
+    "properties": {
+      "arguments": {
+        "description": "Arguments of that tool, as its input_schema from ingrest_search describes",
+        "type": "object"
+      },
+      "tool": {
+        "description": "Tool name from ingrest_search",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool"
+    ],
+    "type": "object"
+  },
+  "meta:ingrest_read": {
+    "additionalProperties": false,
+    "properties": {
+      "arguments": {
+        "description": "Arguments of that tool, as its input_schema from ingrest_search describes",
+        "type": "object"
+      },
+      "tool": {
+        "description": "Tool name from ingrest_search",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool"
+    ],
+    "type": "object"
+  },
+  "meta:ingrest_search": {
+    "additionalProperties": false,
+    "properties": {
+      "domain": {
+        "description": "Only this domain, for example sites or postgres; alone it lists the domain",
+        "type": "string"
+      },
+      "limit": {
+        "description": "Most matches to return, 25 by default",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "offset": {
+        "description": "Matches to skip",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "query": {
+        "description": "Words such as \"restart container\" or \"postgres backup\"",
+        "type": "string"
+      },
+      "tool": {
+        "description": "Exact tool name: returns its description and input schema",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "meta:ingrest_write": {
+    "additionalProperties": false,
+    "properties": {
+      "arguments": {
+        "description": "Arguments of that tool, as its input_schema from ingrest_search describes",
+        "type": "object"
+      },
+      "tool": {
+        "description": "Tool name from ingrest_search",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool"
+    ],
+    "type": "object"
+  },
+  "sudoThing": {
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "From listThings",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "wipeThing": {
+    "node": {
+      "$defs": {
+        "ThingInBody": {
+          "additionalProperties": false,
+          "properties": {
+            "$schema": {
+              "description": "A URL to the JSON Schema for this object.",
+              "examples": [
+                "https://example.com/schemas/ThingInBody.json"
+              ],
+              "format": "uri",
+              "readOnly": true,
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "size": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "password"
+          ],
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ThingInBody"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "From listThings",
+          "type": "string"
+        },
+        "node": {
+          "description": "Node id from nodes_list; omit for this server",
+          "type": "string"
+        },
+        "plan_id": {
+          "description": "From the first call of this tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "$defs": {
+        "ThingInBody": {
+          "additionalProperties": false,
+          "properties": {
+            "$schema": {
+              "description": "A URL to the JSON Schema for this object.",
+              "examples": [
+                "https://example.com/schemas/ThingInBody.json"
+              ],
+              "format": "uri",
+              "readOnly": true,
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "size": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "password"
+          ],
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ThingInBody"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "From listThings",
+          "type": "string"
+        },
+        "plan_id": {
+          "description": "From the first call of this tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  }
+}

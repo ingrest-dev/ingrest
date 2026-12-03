@@ -1,0 +1,34 @@
+name: ingrest
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+section: admin
+priority: optional
+maintainer: Ingrest developers <https://github.com/ingrest-dev/ingrest>
+description: |
+  Single-binary server panel: nginx edge with Lua, Docker, git deploy,
+  PostgreSQL, Shield and firewall.
+homepage: https://github.com/ingrest-dev/ingrest
+license: AGPL-3.0-only
+contents:
+  - src: dist/ingrest_linux_${NFPM_ARCH}
+    dst: /usr/bin/ingrest
+    expand: true
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/ingrest/LICENSE
+    file_info:
+      mode: 0644
+  - src: dist/THIRD_PARTY_NOTICES.txt
+    dst: /usr/share/doc/ingrest/THIRD_PARTY_NOTICES.txt
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+deb:
+  fields:
+    Bugs: https://github.com/ingrest-dev/ingrest/issues
+rpm:
+  group: System Environment/Daemons

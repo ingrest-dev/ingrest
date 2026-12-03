@@ -1,0 +1,32 @@
+slug: linkding
+name: linkding
+version: 1.47.0
+category: productivity
+description: Minimal bookmark manager with tags, archiving and browser extensions.
+website: https://linkding.link
+icon: bookmark
+license: MIT
+requirements: {memory: 128}
+params:
+  type: object
+  required: [ADMIN_PASSWORD]
+  properties:
+    ADMIN_USER: {type: string, title: Admin user, default: admin, pattern: "^[a-zA-Z0-9_.@+-]+$", x-order: 1}
+    ADMIN_PASSWORD: {type: string, title: Admin password, x-generate: 20, x-secret: true, x-order: 2}
+web: {service: linkding, port: 9090}
+backup: {volumes: [data]}
+compose: |
+  services:
+    linkding:
+      image: sissbruecker/linkding:1.47.0@sha256:e35cb50e0581178f245125ffaa909c565416c94c9f22ace305a7d234a4345522
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:9090
+      environment:
+        LD_SUPERUSER_NAME: ${ADMIN_USER}
+        LD_SUPERUSER_PASSWORD: ${ADMIN_PASSWORD}
+        LD_CSRF_TRUSTED_ORIGINS: ${INGREST_URL}
+      volumes:
+        - data:/etc/linkding/data
+  volumes:
+    data:

@@ -1,0 +1,54 @@
+slug: n8n
+name: n8n
+version: 2.48.5
+category: automation
+description: Visual workflows and integrations, stored in a managed PostgreSQL database.
+website: https://n8n.io
+icon: workflow
+license: Sustainable Use License
+requirements: {memory: 512}
+needs: [postgres]
+pooler: transaction
+params:
+  type: object
+  required: [ENCRYPTION_KEY]
+  properties:
+    ENCRYPTION_KEY: {type: string, title: Encryption key, description: Encrypts stored credentials; keep it when moving the app, x-generate: 32, x-secret: true, x-order: 1}
+    TIMEZONE: {type: string, title: Time zone, default: UTC, maxLength: 64, x-order: 2}
+web: {service: n8n, port: 5678, websocket: true, max_body_size: 32m, read_timeout: 300}
+backup: {volumes: [data]}
+notes: Open the app and create the owner account. Without TLS set the domain later or sign in over 127.0.0.1, since n8n uses secure cookies.
+compose: |
+  services:
+    n8n:
+      image: n8nio/n8n:2.48.5@sha256:c0ea1246a81a34ce8e2b3cfb1f718b97de64b0a1b3747ad24d6d431826bb71ad
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:5678
+      environment:
+        DB_TYPE: postgresdb
+        DB_POSTGRESDB_HOST: ${DB_HOST}
+        DB_POSTGRESDB_PORT: ${DB_PORT}
+        DB_POSTGRESDB_DATABASE: ${DB_NAME}
+        DB_POSTGRESDB_USER: ${DB_USER}
+        DB_POSTGRESDB_PASSWORD: ${DB_PASSWORD}
+        N8N_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+        N8N_HOST: ${INGREST_DOMAIN}
+        N8N_EDITOR_BASE_URL: ${INGREST_URL}
+        WEBHOOK_URL: ${INGREST_URL}/
+        GENERIC_TIMEZONE: ${TIMEZONE}
+        TZ: ${TIMEZONE}
+        N8N_PROXY_HOPS: "1"
+        N8N_DIAGNOSTICS_ENABLED: "false"
+        N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+        N8N_PERSONALIZATION_ENABLED: "false"
+      volumes:
+        - data:/home/node/.n8n
+      networks: [default, pg]
+  volumes:
+    data:
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

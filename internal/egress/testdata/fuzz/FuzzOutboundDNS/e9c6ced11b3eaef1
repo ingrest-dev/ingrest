@@ -1,0 +1,5 @@
+go test fuzz v1
+string("0.0.0.0")
+string("::%\xf5")
+string("0")
+string("https://A")

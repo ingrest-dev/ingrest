@@ -1,0 +1,1418 @@
+[
+  {
+    "step": "domain",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": false,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\"}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": null,
+    "applies": 0,
+    "server": {
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "web server on",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com"
+    ],
+    "applies": 1,
+    "server": {
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "public on",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "web_server": false,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://192.0.2.10:24900",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com"
+    ],
+    "applies": 1,
+    "server": {
+      "public": ":24900",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "public domain",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 2,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "public closed",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": true
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900",
+      "public_edge_only": true
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900",
+      "public_edge_only": true
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 2,
+    "server": {
+      "public": ":24900",
+      "closed": true,
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "public open",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 2,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "public port refused by the server",
+    "err": "public.port: the port cannot be opened: bind",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 2,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "web server fails on a domain change",
+    "err": "edge down",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "listen ipv4",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "ipv4",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      "0.0.0.0:24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "listen wg0 waits",
+    "err": "the web server serves the panel domain on 443 to everyone, so limiting the panel port to interfaces leaves it open; turn the web server off for the domain first",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "ipv4",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      "0.0.0.0:24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "cancel",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "ipv4",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_family": "ipv4",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      "0.0.0.0:24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "listen back",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "close the panel port waits",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "pending": {
+        "listen": {
+          "family": "both",
+          "interfaces": []
+        },
+        "edge_only": true,
+        "expires": "0001-01-01T00:00:00Z",
+        "urls": [
+          "https://panel.example.com/entry-path-123?to=%2Fsettings%23panel"
+        ]
+      },
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "confirm over the domain",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": true,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_edge_only": true,
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "listen_edge_only": true,
+      "public_listen": ":24900"
+    },
+    "closed": true,
+    "binds": [],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "open the panel port",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24817,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24817/entry-path-123",
+        "https://192.0.2.10:24817/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24817",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 0
+  },
+  {
+    "step": "port",
+    "restart": true,
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24818/entry-path-123",
+        "https://192.0.2.10:24818/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 1
+  },
+  {
+    "step": "restart fails",
+    "err": "the panel does not run under systemd; do this by hand",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/entry-path-123",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/entry-path-123",
+        "https://panel.example.com:24818/entry-path-123",
+        "https://192.0.2.10:24818/entry-path-123"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/entry-path-123",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 1
+  },
+  {
+    "step": "entry path",
+    "restart": true,
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/Entry_Path_42",
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 2
+  },
+  {
+    "step": "public path",
+    "restart": true,
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": true,
+        "port": 24900,
+        "domain": "hooks.example.com",
+        "certificate": "cert-1",
+        "web_server": true,
+        "family": "both",
+        "edge_only": false,
+        "path": "/Hook_Path_42"
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/Entry_Path_42",
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "public_url": "https://hooks.example.com",
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "public": "{\"domain\":\"hooks.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42",
+      "public_listen": ":24900"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42",
+      "public_listen": ":24900"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel other.example.com",
+      "ingrest-panel-public hooks.example.com"
+    ],
+    "applies": 3,
+    "server": {
+      "public": ":24900",
+      "cert": "cert-1.pem",
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 3
+  },
+  {
+    "step": "public off",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/Entry_Path_42",
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com"
+    ],
+    "applies": 4,
+    "server": {
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 3
+  },
+  {
+    "step": "web server off",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": false,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\"}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": null,
+    "applies": 5,
+    "server": {
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 3
+  },
+  {
+    "step": "domain off",
+    "view": {
+      "web_server": false,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": null,
+    "applies": 5,
+    "server": {
+      "own": "public-cert.pem"
+    },
+    "restarts": 3
+  },
+  {
+    "step": "domain back with the web server",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/Entry_Path_42",
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com"
+    ],
+    "applies": 6,
+    "server": {
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 3
+  },
+  {
+    "step": "close the port with a new domain over the web server",
+    "err": "edge_only: change the panel domain and close the port in separate steps: the port closes only after the domain proved it works",
+    "view": {
+      "domain": "panel.example.com",
+      "certificate": "cert-1",
+      "web_server": true,
+      "port": 24818,
+      "entry_path": "/Entry_Path_42",
+      "public": {
+        "enabled": false
+      },
+      "listen": {
+        "family": "both",
+        "interfaces": []
+      },
+      "edge_only": false,
+      "client_ip": "",
+      "urls": [
+        "https://panel.example.com/Entry_Path_42",
+        "https://panel.example.com:24818/Entry_Path_42",
+        "https://192.0.2.10:24818/Entry_Path_42"
+      ],
+      "restart": false,
+      "host_interfaces": null,
+      "restricted": false
+    },
+    "access": "{\"domain\":\"panel.example.com\",\"certificate\":\"cert-1\",\"web_server\":true}",
+    "disk": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "memory": {
+      "listen": ":24818",
+      "entry_path": "/Entry_Path_42",
+      "public_path": "/Hook_Path_42"
+    },
+    "binds": [
+      ":24817"
+    ],
+    "sites": [
+      "ingrest-panel panel.example.com"
+    ],
+    "applies": 6,
+    "server": {
+      "own": "public-cert.pem",
+      "panel_host": "panel.example.com",
+      "panel_cert": "cert-1.pem"
+    },
+    "restarts": 3
+  }
+]

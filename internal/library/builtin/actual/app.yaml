@@ -1,0 +1,23 @@
+slug: actual
+name: Actual Budget
+version: 26.11.0
+category: productivity
+description: Local-first envelope budgeting with sync between devices.
+website: https://actualbudget.org
+icon: wallet
+license: MIT
+requirements: {memory: 128}
+web: {service: actual, port: 5006, max_body_size: 32m}
+backup: {volumes: [data]}
+notes: Open the app and set the server password. The web app needs HTTPS for its offline storage, so install with a certificate.
+compose: |
+  services:
+    actual:
+      image: actualbudget/actual-server:26.11.0-alpine@sha256:01ac24a51c6f585aba287c1bf1e96fcda46ab16a05952817c637415213251aa3
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:5006
+      volumes:
+        - data:/data
+  volumes:
+    data:

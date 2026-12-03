@@ -1,0 +1,36 @@
+{
+  "name": "English",
+  "note": "The page reloads automatically in {seconds} s",
+  "pow_fail": "The check failed. Reload the page.",
+  "pow_js": "Enable JavaScript to continue.",
+  "pages": {
+    "503": {
+      "title": "Down for maintenance",
+      "text": "The site will be back shortly. This usually takes a few minutes.",
+      "refresh": true
+    },
+    "502": {
+      "title": "The application is not responding",
+      "text": "We are already looking into it. Try reloading the page in a minute.",
+      "refresh": true
+    },
+    "404": {
+      "title": "Page not found",
+      "text": "It may have been moved or deleted. Check the address or go to the home page.",
+      "link_text": "Home page",
+      "link_url": "/"
+    },
+    "421": {
+      "title": "This domain is not configured",
+      "text": "DNS points to this server, but no site has been created for this name yet."
+    },
+    "403": {
+      "title": "Access denied",
+      "text": "You do not have access to this page. If you think this is a mistake, contact the site administrator."
+    },
+    "pow": {
+      "title": "Checking your browser",
+      "text": "Making sure you are not a bot. This takes a couple of seconds."
+    }
+  }
+}

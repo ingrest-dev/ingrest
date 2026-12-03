@@ -1,0 +1,289 @@
+package sshd
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/ingrest-dev/ingrest/internal/drift"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
+)
+
+func TestAccountsWatchSequence(t *testing.T) {
+	s, h, home := setup(t)
+	ctx := t.Context()
+	st, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	board := drift.New()
+	s.SetWatch(st, board)
+	dir := filepath.Dir(filepath.Dir(home))
+	passwd, err := os.ReadFile(s.paths.Passwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.TrimRight(string(passwd), "\n")
+	writePasswd := func(extra ...string) {
+		t.Helper()
+		body := strings.Join(append([]string{lines}, extra...), "\n") + "\n"
+		if err := os.WriteFile(s.paths.Passwd, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keysPath := filepath.Join(home, keysFile)
+	if err := os.MkdirAll(filepath.Dir(keysPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appendKey := func(path, line string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString(line + "\n")
+		_ = f.Close()
+	}
+	fp := func(line string) string {
+		k, ok := parseKey(line)
+		if !ok {
+			t.Fatalf("bad key %q", line)
+		}
+		return k.Fingerprint
+	}
+	step := func(name string, want ...string) {
+		t.Helper()
+		if err := s.CheckAccounts(ctx, false); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := []string{}
+		for _, it := range board.List() {
+			got = append(got, it.Code+" "+strings.Join(it.Args, " "))
+		}
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: drift\n%q\nwant\n%q", name, got, want)
+		}
+	}
+
+	appendKey(keysPath, keyA)
+	writePasswd("toor:x:0:0::"+filepath.Join(dir, "toor")+":/bin/sh", "www-data:x:33:33::/var/www:/usr/sbin/nologin")
+	step("the first run learns users and keys, but uid 0 accounts are listed at once", "host_uid0 toor")
+
+	writePasswd("www-data:x:33:33::/var/www:/usr/sbin/nologin", "evil:x:0:0::"+filepath.Join(dir, "evil")+":/bin/bash")
+	step("useradd -o -u 0: a second root account and a new login user",
+		"host_uid0 evil", "host_user_new evil /bin/bash")
+	writePasswd("www-data:x:33:33::/var/www:/usr/sbin/nologin")
+	step("the uid 0 account is gone, the note stays for a day", "host_user_new evil /bin/bash")
+	board = drift.New()
+	s.SetWatch(st, board)
+	step("a fresh board after a restart is quiet")
+
+	writePasswd("www-data:x:33:33::/var/www:/bin/bash")
+	step("a service account gets a shell", "host_user_shell www-data /bin/bash")
+	writePasswd("www-data:x:33:33::/var/www:/usr/sbin/nologin")
+	board = drift.New()
+	s.SetWatch(st, board)
+	step("the shell is taken back quietly")
+
+	appendKey(keysPath, keyB)
+	step("a key written by hand", "host_ssh_key alice "+fp(keyB))
+	board = drift.New()
+	s.SetWatch(st, board)
+	key2 := filepath.Join(home, ".ssh", "authorized_keys2")
+	keyC := newKey("c")
+	appendKey(key2, keyC)
+	step("authorized_keys2 counts too", "host_ssh_key alice "+fp(keyC))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	keyD := newKey("d")
+	if _, err := s.AddKey("alice", keyD); err != nil {
+		t.Fatal(err)
+	}
+	step("a key added through the panel is quiet")
+	keys, _ := s.Keys("alice")
+	id := keys[slices.IndexFunc(keys, func(k Key) bool { return k.Fingerprint == fp(keyD) })].ID
+	if err := s.DeleteKey(ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	step("a key deleted through the panel is quiet")
+	appendKey(keysPath, keyD)
+	step("the deleted key written back by hand alerts again", "host_ssh_key alice "+fp(keyD))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	bobHome := filepath.Join(dir, "home", "bob")
+	if err := os.MkdirAll(filepath.Join(bobHome, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lines += "\nwww-data:x:33:33::/var/www:/usr/sbin/nologin"
+	writePasswd("bob:x:1001:1001::" + bobHome + ":/bin/bash")
+	appendKey(filepath.Join(bobHome, keysFile), keyB)
+	if err := s.Adopt(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	step("a user created by the panel is adopted with its keys")
+	if err := s.Adopt(ctx, "nobody-here"); err == nil {
+		t.Fatal("adopted a missing user")
+	}
+
+	daveLine := "dave:x:1003:1003::" + filepath.Join(dir, "home", "dave") + ":/bin/bash"
+	done := s.Expect("dave")
+	writePasswd("bob:x:1001:1001::"+bobHome+":/bin/bash", daveLine)
+	step("a check between the panel's useradd and Adopt is quiet")
+	if err := s.Adopt(ctx, "dave"); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	step("the adopted user stays quiet after the expectation ends")
+
+	erinLine := "erin:x:1004:1004::" + filepath.Join(dir, "home", "erin") + ":/bin/bash"
+	done = s.Expect("erin")
+	writePasswd("bob:x:1001:1001::"+bobHome+":/bin/bash", daveLine, erinLine)
+	step("a check during a create that will roll back is quiet")
+	writePasswd("bob:x:1001:1001::"+bobHome+":/bin/bash", daveLine)
+	if err := s.Forget(ctx, "erin"); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	writePasswd("bob:x:1001:1001::"+bobHome+":/bin/bash", daveLine, erinLine)
+	step("the rolled back name recreated by hand is new", "host_user_new erin /bin/bash")
+	writePasswd("bob:x:1001:1001::"+bobHome+":/bin/bash", daveLine)
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	lines += "\nbob:x:1001:1001::" + bobHome + ":/bin/bash"
+	writePasswd("carol:x:1002:1002::" + filepath.Join(dir, "home", "carol") + ":")
+	step("an empty shell field is /bin/sh, a login shell", "host_user_new carol ")
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	keyG := newKey("g")
+	appendKey(key2, keyG)
+	step("a key in authorized_keys2", "host_ssh_key alice "+fp(keyG))
+	board = drift.New()
+	s.SetWatch(st, board)
+	if _, err := s.AddKey("alice", keyG); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ = s.Keys("alice")
+	id = keys[slices.IndexFunc(keys, func(k Key) bool { return k.Fingerprint == fp(keyG) })].ID
+	if err := s.DeleteKey(ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	step("a panel delete of a key also in authorized_keys2 is quiet")
+
+	svcHome := filepath.Join(dir, "srv", "svc")
+	if err := os.MkdirAll(filepath.Join(svcHome, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lines += "\ncarol:x:1002:1002::" + filepath.Join(dir, "home", "carol") + ":"
+	writePasswd("svc:x:998:998::" + svcHome + ":/usr/sbin/nologin")
+	step("a service account without a login shell is not news")
+	keyH := newKey("h")
+	appendKey(filepath.Join(svcHome, keysFile), keyH)
+	step("a key on a nologin account still opens tunnels", "host_ssh_key svc "+fp(keyH))
+	board = drift.New()
+	s.SetWatch(st, board)
+	appendKey(filepath.Join(svcHome, keysFile), `command="gitea serv key-7",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty `+newKey("forge"))
+	appendKey(filepath.Join(svcHome, keysFile), "restrict "+newKey("backup"))
+	step("forced-command keys without forwarding stay quiet")
+
+	outside := filepath.Join(dir, "var", "tmp", "k")
+	if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keyI := newKey("i")
+	appendKey(outside, keyI)
+	if err := os.Remove(key2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, key2); err != nil {
+		t.Fatal(err)
+	}
+	step("a key file linked outside the home is read", "host_ssh_key alice "+fp(keyI))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	h.extra = "authorizedkeysfile .ssh/authorized_keys " + filepath.Join(dir, "keys", "%u") + "\n"
+	if err := os.MkdirAll(filepath.Join(dir, "keys"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keyJ := newKey("j")
+	appendKey(filepath.Join(dir, "keys", "alice"), keyJ)
+	step("AuthorizedKeysFile from the sshd config is watched; authorized_keys2 is no longer used", "host_ssh_key alice "+fp(keyJ))
+	board = drift.New()
+	s.SetWatch(st, board)
+	h.extra = ""
+	step("keys of a file sshd uses again count as new", "host_ssh_key alice "+fp(keyI))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	h.extra = "authorizedkeysfile .ssh/authorized_keys " + filepath.Join(dir, "keys", "%u") + "\n"
+	step("the sshd key files are back", "host_ssh_key alice "+fp(keyJ))
+	board = drift.New()
+	s.SetWatch(st, board)
+	h.configErr = errors.New("sshd -T timed out")
+	step("a failed sshd -T keeps the key files it read last")
+	h.configErr = nil
+	h.extra = ""
+	step("then the default files count again", "host_ssh_key alice "+fp(keyI))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	keyK := newKey("k")
+	appendKey(keysPath, "restrict "+keyK)
+	keyL, keyM := newKey("l"), newKey("m")
+	appendKey(filepath.Join(svcHome, keysFile), `command="/bin/true,no-port-forwarding,restrict" `+keyL)
+	appendKey(filepath.Join(svcHome, keysFile), "restrict,port-forwarding "+keyM)
+	step("restrict without a forced command, option text in a quoted command and forwarding turned back on are not confined",
+		"host_ssh_key alice "+fp(keyK), "host_ssh_key svc "+fp(keyL), "host_ssh_key svc "+fp(keyM))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	if err := os.Symlink("/dev/zero", filepath.Join(svcHome, ".ssh", "authorized_keys2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "keys", "alice2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.extra = "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2 " + filepath.Join(dir, "keys", "%u2") + "\n"
+	step("a device or a fifo in place of a key file does not hang the check")
+	h.extra = ""
+
+	keyN, keyO := newKey("n"), newKey("o")
+	appendKey(keysPath, strings.Repeat("#"+strings.Repeat("x", 1023)+"\n", 1536)+keyN)
+	appendKey(keysPath, strings.Repeat("y", 2<<20)+"\n"+keyO)
+	step("keys past a megabyte of padding or after an overlong line are read",
+		"host_ssh_key alice "+fp(keyN), "host_ssh_key alice "+fp(keyO))
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	keyP := newKey("p")
+	appendKey(filepath.Join(dir, "keys", "%u-alice"), keyP)
+	h.extra = "authorizedkeysfile .ssh/authorized_keys " + filepath.Join(dir, "keys", "%%u-%u") + "\n"
+	step("an escaped percent in a key file pattern is a literal percent", "host_ssh_key alice "+fp(keyP))
+	h.extra = ""
+	board = drift.New()
+	s.SetWatch(st, board)
+
+	if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: baselineKey, Value: "{not json", UpdatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	appendKey(keysPath, newKey("e"))
+	step("a damaged baseline is taken again without alerts")
+	if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: baselineKey, Value: `{"users":{"root":{"uid":0,"shell":"/bin/bash"}},"keys":{}}`, UpdatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	step("a baseline of an older format is taken again without alerts")
+	keyF := newKey("f")
+	appendKey(keysPath, keyF)
+	step("after that, new keys alert again", "host_ssh_key alice "+fp(keyF))
+}

@@ -1,0 +1,150 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - usestdlibvars
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (io/fs.File).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Tx).Rollback
+        - (*os.File).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*github.com/ingrest-dev/ingrest/internal/store.Store).Close
+        - (*github.com/ingrest-dev/ingrest/internal/app.App).Close
+        - (github.com/ingrest-dev/ingrest/internal/engine.Runtime).Close
+        - (*github.com/moby/moby/client.Client).Close
+        - (*net/http.Server).Close
+        - os.Remove
+        - os.RemoveAll
+        - fmt.Fprintln
+        - fmt.Fprintf
+        - fmt.Fprint
+    gosec:
+      excludes:
+        - G104
+        - G304
+        - G204
+        - G301
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: lax
+    rules:
+      - path: ^test/
+        linters:
+          - gosec
+        text: "G101|G402|G702|G703|G704"
+      - path: _test\.go
+        linters:
+          - gosec
+      - path: mmdbtest/
+        linters:
+          - gosec
+      - path: ^cmd/notices/
+        linters:
+          - gosec
+        text: "G122|G703"
+      - path: internal/oauth/oauth.go
+        text: "G710"
+        linters:
+          - gosec
+      - path: internal/server/server.go
+        text: "G710"
+        linters:
+          - gosec
+      - path: internal/containers/cgstats.go
+        text: "G703"
+        linters:
+          - gosec
+      - path: internal/backups/rclone/rclone.go
+        text: "G407"
+        linters:
+          - gosec
+      - path: internal/mcpserver/names.go
+        text: "G101"
+        linters:
+          - gosec
+      - path: internal/alerts/messages.go
+        text: "G101"
+        linters:
+          - gosec
+      - path: internal/files/
+        text: "G703|G302"
+        linters:
+          - gosec
+      - path: cmd/release/
+        text: "G703|G304"
+        linters:
+          - gosec
+      - path: cmd/vmpar/
+        text: "G702|G703"
+        linters:
+          - gosec
+      - path: internal/panel/update.go
+        text: "G302"
+        linters:
+          - gosec
+      - path: internal/server/edge.go
+        text: "G302"
+        linters:
+          - gosec
+      - path: internal/sites/live.go
+        text: "G401|G501"
+        linters:
+          - gosec
+      - path: internal/edge/auth.go
+        text: "G302"
+        linters:
+          - gosec
+      - path: internal/stacks/git.go
+        text: "G117|G302"
+        linters:
+          - gosec
+      - path: internal/backups/service.go
+        text: "G117"
+        linters:
+          - gosec
+      - path: internal/alerts/service.go
+        text: "G117"
+        linters:
+          - gosec
+      - path: internal/alerts/eval.go
+        text: "G402"
+        linters:
+          - gosec
+      - path: internal/agent/keys.go
+        text: "G402"
+        linters:
+          - gosec
+      - path: internal/agent/agent.go
+        text: "G117|G115"
+        linters:
+          - gosec
+      - path: internal/metrics/service.go
+        text: "G404"
+        linters:
+          - gosec
+formatters:
+  enable:
+    - gofumpt
+    - goimports

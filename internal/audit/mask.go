@@ -1,0 +1,206 @@
+package audit
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/ingrest-dev/ingrest/internal/textx"
+)
+
+const (
+	maxSQL     = 512
+	maxCommand = 1024
+)
+
+var (
+	secretKeyRe  = regexp.MustCompile(`(?i)pass|pwd|secret|token|private|credential|api_?key|access_?key|authorization|bearer|cookie|session|jwt|signature|hmac|dsn`)
+	urlUserRe    = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^/@\s:]*):[^/@\s]*@`)
+	urlTokenRe   = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]+@`)
+	inlineRe     = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s*=\s*|:\s*)('[^']*'|"[^"]*"|\S+)`)
+	flagValueRe  = regexp.MustCompile(`(--?[A-Za-z][\w-]*)(\s+)('[^']*'|"[^"]*"|\S+)`)
+	schemeRe     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]+`)
+	sqlPasswdRe  = regexp.MustCompile(`(?i)\b(password)\s+('[^']*'|"[^"]*")`)
+	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
+)
+
+func SecretKey(name string) bool { return secretKeyRe.MatchString(name) }
+
+func MaskURL(s string) string {
+	return urlTokenRe.ReplaceAllString(urlUserRe.ReplaceAllString(s, "$1:***@"), "$1***@")
+}
+
+func cut(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "") + "…"
+}
+
+func SQL(s string) string { return cut(strings.Join(strings.Fields(MaskSQL(s)), " "), maxSQL) }
+
+func SQLHash(s string) string { return textx.SHA256Hex([]byte(s)) }
+
+func identByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func dollarTag(s string, at int) string {
+	if at > 0 && identByte(s[at-1]) {
+		return ""
+	}
+	for i := at + 1; i < len(s); i++ {
+		c := s[i]
+		if c == '$' {
+			return s[at : i+1]
+		}
+		if !identByte(c) || i == at+1 && c >= '0' && c <= '9' {
+			return ""
+		}
+	}
+	return ""
+}
+
+func stringEnd(s string, at int, backslash bool) int {
+	for i := at + 1; i < len(s); i++ {
+		switch {
+		case backslash && s[i] == '\\':
+			i++
+		case s[i] == '\'':
+			if i+1 < len(s) && s[i+1] == '\'' {
+				i++
+				continue
+			}
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+func commentEnd(s string, at int) int {
+	depth := 0
+	for i := at; i+1 < len(s); i++ {
+		switch s[i : i+2] {
+		case "/*":
+			depth++
+			i++
+		case "*/":
+			depth--
+			i++
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
+}
+
+func escapeString(s string, at int) bool {
+	return at > 0 && (s[at-1] == 'e' || s[at-1] == 'E') && (at == 1 || !identByte(s[at-2]))
+}
+
+func MaskSQL(s string) string {
+	var b strings.Builder
+	b.Grow(min(len(s), 4096))
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '\'':
+			i = stringEnd(s, i, escapeString(s, i))
+			b.WriteString("'***'")
+		case c == '"':
+			end := i + 1
+			for end < len(s) {
+				if s[end] == '"' {
+					if end+1 < len(s) && s[end+1] == '"' {
+						end += 2
+						continue
+					}
+					break
+				}
+				end++
+			}
+			if end >= len(s) {
+				b.WriteString(`"***"`)
+				return b.String()
+			}
+			b.WriteString(s[i : end+1])
+			i = end + 1
+		case c == '$' && dollarTag(s, i) != "":
+			tag := dollarTag(s, i)
+			b.WriteString("$$***$$")
+			end := strings.Index(s[i+len(tag):], tag)
+			if end < 0 {
+				return b.String()
+			}
+			i += len(tag) + end + len(tag)
+		case c == '-' && strings.HasPrefix(s[i:], "--"):
+			end := strings.IndexByte(s[i:], '\n')
+			if end < 0 {
+				return b.String()
+			}
+			i += end
+		case c == '/' && strings.HasPrefix(s[i:], "/*"):
+			i = commentEnd(s, i)
+			b.WriteByte(' ')
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
+}
+
+func maskArg(s string) string {
+	s = schemeRe.ReplaceAllString(s, "$1 ***")
+	s = sqlPasswdRe.ReplaceAllString(s, "$1 ***")
+	s = flagValueRe.ReplaceAllStringFunc(s, func(m string) string {
+		p := flagValueRe.FindStringSubmatch(m)
+		if SecretKey(p[1]) {
+			return p[1] + p[2] + "***"
+		}
+		return m
+	})
+	s = inlineRe.ReplaceAllStringFunc(s, func(m string) string {
+		p := inlineRe.FindStringSubmatch(m)
+		if SecretKey(p[1]) {
+			return p[1] + p[2] + "***"
+		}
+		return m
+	})
+	return MaskURL(s)
+}
+
+func Command(argv []string) string {
+	out := make([]string, len(argv))
+	secret := false
+	for i, a := range argv {
+		if secret {
+			out[i] = "***"
+			secret = false
+			continue
+		}
+		secret = secretFlagRe.MatchString(a) && SecretKey(a)
+		out[i] = maskArg(a)
+	}
+	return cut(strings.Join(out, " "), maxCommand)
+}
+
+var (
+	jsonSecretRe = regexp.MustCompile(`"([\w.-]+)"(\s*:\s*)"(?:[^"\\]|\\.)*"`)
+	tokenRe      = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|igt_[A-Za-z0-9_-]{16,}|whsec_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`)
+)
+
+func MaskText(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		l = jsonSecretRe.ReplaceAllStringFunc(l, func(m string) string {
+			p := jsonSecretRe.FindStringSubmatch(m)
+			if SecretKey(p[1]) {
+				return `"` + p[1] + `"` + p[2] + `"***"`
+			}
+			return m
+		})
+		lines[i] = tokenRe.ReplaceAllString(maskArg(l), "***")
+	}
+	return strings.Join(lines, "\n")
+}

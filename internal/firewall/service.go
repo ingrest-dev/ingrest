@@ -1,0 +1,1504 @@
+package firewall
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ingrest-dev/ingrest/internal/drift"
+
+	"github.com/google/uuid"
+	"github.com/pmezard/go-difflib/difflib"
+
+	"github.com/ingrest-dev/ingrest/internal/engine"
+	"github.com/ingrest-dev/ingrest/internal/httpx"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
+)
+
+const (
+	ConfirmWindow = 60 * time.Second
+	rollbackRetry = 30 * time.Second
+	nftTimeout    = 30 * time.Second
+	loadTimeout   = 3 * time.Minute
+	sshPortsKey   = "firewall.ssh_ports"
+)
+
+type NFT interface {
+	Run(ctx context.Context, stdin string, args ...string) ([]byte, error)
+	Available() bool
+}
+
+type OSNFT struct{}
+
+func (OSNFT) Available() bool {
+	_, err := exec.LookPath("nft")
+	return err == nil
+}
+
+func (OSNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, nftTimeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			err = fmt.Errorf("%w after %w", cerr, err)
+		}
+		return out, fmt.Errorf("nft %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return out, nil
+}
+
+type Env struct {
+	PanelPort     int
+	PublicPort    func() int
+	NodePort      func() int
+	PanelAudience func() Audience
+	SSHPorts      func(ctx context.Context) ([]int, error)
+	SitePorts     func(ctx context.Context) ([]Port, error)
+	SiteNames     func(ctx context.Context) ([]string, error)
+	PanelKept     func() (*httpx.PrefixSet, []string)
+	Runtimes      func(ctx context.Context) []engine.Runtime
+	Countries     func(codes []string) (map[string][]netip.Prefix, error)
+	Country       func(ip netip.Addr) string
+	ASNs          func(numbers []uint32) (map[uint32][]netip.Prefix, error)
+	ASN           func(ip netip.Addr) uint32
+	Fail2banJail  func(ctx context.Context, ip netip.Addr) string
+	ListsDir      string
+	Workloads     func(ctx context.Context) (Workloads, error)
+	HostNeeds     func(ctx context.Context) []HostNeed
+	Cmd           CmdFunc
+	ForwardDir    string
+	BootDir       string
+	DaemonFile    func(ctx context.Context) string
+	Root          string
+	Drift         *drift.Board
+	Protected     func(ctx context.Context) []netip.Addr
+	Resolver      func(ctx context.Context) string
+	Bridges       func(ctx context.Context) ([]string, error)
+	PeerPorts     func(ctx context.Context) []PeerPort
+	Uplinks       func(ctx context.Context) ([]string, error)
+
+	RepairNetwork   func(ctx context.Context, kind string) error
+	NetworkExpected func(ctx context.Context, kind string) bool
+}
+
+type PeerPort struct {
+	Name    string
+	Port    int
+	Sources []netip.Addr
+}
+
+type Pending struct {
+	Config   Config    `json:"config"`
+	Deadline time.Time `json:"deadline"`
+}
+
+type State struct {
+	Config      Config               `json:"config" doc:"Confirmed configuration"`
+	Pending     *Pending             `json:"pending,omitempty" doc:"Applied change waiting for confirmation; reverted at the deadline"`
+	Essentials  []Port               `json:"essentials" doc:"Ports always opened after user rules: panel, SSH, the web server and stream sites"`
+	System      []FirewallSystemRule `json:"system" doc:"Rules the panel checks before user rules: IPv6 neighbour discovery, DHCPv6, container DNS, PostgreSQL replication ports"`
+	Active      bool                 `json:"active" doc:"Whether the ingrest table is loaded"`
+	Available   bool                 `json:"available" doc:"Whether the nft command is installed"`
+	Held        []string             `json:"held,omitempty" doc:"Sources of only rules that lost most of their addresses in an update; the previous data stays until it is accepted"`
+	KeptAllow   []string             `json:"kept_allow_ips,omitempty" doc:"allow_ips of config.yaml the firewall could not take as panel sources; they limit who reaches the panel until the panel row has sources"`
+	Ruleset     string               `json:"ruleset_command" doc:"Command that prints the whole loaded ruleset on the host, service rules included"`
+	TrustedBots FirewallTrustedBots  `json:"trusted_bots" doc:"Signed list of search engine, AI crawler, monitor and webhook ranges that skips country restrictions on site ports unless trusted_bots_off is set"`
+	ACMEUntil   *time.Time           `json:"acme_window_until,omitempty" doc:"While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest"`
+	DropLogErr  string               `json:"drop_log_error,omitempty" doc:"Why the drop log cannot read the kernel log group now; it retries every minute"`
+}
+
+type Change struct {
+	DryRun   bool       `json:"dry_run"`
+	Changed  bool       `json:"changed"`
+	Diff     string     `json:"diff" doc:"Unified diff of the nftables script"`
+	Deadline *time.Time `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
+}
+
+type TestError struct {
+	Output string
+	Line   int
+	Field  string
+}
+
+func (e *TestError) Error() string { return "nft rejected the ruleset: " + e.Output }
+
+type Service struct {
+	st         *store.Store
+	nft        NFT
+	env        Env
+	now        func() time.Time
+	window     time.Duration
+	trustedURL string
+
+	mu               sync.Mutex
+	listsMu          sync.Mutex
+	sshMu            sync.Mutex
+	client           *http.Client
+	installs         int
+	bootSum          string
+	bootUnit         bool
+	bootKnown        bool
+	bootRS           *ruleset
+	bootDelay        time.Duration
+	bootTimer        *time.Timer
+	bootRest         string
+	trial            bool
+	live             *ruleset
+	liveAt           time.Time
+	earlyProbe       map[string]bool
+	renderedUplinks  []string
+	pendingUplinks   []string
+	rules            int
+	lastSSH          []int
+	savedSSH         []int
+	listsRunning     bool
+	listsAgain       bool
+	listsForce       bool
+	acceptData       atomic.Bool
+	confirmed        func(ctx context.Context)
+	held             atomic.Pointer[[]string]
+	renderedSSH      []int
+	renderedForwards []Forward
+	renderedLoads    Workloads
+	workloads        chan struct{}
+	netSeen          map[string]bool
+	netRepaired      map[string]time.Time
+	netFixed         map[string]bool
+	counterGen       int
+	counterPrev      map[string]counterValue
+	timer            *time.Timer
+	expired          func()
+	entriesChanged   func(ctx context.Context, set string)
+	acmeMu           sync.Mutex
+	acmeOpen         int
+	acmeUntil        time.Time
+	listen           dropListen
+	dropWant         atomic.Bool
+	dropWake         chan struct{}
+	dropErr          atomic.Pointer[string]
+	dropStop         func()
+	panelAccess      func(*httpx.PrefixSet)
+	panelLast        atomic.Pointer[httpx.PrefixSet]
+}
+
+func (s *Service) OnExpire(fn func()) { s.expired = fn }
+
+func (s *Service) OnEntriesChange(fn func(ctx context.Context, set string)) { s.entriesChanged = fn }
+
+func (s *Service) SetFail2ban(fn func(ctx context.Context, ip netip.Addr) string) {
+	s.env.Fail2banJail = fn
+}
+
+func (s *Service) OnConfirm(fn func(ctx context.Context)) { s.confirmed = fn }
+
+func (s *Service) notifyEntries(ctx context.Context, set string, err *error) {
+	if *err == nil && s.entriesChanged != nil {
+		s.entriesChanged(ctx, set)
+	}
+}
+
+func (s *Service) activeEntries(ctx context.Context, now time.Time) ([]entry, error) {
+	rows, err := s.st.Q.ListActiveFirewallEntries(ctx, db.ListActiveFirewallEntriesParams{NodeID: store.LocalNode, ExpiresAt: store.NullTime(now)})
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]entry, 0, len(rows))
+	for _, r := range rows {
+		e := entry{Set: r.SetName, CIDR: r.Cidr}
+		if r.ExpiresAt.Valid {
+			e.Expires = r.ExpiresAt.Time
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
+}
+
+func NewService(st *store.Store, nft NFT, env Env) *Service {
+	return &Service{workloads: make(chan struct{}, 1), dropWake: make(chan struct{}, 1), listen: listenNflog, st: st, nft: nft, env: env, now: time.Now, window: ConfirmWindow, bootDelay: bootDelay, trustedURL: TrustedBotsURL, netSeen: map[string]bool{}, netRepaired: map[string]time.Time{}, netFixed: map[string]bool{}}
+}
+
+func (s *Service) load(ctx context.Context) (Config, *Pending, error) {
+	row, err := s.st.Q.GetFirewallState(ctx, store.LocalNode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DefaultConfig(), nil, nil
+	}
+	if err != nil {
+		return Config{}, nil, err
+	}
+	var cfg Config
+	if err := json.Unmarshal([]byte(row.Confirmed), &cfg); err != nil {
+		return Config{}, nil, err
+	}
+	if !row.Pending.Valid {
+		return cfg, nil, nil
+	}
+	p := &Pending{Deadline: row.Deadline.Time}
+	if err := json.Unmarshal([]byte(row.Pending.String), &p.Config); err != nil {
+		return Config{}, nil, err
+	}
+	return cfg, p, nil
+}
+
+func (s *Service) save(ctx context.Context, cfg Config, p *Pending) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	params := db.SaveFirewallStateParams{NodeID: store.LocalNode, Confirmed: string(raw), UpdatedAt: store.Now()}
+	if p != nil {
+		pr, err := json.Marshal(p.Config)
+		if err != nil {
+			return err
+		}
+		params.Pending = sql.NullString{String: string(pr), Valid: true}
+		params.Deadline = store.NullTime(p.Deadline)
+	}
+	return s.st.Q.SaveFirewallState(ctx, params)
+}
+
+func effective(cfg Config, p *Pending) Config {
+	if p != nil {
+		return p.Config
+	}
+	return cfg
+}
+
+func (s *Service) State(ctx context.Context) (*State, error) {
+	cfg, p, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ess, err := s.essentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st := &State{Config: cfg, Pending: p, Essentials: ess, System: s.systemRules(ctx, effective(cfg, p)), Active: s.active(ctx), Available: s.nft.Available(), Ruleset: "nft list table inet " + Table}
+	st.TrustedBots, err = s.trustedStatus(ctx, effective(cfg, p))
+	if err != nil {
+		return nil, err
+	}
+	if until := s.acmeWindow(); !until.IsZero() {
+		st.ACMEUntil = &until
+	}
+	if held := s.held.Load(); held != nil {
+		st.Held = *held
+	}
+	if s.env.PanelKept != nil && len(effective(cfg, p).accessOf(ServicePanel)) == 0 {
+		_, st.KeptAllow = s.env.PanelKept()
+	}
+	if effective(cfg, p).DropLog {
+		st.DropLogErr = s.DropLogError()
+	}
+	return st, nil
+}
+
+func (s *Service) active(ctx context.Context) bool {
+	if !s.nft.Available() {
+		return false
+	}
+	_, err := s.nft.Run(ctx, "", "-t", "list", "table", "inet", Table)
+	return err == nil
+}
+
+func (s *Service) deleteElement(ctx context.Context, set, elem string) error {
+	s.markDirty(set)
+	_, err := s.nft.Run(ctx, "", "delete", "element", "inet", Table, set, "{ "+elem+" }")
+	if err != nil && strings.Contains(err.Error(), "No such file") {
+		return nil
+	}
+	return err
+}
+
+func (s *Service) essentials(ctx context.Context) ([]Port, error) {
+	return s.essentialsFor(ctx, s.sshPorts(ctx))
+}
+
+func (s *Service) essentialsFor(ctx context.Context, ssh []int) ([]Port, error) {
+	var out []Port
+	add := func(proto string, port int, reason, service string) {
+		for i := range out {
+			if out[i].Protocol == proto && out[i].Port == port {
+				if !strings.Contains(out[i].Reason, reason) {
+					out[i].Reason += ", " + reason
+				}
+				return
+			}
+		}
+		out = append(out, Port{Protocol: proto, Port: port, Reason: reason, Service: service})
+	}
+	if port := s.panelPort(); port > 0 {
+		add("tcp", port, "panel", ServicePanel)
+		if s.env.PanelAudience != nil {
+			out[len(out)-1].Interfaces = slices.Clone(s.env.PanelAudience().Interfaces)
+		}
+	}
+	if s.env.PublicPort != nil {
+		if p := s.env.PublicPort(); p > 0 {
+			add("tcp", p, "panel public", "public")
+		}
+	}
+	if s.env.NodePort != nil {
+		if p := s.env.NodePort(); p > 0 {
+			add("tcp", p, "nodes", "nodes")
+		}
+	}
+	for _, p := range ssh {
+		add("tcp", p, "ssh", "ssh")
+	}
+	add("tcp", 80, ServiceWeb, ServiceWeb)
+	add("tcp", 443, ServiceWeb, ServiceWeb)
+	if s.env.SitePorts != nil {
+		ports, err := s.env.SitePorts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range ports {
+			add(p.Protocol, p.Port, p.Reason, p.Service)
+		}
+	}
+	slices.SortFunc(out, func(a, b Port) int {
+		if a.Port != b.Port {
+			return a.Port - b.Port
+		}
+		return strings.Compare(a.Protocol, b.Protocol)
+	})
+	return out, nil
+}
+
+func withAccess(ess []Port, cfg Config) []Port {
+	out := slices.Clone(ess)
+	for i := range out {
+		out[i].Sources = slices.Clone(cfg.accessOf(out[i].Service))
+	}
+	return out
+}
+
+func (s *Service) trusted() []netip.Prefix {
+	if s.env.PanelAudience == nil {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, p := range s.env.PanelAudience().Trusted {
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func (s *Service) panelPort() int {
+	if s.env.PanelAudience != nil && s.env.PanelAudience().Closed {
+		return 0
+	}
+	return s.env.PanelPort
+}
+
+func (s *Service) sshPorts(ctx context.Context) []int {
+	if s.env.SSHPorts == nil {
+		return nil
+	}
+	ports, err := s.env.SSHPorts(ctx)
+	if err == nil {
+		s.rememberSSH(ctx, ports)
+		return ports
+	}
+	known := s.knownSSH(ctx)
+	if len(known) == 0 {
+		known = []int{22}
+	}
+	slog.Warn("read SSH ports, using the last known ones", "ports", known, "err", err)
+	return known
+}
+
+func (s *Service) knownSSH(ctx context.Context) []int {
+	var ports []int
+	if _, err := store.LoadJSON(ctx, s.st.Q, sshPortsKey, &ports); err != nil {
+		return nil
+	}
+	return ports
+}
+
+func (s *Service) rememberSSH(ctx context.Context, ports []int) {
+	s.sshMu.Lock()
+	defer s.sshMu.Unlock()
+	if len(ports) == 0 || slices.Equal(ports, s.savedSSH) {
+		return
+	}
+	if err := store.SaveJSON(ctx, s.st.Q, sshPortsKey, ports); err != nil {
+		slog.Warn("remember SSH ports", "err", err)
+		return
+	}
+	s.savedSSH = slices.Clone(ports)
+}
+
+func (s *Service) script(ctx context.Context, cfg Config) (string, error) {
+	return s.scriptAt(ctx, cfg, s.now())
+}
+
+func (s *Service) scriptAt(ctx context.Context, cfg Config, now time.Time) (string, error) {
+	base, err := s.baseScript(ctx, cfg, now)
+	if err != nil {
+		return "", err
+	}
+	return base + s.forwardScript(ctx, cfg), nil
+}
+
+func (s *Service) baseScript(ctx context.Context, cfg Config, now time.Time) (string, error) {
+	if !cfg.Enabled {
+		s.pendingUplinks = nil
+		return resetScript(), nil
+	}
+	ssh := s.sshPorts(ctx)
+	ess, err := s.essentialsFor(ctx, ssh)
+	if err != nil {
+		return "", err
+	}
+	ess = withAccess(ess, cfg)
+	s.renderedSSH = ssh
+	entries, err := s.activeEntries(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	countries, err := s.countries(cfg)
+	if err != nil {
+		slog.Warn("firewall country sets are empty", "err", err)
+	}
+	asns, err := s.asns(cfg)
+	if err != nil {
+		slog.Warn("firewall ASN sets are empty", "err", err)
+	}
+	var bridges []string
+	if s.env.Bridges != nil {
+		if bridges, err = s.env.Bridges(ctx); err != nil {
+			slog.Warn("docker bridges", "err", err)
+		}
+	}
+	s.renderedLoads = s.renderWorkloads(ctx, cfg)
+	in := renderInput{Workloads: s.renderedLoads, Resolver: resolverOf(ctx, s.env), Bridges: bridges, Config: cfg, Essentials: ess, SSHPorts: ssh, Entries: entries, Countries: countries, ASNs: asns, Lists: s.listPrefixes(ctx, cfg), Now: now}
+	if s.acmeOpen > 0 {
+		in.ACMEUntil = s.acmeUntil
+	}
+	in.Protected = s.protected(ctx)
+	in.Trusted = s.trusted()
+	in.Peers = s.peerPorts(ctx)
+	in.Uplinks = s.earlyUplinks(ctx)
+	in.Ephemeral = s.ephemeral()
+	s.pendingUplinks = in.Uplinks
+	s.holdOnly(cfg, &in)
+	return render(in), nil
+}
+
+var nftLineRe = regexp.MustCompile(`(?m)^[^:\n]*:(\d+):`)
+
+func testError(script string, out []byte, err error) *TestError {
+	e := &TestError{Output: strings.TrimSpace(string(out))}
+	if e.Output == "" && err != nil {
+		e.Output = err.Error()
+	}
+	m := nftLineRe.FindSubmatch(out)
+	if m == nil {
+		return e
+	}
+	e.Line, _ = strconv.Atoi(string(m[1]))
+	sc := bufio.NewScanner(strings.NewReader(script))
+	for n := 1; sc.Scan() && n < e.Line; n++ {
+		if f, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "# field: "); ok {
+			e.Field = f
+		}
+	}
+	return e
+}
+
+func (s *Service) countries(cfg Config) (map[string][]netip.Prefix, error) {
+	codes := cfg.Countries()
+	if len(codes) == 0 {
+		return nil, nil
+	}
+	if s.env.Countries == nil {
+		return nil, errors.New("the GeoIP country database is not available")
+	}
+	return s.env.Countries(codes)
+}
+
+func (s *Service) asns(cfg Config) (map[uint32][]netip.Prefix, error) {
+	numbers := cfg.ASNs()
+	if len(numbers) == 0 {
+		return nil, nil
+	}
+	if s.env.ASNs == nil {
+		return nil, errors.New("the GeoIP ASN database is not available")
+	}
+	return s.env.ASNs(numbers)
+}
+
+var errNoNFT = errors.New("nft is not installed; install the nftables package")
+
+func (s *Service) install(ctx context.Context, script string) error {
+	next, rest, parsed := parseScript(script)
+	done := false
+	if delta, ok := s.delta(next, rest, parsed); ok {
+		if _, derr := s.nft.Run(ctx, delta, "-f", "-"); derr != nil {
+			if ctx.Err() != nil {
+				s.live = nil
+				return derr
+			}
+			slog.Warn("firewall delta failed, loading the whole ruleset", "err", derr)
+		} else {
+			done = true
+		}
+	}
+	if !done {
+		s.live = nil
+		lctx, cancel := context.WithTimeout(ctx, loadTimeout)
+		out, err := s.nft.Run(lctx, script, "-f", "-")
+		cancel()
+		if err != nil {
+			return testError(script, out, err)
+		}
+	}
+	s.installs++
+	if parsed {
+		s.live, s.liveAt = next, s.now()
+	}
+	if n, cerr := s.ruleCount(ctx); cerr == nil {
+		s.rules = n
+	} else {
+		s.rules = -1
+	}
+	s.lastSSH = s.renderedSSH
+	s.renderedUplinks = s.pendingUplinks
+	s.setDropLog(wantsDropLog(script))
+	s.loaded(ctx, next, rest, parsed)
+	if serr := s.syncForwardHost(ctx); serr != nil {
+		return &hostSyncError{serr}
+	}
+	return nil
+}
+
+func (s *Service) delta(next *ruleset, rest string, parsed bool) (string, bool) {
+	if s.live == nil || next == nil || !parsed {
+		return "", false
+	}
+	return next.delta(s.live) + rest, true
+}
+
+func (s *Service) check(ctx context.Context, script string) error {
+	next, rest, parsed := parseScript(script)
+	if delta, ok := s.delta(next, rest, parsed); ok {
+		if _, err := s.nft.Run(ctx, delta, "-c", "-f", "-"); err == nil {
+			return nil
+		}
+	}
+	if out, err := s.nft.Run(ctx, script, "-c", "-f", "-"); err != nil {
+		return testError(script, out, err)
+	}
+	return nil
+}
+
+func (s *Service) uplinks(ctx context.Context) []string {
+	if s.env.Uplinks == nil {
+		return nil
+	}
+	list, err := s.env.Uplinks(ctx)
+	if err != nil {
+		slog.Warn("firewall uplinks", "err", err)
+		return nil
+	}
+	return list
+}
+
+var netnsPortRange = [2]int{32768, 60999}
+
+func (s *Service) ephemeral() [2]int {
+	data, err := os.ReadFile(s.path("/proc/sys/net/ipv4/ip_local_port_range"))
+	if err != nil {
+		return [2]int{}
+	}
+	f := strings.Fields(string(data))
+	if len(f) != 2 {
+		return [2]int{}
+	}
+	lo, err1 := strconv.Atoi(f[0])
+	hi, err2 := strconv.Atoi(f[1])
+	if err1 != nil || err2 != nil || lo <= 0 || hi < lo {
+		return [2]int{}
+	}
+	return [2]int{min(lo, netnsPortRange[0]), max(hi, netnsPortRange[1])}
+}
+
+func (s *Service) earlyUplinks(ctx context.Context) []string {
+	var out []string
+	for _, dev := range s.uplinks(ctx) {
+		ok, known := s.earlyProbe[dev]
+		if !known {
+			script := fmt.Sprintf("table inet %s_probe {\n    chain %s {\n        type filter hook ingress devices = { %q } priority %d; policy accept;\n    }\n}\n", Table, chainEarly, dev, earlyPriority)
+			out, err := s.nft.Run(ctx, script, "-c", "-f", "-")
+			if err != nil && ctx.Err() != nil {
+				continue
+			}
+			ok = err == nil
+			if !ok {
+				slog.Warn("firewall early drop is not available on this interface", "interface", dev, "err", err, "out", strings.TrimSpace(string(out)))
+			}
+			if s.earlyProbe == nil {
+				s.earlyProbe = map[string]bool{}
+			}
+			s.earlyProbe[dev] = ok
+		}
+		if ok {
+			out = append(out, dev)
+		}
+	}
+	return out
+}
+
+func (s *Service) resyncSets(ctx context.Context, cfg Config) {
+	state := s.renderState()
+	script, err := s.script(ctx, cfg)
+	if err != nil {
+		s.setRenderState(state)
+		return
+	}
+	next, _, ok := parseScript(script)
+	if ok && next != nil {
+		if d, same := next.resync(s.live); same {
+			_, rerr := s.nft.Run(ctx, d, "-f", "-")
+			if rerr == nil {
+				s.live, s.liveAt = next, s.now()
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			slog.Warn("firewall set resync failed, loading the whole ruleset", "err", rerr)
+		}
+	}
+	s.live = nil
+	if err := s.installConfig(ctx, cfg); err != nil {
+		slog.Error("resync firewall sets", "err", err)
+	}
+}
+
+func (s *Service) markDirty(set string) {
+	if s.live != nil {
+		s.live.dirty(set)
+	}
+}
+
+type hostSyncError struct{ err error }
+
+func (e *hostSyncError) Error() string {
+	return "the rules are loaded, but syncing the host failed: " + e.err.Error()
+}
+func (e *hostSyncError) Unwrap() error { return e.err }
+
+func rulesLoaded(err error) bool {
+	_, ok := errors.AsType[*hostSyncError](err)
+	return err == nil || ok
+}
+
+func summarize(script string) string {
+	var b strings.Builder
+	b.Grow(len(script) / 4)
+	for line := range strings.Lines(script) {
+		body := strings.TrimSuffix(line, "\n")
+		indent := len(body) - len(strings.TrimLeft(body, " "))
+		elems, ok := strings.CutPrefix(body[indent:], "elements = { ")
+		if elems, closed := strings.CutSuffix(elems, " }"); ok && closed {
+			if n := strings.Count(elems, ",") + 1; n > 20 {
+				fmt.Fprintf(&b, "%selements = { … %d elements, sha256 %s … }%s", body[:indent], n, shortHash(elems), line[len(body):])
+				continue
+			}
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:4])
+}
+
+func sameForwards(a, b []Forward) bool {
+	keys := func(list []Forward) []string {
+		var out []string
+		for _, f := range activeForwards(list) {
+			out = append(out, fmt.Sprintf("%s|%d|%s|%s|%d", f.Protocol, f.Port, f.Interface, f.TargetAddr, f.TargetPort))
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(keys(a), keys(b))
+}
+
+func panelDiff(a, b Config) string {
+	x, y := a.accessOf(ServicePanel), b.accessOf(ServicePanel)
+	if slices.Equal(x, y) {
+		return ""
+	}
+	lines := func(cfg Config, list []string) []string {
+		if len(list) == 0 {
+			return []string{"any\n"}
+		}
+		out := make([]string, len(list))
+		for i, s := range list {
+			out[i] = sourceName(cfg, s) + "\n"
+		}
+		return out
+	}
+	text, _ := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
+		A: lines(a, x), B: lines(b, y), FromFile: "a/panel-sources", ToFile: "b/panel-sources", Context: 3,
+	})
+	return text
+}
+
+func diff(a, b string) string {
+	text, _ := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
+		A: difflib.SplitLines(summarize(a)), B: difflib.SplitLines(summarize(b)), FromFile: "a/ingrest.nft", ToFile: "b/ingrest.nft", Context: 3,
+	})
+	return text
+}
+
+func (s *Service) Apply(ctx context.Context, cfg Config, dryRun bool) (*Change, error) {
+	if err := normalize(&cfg); err != nil {
+		return nil, err
+	}
+	if _, err := s.countries(cfg); err != nil {
+		field := "rules"
+		if len(cfg.GeoBlock) > 0 {
+			field = "geo_block"
+		}
+		return nil, invalid(field, "country sources: %v", err)
+	}
+	if _, err := s.asns(cfg); err != nil {
+		return nil, invalid("rules", "AS sources: %v", err)
+	}
+	if err := s.checkOnly(ctx, cfg); err != nil {
+		return nil, err
+	}
+	ess, err := s.essentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkPeers(ctx, cfg); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.env.SiteNames != nil {
+		if names, err := s.env.SiteNames(ctx); err != nil {
+			slog.Warn("firewall: site list unreadable, access of deleted sites stays until the next refresh", "err", err)
+		} else {
+			cfg.Access, _ = withoutGoneSites(cfg.Access, names)
+		}
+	}
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := onlyOnEssential(cfg, effective(confirmed, pending), ess); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	live := s.renderState()
+	installed := false
+	defer func() {
+		if !installed {
+			s.setRenderState(live)
+		}
+	}()
+	oldScript, err := s.scriptAt(ctx, effective(confirmed, pending), now)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkForwards(ctx, cfg, effective(confirmed, pending)); err != nil {
+		return nil, err
+	}
+	if err := s.checkOutbound(ctx, cfg, effective(confirmed, pending)); err != nil {
+		return nil, err
+	}
+	newScript, err := s.scriptAt(ctx, cfg, now)
+	if err != nil {
+		return nil, err
+	}
+	prev := effective(confirmed, pending)
+	ch := &Change{DryRun: dryRun, Diff: diff(oldScript, newScript) + panelDiff(prev, cfg)}
+	ch.Changed = ch.Diff != ""
+	nft := s.nft.Available()
+	if !nft && (cfg.Enabled || prev.Enabled || !sameForwards(cfg.Forwards, prev.Forwards)) {
+		return nil, errNoNFT
+	}
+	if dryRun {
+		if nft {
+			if err := s.check(ctx, newScript); err != nil {
+				return nil, err
+			}
+		}
+		return ch, nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	if nft {
+		s.trial = true
+		err := s.install(ctx, newScript)
+		s.trial = false
+		if err != nil {
+			if te := (*TestError)(nil); errors.As(err, &te) {
+				return nil, err
+			}
+			installed = true
+			return nil, errors.Join(err, s.restore(ctx, prev))
+		}
+	}
+	installed = true
+	deadline := s.now().Add(s.window).UTC().Truncate(time.Second)
+	if err := s.save(ctx, confirmed, &Pending{Config: cfg, Deadline: deadline}); err != nil {
+		return nil, errors.Join(err, s.restore(ctx, prev))
+	}
+	s.publishPanel(ctx, cfg)
+	s.arm(deadline)
+	ch.Deadline = &deadline
+	if s.staleLists(ctx, cfg) {
+		go func() {
+			if err := s.UpdateLists(ctx, false); err != nil && !errors.Is(err, ErrListsBusy) {
+				slog.Warn("firewall lists", "err", err)
+			}
+		}()
+	}
+	return ch, nil
+}
+
+type renderState struct {
+	ssh      []int
+	forwards []Forward
+	loads    Workloads
+	held     *[]string
+}
+
+func (s *Service) renderState() renderState {
+	return renderState{ssh: s.renderedSSH, forwards: s.renderedForwards, loads: s.renderedLoads, held: s.held.Load()}
+}
+
+func (s *Service) setRenderState(r renderState) {
+	s.renderedSSH, s.renderedForwards, s.renderedLoads = r.ssh, r.forwards, r.loads
+	if r.held != nil {
+		s.reportHeld(*r.held)
+		return
+	}
+	s.held.Store(nil)
+	if s.env.Drift != nil {
+		s.env.Drift.Clear("firewall.only_shrunk")
+	}
+}
+
+func (s *Service) installConfig(ctx context.Context, cfg Config) error {
+	live := s.renderState()
+	script, err := s.script(ctx, cfg)
+	if err != nil {
+		s.setRenderState(live)
+		return err
+	}
+	if err := s.install(ctx, script); err != nil {
+		if !rulesLoaded(err) {
+			s.setRenderState(live)
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *Service) arm(deadline time.Time) {
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.timer = time.AfterFunc(max(time.Until(deadline), 0)+50*time.Millisecond, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := s.expire(ctx); err != nil {
+			slog.Error("firewall rollback", "err", err)
+		}
+	})
+}
+
+func (s *Service) disarm() {
+	s.acceptData.Store(false)
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+}
+
+func (s *Service) expire(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		s.arm(s.now().Add(rollbackRetry))
+		return err
+	}
+	if pending == nil {
+		return nil
+	}
+	if s.now().Before(pending.Deadline) {
+		s.arm(pending.Deadline)
+		return nil
+	}
+	if err := s.revertExpired(ctx, confirmed); err != nil {
+		if _, left, lerr := s.load(ctx); lerr != nil || left != nil {
+			s.arm(s.now().Add(rollbackRetry))
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *Service) revertExpired(ctx context.Context, confirmed Config) error {
+	slog.Warn("firewall change was not confirmed in time, restoring previous rules")
+	err := s.revert(ctx, confirmed)
+	if s.expired != nil {
+		s.expired()
+	}
+	return err
+}
+
+func (s *Service) restore(ctx context.Context, cfg Config) error {
+	s.acceptData.Store(false)
+	s.publishPanel(ctx, cfg)
+	if !s.nft.Available() {
+		if cfg.Enabled {
+			return errNoNFT
+		}
+		return nil
+	}
+	script, err := s.script(ctx, cfg)
+	if err == nil {
+		err = s.install(ctx, script)
+	}
+	if !rulesLoaded(err) {
+		s.bootKnown, s.bootRS = false, nil
+	}
+	if !rulesLoaded(err) && cfg.Enabled {
+		slog.Error("restore firewall rules failed, removing the ingrest table", "err", err)
+		s.live = nil
+		if _, rerr := s.nft.Run(ctx, resetScript(), "-f", "-"); rerr != nil {
+			return errors.Join(err, rerr)
+		}
+		s.setDropLog(false)
+	}
+	return err
+}
+
+func (s *Service) revert(ctx context.Context, confirmed Config) error {
+	rerr := s.restore(ctx, confirmed)
+	serr := s.save(ctx, confirmed, nil)
+	if serr == nil && rulesLoaded(rerr) {
+		s.syncBoot(ctx)
+	}
+	if serr == nil && (rerr == nil || errors.Is(rerr, errNoNFT)) {
+		s.disarm()
+	}
+	return errors.Join(rerr, serr)
+}
+
+func (s *Service) Confirm(ctx context.Context, caller Caller) error {
+	cfg, err := s.confirm(ctx, caller)
+	if cfg == nil {
+		return err
+	}
+	if s.confirmed != nil {
+		s.confirmed(ctx)
+	}
+	return errors.Join(err, s.liftExcepted(ctx, *cfg))
+}
+
+func (s *Service) confirm(ctx context.Context, caller Caller) (*Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if pending == nil {
+		return nil, ErrNoChange
+	}
+	if !s.now().Before(pending.Deadline) {
+		return nil, errors.Join(ErrExpired, s.revertExpired(ctx, confirmed))
+	}
+	if err := s.CheckAccess(ctx, pending.Config, caller); err != nil {
+		return nil, err
+	}
+	if err := s.save(ctx, pending.Config, nil); err != nil {
+		return nil, err
+	}
+	err = s.saveOnly(ctx, pending.Config)
+	s.syncBoot(ctx)
+	s.disarm()
+	return &pending.Config, errors.Join(err, s.persistForwards(ctx, pending.Config))
+}
+
+func (s *Service) Revert(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	if pending == nil {
+		return ErrNoChange
+	}
+	return s.revert(ctx, confirmed)
+}
+
+func (s *Service) Start(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	moved := moveLists(&confirmed)
+	if moved {
+		slog.Info("firewall: list presets now load from FireHOL on GitHub")
+	}
+	if dropTrustedRefs(&confirmed) {
+		moved = true
+		slog.Info("firewall: old trusted bots list references now belong to the switch")
+	}
+	if pending != nil {
+		slog.Warn("discarding unconfirmed firewall change from the previous run")
+	}
+	if pending != nil || moved {
+		if err := s.save(ctx, confirmed, nil); err != nil {
+			return err
+		}
+	}
+	s.publishPanel(ctx, confirmed)
+	if !s.nft.Available() {
+		if confirmed.Enabled {
+			return errors.New("firewall is enabled but nft is not installed")
+		}
+		return nil
+	}
+	if !confirmed.Enabled && !s.active(ctx) && len(activeForwards(confirmed.Forwards)) == 0 && !s.forwardTable(ctx) {
+		return errors.Join(s.removeBoot(ctx), s.persistForwards(ctx, confirmed))
+	}
+	s.adoptBoot(ctx)
+	return errors.Join(s.restore(ctx, confirmed), s.persistForwards(ctx, confirmed))
+}
+
+func (s *Service) Refresh(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	siteErr := s.forgetSites(ctx, &confirmed, pending)
+	cfg := effective(confirmed, pending)
+	s.publishPanel(ctx, cfg)
+	if !cfg.Enabled || !s.nft.Available() {
+		return siteErr
+	}
+	return errors.Join(siteErr, s.installConfig(ctx, cfg))
+}
+
+func (s *Service) forgetSites(ctx context.Context, confirmed *Config, pending *Pending) error {
+	if s.env.SiteNames == nil {
+		return nil
+	}
+	names, err := s.env.SiteNames(ctx)
+	if err != nil {
+		return err
+	}
+	var dropped []string
+	drop := func(c *Config) {
+		var gone []string
+		c.Access, gone = withoutGoneSites(c.Access, names)
+		for _, g := range gone {
+			if !slices.Contains(dropped, g) {
+				dropped = append(dropped, g)
+			}
+		}
+	}
+	drop(confirmed)
+	if pending != nil {
+		drop(&pending.Config)
+	}
+	if len(dropped) == 0 {
+		return nil
+	}
+	slog.Info("firewall: access of deleted sites removed", "services", dropped)
+	return s.save(ctx, *confirmed, pending)
+}
+
+func withoutGoneSites(list []PortAccess, names []string) ([]PortAccess, []string) {
+	var gone []string
+	kept := slices.DeleteFunc(slices.Clone(list), func(a PortAccess) bool {
+		site, ok := strings.CutPrefix(a.Service, siteServicePfx)
+		if ok && !slices.Contains(names, site) {
+			gone = append(gone, a.Service)
+			return true
+		}
+		return false
+	})
+	return kept, gone
+}
+
+func Reset(ctx context.Context, st *store.Store, nft NFT, bootDir string) error {
+	s := NewService(st, nft, Env{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, _, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	confirmed = withoutPanel(confirmed)
+	confirmed.Enabled = false
+	var nftErr error
+	if nft.Available() {
+		_, nftErr = nft.Run(ctx, resetScript(), "-f", "-")
+	}
+	return errors.Join(nftErr, removeBootFile(bootDir), s.save(ctx, confirmed, nil))
+}
+
+func (s *Service) SetConfirmWindow(d time.Duration) {
+	if d > 0 {
+		s.window = d
+	}
+}
+
+func (s *Service) Run(ctx context.Context) {
+	if err := s.Start(ctx); err != nil {
+		slog.Error("firewall start", "err", err)
+	}
+	go s.updateStale(ctx)
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	sample := time.NewTicker(5 * time.Minute)
+	defer sample.Stop()
+	guard := time.NewTicker(guardEvery)
+	defer guard.Stop()
+	settle := time.NewTimer(time.Hour)
+	settle.Stop()
+	defer settle.Stop()
+	s.purgeHistory(ctx)
+	s.purgeDrops(ctx)
+	s.guard(ctx, 0)
+	for tick := 1; ; {
+		select {
+		case <-s.workloads:
+			settle.Reset(workloadDebounce)
+		case <-settle.C:
+			s.refreshWorkloads(ctx)
+		case <-guard.C:
+			s.guard(ctx, tick)
+			tick++
+		case <-s.dropWake:
+			s.syncDropLog(ctx)
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.disarm()
+			s.flushBootNow()
+			s.mu.Unlock()
+			if s.dropStop != nil {
+				s.dropStop()
+			}
+			return
+		case <-sample.C:
+			if err := s.sampleCounters(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("firewall counters", "err", err)
+			}
+		case <-t.C:
+			if _, err := s.st.Q.PurgeExpiredFirewallEntries(ctx, store.NullTime(s.now())); err != nil && ctx.Err() == nil {
+				slog.Error("purge firewall entries", "err", err)
+			}
+			s.purgeHistory(ctx)
+			s.purgeDrops(ctx)
+		}
+	}
+}
+
+type Entry struct {
+	ID        string     `json:"id"`
+	Set       string     `json:"set" enum:"allowlist,blocklist"`
+	CIDR      string     `json:"cidr"`
+	Comment   string     `json:"comment"`
+	Source    string     `json:"source" doc:"manual or the subsystem that added it"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type EntryInput struct {
+	CIDR    string
+	Comment string
+	TTL     time.Duration
+	Source  string
+}
+
+func validSet(set string) error {
+	if set != SetAllow && set != SetBlock {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func entryOut(r db.FirewallEntry) Entry {
+	e := Entry{ID: r.ID, Set: r.SetName, CIDR: r.Cidr, Comment: r.Comment, Source: r.Source, CreatedAt: r.CreatedAt}
+	if r.ExpiresAt.Valid {
+		t := r.ExpiresAt.Time
+		e.ExpiresAt = &t
+	}
+	return e
+}
+
+func (s *Service) Entries(ctx context.Context, set string) ([]Entry, error) {
+	if err := validSet(set); err != nil {
+		return nil, err
+	}
+	rows, err := s.st.Q.ListFirewallEntries(ctx, db.ListFirewallEntriesParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(s.now())})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, entryOut(r))
+	}
+	return out, nil
+}
+
+func prefixOf(cidr string) netip.Prefix {
+	if p, err := netip.ParsePrefix(cidr); err == nil {
+		return p
+	}
+	a, _ := netip.ParseAddr(cidr)
+	return netip.PrefixFrom(a, a.BitLen())
+}
+
+func setName(set, cidr string) string {
+	if isV6(cidr) {
+		return set + "6"
+	}
+	return set + "4"
+}
+
+func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, caller netip.Addr) (_ *Entry, err error) {
+	if err := validSet(set); err != nil {
+		return nil, err
+	}
+	cidr, err := normalizeCIDR(strings.TrimSpace(in.CIDR))
+	if err != nil {
+		return nil, invalid("cidr", "%v", err)
+	}
+	in.Comment = cleanComment(in.Comment)
+	if utf8.RuneCountInString(in.Comment) > 128 {
+		return nil, invalid("comment", "at most 128 characters")
+	}
+	if in.TTL < 0 || in.TTL > 365*24*time.Hour {
+		return nil, invalid("ttl", "must be between 0 and one year")
+	}
+	if in.Source == "" {
+		in.Source = "manual"
+	}
+	p := prefixOf(cidr)
+	if set == SetBlock && caller.IsValid() && p.Contains(caller.Unmap()) {
+		return nil, invalid("cidr", "%s would block your own address %s", cidr, caller.Unmap())
+	}
+	defer s.notifyEntries(ctx, set, &err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.entriesToBoot(ctx, &err)
+	now := s.now()
+	if _, err := s.st.Q.PurgeExpiredFirewallEntries(ctx, store.NullTime(now)); err != nil {
+		return nil, err
+	}
+	existing, err := s.st.Q.ListFirewallEntries(ctx, db.ListFirewallEntriesParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(now)})
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range existing {
+		if prefixOf(e.Cidr).Overlaps(p) {
+			return nil, listed("overlaps %s already in the %s", e.Cidr, set)
+		}
+	}
+	row := db.InsertFirewallEntryParams{
+		ID: uuid.Must(uuid.NewV7()).String(), NodeID: store.LocalNode, SetName: set, Cidr: cidr,
+		Comment: in.Comment, Source: in.Source, CreatedAt: store.Now(),
+	}
+	elem := cidr
+	if in.TTL > 0 {
+		row.ExpiresAt = store.NullTime(now.Add(in.TTL).UTC().Truncate(time.Second))
+		elem = fmt.Sprintf("%s timeout %ds", cidr, int(in.TTL.Seconds()))
+	}
+	if err := s.st.Q.InsertFirewallEntry(ctx, row); err != nil {
+		if store.IsUniqueViolation(err) {
+			return nil, listed("already in the %s", set)
+		}
+		return nil, err
+	}
+	if s.liveLocked(ctx) {
+		s.markDirty(setName(set, cidr))
+		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, cidr), "{ "+elem+" }"); err != nil {
+			_, derr := s.st.Q.DeleteFirewallEntry(ctx, db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
+			return nil, errors.Join(err, derr)
+		}
+	}
+	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
+	if err != nil {
+		return nil, err
+	}
+	e := entryOut(r)
+	return &e, nil
+}
+
+type EntryUpdate struct {
+	Comment *string
+	TTL     *time.Duration
+}
+
+func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdate, caller Caller) (_ *Entry, err error) {
+	if err := validSet(set); err != nil {
+		return nil, err
+	}
+	if in.Comment != nil {
+		c := cleanComment(*in.Comment)
+		if utf8.RuneCountInString(c) > 128 {
+			return nil, invalid("comment", "at most 128 characters")
+		}
+		in.Comment = &c
+	}
+	if in.TTL != nil && (*in.TTL < 0 || *in.TTL > 365*24*time.Hour) {
+		return nil, invalid("ttl", "must be between 0 and one year")
+	}
+	defer s.notifyEntries(ctx, set, &err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.entriesToBoot(ctx, &err)
+	r, err := s.entryIn(ctx, set, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.TTL != nil && *in.TTL > 0 {
+		if err := s.removalAllowed(ctx, r, caller); err != nil {
+			return nil, err
+		}
+	}
+	params := db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}
+	if in.Comment != nil {
+		params.Comment = *in.Comment
+	}
+	elem := r.Cidr
+	if in.TTL != nil {
+		params.ExpiresAt = sql.NullTime{}
+		if *in.TTL > 0 {
+			params.ExpiresAt = store.NullTime(s.now().Add(*in.TTL).UTC().Truncate(time.Second))
+			elem = fmt.Sprintf("%s timeout %ds", r.Cidr, int(in.TTL.Seconds()))
+		}
+	}
+	if err := s.st.Q.UpdateFirewallEntry(ctx, params); err != nil {
+		return nil, err
+	}
+	if in.TTL != nil && s.liveLocked(ctx) {
+		name := setName(set, r.Cidr)
+		if err := s.deleteElement(ctx, name, r.Cidr); err != nil {
+			return nil, errors.Join(err, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+		}
+		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }"); err != nil {
+			var aerr error
+			if old, ok := entryElem(r, s.now()); ok {
+				_, aerr = s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+old+" }")
+			}
+			return nil, errors.Join(err, aerr, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+		}
+	}
+	r, err = s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
+	if err != nil {
+		return nil, err
+	}
+	e := entryOut(r)
+	return &e, nil
+}
+
+func (s *Service) entryIn(ctx context.Context, set, id string) (db.FirewallEntry, error) {
+	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && r.SetName != set {
+		return db.FirewallEntry{}, ErrNotFound
+	}
+	return r, err
+}
+
+func (s *Service) liveLocked(ctx context.Context) bool {
+	confirmed, pending, err := s.load(ctx)
+	return err == nil && effective(confirmed, pending).Enabled && s.active(ctx)
+}
+
+func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller) (err error) {
+	if err := validSet(set); err != nil {
+		return err
+	}
+	defer s.notifyEntries(ctx, set, &err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.entriesToBoot(ctx, &err)
+	r, err := s.entryIn(ctx, set, id)
+	if err != nil {
+		return err
+	}
+	if err := s.removalAllowed(ctx, r, caller); err != nil {
+		return err
+	}
+	live := s.liveLocked(ctx)
+	if live {
+		if err := s.deleteElement(ctx, setName(set, r.Cidr), r.Cidr); err != nil {
+			return err
+		}
+	}
+	if _, err := s.st.Q.DeleteFirewallEntry(ctx, db.DeleteFirewallEntryParams{ID: id, NodeID: store.LocalNode}); err != nil {
+		if live {
+			if elem, ok := entryElem(r, s.now()); ok {
+				_, aerr := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, r.Cidr), "{ "+elem+" }")
+				err = errors.Join(err, aerr)
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+func entryElem(r db.FirewallEntry, now time.Time) (string, bool) {
+	if !r.ExpiresAt.Valid {
+		return r.Cidr, true
+	}
+	left := int(r.ExpiresAt.Time.Sub(now).Seconds())
+	if left <= 0 {
+		return "", false
+	}
+	return fmt.Sprintf("%s timeout %ds", r.Cidr, left), true
+}

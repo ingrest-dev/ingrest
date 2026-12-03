@@ -1,0 +1,288 @@
+# field: modules
+{{range .LoadModules}}load_module modules/{{.}};
+{{end}}
+# field: locked
+user edge;
+pcre_jit on;
+# field: tuning.workers
+worker_processes {{if .T.Workers}}{{.T.Workers}}{{else}}auto{{end}};
+# field: tuning.rlimit_nofile
+worker_rlimit_nofile {{.T.RlimitNofile}};
+# field: locked
+{{- if .QUICBPF}}
+quic_bpf on;
+{{- end}}
+pid {{.Paths.Run}}/edge.pid;
+# field: required
+error_log {{.Paths.Logs}}/error.log notice;
+
+# field: conf
+events {
+    # field: tuning.connections
+    worker_connections {{.T.Connections}};
+    # field: tuning.multi_accept
+{{- if .T.MultiAccept}}
+    multi_accept on;
+{{- end}}
+}
+
+http {
+    # field: conf
+    include {{.Paths.MimeTypes}};
+    default_type application/octet-stream;
+    uninitialized_variable_warn off;
+    # field: tuning.server_tokens
+    server_tokens {{if .T.ServerTokens}}on{{else}}off{{end}};
+    # field: tuning.sendfile
+{{- if .T.Sendfile}}
+    sendfile on;
+    tcp_nopush on;
+{{- end}}
+    # field: tuning.keepalive_timeout
+    keepalive_timeout {{.T.KeepaliveTimeout}};
+    # field: tuning.open_file_cache
+{{- if .T.OpenFileCache}}
+    open_file_cache max={{.T.OpenFileCache}} inactive=60s;
+    open_file_cache_valid 60s;
+    open_file_cache_min_uses 2;
+    open_file_cache_errors on;
+{{- end}}
+
+    # field: locked
+    client_body_temp_path {{.Paths.Cache}}/tmp/client_body;
+    proxy_temp_path {{.Paths.Cache}}/tmp/proxy;
+    fastcgi_temp_path {{.Paths.Cache}}/tmp/fastcgi;
+    uwsgi_temp_path {{.Paths.Cache}}/tmp/uwsgi;
+    scgi_temp_path {{.Paths.Cache}}/tmp/scgi;
+
+    log_format ingrest escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr","host":"$host","server":"$server_name","method":"$request_method","uri":"$request_uri","protocol":"$server_protocol","scheme":"$scheme","status":$status,"bytes":$body_bytes_sent,"request_time":$request_time,"upstream_addr":"$upstream_addr","upstream_status":"$upstream_status","upstream_time":"$upstream_response_time","referer":"$http_referer","user_agent":"$http_user_agent","site":"$ingrest_site","shield":"$shield","hidden":"$ingrest_hidden","cache":"$upstream_cache_status","ctype":"$sent_http_content_type","enc":"$sent_http_content_encoding","cc":"$sent_http_cache_control","gzip":"$gzip_ratio","rid":"$ingrest_request_id","ja4":"$sh_ja4","peer":"$realip_remote_addr"}';
+    # field: tuning.log_buffer
+    access_log {{.Paths.Logs}}/access.log ingrest{{.T.LogBufferArgs}};
+    # field: cache_zones
+{{- range .CacheZones}}
+    {{.}}
+{{- end}}
+
+    # field: locked
+    lua_package_path "{{.Dir}}/lua/?.lua;{{.Paths.LuaDir}}/?.lua;;";
+    lua_socket_log_errors off;
+    # field: required
+    lua_shared_dict ingrest_stats 4m;
+    lua_shared_dict ingrest_certs 4m;
+    # field: locked
+    init_by_lua_block {
+        require("ingrest.sandbox")
+        require("ingrest.sockets").clean("{{.Paths.Listen}}", "{{.Paths.APIDir}}")
+        require("ingrest.balancer")
+        require("ingrest.pow")
+        require("ingrest.stubs").load("{{.Dir}}/stubs")
+        require("ingrest.certs").reset()
+        require("ingrest.stats").prune(require("ingrest.known"))
+        require("ingrest.ja4")
+    }
+{{- if .JA4}}
+    ssl_certificate {{.FallbackCert}};
+    ssl_certificate_key {{.FallbackKey}};
+    ssl_client_hello_by_lua_block {
+        require("ingrest.ja4").hello()
+    }
+{{- end}}
+    init_worker_by_lua_block {
+        require("ingrest.sandbox").confine()
+{{- if .Balancer}}
+        require("ingrest.balancer").init_worker("{{.Paths.DiscoveryFile}}")
+{{- end}}
+    }
+{{- if .Balancer}}
+    header_filter_by_lua_block {
+        require("ingrest.balancer").header()
+    }
+{{- end}}
+    include {{.Dir}}/stubs/http.conf;
+    # field: resolver
+{{- if .Resolver}}
+
+    resolver {{.Resolver}};
+    resolver_timeout 5s;
+{{- end}}
+
+    # field: conf
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    # field: tuning.ssl_session_cache
+    ssl_session_cache shared:ingrest_ssl:{{.T.SSLSessionCache}}m;
+    # field: conf
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # field: locked
+{{- if .QUIC}}
+    quic_host_key {{.QUICKey}};
+{{- end}}
+    server {
+        listen unix:{{.Paths.APISocket}};
+        access_log off;
+
+        location = /health {
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        location = /version {
+            default_type text/plain;
+            return 200 "@version@";
+        }
+
+        location = /connections {
+            stub_status;
+        }
+
+        location = /stats {
+            content_by_lua_block {
+                require("ingrest.stats").dump()
+            }
+        }
+
+        location = /certs {
+            client_max_body_size 4m;
+            client_body_buffer_size 4m;
+            content_by_lua_block {
+                require("ingrest.certs").push()
+            }
+        }
+    }
+
+    # field: conf
+    server {
+        # field: tuning.reuseport
+        listen 80 default_server{{if .T.Reuseport}} reuseport{{end}};
+        # field: tuning.ipv6
+{{- if .IPv6}}
+        listen [::]:80 default_server{{if .T.Reuseport}} reuseport{{end}};
+{{- end}}
+        # field: locked
+        server_name _;
+        set $ingrest_site "";
+        set $shield "";
+        set $sh_ja4 "";
+
+        location /.well-known/acme-challenge/ {
+            root {{.Paths.ACME}};
+        }
+
+        # field: tuning.default_server
+        location / {
+{{- if eq .T.DefaultServer "stub"}}
+            default_type text/html;
+            {{stubServe 421}}
+{{- else}}
+            return 444;
+{{- end}}
+        }
+    }
+
+    server {
+        # field: tuning.reuseport
+{{- if .SNI}}
+        listen unix:{{.Paths.Listen}}/https.sock ssl default_server proxy_protocol;
+{{- else}}
+        listen 443 ssl default_server{{if .T.Reuseport}} reuseport{{end}};
+{{- if .IPv6}}
+        listen [::]:443 ssl default_server{{if .T.Reuseport}} reuseport{{end}};
+{{- end}}
+{{- end}}
+        # field: locked
+{{- if .QUIC}}
+        listen 443 quic reuseport default_server rcvbuf=4m sndbuf=4m;
+{{- if .IPv6}}
+        listen [::]:443 quic reuseport default_server rcvbuf=4m sndbuf=4m;
+{{- end}}
+{{- end}}
+        server_name _;
+        set $ingrest_site "";
+        set $shield "";
+        set $sh_ja4 "";
+        # field: tuning.default_server
+{{- if .DefaultCert}}
+        ssl_certificate {{.DefaultCert}};
+        ssl_certificate_key {{.DefaultKey}};
+
+        location / {
+{{- if eq .T.DefaultServer "stub"}}
+            default_type text/html;
+            {{stubServe 421}}
+{{- else}}
+            return 444;
+{{- end}}
+        }
+{{- else}}
+        ssl_reject_handshake on;
+{{- end}}
+    }
+    # field: locked
+{{- if .SNI}}
+
+    set_real_ip_from unix:;
+    real_ip_header proxy_protocol;
+{{- end}}
+
+    include {{.Dir}}/http.d/*.conf;
+}
+
+stream {
+    # field: locked
+    log_format ingrest_stream escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr","protocol":"$protocol","status":$status,"bytes_sent":$bytes_sent,"bytes_received":$bytes_received,"session_time":$session_time,"upstream_addr":"$upstream_addr","sni":"$ssl_preread_server_name"}';
+    # field: tuning.log_buffer
+    access_log {{.Paths.Logs}}/stream.log ingrest_stream{{.T.LogBufferArgs}};
+    # field: locked
+    lua_package_path "{{.Dir}}/lua/?.lua;{{.Paths.LuaDir}}/?.lua;;";
+    lua_socket_log_errors off;
+    lua_shared_dict ingrest_stats_stream 1m;
+    init_by_lua_block {
+        require("ingrest.sandbox")
+        require("ingrest.balancer")
+        require("ingrest.stats").prune(require("ingrest.known"))
+    }
+    init_worker_by_lua_block {
+        require("ingrest.sandbox").confine()
+{{- if .Balancer}}
+        require("ingrest.balancer").init_worker("{{.Paths.DiscoveryFile}}")
+{{- end}}
+    }
+
+    server {
+        listen unix:{{.Paths.StreamSocket}};
+        content_by_lua_block {
+            require("ingrest.stats").dump()
+        }
+    }
+    # field: resolver
+{{- if .Resolver}}
+
+    resolver {{.Resolver}};
+    resolver_timeout 5s;
+{{- end}}
+    # field: locked
+{{- if .SNI}}
+
+    map $ssl_preread_server_name $ingrest_sni {
+        hostnames;
+        include {{.Dir}}/sni.map;
+        default unix:{{.Paths.Listen}}/https.sock;
+    }
+
+    server {
+        listen 443;
+{{- if .IPv6}}
+        listen [::]:443;
+{{- end}}
+        ssl_preread on;
+        proxy_protocol on;
+        proxy_pass $ingrest_sni;
+        log_by_lua_block { require("ingrest.stats").log(ngx.var.ingrest_sni) }
+    }
+{{- end}}
+
+    include {{.Dir}}/stream.d/*.conf;
+}

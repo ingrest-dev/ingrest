@@ -1,0 +1,25 @@
+slug: memos
+name: Memos
+version: 26.11.1
+category: productivity
+description: Lightweight notes and microblog with Markdown, tags and an API.
+website: https://usememos.com
+icon: notebook-pen
+license: MIT
+requirements: {memory: 64}
+web: {service: memos, port: 5230, max_body_size: 32m}
+backup: {volumes: [data]}
+notes: The first account you create becomes the host account.
+compose: |
+  services:
+    memos:
+      image: neosmemo/memos:26.11.1@sha256:5dcd6e6b973a55b964f2fe2ccdaa33319463ab448a23404ebb5d2acbd19299ba
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:5230
+      environment:
+        MEMOS_PORT: "5230"
+      volumes:
+        - data:/var/opt/memos
+  volumes:
+    data:

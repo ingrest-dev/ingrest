@@ -1,0 +1,18 @@
+slug: it-tools
+name: IT Tools
+version: 2024.10.22
+category: development
+description: Handy developer utilities in the browser, from JWT and hash tools to converters.
+website: https://it-tools.tech
+icon: wrench
+license: GPL-3.0
+requirements: {memory: 32}
+web: {service: it-tools, port: 80}
+notes: Everything runs in the browser; the server only serves static files.
+compose: |
+  services:
+    it-tools:
+      image: corentinth/it-tools:2024.10.22-7ca5933@sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:80

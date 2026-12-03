@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import { useEffect, useState } from "react";
+import type { FirewallTrustedBots, IpList } from "@/api/gen";
+import FwIntel from "@/components/firewall/FwIntel";
+import type { ListRefs } from "@/components/firewall/fw";
+import { render } from "../../../test/render";
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response(JSON.stringify({ items: [] }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const URL_TRUSTED =
+  "https://github.com/ingrest-dev/trusted-bots/releases/download/bots/trusted-bots.txt";
+const state = {
+  geo: [] as string[],
+  lists: [] as IpList[],
+  exceptions: [] as string[],
+  trustedOff: false,
+};
+let setTrusted: (v: FirewallTrustedBots) => void = () => {};
+let setExceptionsOut: (v: string[]) => void = () => {};
+let setRefs: (v: ListRefs) => void = () => {};
+
+function Form() {
+  const [geo, setGeo] = useState<string[]>([]);
+  const [lists, setLists] = useState<IpList[]>([]);
+  const [exceptions, setExceptions] = useState<string[]>([]);
+  const [trustedOff, setTrustedOff] = useState(false);
+  const [trusted, setTrustedState] = useState<FirewallTrustedBots>({
+    url: URL_TRUSTED,
+    needed: false,
+    entries: 0,
+  });
+  const [refs, setRefsState] = useState<ListRefs>({});
+  useEffect(() => {
+    setTrusted = setTrustedState;
+    setExceptionsOut = setExceptions;
+    setRefs = setRefsState;
+  }, []);
+  useEffect(() => {
+    Object.assign(state, { geo, lists, exceptions, trustedOff });
+  });
+  return (
+    <FwIntel
+      geo={geo}
+      onGeoChange={setGeo}
+      lists={lists}
+      onListsChange={(v) => setLists(v.map((l) => ({ ...l, id: l.id ?? `id-${l.name}` })))}
+      exceptions={exceptions}
+      onExceptionsChange={setExceptions}
+      trustedOff={trustedOff}
+      onTrustedOffChange={setTrustedOff}
+      trusted={trusted}
+      refs={refs}
+    />
+  );
+}
+
+const status = () => document.querySelector("[data-testid=trusted-bots-status]")?.textContent;
+
+describe("FwIntel trusted bots", () => {
+  it("is one switch that never touches lists or exceptions", async () => {
+    await using screen = await render(<Form />);
+    const toggle = () => screen.getByRole("switch", { name: "Trusted bots" });
+    const untouched = () => {
+      expect(state.lists).toEqual([]);
+      expect(state.exceptions).toEqual([]);
+    };
+
+    await expect.element(toggle()).toBeChecked();
+    expect(status()).toContain("Not in use");
+    untouched();
+
+    await userEvent.click(screen.getByRole("button", { name: "Country", exact: true }));
+    await userEvent.click(screen.getByRole("option").first());
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => state.geo).toHaveLength(1);
+    untouched();
+    expect(document.querySelector("[data-testid=trusted-bots-preset]")).toBeNull();
+
+    setTrusted({ url: URL_TRUSTED, needed: true, entries: 0 });
+    await expect.poll(status).toContain("downloads after the change is applied");
+
+    setTrusted({
+      url: URL_TRUSTED,
+      needed: true,
+      entries: 4115,
+      updated_at: new Date().toISOString(),
+    });
+    await expect.poll(status).toContain("4,115 ranges");
+
+    await userEvent.click(toggle());
+    await expect.poll(() => state.trustedOff).toBe(true);
+    await expect.element(toggle()).not.toBeChecked();
+    expect(status()).toBeUndefined();
+    untouched();
+
+    await userEvent.click(toggle());
+    await expect.poll(() => state.trustedOff).toBe(false);
+    await expect.poll(status).toContain("4,115 ranges");
+
+    setTrusted({ url: URL_TRUSTED, needed: true, entries: 4115, error: "404" });
+    await expect.poll(status).toContain("last loaded copy stays in use");
+    setTrusted({ url: URL_TRUSTED, needed: true, entries: 0, error: "404" });
+    await expect.poll(status).toContain("are not let through");
+    setTrusted({ url: URL_TRUSTED, needed: false, entries: 0, error: "404" });
+    await expect.poll(status).toContain("Not in use");
+
+    await userEvent.click(screen.getByRole("button", { name: /: Delete$/ }));
+    await expect.poll(() => state.geo).toEqual([]);
+    untouched();
+    await expect.element(toggle()).toBeChecked();
+  });
+});
+
+const rowsOf = (kind: "block-list" | "source-list") =>
+  [...document.querySelectorAll(`[data-testid=${kind}]`)].map(
+    (r) => r.querySelector(".font-medium")?.textContent,
+  );
+
+describe("FwIntel lists", () => {
+  it("keeps block lists and rule sources in their own sections", async () => {
+    await using screen = await render(<Form />);
+    const invariants = () => {
+      expect(rowsOf("block-list")).toEqual(
+        state.lists.filter((l) => l.use !== "source").map((l) => l.name),
+      );
+      expect(rowsOf("source-list")).toEqual(
+        state.lists.filter((l) => l.use === "source").map((l) => l.name),
+      );
+      expect(state.lists.some((l) => l.url === URL_TRUSTED)).toBe(false);
+      expect(state.trustedOff).toBe(false);
+    };
+    const sourceForm = screen.getByTestId("source-list-form");
+    const blockForm = screen.getByTestId("block-list-form");
+    async function add(form: typeof sourceForm, name: string, url: string) {
+      await userEvent.fill(form.getByRole("textbox", { name: "Name" }), name);
+      await userEvent.fill(form.getByRole("textbox", { name: "URL" }), url);
+      await userEvent.click(form.getByRole("button"));
+    }
+    const usage = () => document.querySelector("[data-testid=source-usage]")?.textContent;
+    invariants();
+
+    await userEvent.click(screen.getByRole("button", { name: "Spamhaus DROP", exact: true }));
+    await expect.poll(() => state.lists).toHaveLength(1);
+    expect(state.lists[0]?.use).toBeUndefined();
+    invariants();
+
+    await add(sourceForm, "office", "https://office.example/ranges.txt");
+    await expect.poll(() => state.lists).toHaveLength(2);
+    expect(state.lists[1]?.use).toBe("source");
+    invariants();
+    expect(usage()).toBe("Not used");
+
+    for (const form of [sourceForm, blockForm]) {
+      await add(form, "bots", URL_TRUSTED);
+      await expect.element(form.getByText(/This is a built-in list/)).toBeVisible();
+      expect(state.lists).toHaveLength(2);
+      invariants();
+    }
+
+    setExceptionsOut(["@list:id-office", "203.0.113.7"]);
+    await expect.poll(usage).toBe("Exceptions");
+    setRefs({
+      access: [{ service: "web", sources: ["@list:id-office", "@country:XA"] }],
+      rules: [{ sources: [] }, { sources: ["@list:id-office"] }],
+    });
+    await expect.poll(usage).toBe("Web access, rule 2, exceptions");
+    const menu = () => screen.getByRole("button", { name: "office: Actions" });
+    await userEvent.click(menu());
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Move to block lists" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    invariants();
+
+    setRefs({});
+    await expect.poll(usage).toBe("Exceptions");
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move to block lists" }));
+    await expect.poll(() => state.lists[1]?.use).toBe("block");
+    expect(state.exceptions).toEqual(["203.0.113.7"]);
+    invariants();
+
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move to rule sources" }));
+    await expect.poll(() => state.lists[1]?.use).toBe("source");
+    invariants();
+
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await expect.poll(() => state.lists).toHaveLength(1);
+    expect(state.exceptions).toEqual(["203.0.113.7"]);
+    invariants();
+  });
+});

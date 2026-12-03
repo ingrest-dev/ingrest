@@ -1,0 +1,40 @@
+slug: ntfy
+name: ntfy
+version: 2.38.1
+category: communication
+description: Pub-sub push notifications to phones and desktops over HTTP.
+website: https://ntfy.sh
+icon: megaphone
+license: Apache-2.0
+requirements: {memory: 64}
+params:
+  type: object
+  required: [ADMIN_PASSWORD]
+  properties:
+    ADMIN_PASSWORD: {type: string, title: Admin password, description: User admin, x-generate: 20, x-secret: true, x-order: 1}
+    DEFAULT_ACCESS: {type: string, title: Anonymous access, enum: [deny-all, read-only, write-only, read-write], default: deny-all, x-order: 2}
+web: {service: ntfy, port: 80, websocket: true, read_timeout: 600}
+backup: {volumes: [data]}
+hooks:
+  post_install: {service: ntfy, command: "sleep 2; NTFY_PASSWORD=\"$ADMIN_PASSWORD\" ntfy user add --role=admin admin"}
+notes: The admin user is created during install. Add more users with ntfy user add in the container terminal.
+compose: |
+  services:
+    ntfy:
+      image: binwiederhier/ntfy:v2.38.1@sha256:038da2be5e668fee6d36a62884eea48975e1b71c29a56964e5298c1b9165a573
+      restart: unless-stopped
+      command: serve
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:80
+      environment:
+        NTFY_BASE_URL: ${INGREST_URL}
+        NTFY_BEHIND_PROXY: "true"
+        NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+        NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+        NTFY_AUTH_DEFAULT_ACCESS: ${DEFAULT_ACCESS}
+        NTFY_ATTACHMENT_CACHE_DIR: /var/lib/ntfy/attachments
+        ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      volumes:
+        - data:/var/lib/ntfy
+  volumes:
+    data:

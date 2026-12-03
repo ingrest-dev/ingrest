@@ -1,0 +1,30 @@
+slug: victoriametrics
+name: VictoriaMetrics
+version: 1.156.0
+category: monitoring
+description: Prometheus-compatible time series database that is light on memory and disk.
+website: https://victoriametrics.com
+icon: chart-line
+license: Apache-2.0
+requirements: {memory: 512}
+params:
+  type: object
+  properties:
+    RETENTION: {type: string, title: Retention, description: "Number with h, d, w or y, e.g. 90d or 1y", default: 1y, pattern: "^[0-9]+[hdwy]$", x-order: 1}
+web: {service: victoriametrics, port: 8428, max_body_size: 64m, path: /vmui}
+backup: {volumes: [data]}
+notes: The HTTP API has no authentication. Keep it without a domain or limit access with Shield rules.
+compose: |
+  services:
+    victoriametrics:
+      image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+      restart: unless-stopped
+      command:
+        - -storageDataPath=/storage
+        - -retentionPeriod=${RETENTION}
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:8428
+      volumes:
+        - data:/storage
+  volumes:
+    data:

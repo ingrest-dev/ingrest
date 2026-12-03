@@ -1,0 +1,118 @@
+import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
+import { client } from "./gen/client.gen";
+import { requestSudo } from "@/composables/sudo";
+
+export interface Problem {
+  status: number;
+  title?: string;
+  detail?: string;
+  code?: string;
+  errors?: { message?: string; location?: string }[];
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly problem: Problem;
+  readonly sudoAsked: boolean;
+
+  constructor(problem: Problem, sudoAsked = false) {
+    super(problem.detail || problem.title || `HTTP ${problem.status}`);
+    this.status = problem.status;
+    this.code = problem.code ?? "";
+    this.problem = problem;
+    this.sudoAsked = sudoAsked;
+  }
+}
+
+let csrfToken = "";
+
+export function setCsrfToken(token: string) {
+  csrfToken = token;
+}
+
+export function getCsrfToken() {
+  return csrfToken;
+}
+
+const unsafe = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+client.setConfig({ baseUrl: "/api/v1", credentials: "same-origin", throwOnError: true });
+
+client.interceptors.request.use((request) => {
+  if (csrfToken && unsafe.has(request.method)) {
+    request.headers.set("X-CSRF-Token", csrfToken);
+  }
+  if (currentNode.get() !== LOCAL_NODE && !request.headers.has(NODE_HEADER))
+    request.headers.set(NODE_HEADER, currentNode.get());
+  if (unsafe.has(request.method)) retries.set(request, request.clone());
+  return request;
+});
+
+const retries = new WeakMap<Request, Request>();
+const confirmed = new WeakSet<Request>();
+
+async function sudoRequired(response: Response) {
+  if (response.status !== 403) return false;
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return body?.code === "sudo_required";
+}
+
+client.interceptors.response.use(async (response, request, opts) => {
+  const again = retries.get(request);
+  retries.delete(request);
+  if (!again || !(await sudoRequired(response))) return response;
+  await requestSudo();
+  if (csrfToken) again.headers.set("X-CSRF-Token", csrfToken);
+  else again.headers.delete("X-CSRF-Token");
+  confirmed.add(request);
+  return (opts.fetch ?? fetch)(again);
+});
+
+let wroteAt = -Infinity;
+const writeListeners = new Set<() => void>();
+
+export function lastWrite() {
+  return wroteAt;
+}
+
+export function onWrite(listener: () => void) {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
+}
+
+client.interceptors.response.use((response, request) => {
+  if (response.ok && unsafe.has(request.method)) {
+    wroteAt = performance.now();
+    writeListeners.forEach((l) => l());
+  }
+  return response;
+});
+
+client.interceptors.error.use((error, response, request) => {
+  if (error instanceof Error) return error;
+  const body = error && typeof error === "object" ? (error as Partial<Problem>) : {};
+  if (body.code === "node_not_found") window.dispatchEvent(new CustomEvent("ingrest:node-gone"));
+  return new ApiError(
+    { ...body, status: body.status ?? response?.status ?? 0 },
+    !!request && confirmed.has(request),
+  );
+});
+
+export function isNetworkError(err: unknown) {
+  return err instanceof TypeError && /fetch|network|load failed/i.test(err.message);
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    const details =
+      err.problem.errors?.map((e) => e.message).filter((m) => m && !err.message.includes(m)) ?? [];
+    return details.length ? `${err.message}: ${details.join("; ")}` : err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}

@@ -1,0 +1,18 @@
+export type EditorLanguage =
+  | "yaml"
+  | "env"
+  | "text"
+  | "nginx"
+  | "shell"
+  | "json"
+  | "javascript"
+  | "typescript"
+  | "css"
+  | "html"
+  | "toml"
+  | "dockerfile"
+  | "python"
+  | "ini"
+  | "sql"
+  | "go"
+  | "log";

@@ -1,0 +1,19 @@
+{
+  "path": ["internal", "cmd", "web/src"],
+  "format": ["go", "typescript", "tsx"],
+  "minTokens": 70,
+  "ignore": [
+    "**/*_test.go",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/testdata/**",
+    "internal/store/db/**",
+    "web/src/api/gen/**",
+    "web/src/locales/**",
+    "web/src/components/ui/**",
+    "**/node_modules/**"
+  ],
+  "reporters": ["json"],
+  "absolute": true,
+  "silent": true
+}

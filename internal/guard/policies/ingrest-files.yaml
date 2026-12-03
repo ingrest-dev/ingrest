@@ -1,0 +1,64 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: ingrest-files
+spec:
+  kprobes:
+  - call: security_file_permission
+    syscall: false
+    args:
+    - index: 0
+      type: file
+    - index: 1
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Prefix
+        values:
+        - /etc/cron
+        - /var/spool/cron/
+        - /etc/systemd/system/
+        - /etc/ld.so.preload
+        - /etc/sudoers
+        - /etc/passwd
+        - /etc/shadow
+        - /etc/ssh/sshd_config
+        - /etc/profile
+        - /etc/bash.bashrc
+        - /root/.ssh/
+        - /root/.bashrc
+        - /root/.profile
+      - index: 1
+        operator: Mask
+        values:
+        - "2"
+      matchActions:
+      - action: Post
+        rateLimit: 1m
+        rateLimitScope: process
+    - matchArgs:
+      - index: 0
+        operator: Postfix
+        values:
+        - .php
+        - .phtml
+        - .phar
+        - .php5
+        - .php7
+        - .pht
+        - .phps
+        - .jsp
+        - .jspx
+        - .aspx
+        - .cgi
+        - /.ssh/authorized_keys
+        - /.ssh/authorized_keys2
+      - index: 1
+        operator: Mask
+        values:
+        - "2"
+      matchActions:
+      - action: Post
+        rateLimit: 1m
+        rateLimitScope: process

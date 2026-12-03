@@ -1,0 +1,107 @@
+{
+  "rl": {
+    "base": "# site: rl\n# field: spec.upstreams[0]\nupstream rl_app {\n    zone rl_app 256k;\n    # field: spec.upstreams[0].servers[0]\n    server 127.0.0.1:8080;\n    keepalive 32;\n}\n# field: spec.cache\nproxy_cache_path /tmp/TestZZLegacyDump2770045708/001/cache/sites/rl levels=1:2 keys_zone=ingrest_cache_rl:10m max_size=1g inactive=1d use_temp_path=off;\n# field: conf\nserver {\n    # field: spec.listen\n    listen 80;\n    # field: spec.domains\n    server_name rl.test;\n    # field: conf\n    set $ingrest_site rl;\n    # field: conf\n    log_by_lua_block { require(\"ingrest.stats\").log() }\n    set $shield \"\";\n    # field: spec.own_error_pages\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/stubs/server.conf;\n    # field: conf\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    # field: spec.locations[0].path\n    location /fast/ {\n        # field: spec.locations[0].cache\n        add_header X-Cache-Status \"$upstream_cache_status\" always;\n        # field: spec.locations[0]\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n        # field: spec.cache\n        proxy_cache ingrest_cache_rl;\n        proxy_cache_key $scheme$host$request_uri;\n        proxy_cache_valid 200 301 302 5s;\n        proxy_cache_bypass $http_authorization;\n        proxy_no_cache $http_authorization;\n    }\n    # field: spec.locations[1].path\n    location /img/ {\n        # field: spec.locations[1].browser_cache\n        add_header Cache-Control \"public, immutable\";\n        # field: spec.locations[1].browser_cache\n        expires 7d;\n        proxy_hide_header Cache-Control;\n        proxy_hide_header Expires;\n        # field: spec.locations[1]\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    # field: spec.locations[2].path\n    location /live/ {\n        # field: spec.locations[2]\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    # field: spec.proxy\n    location / {\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n}\n",
+    "conf": "# site: rl\nupstream rl_app {\n    zone rl_app 256k;\n    server 127.0.0.1:8080;\n    keepalive 32;\n}\nproxy_cache_path /tmp/TestZZLegacyDump2770045708/001/cache/sites/rl levels=1:2 keys_zone=ingrest_cache_rl:10m max_size=1g inactive=1d use_temp_path=off;\nserver {\n    listen 80;\n    server_name rl.test;\n    set $ingrest_site rl;\n    log_by_lua_block { require(\"ingrest.stats\").log() }\n    set $shield \"\";\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/stubs/server.conf;\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    location /fast/ {\n        add_header X-Cache-Status \"$upstream_cache_status\" always;\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n        proxy_cache ingrest_cache_rl;\n        proxy_cache_key $scheme$host$request_uri;\n        proxy_cache_valid 200 301 302 5s;\n        proxy_cache_bypass $http_authorization;\n        proxy_no_cache $http_authorization;\n    }\n    location /img/ {\n        add_header Cache-Control \"public, immutable\";\n        expires 7d;\n        proxy_hide_header Cache-Control;\n        proxy_hide_header Expires;\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    location /live/ {\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    location / {\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n}\n",
+    "content": "# site: rl\nupstream rl_app {\n    zone rl_app 256k;\n    server 127.0.0.1:8080;\n    keepalive 32;\n}\nproxy_cache_path /tmp/TestZZLegacyDump2770045708/001/cache/sites/rl levels=1:2 keys_zone=ingrest_cache_rl:10m max_size=1g inactive=1d use_temp_path=off;\nserver {\n    listen 80;\n    server_name rl.test;\n    set $ingrest_site rl;\n    log_by_lua_block { require(\"ingrest.stats\").log() }\n    set $shield \"\";\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/01a20d45-c276-7077-aaf1-58e4ead5a20b/stubs/server.conf;\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    location /fast/ {\n        add_header X-Cache-Status \"$upstream_cache_status\" always;\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n        proxy_cache ingrest_cache_rl;\n        proxy_cache_key $scheme$host$request_uri;\n        proxy_cache_valid 200 301 302 5s;\n        proxy_cache_bypass $http_authorization;\n        proxy_no_cache $http_authorization;\n    }\n    location /img/ {\n        add_header Cache-Control \"public, immutable\";\n        expires 7d;\n        proxy_hide_header Cache-Control;\n        proxy_hide_header Expires;\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    location /live/ {\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n    location / {\n        set $ingrest_upstream rl_app;\n        proxy_pass http://rl_app;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Host $host;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ingrest_connection;\n    }\n}",
+    "gen": "dev",
+    "spec": {
+      "domains": [
+        "rl.test"
+      ],
+      "upstreams": [
+        {
+          "name": "app",
+          "servers": [
+            {
+              "address": "127.0.0.1:8080"
+            }
+          ]
+        }
+      ],
+      "proxy": {
+        "upstream": "app"
+      },
+      "locations": [
+        {
+          "path": "/fast/",
+          "match": "prefix",
+          "action": "proxy",
+          "upstream": "app",
+          "cache": {
+            "ttl": 5,
+            "status_header": true
+          }
+        },
+        {
+          "path": "/img/",
+          "match": "prefix",
+          "action": "proxy",
+          "upstream": "app",
+          "browser_cache": {
+            "expires": "7d",
+            "immutable": true
+          }
+        },
+        {
+          "path": "/live/",
+          "match": "prefix",
+          "action": "proxy",
+          "upstream": "app",
+          "no_cache": true
+        }
+      ]
+    }
+  },
+  "web": {
+    "base": "# site: web\n# field: conf\nserver {\n    # field: spec.listen\n    listen 80;\n    # field: spec.domains\n    server_name web.test;\n    # field: conf\n    set $ingrest_site web;\n    # field: conf\n    set $shield \"\";\n    # field: spec.own_error_pages\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/stubs/server.conf;\n    # field: conf\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    # field: spec.root\n    root /tmp/TestZZLegacyDump2770045708/001/sites/web/public;\n    # field: spec.locations[0].path\n    location /new/ {\n        # field: spec.locations[0].browser_cache\n        add_header Cache-Control \"public, immutable\";\n        # field: spec.locations[0].browser_cache\n        expires 1y;\n        # field: spec.locations[0]\n        try_files $uri $uri/ /index.html;\n    }\n    # field: spec.locations[1].path\n    location /admin/ {\n        # field: spec.locations[1].access\n        auth_basic \"web\";\n        auth_basic_user_file /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/auth/web.htpasswd;\n        # field: spec.locations[1]\n        try_files $uri $uri/ =404;\n    }\n    # field: spec.locations[2].path\n    location /raw/ {\n        # field: spec.locations[2]\n        # field: spec.locations[2].raw\n        return 200 raw-hand;\n    }\n    # field: spec.locations[3].path\n    location = /gone {\n        # field: spec.locations[3]\n        return 410;\n    }\n    # field: spec.static\n    location / {\n        try_files $uri $uri/ =404;\n    }\n    # field: spec.raw\n    add_header X-Own 1;\n}\n",
+    "conf": "# site: web\nserver {\n    listen 80;\n    server_name web.test;\n    set $ingrest_site web;\n    set $shield \"\";\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/stubs/server.conf;\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    root /tmp/TestZZLegacyDump2770045708/001/sites/web/public;\n    location /new/ {\n        add_header Cache-Control \"public, immutable\";\n        expires 1y;\n        try_files $uri $uri/ /index.html;\n    }\n    location /admin/ {\n        auth_basic \"web\";\n        auth_basic_user_file /tmp/TestZZLegacyDump2770045708/001/conf/versions/@version@/auth/web.htpasswd;\n        try_files $uri $uri/ =404;\n    }\n    location /raw/ {\n        return 200 raw-hand;\n    }\n    location = /gone {\n        return 410;\n    }\n    location / {\n        try_files $uri $uri/ =404;\n    }\n    add_header X-Own 1;\n}\n",
+    "content": "# site: web\nserver {\n    listen 80;\n    server_name web.test;\n    set $ingrest_site web;\n    set $shield \"\";\n    include /tmp/TestZZLegacyDump2770045708/001/conf/versions/01a20d45-c272-74a9-9472-d700d2917f2b/stubs/server.conf;\n    location ^~ /.well-known/acme-challenge/ {\n        root /tmp/TestZZLegacyDump2770045708/001/acme;\n    }\n    root /tmp/TestZZLegacyDump2770045708/001/sites/web/public;\n    location /new/ {\n        add_header Cache-Control \"public, immutable\";\n        expires 1y;\n        try_files $uri $uri/ /index.html;\n    }\n    location /admin/ {\n        auth_basic \"web\";\n        auth_basic_user_file /tmp/TestZZLegacyDump2770045708/001/conf/versions/01a20d45-c272-74a9-9472-d700d2917f2b/auth/web.htpasswd;\n        try_files $uri $uri/ =404;\n    }\n    location /raw/ {\n        return 200 raw-hand;\n    }\n    location = /gone {\n        return 410;\n    }\n    location / {\n        try_files $uri $uri/ =404;\n    }\n    add_header X-Own 1;\n}",
+    "gen": "dev",
+    "spec": {
+      "domains": [
+        "web.test"
+      ],
+      "static": {},
+      "root": "public",
+      "locations": [
+        {
+          "path": "/new/",
+          "match": "prefix",
+          "action": "static",
+          "spa": true,
+          "browser_cache": {
+            "expires": "1y",
+            "immutable": true
+          }
+        },
+        {
+          "path": "/admin/",
+          "match": "prefix",
+          "action": "inherit",
+          "access": {
+            "auth": true
+          }
+        },
+        {
+          "path": "/raw/",
+          "match": "prefix",
+          "action": "custom",
+          "raw": "return 200 raw-hand;"
+        },
+        {
+          "path": "/gone",
+          "match": "exact",
+          "action": "return",
+          "status": 410
+        }
+      ],
+      "raw": "add_header X-Own 1;",
+      "auth_users": [
+        {
+          "name": "admin",
+          "password": "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+        }
+      ]
+    }
+  }
+}

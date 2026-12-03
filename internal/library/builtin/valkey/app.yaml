@@ -1,0 +1,30 @@
+slug: valkey
+name: Valkey
+version: 9.1.3
+category: databases
+description: BSD-licensed Redis fork for caches and queues, with append-only persistence.
+website: https://valkey.io
+icon: database-zap
+license: BSD-3-Clause
+requirements: {memory: 64}
+params:
+  type: object
+  required: [PASSWORD]
+  properties:
+    PASSWORD: {type: string, title: Password, minLength: 12, x-generate: 32, x-secret: true, x-order: 1}
+    MAXMEMORY: {type: string, title: Memory limit, description: "e.g. 256mb; 0 means no limit", default: 256mb, pattern: "^[0-9]+(kb|mb|gb)?$", x-order: 2}
+backup: {volumes: [data]}
+notes: Listens on 127.0.0.1 at the app port; containers reach it through the host or a shared network.
+compose: |
+  services:
+    valkey:
+      image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+      restart: unless-stopped
+      stop_grace_period: 60s
+      command: ["valkey-server", "--requirepass", "${PASSWORD}", "--appendonly", "yes", "--maxmemory", "${MAXMEMORY}"]
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:6379
+      volumes:
+        - data:/data
+  volumes:
+    data:

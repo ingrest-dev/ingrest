@@ -1,0 +1,38 @@
+slug: pocketbase
+name: PocketBase
+version: 0.42.3
+category: development
+description: Backend in one file with an embedded SQLite database, realtime subscriptions, auth, file storage and an admin dashboard.
+website: https://pocketbase.io
+icon: database
+license: MIT
+requirements: {memory: 64}
+params:
+  type: object
+  required: [ADMIN_EMAIL, ADMIN_PASSWORD]
+  properties:
+    ADMIN_EMAIL: {type: string, title: Superuser email, format: email, default: admin@example.com, x-order: 1}
+    ADMIN_PASSWORD: {type: string, title: Superuser password, minLength: 10, x-generate: 20, x-secret: true, x-order: 2}
+web: {service: pocketbase, port: 8090, websocket: true, max_body_size: 64m, path: /_/}
+backup: {volumes: [data, public, hooks]}
+notes: Sign in to the dashboard at /_/ with the superuser from the install form; that password is applied again on every start, so change it in the app settings here. JavaScript hooks go to the hooks volume.
+compose: |
+  services:
+    pocketbase:
+      image: ghcr.io/muchobien/pocketbase:0.42.3@sha256:d85edaf7bec244d9460e35b52fd79b2c1c64dc90866f0d6856b03fb04abf195b
+      restart: unless-stopped
+      cpus: ${INGREST_CPUS}
+      mem_limit: ${INGREST_MEMORY}
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:8090
+      environment:
+        PB_ADMIN_EMAIL: ${ADMIN_EMAIL}
+        PB_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      volumes:
+        - data:/pb_data
+        - public:/pb_public
+        - hooks:/pb_hooks
+  volumes:
+    data:
+    public:
+    hooks:

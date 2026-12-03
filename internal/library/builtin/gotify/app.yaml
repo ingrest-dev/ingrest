@@ -1,0 +1,31 @@
+slug: gotify
+name: Gotify
+version: 3.1.1
+category: communication
+description: Self-hosted push notifications over a simple REST API and WebSocket clients.
+website: https://gotify.net
+icon: bell-ring
+license: MIT
+requirements: {memory: 64}
+params:
+  type: object
+  required: [ADMIN_PASSWORD]
+  properties:
+    ADMIN_PASSWORD: {type: string, title: Admin password, description: User admin, x-generate: 20, x-secret: true, x-order: 1}
+web: {service: gotify, port: 80, websocket: true}
+backup: {volumes: [data]}
+notes: Sign in as admin, create an application and send messages with its token.
+compose: |
+  services:
+    gotify:
+      image: gotify/server:3.1.1@sha256:44fc5bbd1c0618878e33073d38c2c13126b48f245c3fe12236b1da48eb203b86
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:80
+      environment:
+        GOTIFY_DEFAULTUSER_NAME: admin
+        GOTIFY_DEFAULTUSER_PASS: ${ADMIN_PASSWORD}
+      volumes:
+        - data:/app/data
+  volumes:
+    data:

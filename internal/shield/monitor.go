@@ -1,0 +1,661 @@
+package shield
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/accesslog"
+	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
+)
+
+const (
+	TopicEvents   = "shield"
+	autobanKey    = "shield.autoban"
+	statsBucket   = 30 * time.Minute
+	hitsBucket    = time.Hour
+	flushInterval = 2 * time.Second
+	pollInterval  = time.Second
+	maxPending    = 2000
+	flushTries    = 3
+	maxCounters   = 100000
+	eventsKeep    = 14 * 24 * time.Hour
+	eventsMax     = 200000
+	statsKeep     = 60 * 24 * time.Hour
+
+	SourceWeb = "web"
+)
+
+type Autoban struct {
+	Enabled  bool `json:"enabled" doc:"Ban addresses in the firewall blocklist when a threshold is reached"`
+	BanTTL   int  `json:"ban_ttl" minimum:"60" maximum:"31536000" doc:"Ban duration in seconds"`
+	Window   int  `json:"window" minimum:"10" maximum:"86400" doc:"Counting window in seconds"`
+	Blocks   int  `json:"blocks" minimum:"0" maximum:"100000" doc:"Requests blocked by rules within the window; 0 disables"`
+	Limited  int  `json:"limited" minimum:"0" maximum:"100000" doc:"Requests rejected by rate limits within the window; 0 disables"`
+	Errors   int  `json:"errors" minimum:"0" maximum:"100000" doc:"4xx responses within the window; 0 disables"`
+	Escalate bool `json:"escalate" doc:"Double the ban for an address banned again within 30 days, up to 30 days"`
+}
+
+func DefaultAutoban() Autoban {
+	return Autoban{BanTTL: 86400, Window: 600, Blocks: 10, Limited: 30, Errors: 100, Escalate: true}
+}
+
+func (a Autoban) validate() error {
+	switch {
+	case a.BanTTL < 60 || a.BanTTL > 365*86400:
+		return invalid("ban_ttl", "between one minute and one year")
+	case a.Window < 10 || a.Window > 86400:
+		return invalid("window", "between 10 seconds and one day")
+	case a.Blocks < 0 || a.Limited < 0 || a.Errors < 0:
+		return invalid("blocks", "thresholds cannot be negative")
+	}
+	return nil
+}
+
+type ShieldEvent struct {
+	ID        string    `json:"id"`
+	At        time.Time `json:"at"`
+	Source    string    `json:"source" enum:"web"`
+	Action    string    `json:"action" enum:"block,ban,limit,allow,autoban,ssh,waf,challenge"`
+	LogOnly   bool      `json:"log_only,omitempty"`
+	RuleID    string    `json:"rule_id,omitempty"`
+	IP        string    `json:"ip"`
+	Country   string    `json:"country,omitempty"`
+	ASN       int64     `json:"asn,omitempty"`
+	Site      string    `json:"site,omitempty"`
+	Host      string    `json:"host,omitempty"`
+	Method    string    `json:"method,omitempty"`
+	URI       string    `json:"uri,omitempty"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	Status    int       `json:"status,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	JA4       string    `json:"ja4,omitempty" doc:"JA4 TLS fingerprint of the client when TLS fingerprints are on"`
+	TLS       string    `json:"tls,omitempty" doc:"TLS stack family of the fingerprint: chromium, firefox, safari, openssl, python, gnutls, go, java, node, php or unknown"`
+}
+
+func eventOut(r db.ShieldEvent) ShieldEvent {
+	return ShieldEvent{
+		ID: r.ID, At: r.At, Source: r.Source, Action: r.Action, LogOnly: r.LogOnly, RuleID: r.RuleID, IP: r.IP,
+		Country: r.Country, ASN: r.Asn, Site: r.Site, Host: r.Host, Method: r.Method, URI: r.Uri,
+		UserAgent: r.UserAgent, Status: int(r.Status), Detail: r.Detail, JA4: r.Ja4, TLS: TLSFamily(r.Ja4),
+	}
+}
+
+type MonitorDeps struct {
+	AccessLog string
+	WAFLog    string
+	Geo       func(ip netip.Addr) (country string, asn uint32, org string)
+	Lists     func(ctx context.Context) ([]ListEntry, error)
+	Ban       func(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error)
+	Protected func(ctx context.Context) ([]netip.Prefix, error)
+	OnRequest func(site string, status int, seconds float64)
+	OnAccess  func(e AccessEntry)
+	ProbeUA   string
+}
+
+type ListEntry struct {
+	ID        string     `json:"id"`
+	Set       string     `json:"set" enum:"allowlist,blocklist"`
+	CIDR      string     `json:"cidr"`
+	Source    string     `json:"source"`
+	Comment   string     `json:"comment,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+type stats struct{ requests, blocked, limited, logged, challenged, passed int64 }
+
+type hitKey struct {
+	rule   string
+	bucket time.Time
+}
+
+type counter struct {
+	seen  time.Time
+	kinds map[string][]time.Time
+}
+
+type Monitor struct {
+	st         *store.Store
+	broker     *events.Broker
+	deps       MonitorDeps
+	now        func() time.Time
+	mu         sync.Mutex
+	settings   Autoban
+	protected  []netip.Prefix
+	stats      map[time.Time]*stats
+	hits       map[hitKey]int64
+	pending    []ShieldEvent
+	dropped    int
+	flushFails int
+	counters   map[string]*counter
+	banned     map[string]time.Time
+	bans       chan banRequest
+}
+
+type banRequest struct {
+	ip       string
+	reason   string
+	ttl      time.Duration
+	escalate bool
+}
+
+func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monitor {
+	return &Monitor{
+		st: st, broker: broker, deps: deps,
+		now:      func() time.Time { return time.Now().UTC() },
+		settings: DefaultAutoban(),
+		stats:    map[time.Time]*stats{},
+		hits:     map[hitKey]int64{},
+		counters: map[string]*counter{},
+		banned:   map[string]time.Time{},
+		bans:     make(chan banRequest, 256),
+	}
+}
+
+func (m *Monitor) Autoban(ctx context.Context) (Autoban, error) {
+	out := DefaultAutoban()
+	_, err := store.LoadJSON(ctx, m.st.Q, autobanKey, &out)
+	return out, err
+}
+
+func (m *Monitor) SetAutoban(ctx context.Context, a Autoban) error {
+	if err := a.validate(); err != nil {
+		return err
+	}
+	if err := store.SaveJSON(ctx, m.st.Q, autobanKey, a); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.settings = a
+	m.mu.Unlock()
+	return nil
+}
+
+type AccessEntry struct {
+	Time         string     `json:"time"`
+	Remote       string     `json:"remote_addr"`
+	Peer         string     `json:"peer,omitempty"`
+	Host         string     `json:"host"`
+	Method       string     `json:"method"`
+	URI          string     `json:"uri"`
+	Status       int        `json:"status"`
+	Bytes        int64      `json:"bytes"`
+	Duration     float64    `json:"request_time"`
+	UpstreamTime string     `json:"upstream_time"`
+	Referer      string     `json:"referer"`
+	UserAgent    string     `json:"user_agent"`
+	Site         string     `json:"site"`
+	Shield       string     `json:"shield"`
+	Hidden       string     `json:"hidden"`
+	Cache        string     `json:"cache"`
+	Protocol     string     `json:"protocol"`
+	Scheme       string     `json:"scheme"`
+	Upstream     string     `json:"upstream_addr"`
+	ContentType  string     `json:"ctype"`
+	Encoding     string     `json:"enc"`
+	CacheControl string     `json:"cc"`
+	GzipRatio    string     `json:"gzip"`
+	JA4          string     `json:"ja4"`
+	At           time.Time  `json:"-"`
+	IP           netip.Addr `json:"-"`
+	Blocked      bool       `json:"-"`
+}
+
+func parseDecision(v string) (rule, action string, logOnly bool) {
+	parts := strings.Split(v, ":")
+	if len(parts) < 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], len(parts) > 2 && parts[2] == "log"
+}
+
+func ParseAccess(line []byte) (AccessEntry, bool) {
+	var l AccessEntry
+	ok := accesslog.Each(line, func(k, v []byte) {
+		switch string(k) {
+		case "time":
+			l.Time = string(v)
+		case "remote_addr":
+			l.Remote = string(v)
+		case "peer":
+			l.Peer = string(v)
+		case "host":
+			l.Host = string(v)
+		case "method":
+			l.Method = string(v)
+		case "uri":
+			l.URI = string(v)
+		case "status":
+			l.Status = int(accesslog.Int(v))
+		case "bytes":
+			l.Bytes = accesslog.Int(v)
+		case "request_time":
+			l.Duration = accesslog.Float(v)
+		case "upstream_time":
+			l.UpstreamTime = string(v)
+		case "referer":
+			l.Referer = string(v)
+		case "user_agent":
+			l.UserAgent = string(v)
+		case "site":
+			l.Site = string(v)
+		case "shield":
+			l.Shield = string(v)
+		case "hidden":
+			l.Hidden = string(v)
+		case "cache":
+			l.Cache = string(v)
+		case "protocol":
+			l.Protocol = string(v)
+		case "scheme":
+			l.Scheme = string(v)
+		case "upstream_addr":
+			l.Upstream = string(v)
+		case "ctype":
+			l.ContentType = string(v)
+		case "enc":
+			l.Encoding = string(v)
+		case "cc":
+			l.CacheControl = string(v)
+		case "gzip":
+			l.GzipRatio = string(v)
+		case "ja4":
+			l.JA4 = string(v)
+		}
+	})
+	return l, ok
+}
+
+func (m *Monitor) handleAccess(line []byte) {
+	l, ok := ParseAccess(line)
+	if !ok || l.Site == "" {
+		return
+	}
+	ip, err := netip.ParseAddr(l.Remote)
+	probe := err == nil && ip.IsLoopback() && m.deps.ProbeUA != "" && l.UserAgent == m.deps.ProbeUA
+	if m.deps.OnRequest != nil && !probe {
+		m.deps.OnRequest(l.Site, l.Status, l.Duration)
+	}
+	at := m.now()
+	if t, err := time.Parse(time.RFC3339, l.Time); err == nil {
+		at = t.UTC()
+	}
+	rule, action, logOnly := parseDecision(l.Shield)
+	challenged := (action == ActionChallenge || strings.HasSuffix(l.Shield, ":pow")) && l.Status == 403 && !logOnly && l.URI != PowPath
+	if m.deps.OnAccess != nil && !probe {
+		l.At, l.IP = at, ip.Unmap()
+		l.Blocked = !logOnly && ((action == ActionBlock || action == "ban") && (l.Status == 403 || l.Status == 444) || action == ActionLimit && l.Status == 429 || challenged)
+		m.deps.OnAccess(l)
+	}
+	if err != nil {
+		return
+	}
+	ip = ip.Unmap()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.bucket(at)
+	st.requests++
+	if rule != "" {
+		m.hits[hitKey{rule, at.Truncate(hitsBucket)}]++
+	}
+	event := func() {
+		m.record(ShieldEvent{
+			At: at, Source: SourceWeb, Action: action, LogOnly: logOnly, RuleID: rule, IP: ip.String(), Site: l.Site,
+			Host: textx.Cut(l.Host, 255), Method: textx.Cut(l.Method, 16), URI: textx.Cut(l.URI, 1024),
+			UserAgent: textx.Cut(l.UserAgent, 512), Status: l.Status, JA4: textx.Cut(l.JA4, 64),
+		})
+	}
+	forwarded := l.Peer != "" && l.Peer != l.Remote && !strings.HasPrefix(l.Peer, "unix:")
+	ban := func(kind string, threshold int, reason string) {
+		if !forwarded {
+			m.trigger(ip, kind, threshold, reason)
+		}
+	}
+	if l.Status == 204 && l.Method == http.MethodPost && l.URI == PowPath {
+		st.passed++
+		return
+	}
+	switch {
+	case rule != "" && logOnly:
+		if action != ActionAllow {
+			st.logged++
+			event()
+		}
+	case (action == ActionBlock || action == "ban") && (l.Status == 403 || l.Status == 444):
+		st.blocked++
+		event()
+		if action == "ban" {
+			ban("", 1, "rule "+rule)
+		} else {
+			ban("blocks", m.settings.Blocks, "blocked requests")
+		}
+	case challenged:
+		st.challenged++
+		if action != ActionChallenge {
+			rule, action = challengeID, ActionChallenge
+		}
+		event()
+	case action == ActionLimit && l.Status == 429:
+		st.limited++
+		event()
+		ban("limited", m.settings.Limited, "rate limit")
+	case l.Status >= 400 && l.Status < 500 && l.Status != 429 && l.Status != 444:
+		ban("errors", m.settings.Errors, fmt.Sprintf("%d error responses", m.settings.Errors))
+	}
+}
+
+func (m *Monitor) bucket(at time.Time) *stats {
+	key := at.Truncate(statsBucket)
+	st := m.stats[key]
+	if st == nil {
+		st = &stats{}
+		m.stats[key] = st
+	}
+	return st
+}
+
+func (m *Monitor) record(e ShieldEvent) {
+	if len(m.pending) >= maxPending {
+		m.dropped++
+		return
+	}
+	e.ID = NewID()
+	if e.Country == "" && m.deps.Geo != nil {
+		if ip, err := netip.ParseAddr(e.IP); err == nil {
+			var asn uint32
+			e.Country, asn, _ = m.deps.Geo(ip)
+			e.ASN = int64(asn)
+		}
+	}
+	m.pending = append(m.pending, e)
+	if m.broker != nil {
+		m.broker.Publish(TopicEvents, "event", e)
+	}
+}
+
+func banTarget(ip netip.Addr) netip.Prefix {
+	ip = ip.Unmap()
+	if ip.Is6() {
+		return netip.PrefixFrom(ip, 64).Masked()
+	}
+	return netip.PrefixFrom(ip, ip.BitLen())
+}
+
+func banKey(p netip.Prefix) string {
+	if p.IsSingleIP() {
+		return p.Addr().String()
+	}
+	return p.String()
+}
+
+func (m *Monitor) isProtected(ip netip.Addr) bool {
+	if ip.IsLoopback() || ip.IsUnspecified() {
+		return true
+	}
+	target := banTarget(ip)
+	for _, p := range m.protected {
+		if p.Overlaps(target) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Monitor) trigger(ip netip.Addr, kind string, threshold int, reason string) {
+	a := m.settings
+	if !a.Enabled || threshold <= 0 || m.isProtected(ip) {
+		return
+	}
+	now := m.now()
+	key := banKey(banTarget(ip))
+	if until, ok := m.banned[key]; ok && now.Before(until) {
+		return
+	}
+	if kind != "" && threshold > 1 {
+		c := m.counters[key]
+		if c == nil {
+			if len(m.counters) >= maxCounters {
+				for k := range m.counters {
+					delete(m.counters, k)
+					break
+				}
+			}
+			c = &counter{kinds: map[string][]time.Time{}}
+			m.counters[key] = c
+		}
+		c.seen = now
+		window := now.Add(-time.Duration(a.Window) * time.Second)
+		ts := c.kinds[kind]
+		i := 0
+		for i < len(ts) && ts[i].Before(window) {
+			i++
+		}
+		ts = append(ts[i:], now)
+		if len(ts) < threshold {
+			c.kinds[kind] = ts
+			return
+		}
+		delete(m.counters, key)
+	}
+	ttl := time.Duration(a.BanTTL) * time.Second
+	m.banned[key] = now.Add(ttl)
+	select {
+	case m.bans <- banRequest{ip: key, reason: reason, ttl: ttl, escalate: a.Escalate}:
+	default:
+		delete(m.banned, key)
+	}
+}
+
+func (m *Monitor) ban(ctx context.Context, b banRequest) {
+	if m.deps.Ban == nil {
+		return
+	}
+	ttl, repeat, err := m.deps.Ban(ctx, b.ip, b.ttl, "shield: "+b.reason, b.escalate)
+	if err == nil && repeat == 0 {
+		return
+	}
+	detail := b.reason
+	if repeat > 1 {
+		detail += fmt.Sprintf(" · repeat ×%d, %s", repeat, ttl)
+	}
+	if err != nil {
+		slog.Warn("shield autoban", "ip", b.ip, "err", err)
+		detail += ": " + err.Error()
+	}
+	m.mu.Lock()
+	if err != nil {
+		delete(m.banned, b.ip)
+	}
+	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
+	m.mu.Unlock()
+}
+
+func (m *Monitor) flush(ctx context.Context) error {
+	m.mu.Lock()
+	evs, st, hits, dropped := m.pending, m.stats, m.hits, m.dropped
+	m.pending, m.stats, m.hits, m.dropped = nil, map[time.Time]*stats{}, map[hitKey]int64{}, 0
+	m.mu.Unlock()
+	if dropped > 0 {
+		slog.Warn("shield events dropped", "count", dropped)
+	}
+	if len(evs) == 0 && len(st) == 0 && len(hits) == 0 {
+		return nil
+	}
+	err := m.save(ctx, evs, st, hits)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		m.flushFails = 0
+		return nil
+	}
+	if m.flushFails++; m.flushFails >= flushTries {
+		m.flushFails = 0
+		m.dropped += len(evs)
+		return err
+	}
+	m.requeue(evs, st, hits)
+	return err
+}
+
+func (m *Monitor) requeue(evs []ShieldEvent, st map[time.Time]*stats, hits map[hitKey]int64) {
+	keep := min(len(evs), max(maxPending-len(m.pending), 0))
+	m.dropped += len(evs) - keep
+	m.pending = append(slices.Clip(evs[len(evs)-keep:]), m.pending...)
+	for bucket, s := range st {
+		cur := m.stats[bucket]
+		if cur == nil {
+			m.stats[bucket] = s
+			continue
+		}
+		cur.requests += s.requests
+		cur.blocked += s.blocked
+		cur.limited += s.limited
+		cur.logged += s.logged
+		cur.challenged += s.challenged
+		cur.passed += s.passed
+	}
+	for k, n := range hits {
+		m.hits[k] += n
+	}
+}
+
+func (m *Monitor) save(ctx context.Context, evs []ShieldEvent, st map[time.Time]*stats, hits map[hitKey]int64) error {
+	return m.st.Tx(ctx, func(q *db.Queries) error {
+		for _, e := range evs {
+			err := q.InsertShieldEvent(ctx, db.InsertShieldEventParams{
+				ID: e.ID, NodeID: store.LocalNode, At: e.At, Source: e.Source, Action: e.Action, LogOnly: e.LogOnly, RuleID: e.RuleID,
+				IP: e.IP, Country: e.Country, Asn: e.ASN, Site: e.Site, Host: e.Host, Method: e.Method, Uri: e.URI,
+				UserAgent: e.UserAgent, Status: int64(e.Status), Detail: e.Detail, Ja4: e.JA4,
+			})
+			if err != nil {
+				return err
+			}
+		}
+		for bucket, s := range st {
+			if err := q.AddShieldStats(ctx, db.AddShieldStatsParams{NodeID: store.LocalNode, Bucket: bucket, Requests: s.requests, Blocked: s.blocked, Limited: s.limited, Logged: s.logged, Challenged: s.challenged, Passed: s.passed}); err != nil {
+				return err
+			}
+		}
+		for k, n := range hits {
+			if err := q.AddShieldRuleHits(ctx, db.AddShieldRuleHitsParams{NodeID: store.LocalNode, RuleID: k.rule, Bucket: k.bucket, Hits: n}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (m *Monitor) housekeeping(ctx context.Context) {
+	now := m.now()
+	m.mu.Lock()
+	for ip, until := range m.banned {
+		if now.After(until) {
+			delete(m.banned, ip)
+		}
+	}
+	idle := now.Add(-time.Duration(m.settings.Window) * time.Second)
+	for ip, c := range m.counters {
+		if c.seen.Before(idle) {
+			delete(m.counters, ip)
+		}
+	}
+	m.mu.Unlock()
+	if m.deps.Protected != nil {
+		if p, err := m.deps.Protected(ctx); err == nil {
+			m.mu.Lock()
+			m.protected = p
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *Monitor) purge(ctx context.Context) {
+	now := m.now()
+	_, err := m.st.Q.PurgeShieldEvents(ctx, now.Add(-eventsKeep))
+	if err == nil {
+		_, err = m.st.Q.TrimShieldEvents(ctx, eventsMax)
+	}
+	if err == nil {
+		err = m.st.Q.PurgeShieldStats(ctx, now.Add(-statsKeep))
+	}
+	if err == nil {
+		err = m.st.Q.PurgeShieldRuleHits(ctx, now.Add(-statsKeep))
+	}
+	if err != nil {
+		slog.Error("purge shield data", "err", err)
+	}
+}
+
+func (m *Monitor) Run(ctx context.Context) {
+	if a, err := m.Autoban(ctx); err == nil {
+		m.mu.Lock()
+		m.settings = a
+		m.mu.Unlock()
+	}
+	m.housekeeping(ctx)
+	m.purge(ctx)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case b := <-m.bans:
+				m.ban(ctx, b)
+			}
+		}
+	}()
+	tail := &tailer{path: m.deps.AccessLog}
+	defer tail.close()
+	wafTail := &tailer{path: m.deps.WAFLog}
+	defer wafTail.close()
+	poll := time.NewTicker(pollInterval)
+	defer poll.Stop()
+	lastFlush, lastHouse, lastPurge := m.now(), m.now(), m.now()
+	for {
+		select {
+		case <-ctx.Done():
+			if err := m.flush(context.WithoutCancel(ctx)); err != nil {
+				slog.Error("flush shield events", "err", err)
+			}
+			return
+		case <-poll.C:
+		}
+		if m.deps.AccessLog != "" {
+			if err := tail.poll(m.handleAccess); err != nil {
+				slog.Warn("tail access log", "err", err)
+				tail.close()
+			}
+		}
+		if m.deps.WAFLog != "" {
+			if err := wafTail.poll(m.handleWAF); err != nil {
+				slog.Warn("tail WAF audit log", "err", err)
+				wafTail.close()
+			}
+		}
+		now := m.now()
+		if now.Sub(lastFlush) >= flushInterval {
+			lastFlush = now
+			if err := m.flush(ctx); err != nil {
+				slog.Error("flush shield events", "err", err)
+			}
+		}
+		if now.Sub(lastHouse) >= time.Minute {
+			lastHouse = now
+			m.housekeeping(ctx)
+		}
+		if now.Sub(lastPurge) >= time.Hour {
+			lastPurge = now
+			m.purge(ctx)
+		}
+	}
+}

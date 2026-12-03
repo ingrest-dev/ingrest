@@ -1,0 +1,66 @@
+name: Crash report
+description: A crash from the panel crash journal (Settings → Crashes)
+title: "Crash: "
+labels: ["crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Check the message and the stack for host names, paths, tokens or other private data before you submit.
+        If someone outside can trigger the crash (a request, a webhook, a file), do not file it here: report it privately through Security → Report a vulnerability.
+  - type: input
+    id: kind
+    attributes:
+      label: Kind
+      description: fatal, panic or ui
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: Where it happened, for example job:deploy, http GET, loop:backups, ui:/sites
+  - type: input
+    id: version
+    attributes:
+      label: Version
+    validations:
+      required: true
+  - type: input
+    id: channel
+    attributes:
+      label: Update channel
+  - type: input
+    id: os
+    attributes:
+      label: OS
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel
+  - type: input
+    id: arch
+    attributes:
+      label: Architecture
+  - type: input
+    id: virtualization
+    attributes:
+      label: Virtualization
+  - type: textarea
+    id: message
+    attributes:
+      label: Message
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: stack
+    attributes:
+      label: Stack
+      description: Own frames of the crashed goroutine. Paste the full report from the panel if this one is cut.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing
+      description: Optional. What you clicked or ran right before the crash.

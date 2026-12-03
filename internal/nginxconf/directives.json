@@ -1,0 +1,9381 @@
+{
+ "source": "0afe17d2971fdeaf",
+ "directives": {
+  "absolute_redirect": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "accept_mutex": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "flag": true
+   }
+  ],
+  "accept_mutex_delay": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "access_by_lua": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "access_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "access_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "access_by_lua_no_postpone": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "access_log": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if",
+     "limit_except"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "add_after_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "add_before_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "add_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "add_header_inherit": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "add_trailer": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "add_trailer_inherit": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "addition_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "aio": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "aio_write": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "alias": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "allow": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ancient_browser": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "ancient_browser_value": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "auth_basic": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "auth_basic_user_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "auth_delay": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "auth_request": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "auth_request_set": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "autoindex": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "autoindex_exact_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "autoindex_format": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "autoindex_localtime": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "balancer_by_lua_block": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "balancer_by_lua_file": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "balancer_keepalive": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "body_filter_by_lua": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "body_filter_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "body_filter_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "break": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "brotli": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "brotli_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "brotli_comp_level": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "brotli_min_length": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "brotli_static": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "brotli_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "brotli_window": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "charset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "charset_map": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     2
+    ],
+    "block": true
+   }
+  ],
+  "charset_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "chunked_transfer_encoding": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "client_body_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "client_body_early_read": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "client_body_in_file_only": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "client_body_in_single_buffer": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "client_body_temp_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "client_body_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "client_header_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "client_header_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "client_max_body_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "connection_pool_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "content_by_lua": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "content_by_lua_block": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "content_by_lua_file": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "create_full_put_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "daemon": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "flag": true
+   }
+  ],
+  "dav_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "dav_methods": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "debug_connection": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "debug_points": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "default_type": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "deny": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "directio": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "directio_alignment": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "disable_symlinks": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "early_hints": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "empty_gif": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "env": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "epoll_events": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "error_log": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "error_page": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "etag": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "events": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "exit_worker_by_lua_block": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "exit_worker_by_lua_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "expires": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "fastcgi_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "fastcgi_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "fastcgi_busy_buffers_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_background_update": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_cache_bypass": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_cache_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_lock": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_cache_lock_age": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_lock_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_max_range_offset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_methods": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_cache_min_uses": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_cache_path": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "fastcgi_cache_revalidate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_cache_use_stale": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_cache_valid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_catch_stderr": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_force_ranges": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_hide_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_ignore_client_abort": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_ignore_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_index": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_intercept_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_keep_conn": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_limit_rate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_max_temp_file_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_no_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "fastcgi_param": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "fastcgi_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_pass_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_pass_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_pass_request_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_request_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_send_lowat": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "fastcgi_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_split_path_info": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_store": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_store_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "fastcgi_temp_file_write_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "fastcgi_temp_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "flv": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "geo": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1,
+     2
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1,
+     2
+    ],
+    "block": true
+   }
+  ],
+  "geoip2": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ],
+    "block": true
+   }
+  ],
+  "geoip2_proxy": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "geoip2_proxy_recursive": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "grpc_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_hide_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ignore_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "grpc_intercept_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "grpc_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_pass_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_set_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "grpc_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_certificate_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "grpc_ssl_certificate_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_conf_command": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "grpc_ssl_crl": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_password_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_protocols": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "grpc_ssl_server_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_ssl_session_reuse": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_ssl_trusted_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "grpc_ssl_verify": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "grpc_ssl_verify_depth": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gunzip": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "gunzip_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "gzip": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "gzip_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "gzip_comp_level": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gzip_disable": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "gzip_hash": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gzip_http_version": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gzip_min_length": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gzip_no_buffer": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "gzip_proxied": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "gzip_static": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "gzip_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "gzip_vary": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "gzip_window": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "hash": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "header_filter_by_lua": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "header_filter_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "header_filter_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "http2": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "http2_body_preread_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_chunk_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_idle_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_max_concurrent_pushes": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_max_concurrent_streams": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_max_field_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_max_header_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_max_requests": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_pool_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_push": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_push_preload": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "http2_recv_buffer_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_recv_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http2_streams_index_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http3": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "http3_hq": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "http3_max_concurrent_streams": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "http3_stream_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "if": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true,
+    "block": true
+   }
+  ],
+  "if_modified_since": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ignore_invalid_headers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "include": [
+   {
+    "ctx": [
+     "main",
+     "events",
+     "mail",
+     "mail_server",
+     "stream",
+     "stream_server",
+     "stream_upstream",
+     "http",
+     "server",
+     "location",
+     "upstream",
+     "server_if",
+     "location_if",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "index": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "init_by_lua": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "init_by_lua_block": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "init_by_lua_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "init_worker_by_lua": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "init_worker_by_lua_block": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "init_worker_by_lua_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "internal": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "ip_hash": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "json_max_depth": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "json_set": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     3
+    ]
+   }
+  ],
+  "keepalive": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "keepalive_disable": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "keepalive_min_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "keepalive_requests": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "keepalive_time": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "keepalive_timeout": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "large_client_header_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "least_conn": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     0
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "least_time": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "limit_conn": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "limit_conn_dry_run": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "limit_conn_log_level": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_conn_status": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_conn_zone": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "limit_except": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "min": 1,
+    "more": true,
+    "block": true
+   }
+  ],
+  "limit_rate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_rate_after": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_req": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "limit_req_dry_run": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "limit_req_log_level": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_req_status": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "limit_req_zone": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     3
+    ]
+   }
+  ],
+  "lingering_close": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lingering_time": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lingering_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "listen": [
+   {
+    "ctx": [
+     "server"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "load_module": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "location": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ],
+    "block": true
+   }
+  ],
+  "lock_file": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "log_by_lua": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "log_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "log_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "log_format": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "min": 2,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "log_not_found": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "log_subrequest": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_add_variable": [
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_capture_error_log": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_check_client_abort": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_code_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_http10_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_load_resty_core": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_malloc_trim": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_max_pending_timers": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_max_running_timers": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_need_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_package_cpath": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_package_path": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_regex_cache_max_entries": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_regex_match_limit": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_sa_restart": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_shared_dict": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "lua_socket_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_keepalive_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_line_read_timeout": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_log_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_socket_max_line_size": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_pool_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_send_lowat": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_socket_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_certificate_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_conf_command": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "lua_ssl_crl": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_key_log": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_protocols": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "lua_ssl_trusted_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_ssl_verify_depth": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_thread_cache_max_entries": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "lua_transform_underscores_in_response_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_upstream_skip_openssl_default_verify": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_use_default_type": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "lua_worker_thread_vm_pool_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "map": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     2
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     2
+    ],
+    "block": true
+   }
+  ],
+  "map_hash_bucket_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "map_hash_max_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "master_process": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "flag": true
+   }
+  ],
+  "max_headers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "max_ranges": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "memcached_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_gzip_flag": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "memcached_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "memcached_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "merge_slashes": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "min_delete_depth": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "mirror": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "mirror_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "modern_browser": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "modern_browser_value": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "modsecurity": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "modsecurity_rules": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "modsecurity_rules_file": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "modsecurity_rules_remote": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "modsecurity_transaction_id": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "modsecurity_use_error_log": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "mp4": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "args": [
+     0
+    ]
+   }
+  ],
+  "mp4_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "mp4_max_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "mp4_start_key_frame": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "msie_padding": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "msie_refresh": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "multi_accept": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "flag": true
+   }
+  ],
+  "open_file_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "open_file_cache_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "open_file_cache_events": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "open_file_cache_min_uses": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "open_file_cache_valid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "open_log_file_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "output_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "override_charset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "pass": [
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "pcre_jit": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "flag": true
+   }
+  ],
+  "pid": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "port_in_redirect": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "post_action": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "postpone_gzipping": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "postpone_output": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "precontent_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "precontent_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "precontent_by_lua_no_postpone": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "preread_buffer_size": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "preread_by_lua_block": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "preread_by_lua_file": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "preread_by_lua_no_postpone": [
+   {
+    "ctx": [
+     "stream"
+    ],
+    "flag": true
+   }
+  ],
+  "preread_timeout": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "proxy_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "proxy_busy_buffers_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_background_update": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_cache_bypass": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_cache_convert_head": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_cache_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_lock": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_cache_lock_age": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_lock_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_max_range_offset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_methods": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_cache_min_uses": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cache_path": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "proxy_cache_revalidate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_cache_use_stale": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_cache_valid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_cookie_domain": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "proxy_cookie_flags": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "proxy_cookie_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "proxy_download_rate": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_downstream_buffer": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_force_ranges": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_half_close": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_headers_hash_bucket_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_headers_hash_max_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_hide_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_http_version": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ignore_client_abort": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_ignore_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_intercept_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_limit_rate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_max_temp_file_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_method": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_no_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if",
+     "limit_except"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_pass_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_pass_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_pass_request_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_pass_trailers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_protocol": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_protocol_timeout": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_redirect": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "proxy_request_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_requests": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_responses": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_send_lowat": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_set_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_set_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "proxy_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_ssl_alpn": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_ssl_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_certificate_by_lua_block": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "proxy_ssl_certificate_by_lua_file": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_certificate_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "proxy_ssl_certificate_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_conf_command": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "proxy_ssl_crl": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_password_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_protocols": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "proxy_ssl_server_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_ssl_session_reuse": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_ssl_trusted_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_verify": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "proxy_ssl_verify_by_lua_block": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "proxy_ssl_verify_by_lua_file": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_ssl_verify_depth": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_store": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_store_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "proxy_temp_file_write_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_temp_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "proxy_timeout": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_upload_rate": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "proxy_upstream_buffer": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "quic_active_connection_id_limit": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "quic_bpf": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "flag": true
+   }
+  ],
+  "quic_gso": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "quic_host_key": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "quic_retry": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "random": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     0,
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     0,
+     1,
+     2
+    ]
+   }
+  ],
+  "random_index": [
+   {
+    "ctx": [
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "read_ahead": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "real_ip_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "real_ip_recursive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "recursive_error_pages": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "referer_hash_bucket_size": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "referer_hash_max_size": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "request_pool_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "reset_timedout_connection": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "resolver": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "resolver_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "return": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "rewrite": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "rewrite_by_lua": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "rewrite_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "rewrite_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "rewrite_by_lua_no_postpone": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "flag": true
+   }
+  ],
+  "rewrite_log": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "root": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "satisfy": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "scgi_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "scgi_busy_buffers_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_background_update": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_cache_bypass": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_cache_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_lock": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_cache_lock_age": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_lock_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_max_range_offset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_methods": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_cache_min_uses": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_cache_path": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "scgi_cache_revalidate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_cache_use_stale": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_cache_valid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_force_ranges": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_hide_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_ignore_client_abort": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_ignore_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_intercept_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_limit_rate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_max_temp_file_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_no_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "scgi_param": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "scgi_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_pass_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_pass_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_pass_request_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_request_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "scgi_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_store": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_store_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "scgi_temp_file_write_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "scgi_temp_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "secure_link": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "secure_link_md5": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "secure_link_secret": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "send_lowat": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "sendfile": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "sendfile_max_chunk": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "server": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "server_name": [
+   {
+    "ctx": [
+     "server"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "server_name_in_redirect": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "server_names_hash_bucket_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "server_names_hash_max_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "server_rewrite_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "server_rewrite_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "server_tokens": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "set": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "set_by_lua": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "set_by_lua_block": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ],
+    "block": true
+   }
+  ],
+  "set_by_lua_file": [
+   {
+    "ctx": [
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "set_real_ip_from": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "slice": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "source_charset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "split_clients": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     2
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     2
+    ],
+    "block": true
+   }
+  ],
+  "ssi": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "ssi_ignore_recycled_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "ssi_last_modified": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "ssi_min_file_chunk": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssi_silent_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "ssi_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "ssi_value_length": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_alpn": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "ssl_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_certificate_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "ssl_certificate_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_certificate_cache": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "ssl_certificate_compression": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_certificate_key": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_client_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_client_hello_by_lua_block": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "ssl_client_hello_by_lua_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_conf_command": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "ssl_crl": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_dhparam": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_early_data": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_ecdh_curve": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_ech_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_engine": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_handshake_timeout": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_object_cache_inheritable": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_ocsp": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_ocsp_cache": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_ocsp_responder": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_password_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_prefer_server_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_preread": [
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_protocols": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "min": 1,
+    "more": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "ssl_reject_handshake": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_session_cache": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "ssl_session_fetch_by_lua_block": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "ssl_session_fetch_by_lua_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_session_store_by_lua_block": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "ssl_session_store_by_lua_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_session_ticket_key": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_session_tickets": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_session_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_stapling": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_stapling_file": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_stapling_responder": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_stapling_verify": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "ssl_trusted_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_verify_client": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "ssl_verify_depth": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "sticky": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "stream": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "stub_status": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "args": [
+     0,
+     1
+    ]
+   }
+  ],
+  "sub_filter": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "sub_filter_last_modified": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "sub_filter_once": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "sub_filter_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "subrequest_output_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tcp_nodelay": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   },
+   {
+    "ctx": [
+     "stream",
+     "stream_server"
+    ],
+    "flag": true
+   }
+  ],
+  "tcp_nopush": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "thread_pool": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "timer_resolution": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "try_files": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "tunnel_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "tunnel_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "tunnel_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_pass": [
+   {
+    "ctx": [
+     "server",
+     "location",
+     "location_if"
+    ],
+    "args": [
+     0,
+     1
+    ]
+   }
+  ],
+  "tunnel_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_send_lowat": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "tunnel_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "tunnel_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     0
+    ],
+    "block": true
+   }
+  ],
+  "types_hash_bucket_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "types_hash_max_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "underscores_in_headers": [
+   {
+    "ctx": [
+     "http",
+     "server"
+    ],
+    "flag": true
+   }
+  ],
+  "uninitialized_variable_warn": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "server_if",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "upstream": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ],
+    "block": true
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ],
+    "block": true
+   }
+  ],
+  "use": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "user": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "userid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_domain": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_expires": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_flags": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "userid_mark": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_p3p": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "userid_service": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_bind": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "uwsgi_buffer_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "uwsgi_busy_buffers_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_background_update": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_bypass": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_cache_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_lock": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_cache_lock_age": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_lock_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_max_range_offset": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_methods": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_cache_min_uses": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_cache_path": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "min": 2,
+    "more": true
+   }
+  ],
+  "uwsgi_cache_revalidate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_cache_use_stale": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_cache_valid": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_connect_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_force_ranges": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_hide_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ignore_client_abort": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_ignore_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_intercept_errors": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_limit_rate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_max_temp_file_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_modifier1": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_modifier2": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_next_upstream": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_next_upstream_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_next_upstream_tries": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_no_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_param": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2,
+     3
+    ]
+   }
+  ],
+  "uwsgi_pass": [
+   {
+    "ctx": [
+     "location",
+     "location_if"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_pass_header": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_pass_request_body": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_pass_request_headers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_read_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_request_buffering": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_send_timeout": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_socket_keepalive": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_socket_rcvbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_socket_sndbuf": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_certificate_cache": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "uwsgi_ssl_certificate_key": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_ciphers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_conf_command": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "uwsgi_ssl_crl": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_password_file": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_protocols": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "uwsgi_ssl_server_name": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_ssl_session_reuse": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_ssl_trusted_certificate": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_ssl_verify": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
+   }
+  ],
+  "uwsgi_ssl_verify_depth": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_store": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_store_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "uwsgi_string": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_temp_file_write_size": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "uwsgi_temp_path": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  ],
+  "valid_referers": [
+   {
+    "ctx": [
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "variables_hash_bucket_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "variables_hash_max_size": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   },
+   {
+    "ctx": [
+     "stream"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_aio_requests": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_connections": [
+   {
+    "ctx": [
+     "events"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_cpu_affinity": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ],
+  "worker_priority": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_processes": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_rlimit_core": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_rlimit_nofile": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "worker_shutdown_timeout": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "working_directory": [
+   {
+    "ctx": [
+     "main"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "zone": [
+   {
+    "ctx": [
+     "upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   },
+   {
+    "ctx": [
+     "stream_upstream"
+    ],
+    "args": [
+     1,
+     2
+    ]
+   }
+  ],
+  "zstd": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location",
+     "location_if"
+    ],
+    "flag": true
+   }
+  ],
+  "zstd_buffers": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     2
+    ]
+   }
+  ],
+  "zstd_comp_level": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "zstd_dict_file": [
+   {
+    "ctx": [
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "zstd_min_length": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "zstd_static": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
+  "zstd_types": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "min": 1,
+    "more": true
+   }
+  ]
+ }
+}

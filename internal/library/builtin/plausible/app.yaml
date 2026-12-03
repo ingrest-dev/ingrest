@@ -1,0 +1,107 @@
+slug: plausible
+name: Plausible
+version: 3.2.1-1
+category: analytics
+description: Privacy-friendly web analytics without cookies, with goals, funnels and an events database in ClickHouse.
+website: https://plausible.io
+icon: chart-spline
+license: AGPL-3.0
+requirements: {memory: 1024}
+needs: [postgres]
+pooler: transaction
+params:
+  type: object
+  required: [SECRET_KEY_BASE]
+  properties:
+    SECRET_KEY_BASE: {type: string, title: Secret key base, x-generate: 64, x-secret: true, x-order: 1}
+    DISABLE_REGISTRATION: {type: string, title: Registration, enum: ["invite_only", "true", "false"], default: invite_only, x-order: 2}
+web: {service: plausible, port: 8000}
+backup: {volumes: [data, events]}
+notes: Open the site and register the first account; later sign-ups need an invitation. Add the script tag from the site settings to your pages.
+compose: |
+  configs:
+    clickhouse:
+      content: |
+        <clickhouse>
+          <listen_host>0.0.0.0</listen_host>
+          <mark_cache_size>524288000</mark_cache_size>
+          <logger><level>warning</level><console>true</console></logger>
+          <query_log replace="1">
+            <database>system</database>
+            <table>query_log</table>
+            <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+            <engine>ENGINE = MergeTree PARTITION BY event_date ORDER BY (event_time) TTL event_date + interval 30 day SETTINGS ttl_only_drop_parts=1</engine>
+          </query_log>
+          <metric_log remove="remove" />
+          <asynchronous_metric_log remove="remove" />
+          <query_thread_log remove="remove" />
+          <text_log remove="remove" />
+          <trace_log remove="remove" />
+          <session_log remove="remove" />
+          <part_log remove="remove" />
+        </clickhouse>
+    clickhouse-users:
+      content: |
+        <clickhouse>
+          <profiles>
+            <default>
+              <max_threads>1</max_threads>
+              <max_block_size>8192</max_block_size>
+              <max_download_threads>1</max_download_threads>
+              <input_format_parallel_parsing>0</input_format_parallel_parsing>
+              <output_format_parallel_formatting>0</output_format_parallel_formatting>
+            </default>
+          </profiles>
+        </clickhouse>
+
+  services:
+    plausible:
+      image: ghcr.io/plausible/community-edition:v3.2.1@sha256:33e60bfb40f2df5da00f8753b76fad04f67dba3abe6d73eb516e440e3fb62985
+      restart: unless-stopped
+      command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
+      depends_on:
+        events:
+          condition: service_healthy
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:8000
+      environment:
+        BASE_URL: ${INGREST_URL}
+        SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+        DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+        HTTP_PORT: "8000"
+        TMPDIR: /var/lib/plausible/tmp
+        DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}
+        CLICKHOUSE_DATABASE_URL: http://events:8123/plausible_events_db
+      ulimits:
+        nofile: {soft: 65535, hard: 65535}
+      volumes:
+        - data:/var/lib/plausible
+      networks: [default, pg]
+    events:
+      image: clickhouse/clickhouse-server:24.12.6.70-alpine@sha256:cd450891db46cc6ffe313ca2b0fb7dbfb897a6873ca74a724cbe050a2cf62621
+      restart: unless-stopped
+      stop_grace_period: 60s
+      mem_limit: ${INGREST_MEMORY}
+      environment:
+        CLICKHOUSE_SKIP_USER_SETUP: "1"
+      ulimits:
+        nofile: {soft: 262144, hard: 262144}
+      configs:
+        - source: clickhouse
+          target: /etc/clickhouse-server/config.d/ingrest.xml
+        - source: clickhouse-users
+          target: /etc/clickhouse-server/users.d/ingrest.xml
+      volumes:
+        - events:/var/lib/clickhouse
+      healthcheck:
+        test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping || exit 1"]
+        interval: 10s
+        start_period: 1m
+  volumes:
+    data:
+    events:
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

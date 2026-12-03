@@ -1,0 +1,36 @@
+slug: grafana
+name: Grafana
+version: 13.3.1
+category: monitoring
+description: Dashboards and alerts on top of VictoriaMetrics, Prometheus, Loki and SQL sources.
+website: https://grafana.com
+icon: chart-area
+license: AGPL-3.0
+requirements: {memory: 256}
+params:
+  type: object
+  required: [ADMIN_PASSWORD]
+  properties:
+    ADMIN_PASSWORD: {type: string, title: Admin password, format: password, x-generate: 24, minLength: 8, x-order: 1}
+web: {service: grafana, port: 3000, websocket: true}
+backup: {volumes: [data]}
+notes: Sign in as admin with the generated password; it is shown in the app parameters.
+compose: |
+  services:
+    grafana:
+      image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:3000
+      environment:
+        GF_SECURITY_ADMIN_USER: admin
+        GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+        GF_SERVER_ROOT_URL: ${INGREST_URL}
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+        GF_NEWS_NEWS_FEED_ENABLED: "false"
+      volumes:
+        - data:/var/lib/grafana
+  volumes:
+    data:

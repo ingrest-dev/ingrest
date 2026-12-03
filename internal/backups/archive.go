@@ -1,0 +1,1152 @@
+package backups
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/ingrest-dev/ingrest/internal/fsutil"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
+)
+
+const (
+	archiveLayout   = "20060102T150405Z"
+	archiveManifest = "manifest.json"
+	cacheTagSig     = "Signature: 8a477f597d28d172789f06886806bc55"
+)
+
+var archiveSnapRe = regexp.MustCompile(`^\d{8}T\d{6}Z$`)
+
+func validSnapshot(format, id string) bool {
+	if format == FormatArchive {
+		return archiveSnapRe.MatchString(id)
+	}
+	return snapshotRe.MatchString(id)
+}
+
+func snapDir(setID, snap string) string { return setID + "/" + snap + "/" }
+
+type archiveSnap struct {
+	ID       string
+	Time     time.Time
+	Size     int64
+	Files    int
+	Complete bool
+	Objects  []string
+}
+
+func listArchive(ctx context.Context, st objStore, setID string) ([]archiveSnap, error) {
+	objs, err := st.List(ctx, setID+"/")
+	if err != nil {
+		return nil, err
+	}
+	return groupArchive(objs, setID), nil
+}
+
+func groupArchive(objs []objInfo, setID string) []archiveSnap {
+	by := map[string]*archiveSnap{}
+	for _, o := range objs {
+		rest, ok := strings.CutPrefix(o.Name, setID+"/")
+		if !ok {
+			continue
+		}
+		id, file, ok := strings.Cut(rest, "/")
+		if !ok || !archiveSnapRe.MatchString(id) {
+			continue
+		}
+		sn := by[id]
+		if sn == nil {
+			t, _ := time.Parse(archiveLayout, id)
+			sn = &archiveSnap{ID: id, Time: t}
+			by[id] = sn
+		}
+		sn.Objects = append(sn.Objects, o.Name)
+		sn.Size += o.Size
+		if file == archiveManifest {
+			sn.Complete = true
+		} else {
+			sn.Files++
+		}
+	}
+	out := make([]archiveSnap, 0, len(by))
+	for _, sn := range by {
+		out = append(out, *sn)
+	}
+	slices.SortFunc(out, func(a, b archiveSnap) int { return b.Time.Compare(a.Time) })
+	return out
+}
+
+func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (*manifest, error) {
+	rc, err := st.Open(ctx, snapDir(setID, snap)+archiveManifest)
+	if errors.Is(err, errObjNotFound) {
+		return nil, invalid("snapshot", "no such snapshot")
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, 16<<20+1))
+	if err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	if len(data) > 16<<20 {
+		return nil, fmt.Errorf("%w: manifest: larger than 16 MiB", ErrDamaged)
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, damaged("manifest", err)
+	}
+	if m.Items == nil {
+		m.Items = []BackupItem{}
+	}
+	return &m, nil
+}
+
+type excluder []string
+
+func (e excluder) match(p string) bool {
+	for _, pat := range e {
+		pat = strings.TrimSuffix(pat, "/")
+		switch {
+		case strings.HasPrefix(pat, "/"):
+			if ok, _ := path.Match(pat, p); ok {
+				return true
+			}
+		case strings.Contains(pat, "/"):
+			parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+			for i := range parts {
+				if ok, _ := path.Match(pat, strings.Join(parts[i:], "/")); ok {
+					return true
+				}
+			}
+		default:
+			if ok, _ := path.Match(pat, path.Base(p)); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func cacheTagged(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, "CACHEDIR.TAG"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, len(cacheTagSig))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == cacheTagSig
+}
+
+type tarStats struct {
+	files   int64
+	bytes   int64
+	changed []string
+	skipped []string
+}
+
+type tarSource struct {
+	src  string
+	name string
+}
+
+type fileID struct{ dev, ino uint64 }
+
+func idOf(fi fs.FileInfo) (fileID, bool) {
+	sys, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, false
+	}
+	return fileID{dev: sys.Dev, ino: sys.Ino}, true
+}
+
+type hiddenFiles struct {
+	key   fileID
+	dirs  map[fileID]string
+	hits  int
+	left  []string
+	roots []string
+}
+
+func (h *hiddenFiles) skip(p string, info fs.FileInfo, root bool) (bool, error) {
+	if h == nil {
+		return false, nil
+	}
+	id, ok := idOf(info)
+	if !ok {
+		return false, nil
+	}
+	switch {
+	case info.Mode().IsRegular() && id == h.key:
+		h.hits++
+	case info.IsDir() && h.dirs[id] != "":
+		h.left = append(h.left, p)
+	default:
+		return false, nil
+	}
+	if root {
+		h.roots = append(h.roots, p)
+	}
+	if info.IsDir() {
+		return true, filepath.SkipDir
+	}
+	return true, nil
+}
+
+func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
+	fi, err := os.Stat(s.deps.MasterKey)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the panel master key: %w", err)
+	}
+	key, ok := idOf(fi)
+	if !ok {
+		return nil, errors.New("the panel master key: no file identity")
+	}
+	h := &hiddenFiles{key: key, dirs: map[fileID]string{}}
+	dirs := []string{s.backupsDir()}
+	if rows, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode); err == nil {
+		for _, r := range rows {
+			if v, err := s.open(r); err == nil && v.kind == KindLocal && v.cfg.Path != "" {
+				dirs = append(dirs, v.cfg.Path)
+			}
+		}
+	} else {
+		return nil, fmt.Errorf("list storages: %w", err)
+	}
+	for _, d := range dirs {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			if id, ok := idOf(fi); ok {
+				h.dirs[id] = d
+			}
+		}
+	}
+	return h, nil
+}
+
+func writeTar(ctx context.Context, w io.Writer, sources []tarSource, excl excluder, hide *hiddenFiles, st *tarStats) error {
+	tw := tar.NewWriter(w)
+	for _, s := range sources {
+		if err := addTree(ctx, tw, s.src, s.name, excl, hide, st); err != nil {
+			return err
+		}
+	}
+	return tw.Close()
+}
+
+func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl excluder, hide *hiddenFiles, st *tarStats) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if p == root {
+				return err
+			}
+			if d != nil && d.IsDir() {
+				st.skipped = append(st.skipped, p+": "+err.Error())
+				return filepath.SkipDir
+			}
+			return st.skip(p, err)
+		}
+		if p != root && excl.match(p) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		entry := name
+		if rel != "." {
+			entry = path.Join(name, filepath.ToSlash(rel))
+		}
+		info, err := d.Info()
+		if err != nil {
+			return st.skip(p, err)
+		}
+		if skip, err := hide.skip(p, info, p == root); skip {
+			return err
+		}
+		link := ""
+		if info.Mode()&fs.ModeSymlink != 0 {
+			if link, err = os.Readlink(p); err != nil {
+				return st.skip(p, err)
+			}
+		}
+		if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&fs.ModeSymlink == 0 {
+			return st.skip(p, errors.New("not a file, folder or link"))
+		}
+		h, err := tar.FileInfoHeader(info, link)
+		if err != nil {
+			return err
+		}
+		h.Name = entry
+		if info.IsDir() {
+			h.Name += "/"
+		}
+		h.Uname, h.Gname = "", ""
+		if sys, ok := info.Sys().(*syscall.Stat_t); ok {
+			h.Uid, h.Gid = int(sys.Uid), int(sys.Gid)
+		}
+		h.Format = tar.FormatPAX
+		if !info.Mode().IsRegular() {
+			if err := tw.WriteHeader(h); err != nil {
+				return err
+			}
+			if info.IsDir() && cacheTagged(p) {
+				if err := addFile(tw, filepath.Join(p, "CACHEDIR.TAG"), entry+"/CACHEDIR.TAG", st); err != nil {
+					return err
+				}
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		return copyFileInto(tw, p, h, st)
+	})
+}
+
+func (st *tarStats) skip(p string, err error) error {
+	st.skipped = append(st.skipped, p+": "+err.Error())
+	return nil
+}
+
+func addFile(tw *tar.Writer, p, name string, st *tarStats) error {
+	info, err := os.Lstat(p)
+	if err != nil {
+		return st.skip(p, err)
+	}
+	h, err := tar.FileInfoHeader(info, "")
+	if err != nil {
+		return err
+	}
+	h.Name, h.Uname, h.Gname, h.Format = name, "", "", tar.FormatPAX
+	return copyFileInto(tw, p, h, st)
+}
+
+func copyFileInto(tw *tar.Writer, p string, h *tar.Header, st *tarStats) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return st.skip(p, err)
+	}
+	defer f.Close()
+	if err := tw.WriteHeader(h); err != nil {
+		return err
+	}
+	n, err := io.Copy(tw, io.LimitReader(f, h.Size))
+	if err != nil && !errors.Is(err, tar.ErrWriteTooLong) {
+		return err
+	}
+	if n < h.Size {
+		st.changed = append(st.changed, p)
+		if _, err := io.CopyN(tw, zeros{}, h.Size-n); err != nil {
+			return err
+		}
+	} else if fi, err := f.Stat(); err == nil && fi.Size() != h.Size {
+		st.changed = append(st.changed, p)
+	}
+	st.files++
+	st.bytes += h.Size
+	return nil
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+type hashCount struct {
+	h interface {
+		io.Writer
+		Sum([]byte) []byte
+	}
+	n int64
+}
+
+func (c *hashCount) Write(p []byte) (int, error) {
+	c.n += int64(len(p))
+	return c.h.Write(p)
+}
+
+func zstdWriter(w io.Writer) (*zstd.Encoder, error) {
+	return zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(2))
+}
+
+func putStream(ctx context.Context, st objStore, name string, produce func(w io.Writer) error) (int64, string, error) {
+	pr, pw := io.Pipe()
+	hc := &hashCount{h: sha256.New()}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		zw, err := zstdWriter(pw)
+		if err == nil {
+			err = produce(zw)
+			if cerr := zw.Close(); err == nil {
+				err = cerr
+			}
+		}
+		pw.CloseWithError(err)
+	}()
+	err := st.Put(ctx, name, io.TeeReader(pr, hc))
+	pr.CloseWithError(errors.New("upload ended"))
+	<-done
+	if err != nil {
+		return 0, "", err
+	}
+	return hc.n, hex.EncodeToString(hc.h.Sum(nil)), nil
+}
+
+func stripRoot(p string) string { return strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "/") }
+
+func uniqueFile(base string, used map[string]bool) string {
+	name := base
+	for i := 2; used[name]; i++ {
+		ext := ""
+		stem := base
+		for _, e := range []string{".tar.zst", ".sql.zst"} {
+			if strings.HasSuffix(base, e) {
+				ext, stem = e, strings.TrimSuffix(base, e)
+			}
+		}
+		name = fmt.Sprintf("%s-%d%s", stem, i, ext)
+	}
+	used[name] = true
+	return name
+}
+
+func archiveFileName(it BackupItem, used map[string]bool) string {
+	switch it.Kind {
+	case SourcePG:
+		inst, db, _ := strings.Cut(it.Label, "/")
+		return uniqueFile("postgres/"+downloadName(inst)+"/"+downloadName(db)+".sql.zst", used)
+	case SourceVolume:
+		return uniqueFile("volumes/"+downloadName(it.Label)+".tar.zst", used)
+	case SourcePath:
+		return uniqueFile("paths/"+downloadName(strings.ReplaceAll(stripRoot(it.Label), "/", "_"))+".tar.zst", used)
+	}
+	return uniqueFile("panel.tar.zst", used)
+}
+
+func (s *Service) itemTar(it BackupItem) []tarSource {
+	switch it.Kind {
+	case SourceVolume:
+		return []tarSource{{src: it.Paths[0], name: "."}}
+	case SourcePanel:
+		out := []tarSource{{src: it.Paths[0], name: stripRoot(filepath.Join(s.deps.Data, "ingrest.db"))}}
+		for _, p := range it.Paths[1:] {
+			out = append(out, tarSource{src: p, name: stripRoot(p)})
+		}
+		return out
+	}
+	return []tarSource{{src: it.Paths[0], name: stripRoot(it.Paths[0])}}
+}
+
+func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, sp BackupSetSpec, st *staged, t target, started time.Time) (targetOutcome, error) {
+	var out targetOutcome
+	snap, err := freeSnapshot(ctx, t.obj, set.ID, started)
+	if err != nil {
+		return out, err
+	}
+	dir := snapDir(set.ID, snap)
+	store.LogErr("record the archive repository", s.deps.Store.Q.InsertBackupRepo(ctx, db.InsertBackupRepoParams{SetID: set.ID, StorageID: t.view.id, InitializedAt: store.Now()}))
+	m := manifest{Set: set.Name, Created: started.UTC(), Sources: sp.Sources, Items: slices.Clone(st.items)}
+	unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the archive was written with running containers: ")
+	cleanup := func() {
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer cancel()
+		if objs, err := t.obj.List(bg, dir); err == nil && len(objs) > 0 {
+			names := make([]string, 0, len(objs))
+			for _, o := range objs {
+				names = append(names, o.Name)
+			}
+			_ = t.obj.Remove(bg, names)
+		}
+	}
+	used := map[string]bool{}
+	var stats tarStats
+	excl := excluder(sp.Excludes)
+	var hide *hiddenFiles
+	if !keepsKey(t.view) {
+		if hide, err = s.keyCopies(ctx); err != nil {
+			return out, err
+		}
+	}
+	for i, it := range m.Items {
+		file := archiveFileName(it, used)
+		log.Logf("Writing %s", file)
+		size, sum, err := putStream(ctx, t.obj, dir+file, func(w io.Writer) error {
+			if it.Kind == SourcePG {
+				f, err := os.Open(it.Paths[0])
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				n, err := io.Copy(w, f)
+				stats.files++
+				stats.bytes += n
+				return err
+			}
+			return writeTar(ctx, w, s.itemTar(it), excl, hide, &stats)
+		})
+		if err != nil {
+			if unpause != nil {
+				unpause()
+			}
+			cleanup()
+			return out, fmt.Errorf("%s: %w", file, err)
+		}
+		m.Items[i].File, m.Items[i].Size, m.Items[i].SHA256 = file, size, sum
+		out.sum.DataAdded += size
+	}
+	if unpause != nil {
+		unpause()
+	}
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err == nil {
+		err = t.obj.Put(ctx, dir+archiveManifest, bytes.NewReader(raw))
+	}
+	if err != nil {
+		cleanup()
+		return out, fmt.Errorf("manifest: %w", err)
+	}
+	out.sum.SnapshotID, out.sum.TotalBytes, out.sum.TotalFiles = snap, stats.bytes, stats.files
+	if hide != nil && hide.hits+len(hide.left) > 0 {
+		msg := t.view.name + ": left out the panel master key" + pathList(hide.left) + ": archive sets keep it only on local or encrypted rclone storages"
+		log.Logf("%s", msg)
+		out.warnings = append(out.warnings, msg)
+		if len(hide.roots) > 0 {
+			out.incomplete = append(out.incomplete, t.view.name+": nothing of "+strings.Join(hide.roots, ", ")+" was written")
+		}
+	}
+	for _, p := range stats.skipped {
+		out.warnings = append(out.warnings, "skipped "+p)
+	}
+	if len(stats.changed) > 0 {
+		out.warnings = append(out.warnings, fmt.Sprintf("%d file(s) changed while they were read: %s", len(stats.changed), strings.Join(stats.changed[:min(5, len(stats.changed))], ", ")))
+	}
+	if len(stats.skipped) > 0 {
+		out.incomplete = append(out.incomplete, fmt.Sprintf("%s: %d file(s) could not be read", t.view.name, len(stats.skipped)))
+	}
+	log.Logf("Snapshot %s: %s read, %s written", snap, fsutil.HumanBytes(stats.bytes), fsutil.HumanBytes(out.sum.DataAdded))
+	if len(st.missing) > 0 || len(out.incomplete) > 0 {
+		log.Logf("Retention skipped: the snapshot is incomplete")
+	} else {
+		log.Logf("Applying retention")
+		if err := s.archiveRetention(ctx, log, t.obj, set.ID, sp.Keep, snap); err != nil {
+			log.Logf("warning: retention: %v", err)
+			out.retention = t.view.name + ": retention: " + err.Error()
+		}
+	}
+	s.archiveStats(ctx, log, set.ID, t)
+	s.refreshQuota(ctx, t.view)
+	s.refreshProtection(ctx, t.view, false)
+	return out, nil
+}
+
+func freeSnapshot(ctx context.Context, st objStore, setID string, at time.Time) (string, error) {
+	snaps, err := listArchive(ctx, st, setID)
+	if err != nil {
+		return "", err
+	}
+	at = at.UTC().Truncate(time.Second)
+	for slices.ContainsFunc(snaps, func(sn archiveSnap) bool { return sn.ID == at.Format(archiveLayout) }) {
+		at = at.Add(time.Second)
+	}
+	return at.Format(archiveLayout), nil
+}
+
+func keepByPolicy(snaps []archiveSnap, k BackupKeep) map[string]bool {
+	keep := map[string]bool{}
+	for _, p := range []struct {
+		n   int
+		key func(time.Time) string
+	}{
+		{k.Hourly, func(t time.Time) string { return t.Format("2006010215") }},
+		{k.Daily, func(t time.Time) string { return t.Format("20060102") }},
+		{k.Weekly, func(t time.Time) string { y, w := t.ISOWeek(); return fmt.Sprintf("%d-%02d", y, w) }},
+		{k.Monthly, func(t time.Time) string { return t.Format("200601") }},
+		{k.Yearly, func(t time.Time) string { return t.Format("2006") }},
+	} {
+		if p.n <= 0 {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, sn := range snaps {
+			key := p.key(sn.Time.Local())
+			if seen[key] {
+				continue
+			}
+			if len(seen) >= p.n {
+				break
+			}
+			seen[key] = true
+			keep[sn.ID] = true
+		}
+	}
+	return keep
+}
+
+func (s *Service) archiveRetention(ctx context.Context, log Logger, st objStore, setID string, k BackupKeep, current string) error {
+	snaps, err := listArchive(ctx, st, setID)
+	if err != nil {
+		return err
+	}
+	var complete []archiveSnap
+	for _, sn := range snaps {
+		if sn.Complete {
+			complete = append(complete, sn)
+		}
+	}
+	keep := keepByPolicy(complete, k)
+	keep[current] = true
+	var drop []string
+	removed := 0
+	for _, sn := range snaps {
+		stale := !sn.Complete && time.Since(sn.Time) > 24*time.Hour
+		if keep[sn.ID] || !sn.Complete && !stale {
+			continue
+		}
+		drop = append(drop, sn.Objects...)
+		removed++
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	log.Logf("Removing %d old snapshot(s)", removed)
+	return st.Remove(ctx, drop)
+}
+
+func (s *Service) archiveStats(ctx context.Context, log Logger, setID string, t target) {
+	snaps, err := listArchive(ctx, t.obj, setID)
+	if err != nil {
+		log.Logf("warning: list snapshots: %v", err)
+		return
+	}
+	var n, size, latest int64
+	for _, sn := range snaps {
+		if !sn.Complete {
+			continue
+		}
+		if n == 0 {
+			latest = sn.Size
+		}
+		n++
+		size += sn.Size
+	}
+	store.LogErr("record archive stats", s.deps.Store.Q.SetBackupRepoStats(ctx, db.SetBackupRepoStatsParams{Snapshots: n, Size: size, RawSize: latest, SetID: setID, StorageID: t.view.id}))
+}
+
+func (s *Service) archiveCheck(ctx context.Context, log Logger, setID string, t target) error {
+	objs, err := t.obj.List(ctx, setID+"/")
+	if err != nil {
+		return err
+	}
+	snaps := groupArchive(objs, setID)
+	sizes := map[string]int64{}
+	for _, o := range objs {
+		sizes[o.Name] = o.Size
+	}
+	checked := 0
+	for _, sn := range snaps {
+		if !sn.Complete {
+			continue
+		}
+		m, err := readArchiveManifest(ctx, t.obj, setID, sn.ID)
+		if err != nil {
+			return fmt.Errorf("snapshot %s: %w", sn.ID, err)
+		}
+		for _, it := range m.Items {
+			got, ok := sizes[snapDir(setID, sn.ID)+it.File]
+			switch {
+			case !ok:
+				return fmt.Errorf("snapshot %s: %s is missing", sn.ID, it.File)
+			case got != it.Size:
+				return fmt.Errorf("snapshot %s: %s has %d bytes, the manifest says %d", sn.ID, it.File, got, it.Size)
+			}
+		}
+		checked++
+	}
+	log.Logf("Checked %d snapshot(s): every file is present with its size", checked)
+	return nil
+}
+
+type readCheck struct {
+	files int
+	bytes int64
+}
+
+func checkItem(ctx context.Context, st objStore, setID, snap string, it BackupItem) (readCheck, error) {
+	var rc readCheck
+	r, err := st.Open(ctx, snapDir(setID, snap)+it.File)
+	if err != nil {
+		return rc, err
+	}
+	defer r.Close()
+	h := sha256.New()
+	raw := io.TeeReader(r, h)
+	zr, err := zstd.NewReader(raw, zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		return rc, err
+	}
+	defer zr.Close()
+	if it.Kind == SourcePG {
+		head := make([]byte, 4096)
+		n, err := io.ReadFull(zr, head)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return rc, fmt.Errorf("%s: %w", it.File, err)
+		}
+		if !bytes.Contains(head[:n], []byte("PostgreSQL database dump")) {
+			return rc, fmt.Errorf("%s: not a pg_dump SQL file", it.File)
+		}
+		m, err := io.Copy(io.Discard, zr)
+		if err != nil {
+			return rc, fmt.Errorf("%s: %w", it.File, err)
+		}
+		rc.files, rc.bytes = 1, int64(n)+m
+	} else {
+		tr := tar.NewReader(zr)
+		for {
+			hd, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return rc, fmt.Errorf("%s: %w", it.File, err)
+			}
+			n, err := io.CopyN(io.Discard, tr, hd.Size)
+			if err != nil {
+				return rc, fmt.Errorf("%s: %s: %w", it.File, hd.Name, err)
+			}
+			rc.files++
+			rc.bytes += n
+		}
+	}
+	if _, err := io.Copy(io.Discard, zr); err != nil {
+		return rc, fmt.Errorf("%s: %w", it.File, err)
+	}
+	if _, err := io.Copy(io.Discard, raw); err != nil {
+		return rc, err
+	}
+	if sum := hex.EncodeToString(h.Sum(nil)); it.SHA256 != "" && sum != it.SHA256 {
+		return rc, fmt.Errorf("%s: SHA-256 %s, the manifest says %s", it.File, sum, it.SHA256)
+	}
+	return rc, nil
+}
+
+func (s *Service) archiveVerify(ctx context.Context, log Logger, setID string, t target) (string, error) {
+	snaps, err := listArchive(ctx, t.obj, setID)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(snaps, func(sn archiveSnap) bool { return sn.Complete })
+	if i < 0 {
+		return "", errors.New("no snapshots yet")
+	}
+	snap := snaps[i].ID
+	m, err := readArchiveManifest(ctx, t.obj, setID, snap)
+	if err != nil {
+		return "", err
+	}
+	for _, src := range m.Sources {
+		key := sourceKey(src)
+		if !src.Optional && !slices.ContainsFunc(m.Items, func(it BackupItem) bool { return it.Key == key }) {
+			return "", fmt.Errorf("%s is not in the snapshot", key)
+		}
+	}
+	log.Logf("Reading snapshot %s and checking every file against its SHA-256", snap)
+	for _, it := range m.Items {
+		rc, err := checkItem(ctx, t.obj, setID, snap, it)
+		if err != nil {
+			return "", err
+		}
+		log.Logf("%s: %d entries, %s", it.File, rc.files, fsutil.HumanBytes(rc.bytes))
+	}
+	log.Logf("Verified %d item(s)", len(m.Items))
+	return snap, nil
+}
+
+func (s *Service) archiveSnapshots(ctx context.Context, t target, setID, storageID string) ([]BackupSnapshot, error) {
+	snaps, err := listArchive(ctx, t.obj, setID)
+	if err != nil {
+		return nil, err
+	}
+	verified := ""
+	if rp, err := s.deps.Store.Q.GetBackupRepo(ctx, db.GetBackupRepoParams{SetID: setID, StorageID: storageID}); err == nil {
+		verified = rp.VerifiedSnapshot
+	}
+	out := make([]BackupSnapshot, 0, len(snaps))
+	for _, sn := range snaps {
+		if !sn.Complete {
+			continue
+		}
+		out = append(out, BackupSnapshot{ID: sn.ID, ShortID: sn.ID, Time: sn.Time, StorageID: storageID, Tags: []string{}, Paths: []string{}, Added: sn.Size, Total: sn.Size, Files: int64(sn.Files), Verified: verified == sn.ID})
+	}
+	return out, nil
+}
+
+func openItem(ctx context.Context, st objStore, setID, snap string, it BackupItem) (io.ReadCloser, error) {
+	r, err := st.Open(ctx, snapDir(setID, snap)+it.File)
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{zr, closers{zr.IOReadCloser(), r}}, nil
+}
+
+func mkdirsIn(root *os.Root, dir string) error {
+	cur := ""
+	for part := range strings.SplitSeq(dir, "/") {
+		cur = path.Join(cur, part)
+		err := root.Mkdir(cur, 0o755)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := root.Chmod(cur, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type closers []io.Closer
+
+func (c closers) Close() error {
+	var errs []error
+	for _, x := range c {
+		errs = append(errs, x.Close())
+	}
+	return errors.Join(errs...)
+}
+
+func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, log Logger) error {
+	if err := os.MkdirAll(rootDir, 0o700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	tr := tar.NewReader(r)
+	type dirTime struct {
+		name string
+		t    time.Time
+	}
+	var dirs []dirTime
+	links := map[string]bool{}
+	made := map[string]bool{}
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		name := strings.TrimSuffix(path.Clean(h.Name), "/")
+		if !underAny(name, allow) {
+			return fmt.Errorf("entry %q is outside the item", h.Name)
+		}
+		if strip != "" {
+			rest, ok := strings.CutPrefix(name, strip)
+			if !ok || rest != "" && !strings.HasPrefix(rest, "/") {
+				continue
+			}
+			name = strings.TrimPrefix(rest, "/")
+		}
+		if name == "" || name == "." {
+			if h.Typeflag != tar.TypeDir {
+				return fmt.Errorf("%s is not a folder in the archive", h.Name)
+			}
+			_ = root.Lchown(".", h.Uid, h.Gid)
+			_ = root.Chmod(".", h.FileInfo().Mode().Perm())
+			dirs = append(dirs, dirTime{".", h.ModTime})
+			continue
+		}
+		if !safeEntry(name) {
+			return fmt.Errorf("unsafe entry %q in the archive", h.Name)
+		}
+		if viaLink(links, path.Dir(name)) || links[name] && h.Typeflag == tar.TypeDir {
+			return fmt.Errorf("entry %q goes through a link in the archive", h.Name)
+		}
+		if d := path.Dir(name); d != "." && !made[d] {
+			if err := mkdirsIn(root, d); err != nil {
+				return err
+			}
+			made[d] = true
+		}
+		fm := h.FileInfo().Mode()
+		mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+				return err
+			}
+			dirs = append(dirs, dirTime{name, h.ModTime})
+		case tar.TypeSymlink:
+			_ = root.RemoveAll(name)
+			if err := root.Symlink(h.Linkname, name); err != nil {
+				return err
+			}
+			links[name] = true
+		case tar.TypeReg:
+			_ = root.Remove(name)
+			delete(links, name)
+			f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, 0o600)
+			if err != nil {
+				return err
+			}
+			_, err = io.CopyN(f, tr, h.Size)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return err
+			}
+			_ = root.Chtimes(name, h.ModTime, h.ModTime)
+		default:
+			if log != nil {
+				log.Logf("warning: skipped %s: unsupported entry type", h.Name)
+			}
+			continue
+		}
+		if err := root.Lchown(name, h.Uid, h.Gid); err != nil {
+			if !errors.Is(err, fs.ErrPermission) && !errors.Is(err, syscall.EPERM) {
+				return err
+			}
+			mode &^= fs.ModeSetuid | fs.ModeSetgid
+		}
+		if h.Typeflag != tar.TypeSymlink {
+			_ = root.Chmod(name, mode)
+		}
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if viaLink(links, dirs[i].name) {
+			continue
+		}
+		if fi, err := root.Lstat(dirs[i].name); err == nil && fi.IsDir() {
+			_ = root.Chtimes(dirs[i].name, dirs[i].t, dirs[i].t)
+		}
+	}
+	return nil
+}
+
+func viaLink(links map[string]bool, name string) bool {
+	for d := name; d != "."; d = path.Dir(d) {
+		if links[d] {
+			return true
+		}
+	}
+	return false
+}
+
+var errUnchanged = errors.New("nothing was changed")
+
+func startsWithDir(r *bufio.Reader, root string) (bool, error) {
+	head, err := r.Peek(r.Size())
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+	h, err := tar.NewReader(bytes.NewReader(head)).Next()
+	return err == nil && h.Typeflag == tar.TypeDir && strings.TrimSuffix(path.Clean(h.Name), "/") == cmp.Or(root, "."), nil
+}
+
+func underAny(name string, roots []string) bool {
+	if roots == nil {
+		return true
+	}
+	return slices.ContainsFunc(roots, func(r string) bool { return name == r || strings.HasPrefix(name, r+"/") })
+}
+
+func safeEntry(name string) bool {
+	if name == "" || strings.ContainsRune(name, 0) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func pathList(dirs []string) string {
+	if len(dirs) == 0 {
+		return ""
+	}
+	return " and the backups in " + strings.Join(dirs, ", ")
+}
+
+func keyChain(key string) map[fileID]bool {
+	real, err := filepath.EvalSymlinks(key)
+	if err != nil {
+		return nil
+	}
+	out := map[fileID]bool{}
+	for d := real; ; d = filepath.Dir(d) {
+		if fi, err := os.Stat(d); err == nil {
+			if id, ok := idOf(fi); ok {
+				out[id] = true
+			}
+		}
+		if d == filepath.Dir(d) {
+			return out
+		}
+	}
+}
+
+func clearDir(dir string, keep map[fileID]bool) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return clearIn(root, ".", keep)
+}
+
+func clearIn(root *os.Root, dir string, keep map[fileID]bool) error {
+	f, err := root.Open(dir)
+	if err != nil {
+		return err
+	}
+	ents, err := f.ReadDir(-1)
+	_ = f.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		name := path.Join(dir, e.Name())
+		if fi, err := root.Lstat(name); err == nil && fi.Mode()&fs.ModeSymlink == 0 {
+			if id, ok := idOf(fi); ok && keep[id] {
+				if fi.IsDir() {
+					if err := clearIn(root, name, keep); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+		}
+		if err := root.RemoveAll(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) extractItem(ctx context.Context, log Logger, t target, setID, snap string, it BackupItem, rootDir string, allow []string) error {
+	r, err := openItem(ctx, t.obj, setID, snap, it)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return extractTar(ctx, r, rootDir, "", allow, log)
+}
+
+func (s *Service) itemToFile(ctx context.Context, t target, setID, snap string, it BackupItem, dst string) error {
+	r, err := openItem(ctx, t.obj, setID, snap, it)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, r)
+	return errors.Join(err, f.Close())
+}
+
+func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, dir string) error {
+	for _, it := range items {
+		log.Logf("Extracting %s", it.File)
+		dst := dir
+		switch it.Kind {
+		case SourcePG:
+			dst = filepath.Join(dir, strings.TrimSuffix(filepath.FromSlash(it.File), ".zst"))
+		case SourceVolume:
+			dst = filepath.Join(dir, "volumes", downloadName(it.Label))
+		}
+		err := foreignLinkIn(dst)
+		if err == nil && it.Kind == SourcePG {
+			err = s.itemToFile(ctx, t, setID, snap, it, dst)
+		} else if err == nil {
+			err = s.extractItem(ctx, log, t, setID, snap, it, dst, nil)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", it.Label, err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) archiveDownload(set db.BackupSet, sp BackupSetSpec, storageID, snapshot string, it BackupItem, at time.Time) *Download {
+	base := path.Base(it.File)
+	ext := ".tar.zst"
+	if strings.HasSuffix(base, ".sql.zst") {
+		ext = ".sql.zst"
+	}
+	label := it.Label
+	if it.Kind == SourcePath {
+		label = path.Base(label)
+	}
+	name := downloadName(strings.ReplaceAll(label, "/", "-")) + "-" + snapshot + ext
+	return &Download{Name: name, File: true, Size: it.Size, run: func(ctx context.Context, w io.Writer) error {
+		ctx, release, err := s.holdIDs(ctx, []string{storageID}, 0, nil)
+		if err != nil {
+			return err
+		}
+		defer release()
+		t, err := s.targetOf(ctx, set, sp, storageID, at)
+		defer t.close()
+		if err != nil {
+			return err
+		}
+		r, err := t.obj.Open(ctx, snapDir(set.ID, snapshot)+it.File)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		_, err = io.Copy(w, r)
+		return err
+	}}
+}

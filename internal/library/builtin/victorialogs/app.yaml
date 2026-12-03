@@ -1,0 +1,37 @@
+slug: victorialogs
+name: VictoriaLogs
+version: 1.54.0-1
+category: monitoring
+description: Log database with full-text search and long retention for web server and container logs.
+website: https://docs.victoriametrics.com/victorialogs/
+icon: scroll-text
+license: Apache-2.0
+requirements: {memory: 512}
+params:
+  type: object
+  required: [RETENTION, DISK_PERCENT, FLUSH_INTERVAL]
+  properties:
+    RETENTION: {type: string, title: Retention, description: "Number with h, d, w or y", default: 30d, pattern: "^[0-9]+[hdwy]$", x-order: 1}
+    DISK_PERCENT: {type: integer, title: Disk limit, description: "Percent of the filesystem the logs may use; the oldest days are dropped first", default: 20, minimum: 1, maximum: 90, x-order: 2}
+    FLUSH_INTERVAL: {type: string, title: Disk flush, description: "How often new logs are written to disk, 1s to 5m. Longer writes less; a crash or power loss drops at most this much", default: 1m, pattern: "^([1-9][0-9]?s|[1-5]m)$", x-order: 3}
+web: {service: victorialogs, port: 9428, max_body_size: 64m, path: /select/vmui}
+backup: {volumes: [data]}
+notes: The HTTP API has no authentication. Keep it without a domain or limit access with Shield rules.
+compose: |
+  services:
+    victorialogs:
+      image: victoriametrics/victoria-logs:v1.54.0@sha256:ee4e820cac3721f5f5d91641b950c22439593adc4224f9655e5333d5a84c1dfe
+      restart: unless-stopped
+      cpus: ${INGREST_CPUS}
+      mem_limit: ${INGREST_MEMORY}
+      command:
+        - -storageDataPath=/storage
+        - -retentionPeriod=${RETENTION}
+        - -retention.maxDiskUsagePercent=${DISK_PERCENT}
+        - -inmemoryDataFlushInterval=${FLUSH_INTERVAL}
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:9428
+      volumes:
+        - data:/storage
+  volumes:
+    data:

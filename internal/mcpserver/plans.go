@@ -1,0 +1,441 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/audit"
+	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
+
+	"github.com/ingrest-dev/ingrest/internal/textx"
+)
+
+const (
+	planTTL     = 5 * time.Minute
+	approvalTTL = 30 * time.Minute
+	approvedTTL = 10 * time.Minute
+	planKeep    = 30 * 24 * time.Hour
+	maxPlans    = 50
+	planContext = "mcp.plan"
+	StatusPend  = "pending"
+	statusPlan  = "planned"
+	statusOK    = "approved"
+	statusNo    = "rejected"
+	statusDone  = "executed"
+	maxPreview  = 16 << 10
+)
+
+var targetKeys = []string{"name", "domain", "title", "username", "image", "slug", "path", "key"}
+
+const maxAuditText = 512
+
+var assignRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
+
+func pairName(m map[string]any) string {
+	for _, k := range []string{"key", "name"} {
+		if s, ok := m[k].(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+type MCPApproval struct {
+	ID        string          `json:"id"`
+	Tool      string          `json:"tool"`
+	Summary   string          `json:"summary"`
+	Actor     string          `json:"actor"`
+	Method    string          `json:"method"`
+	Path      string          `json:"path"`
+	Arguments json.RawMessage `json:"arguments" doc:"Call arguments with secret values masked"`
+	Target    string          `json:"target,omitempty" doc:"Name of the object the call acts on"`
+	Preview   string          `json:"preview,omitempty" doc:"Dry run output taken when the plan was made"`
+	Readable  bool            `json:"readable" doc:"False when the stored arguments cannot be decrypted; such a plan cannot be approved"`
+	Status    string          `json:"status" enum:"pending,approved,rejected,executed,expired"`
+	CreatedAt time.Time       `json:"created_at"`
+	ExpiresAt time.Time       `json:"expires_at"`
+	DecidedAt *time.Time      `json:"decided_at,omitempty"`
+	DecidedBy string          `json:"decided_by,omitempty"`
+	Result    int             `json:"result,omitempty" doc:"HTTP status of the executed call"`
+}
+
+func argsHash(args string) string { return textx.SHA256Hex([]byte(args)) }
+
+func redactText(x string) string {
+	if strings.Contains(x, "\n") || len(x) > maxAuditText {
+		return fmt.Sprintf("***%d bytes", len(x))
+	}
+	if m := assignRe.FindStringSubmatch(x); m != nil && audit.SecretKey(m[1]) {
+		return m[1] + "=***"
+	}
+	return audit.MaskURL(x)
+}
+
+func maskLines(x string) string {
+	lines := strings.Split(x, "\n")
+	for i, l := range lines {
+		if m := assignRe.FindStringSubmatch(strings.TrimLeft(l, "+- ")); m != nil && audit.SecretKey(m[1]) {
+			lines[i] = m[1] + "=***"
+		}
+	}
+	return audit.MaskURL(strings.Join(lines, "\n"))
+}
+
+func redact(v any) any { return mask(v, redactText, audit.SQL) }
+
+func maskAll(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = maskAll(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = maskAll(item)
+		}
+		return out
+	case string:
+		if x == "" {
+			return x
+		}
+		return "***"
+	}
+	return v
+}
+
+func mask(v any, text, sql func(string) string) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		marked, _ := x["secret"].(bool)
+		secretPair := marked || audit.SecretKey(pairName(x))
+		for k, item := range x {
+			s, ok := item.(string)
+			if ok && s != "" && (audit.SecretKey(k) || secretPair && k == "value") {
+				out[k] = "***"
+				continue
+			}
+			if !ok && audit.SecretKey(k) {
+				out[k] = maskAll(item)
+				continue
+			}
+			if ok && k == "sql" && sql != nil {
+				out[k] = sql(s)
+				continue
+			}
+			out[k] = mask(item, text, sql)
+		}
+		return out
+	case string:
+		return text(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = mask(item, text, sql)
+		}
+		return out
+	}
+	return v
+}
+
+func (s *Server) changed(op, target string) {
+	if s.deps.OnChange != nil {
+		s.deps.OnChange(op, target)
+	}
+}
+
+func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, canonical string, confirm bool) *mcp.CallToolResult {
+	if _, _, err := buildRequest(t, args); err != nil {
+		return errorResult(err.Error())
+	}
+	if err := t.op.Permit(p); err != nil {
+		return errorResult(err.Error())
+	}
+	var preview []byte
+	if t.dryRun {
+		dry := maps.Clone(args)
+		dry[dryRunArg] = true
+		target, body, err := buildRequest(t, dry)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		status, out, err := s.exec.Execute(ctx, p, api.Call{Method: t.op.Method, Target: target, Body: body, Node: argNode(args)})
+		if err != nil {
+			return errorResult("the preview failed: " + err.Error())
+		}
+		if status >= 400 {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSpace(out))}}}
+		}
+		preview = bytes.TrimSpace(out)
+		if len(preview) > maxPreview {
+			preview = append(bytes.Clone(preview[:maxPreview]), []byte("\n[preview cut]")...)
+		}
+	}
+	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, confirm)
+}
+
+func (s *Server) targetName(ctx context.Context, t *tool, p *auth.Principal, args map[string]any) string {
+	if t.parent == "" {
+		return ""
+	}
+	path := t.parent
+	for _, a := range t.params {
+		if a.in == "path" {
+			path = strings.ReplaceAll(path, "{"+a.name+"}", url.PathEscape(fmt.Sprint(args[a.name])))
+		}
+	}
+	status, out, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: path, Node: argNode(args)})
+	if err != nil || status >= 400 {
+		return ""
+	}
+	var row map[string]any
+	if json.Unmarshal(out, &row) != nil {
+		return ""
+	}
+	for _, k := range targetKeys {
+		if v, ok := row[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, target string, preview []byte, confirm bool) *mcp.CallToolResult {
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
+	now := store.Now()
+	owner := principalKey(p)
+	n, err := s.deps.Store.Q.CountActiveMCPPlans(ctx, db.CountActiveMCPPlansParams{Owner: owner, ExpiresAt: now})
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	if n >= maxPlans {
+		return errorResult("too many pending plans, try again later")
+	}
+	id := uuid.Must(uuid.NewV7()).String()
+	status, ttl := statusPlan, planTTL
+	if confirm {
+		status, ttl = StatusPend, approvalTTL
+	}
+	sealed, err := s.deps.Box.Seal([]byte(args), planContext)
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	var sealedPreview []byte
+	if preview != nil {
+		if sealedPreview, err = s.deps.Box.Seal(preview, planContext); err != nil {
+			return errorResult("cannot create a plan: " + err.Error())
+		}
+	}
+	expires := now.Add(ttl)
+	err = s.deps.Store.Q.CreateMCPPlan(ctx, db.CreateMCPPlanParams{
+		ID: id, Tool: t.def.Name, Summary: t.op.Summary, Owner: owner, Actor: p.Actor, Method: t.op.Method, Path: t.op.Path,
+		Args: sealed, ArgsHash: argsHash(args), Status: status, CreatedAt: now, ExpiresAt: expires, Target: target, Preview: sealedPreview,
+	})
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	if s.deps.Audit != nil {
+		s.deps.Audit.Record(ctx, audit.Entry{
+			Source: string(p.Source), Actor: p.Actor, IP: p.IP.String(), Operation: "mcpPlanCreated", Target: id, Status: http.StatusOK,
+			Details: map[string]any{"tool": t.def.Name, "target": target, "approval": confirm},
+		})
+	}
+	out := map[string]any{
+		"plan_id":    id,
+		"operation":  t.def.Name,
+		"summary":    t.op.Summary,
+		"method":     t.op.Method,
+		"path":       t.op.Path,
+		"arguments":  json.RawMessage(args),
+		"expires_at": expires,
+		"next":       "Review the plan, then " + againHint(ctx, t) + " to apply.",
+	}
+	if target != "" {
+		out["target"] = target
+	}
+	if preview != nil {
+		out["preview"] = string(preview)
+	}
+	if confirm {
+		out["approval"] = StatusPend
+		out["next"] = "A person must approve this plan in the Ingrest panel (API & MCP, approvals) before it expires. Check it with mcp_get_plan, then " + againHint(ctx, t) + "."
+		s.changed("mcpApprovalRequested", id)
+		if s.deps.Notify != nil {
+			go s.deps.Notify(context.WithoutCancel(ctx), id, t.op.Summary, p.Actor)
+		}
+	}
+	raw, _ := json.Marshal(out)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
+}
+
+func (s *Server) consumePlan(ctx context.Context, id string, t *tool, p *auth.Principal, args string, confirm bool) (db.McpPlan, error) {
+	now := store.Now()
+	owner := principalKey(p)
+	n, err := s.deps.Store.Q.ConsumeMCPPlan(ctx, db.ConsumeMCPPlanParams{ID: id, Owner: owner, Tool: t.def.Name, ArgsHash: argsHash(args), Confirm: confirm, ExpiresAt: now})
+	if err != nil {
+		return db.McpPlan{}, err
+	}
+	row, gerr := s.deps.Store.Q.GetMCPPlan(ctx, id)
+	if n == 1 && gerr == nil {
+		if row.Status == statusDone && row.DecidedBy != "" {
+			s.changed("mcpApprovalExecuted", id)
+		}
+		return row, nil
+	}
+	if gerr != nil || row.Owner != owner {
+		return row, errors.New("plan_id is unknown; request a new plan")
+	}
+	switch {
+	case row.Tool != t.def.Name || row.ArgsHash != argsHash(args):
+		return row, errors.New("arguments changed since the plan was made; request a new plan")
+	case row.Status == StatusPend && now.Before(row.ExpiresAt):
+		return row, fmt.Errorf("plan is waiting for approval in the panel until %s; call again after it is approved", row.ExpiresAt.Format(time.RFC3339))
+	case row.Status == statusNo:
+		return row, fmt.Errorf("plan was rejected by %s", row.DecidedBy)
+	case row.Status == statusDone:
+		return row, errors.New("plan was already applied; request a new plan")
+	case row.Status == statusPlan && confirm && now.Before(row.ExpiresAt):
+		return row, errors.New("approval in the panel is now required; request a new plan")
+	}
+	return row, errors.New("plan expired; request a new plan")
+}
+
+func retryablePlan(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
+}
+
+func (s *Server) planResult(ctx context.Context, pl *db.McpPlan, status int) {
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	if retryablePlan(status) {
+		prior := statusPlan
+		if pl.DecidedBy != "" {
+			prior = statusOK
+		}
+		err = s.deps.Store.Q.ReleaseMCPPlan(ctx, db.ReleaseMCPPlanParams{Status: prior, Result: int64(status), ID: pl.ID})
+	} else {
+		err = s.deps.Store.Q.SetMCPPlanResult(ctx, db.SetMCPPlanResultParams{Result: int64(status), ID: pl.ID})
+	}
+	if err != nil {
+		slog.Warn("mcp plan result", "plan", pl.ID, "err", err)
+	}
+}
+
+func (s *Server) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	lastPrune := time.Time{}
+	for {
+		now := store.Now()
+		if n, err := s.deps.Store.Q.ExpireMCPPlans(ctx, now); err == nil && n > 0 {
+			s.changed("mcpApprovalExpired", "")
+		}
+		if now.Sub(lastPrune) > time.Hour {
+			lastPrune = now
+			_ = s.deps.Store.Q.PruneMCPPlans(ctx, now.Add(-planKeep))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (s *Server) approvalView(r db.McpPlan) MCPApproval {
+	out := MCPApproval{
+		ID: r.ID, Tool: r.Tool, Summary: r.Summary, Actor: r.Actor, Method: r.Method, Path: r.Path, Status: r.Status,
+		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, DecidedBy: r.DecidedBy, Result: int(r.Result), Arguments: json.RawMessage("{}"), Target: r.Target,
+	}
+	if r.DecidedAt.Valid {
+		out.DecidedAt = &r.DecidedAt.Time
+	}
+	if plain, err := s.deps.Box.Open(r.Args, planContext); err == nil {
+		var v any
+		if json.Unmarshal(plain, &v) == nil {
+			if b, err := json.Marshal(mask(v, maskLines, nil)); err == nil {
+				out.Arguments, out.Readable = b, true
+			}
+		}
+	}
+	if len(r.Preview) > 0 {
+		if plain, err := s.deps.Box.Open(r.Preview, planContext); err == nil {
+			out.Preview = maskLines(string(plain))
+		}
+	}
+	return out
+}
+
+func (s *Server) Approvals(ctx context.Context, status string, limit int) ([]MCPApproval, error) {
+	rows, err := s.deps.Store.Q.ListMCPPlans(ctx, db.ListMCPPlansParams{Status: status, Lim: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MCPApproval, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, s.approvalView(r))
+	}
+	return out, nil
+}
+
+func (s *Server) Decide(ctx context.Context, id string, approve bool, actor string) (*MCPApproval, error) {
+	now := store.Now()
+	status, expires := statusNo, now
+	if approve {
+		status, expires = statusOK, now.Add(approvedTTL)
+		if row, err := s.deps.Store.Q.GetMCPPlan(ctx, id); err == nil && !s.approvalView(row).Readable {
+			return nil, api.Conflict("approval_unreadable", "the stored arguments cannot be read; ask the agent for a new plan")
+		}
+	}
+	n, err := s.deps.Store.Q.DecideMCPPlan(ctx, db.DecideMCPPlanParams{
+		Status: status, DecidedAt: sql.NullTime{Time: now, Valid: true}, DecidedBy: actor, ExpiresAt: expires, ID: id, ExpiresAt_2: now,
+	})
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.deps.Store.Q.GetMCPPlan(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && row.Status == statusPlan {
+		return nil, api.NotFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, api.Conflict("approval_decided", "this request is no longer pending")
+	}
+	s.changed("mcpApprovalDecided", id)
+	v := s.approvalView(row)
+	return &v, nil
+}
+
+func againHint(ctx context.Context, t *tool) string {
+	if connFrom(ctx).compact() {
+		return fmt.Sprintf("call %s%s again with tool=%q, identical arguments and plan_id inside arguments", metaPrefix, KindDestroy, t.def.Name)
+	}
+	return "call the same tool again with identical arguments and plan_id"
+}

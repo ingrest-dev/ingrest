@@ -1,0 +1,49 @@
+slug: forgejo
+name: Forgejo
+version: 17.0.2
+category: development
+description: Git hosting with pull requests, Actions CI, packages and webhooks.
+website: https://forgejo.org
+icon: git-branch
+license: GPL-3.0
+requirements: {memory: 512}
+needs: [postgres]
+pooler: transaction
+params:
+  type: object
+  properties:
+    APP_NAME: {type: string, title: Site title, default: Forgejo, maxLength: 60, x-order: 1}
+    DISABLE_REGISTRATION: {type: boolean, title: Disable registration, default: false, x-order: 2}
+web: {service: forgejo, port: 3000, max_body_size: 512m, read_timeout: 600}
+backup: {volumes: [data]}
+notes: Finish the setup page; the database settings are prefilled. The first registered user becomes the administrator. SSH is off, clone over HTTPS.
+compose: |
+  services:
+    forgejo:
+      image: codeberg.org/forgejo/forgejo:17.0.2@sha256:879f4f10a98e3e167b32cde5f7ae3af0163d50bfacf567559a27a0e95a95670c
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:3000
+      environment:
+        USER_UID: "1000"
+        USER_GID: "1000"
+        FORGEJO__database__DB_TYPE: postgres
+        FORGEJO__database__HOST: ${DB_HOST}:${DB_PORT}
+        FORGEJO__database__NAME: ${DB_NAME}
+        FORGEJO__database__USER: ${DB_USER}
+        FORGEJO__database__PASSWD: ${DB_PASSWORD}
+        FORGEJO__DEFAULT__APP_NAME: ${APP_NAME}
+        FORGEJO__server__ROOT_URL: ${INGREST_URL}/
+        FORGEJO__server__DOMAIN: ${INGREST_DOMAIN}
+        FORGEJO__server__DISABLE_SSH: "true"
+        FORGEJO__service__DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+      volumes:
+        - data:/data
+      networks: [default, pg]
+  volumes:
+    data:
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

@@ -1,0 +1,8432 @@
+[
+	{
+		"name": "azureblob",
+		"options": [
+			{
+				"name": "account",
+				"help": "Azure Storage Account Name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "env_auth",
+				"help": "Read credentials from runtime (environment variables, CLI or MSI).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "key",
+				"help": "Storage Account Shared Key.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "sas_url",
+				"help": "SAS URL for container level access only.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "connection_string",
+				"help": "Storage Connection String.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant",
+				"help": "ID of the service principal's tenant. Also called its directory ID.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_id",
+				"help": "The ID of the client in use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "One of the service principal's client secrets",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_certificate_path",
+				"help": "Path to a PEM or PKCS12 certificate file including the private key.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_certificate_password",
+				"help": "Password for the certificate file (optional).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_send_certificate_chain",
+				"help": "Send the certificate chain when using certificate auth.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "username",
+				"help": "User name (usually an email address)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "The user's password",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_principal_file",
+				"help": "Path to file containing credentials for use with a service principal.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_instance_discovery",
+				"help": "Skip requesting Microsoft Entra instance metadata",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_msi",
+				"help": "Use a managed service identity to authenticate (only works in Azure).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_object_id",
+				"help": "Object ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_client_id",
+				"help": "Object ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_mi_res_id",
+				"help": "Azure resource ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_emulator",
+				"help": "Uses local storage emulator if provided as 'true'.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_az",
+				"help": "Use Azure CLI tool az for authentication",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint",
+				"help": "Endpoint for the service.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to chunked upload (<= 256 MiB) (deprecated).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Upload chunk size.",
+				"type": "SizeSuffix",
+				"default": "4Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for multipart uploads.",
+				"type": "int",
+				"default": "16",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "copy_cutoff",
+				"help": "Cutoff for switching to multipart copy.",
+				"type": "SizeSuffix",
+				"default": "8Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "copy_concurrency",
+				"help": "Concurrency for multipart copy.",
+				"type": "int",
+				"default": "512",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "copy_total_concurrency",
+				"help": "Global concurrency limit for multipart copy chunks.",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_copy_blob",
+				"help": "Whether to use the Copy Blob API when copying to the same storage account.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_chunk",
+				"help": "Size of blob list.",
+				"type": "int",
+				"default": "5000",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_arrow_list",
+				"help": "Use the Apache Arrow listing format.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_parallelism",
+				"help": "Number of parallel shards to list a directory with.",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "access_tier",
+				"help": "Access tier of blob: hot, cool, cold or archive.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "archive_tier_delete",
+				"help": "Delete archive tier blobs before overwriting.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_checksum",
+				"help": "Don't store MD5 checksum with object metadata.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "memory_pool_flush_time",
+				"help": "How often internal memory buffer pools will be flushed. (no longer used)",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "memory_pool_use_mmap",
+				"help": "Whether to use mmap buffers in internal memory pool. (no longer used)",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,RightPeriod,InvalidUtf8",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "public_access",
+				"help": "Public access level of a container: blob or container.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "The container and its blobs can be accessed only with an authorized request."
+					},
+					{
+						"value": "blob",
+						"help": "Blob data within this container can be read via anonymous request."
+					},
+					{
+						"value": "container",
+						"help": "Allow full public read access for container and blob data."
+					}
+				]
+			},
+			{
+				"name": "directory_markers",
+				"help": "Upload an empty object with a trailing slash when a new directory is created",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hns",
+				"help": "Set if the storage account has a hierarchical namespace.",
+				"type": "Tristate",
+				"default": "unset",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_check_container",
+				"help": "If set, don't attempt to check the container exists or create it.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_head_object",
+				"help": "If set, do not do HEAD before GET when getting objects.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "delete_snapshots",
+				"help": "Set to specify how to deal with snapshots on blob deletion.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": true,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "By default, the delete operation fails if a blob has snapshots"
+					},
+					{
+						"value": "include",
+						"help": "Specify 'include' to remove the root blob and all its snapshots"
+					},
+					{
+						"value": "only",
+						"help": "Specify 'only' to remove only the snapshots but keep the root blob."
+					}
+				]
+			},
+			{
+				"name": "decompress",
+				"help": "If set this will decompress gzip encoded objects.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "azurefiles",
+		"options": [
+			{
+				"name": "account",
+				"help": "Azure Storage Account Name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "env_auth",
+				"help": "Read credentials from runtime (environment variables, CLI or MSI).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "key",
+				"help": "Storage Account Shared Key.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "sas_url",
+				"help": "SAS URL for container level access only.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "connection_string",
+				"help": "Storage Connection String.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant",
+				"help": "ID of the service principal's tenant. Also called its directory ID.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_id",
+				"help": "The ID of the client in use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "One of the service principal's client secrets",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_certificate_path",
+				"help": "Path to a PEM or PKCS12 certificate file including the private key.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_certificate_password",
+				"help": "Password for the certificate file (optional).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_send_certificate_chain",
+				"help": "Send the certificate chain when using certificate auth.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "username",
+				"help": "User name (usually an email address)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "The user's password",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_principal_file",
+				"help": "Path to file containing credentials for use with a service principal.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_instance_discovery",
+				"help": "Skip requesting Microsoft Entra instance metadata",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_msi",
+				"help": "Use a managed service identity to authenticate (only works in Azure).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_object_id",
+				"help": "Object ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_client_id",
+				"help": "Object ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "msi_mi_res_id",
+				"help": "Azure resource ID of the user-assigned MSI to use, if any.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_emulator",
+				"help": "Uses local storage emulator if provided as 'true'.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_az",
+				"help": "Use Azure CLI tool az for authentication",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint",
+				"help": "Endpoint for the service.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "share_name",
+				"help": "Azure Files Share Name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Upload chunk size.",
+				"type": "SizeSuffix",
+				"default": "4Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for multipart uploads.",
+				"type": "int",
+				"default": "16",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "max_stream_size",
+				"help": "Max size for streamed files.",
+				"type": "SizeSuffix",
+				"default": "10Gi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Del,Ctl,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "box",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "Fill in for rclone to use a non root folder as its starting point.",
+				"type": "string",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "box_config_file",
+				"help": "Box App config.json location",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "config_credentials",
+				"help": "Box App config.json contents.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "access_token",
+				"help": "Box App Primary Access Token",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "box_sub_type",
+				"help": null,
+				"type": "string",
+				"default": "user",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "user",
+						"help": "Rclone should act on behalf of a user."
+					},
+					{
+						"value": "enterprise",
+						"help": "Rclone should act on behalf of a service account."
+					}
+				]
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to multipart upload (>= 50 MiB).",
+				"type": "SizeSuffix",
+				"default": "50Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "commit_retries",
+				"help": "Max number of times to try committing a multipart file.",
+				"type": "int",
+				"default": "100",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_chunk",
+				"help": "Size of listing chunk 1-1000.",
+				"type": "int",
+				"default": "1000",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "owned_by",
+				"help": "Only show items owned by the login (email address) passed in.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "impersonate",
+				"help": "Impersonate this user ID when using a service account.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,RightSpace,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "crypt",
+		"options": [
+			{
+				"name": "remote",
+				"help": "Remote to encrypt/decrypt.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "filename_encryption",
+				"help": "How to encrypt the filenames.",
+				"type": "string",
+				"default": "standard",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "standard",
+						"help": "Encrypt the filenames."
+					},
+					{
+						"value": "obfuscate",
+						"help": "Very simple filename obfuscation."
+					},
+					{
+						"value": "off",
+						"help": "Don't encrypt the file names."
+					}
+				]
+			},
+			{
+				"name": "directory_name_encryption",
+				"help": "Option to either encrypt directory names or leave them intact.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "true",
+						"help": "Encrypt directory names."
+					},
+					{
+						"value": "false",
+						"help": "Don't encrypt directory names, leave them intact."
+					}
+				]
+			},
+			{
+				"name": "password",
+				"help": "Password or pass phrase for encryption.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password2",
+				"help": "Password or pass phrase for salt.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "server_side_across_configs",
+				"help": "Deprecated: use --server-side-across-configs instead.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "show_mapping",
+				"help": "For all files listed show how the names encrypt.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_data_encryption",
+				"help": "Option to either encrypt file data or leave it unencrypted.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "true",
+						"help": "Don't encrypt file data, leave it unencrypted."
+					},
+					{
+						"value": "false",
+						"help": "Encrypt file data."
+					}
+				]
+			},
+			{
+				"name": "pass_bad_blocks",
+				"help": "If set this will pass bad blocks through as all 0.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "strict_names",
+				"help": "If set, this will raise an error when crypt comes across a filename that can't be decrypted.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "filename_encoding",
+				"help": "How to encode the encrypted filename to text string.",
+				"type": "string",
+				"default": "base32",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "base32",
+						"help": "Encode using base32. Suitable for all remote."
+					},
+					{
+						"value": "base64",
+						"help": "Encode using base64. Suitable for case sensitive remote."
+					},
+					{
+						"value": "base32768",
+						"help": "Encode using base32768. Suitable if your remote counts UTF-16 or"
+					}
+				]
+			},
+			{
+				"name": "suffix",
+				"help": "If this is set it will override the default suffix of \".bin\".",
+				"type": "string",
+				"default": ".bin",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "drive",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "Google Application Client Id",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "Google Application Client Secret",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "scope",
+				"help": "Comma separated list of scopes that rclone should use when requesting access from drive.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "drive",
+						"help": "Full access all files, excluding Application Data Folder."
+					},
+					{
+						"value": "drive.readonly",
+						"help": "Read-only access to file metadata and file contents."
+					},
+					{
+						"value": "drive.file",
+						"help": "Access to files created by rclone only."
+					},
+					{
+						"value": "drive.appfolder",
+						"help": "Allows read and write access to the Application Data folder."
+					},
+					{
+						"value": "drive.metadata.readonly",
+						"help": "Allows read-only access to file metadata but"
+					}
+				]
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_account_file",
+				"help": "Service Account Credentials JSON file path.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_account_credentials",
+				"help": "Service Account Credentials JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "team_drive",
+				"help": "ID of the Shared Drive (Team Drive).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_owner_only",
+				"help": "Only consider files owned by the authenticated user.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_trash",
+				"help": "Send files to the trash instead of deleting permanently.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "copy_shortcut_content",
+				"help": "Server side copy contents of shortcuts instead of the shortcut.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_gdocs",
+				"help": "Skip google documents in all listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "show_all_gdocs",
+				"help": "Show all Google Docs including non-exportable ones in listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_checksum_gphotos",
+				"help": "Skip checksums on Google photos and videos only.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "shared_with_me",
+				"help": "Only show files that are shared with me.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "trashed_only",
+				"help": "Only show files that are in the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "starred_only",
+				"help": "Only show files that are starred.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "formats",
+				"help": "Deprecated: See export_formats.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "export_formats",
+				"help": "Comma separated list of preferred formats for downloading Google docs.",
+				"type": "string",
+				"default": "docx,xlsx,pptx,svg",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "import_formats",
+				"help": "Comma separated list of preferred formats for uploading Google docs.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "allow_import_name_change",
+				"help": "Allow the filetype to change when uploading Google docs.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_created_date",
+				"help": "Use file created date instead of modified date.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_shared_date",
+				"help": "Use date file was shared instead of modified date.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_chunk",
+				"help": "Size of listing chunk 100-1000, 0 to disable.",
+				"type": "int",
+				"default": "1000",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "impersonate",
+				"help": "Impersonate this user when using a service account.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "alternate_export",
+				"help": "Deprecated: No longer needed.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to chunked upload.",
+				"type": "SizeSuffix",
+				"default": "8Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Upload chunk size.",
+				"type": "SizeSuffix",
+				"default": "8Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "acknowledge_abuse",
+				"help": "Set to allow files which return cannotDownloadAbusiveFile to be downloaded.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "keep_revision_forever",
+				"help": "Keep new head revision of each file forever.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "size_as_quota",
+				"help": "Show sizes as storage quota usage, not actual size.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "v2_download_min_size",
+				"help": "If Object's are greater, use drive v2 API to download.",
+				"type": "SizeSuffix",
+				"default": "off",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pacer_min_sleep",
+				"help": "Minimum time to sleep between API calls.",
+				"type": "Duration",
+				"default": "100ms",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pacer_burst",
+				"help": "Number of API calls to allow without sleeping.",
+				"type": "int",
+				"default": "100",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "server_side_across_configs",
+				"help": "Deprecated: use --server-side-across-configs instead.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_http2",
+				"help": "Disable drive using http2.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "stop_on_upload_limit",
+				"help": "Make upload limit errors be fatal.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "stop_on_download_limit",
+				"help": "Make download limit errors be fatal.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_shortcuts",
+				"help": "If set skip shortcut files.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_dangling_shortcuts",
+				"help": "If set skip dangling shortcut files.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "resource_key",
+				"help": "Resource key for accessing a link-shared file.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "fast_list_bug_fix",
+				"help": "Work around a bug in Google Drive listing.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "metadata_owner",
+				"help": "Control whether owner should be read or written in metadata.",
+				"type": "Bits",
+				"default": "read",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "off",
+						"help": "Do not read or write the value"
+					},
+					{
+						"value": "read",
+						"help": "Read the value only"
+					},
+					{
+						"value": "write",
+						"help": "Write the value only"
+					},
+					{
+						"value": "failok",
+						"help": "If writing fails log errors only, don't fail the transfer"
+					},
+					{
+						"value": "read,write",
+						"help": "Read and Write the value."
+					}
+				]
+			},
+			{
+				"name": "metadata_permissions",
+				"help": "Control whether permissions should be read or written in metadata.",
+				"type": "Bits",
+				"default": "off",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "off",
+						"help": "Do not read or write the value"
+					},
+					{
+						"value": "read",
+						"help": "Read the value only"
+					},
+					{
+						"value": "write",
+						"help": "Write the value only"
+					},
+					{
+						"value": "failok",
+						"help": "If writing fails log errors only, don't fail the transfer"
+					},
+					{
+						"value": "read,write",
+						"help": "Read and Write the value."
+					}
+				]
+			},
+			{
+				"name": "metadata_labels",
+				"help": "Control whether labels should be read or written in metadata.",
+				"type": "Bits",
+				"default": "off",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "off",
+						"help": "Do not read or write the value"
+					},
+					{
+						"value": "read",
+						"help": "Read the value only"
+					},
+					{
+						"value": "write",
+						"help": "Write the value only"
+					},
+					{
+						"value": "failok",
+						"help": "If writing fails log errors only, don't fail the transfer"
+					},
+					{
+						"value": "read,write",
+						"help": "Read and Write the value."
+					}
+				]
+			},
+			{
+				"name": "metadata_enforce_expansive_access",
+				"help": "Whether the request should enforce expansive access rules.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "InvalidUtf8",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "env_auth",
+				"help": "Get IAM credentials from runtime (environment variables or instance meta data if no env vars).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "false",
+						"help": "Enter credentials in the next step."
+					},
+					{
+						"value": "true",
+						"help": "Get GCP IAM credentials from the environment (env vars or IAM)."
+					}
+				]
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "dropbox",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Upload chunk size (< 150Mi).",
+				"type": "SizeSuffix",
+				"default": "48Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "impersonate",
+				"help": "Impersonate this user when using a business account.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "impersonate_admin",
+				"help": "Team admin ID to use when performing actions as a team administrator.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "shared_files",
+				"help": "Instructs rclone to work on individual shared files.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "shared_folders",
+				"help": "Instructs rclone to work on shared folders.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_shared_folders",
+				"help": "Instructs rclone to skip all shared folders.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_unowned_folders",
+				"help": "Instructs rclone to skip shared folders not owned by the current user.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pacer_min_sleep",
+				"help": "Minimum time to sleep between API calls.",
+				"type": "Duration",
+				"default": "10ms",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,RightSpace,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_namespace",
+				"help": "Specify a different Dropbox namespace ID to use as the root for all paths.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "export_formats",
+				"help": "Comma separated list of preferred formats for exporting files",
+				"type": "CommaSepList",
+				"default": "html,md",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_exports",
+				"help": "Skip exportable files in all listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "show_all_exports",
+				"help": "Show all exportable files in listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "batch_mode",
+				"help": "Upload file batching sync|async|off.",
+				"type": "string",
+				"default": "sync",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "batch_size",
+				"help": "Max number of files in upload batch.",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "batch_timeout",
+				"help": "Max time to allow an idle upload batch before uploading.",
+				"type": "Duration",
+				"default": "0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "batch_commit_timeout",
+				"help": "Max time to wait for a batch to finish committing. (no longer used)",
+				"type": "Duration",
+				"default": "10m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "filefabric",
+		"options": [
+			{
+				"name": "url",
+				"help": "URL of the Enterprise File Fabric to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "https://storagemadeeasy.com",
+						"help": "Storage Made Easy US"
+					},
+					{
+						"value": "https://eu.storagemadeeasy.com",
+						"help": "Storage Made Easy EU"
+					},
+					{
+						"value": "https://yourfabric.smestorage.com",
+						"help": "Connect to your Enterprise File Fabric"
+					}
+				]
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "permanent_token",
+				"help": "Permanent Authentication Token.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "Session Token.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_expiry",
+				"help": "Token expiry time.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "version",
+				"help": "Version read from the file fabric.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "filen",
+		"options": [
+			{
+				"name": "email",
+				"help": "Email of your Filen account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Password of your Filen account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "api_key",
+				"help": "API Key for your Filen account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for chunked uploads.",
+				"type": "int",
+				"default": "16",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "master_keys",
+				"help": "Master Keys (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "private_key",
+				"help": "Private RSA Key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "public_key",
+				"help": "Public RSA Key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_version",
+				"help": "Authentication Version (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "base_folder_uuid",
+				"help": "UUID of Account Root Directory (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "filescom",
+		"options": [
+			{
+				"name": "site",
+				"help": "Your site subdomain (e.g. mysite) or custom domain (e.g. myfiles.customdomain.com).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "username",
+				"help": "The username used to authenticate with Files.com.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "The password used to authenticate with Files.com.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "api_key",
+				"help": "The API key used to authenticate with Files.com.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,RightSpace,RightCrLfHtVt,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "ftp",
+		"options": [
+			{
+				"name": "host",
+				"help": "FTP host to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user",
+				"help": "FTP username.",
+				"type": "string",
+				"default": "artisan",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "port",
+				"help": "FTP port number.",
+				"type": "int",
+				"default": "21",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "FTP password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tls",
+				"help": "Use Implicit FTPS (FTP over TLS).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "explicit_tls",
+				"help": "Use Explicit FTPS (FTP over TLS).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "concurrency",
+				"help": "Maximum number of FTP simultaneous connections, 0 for unlimited.",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_check_certificate",
+				"help": "Do not verify the TLS certificate of the server.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_epsv",
+				"help": "Disable using EPSV even if server advertises support.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_mlsd",
+				"help": "Disable using MLSD even if server advertises support.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_utf8",
+				"help": "Disable using UTF-8 even if server advertises support.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "writing_mdtm",
+				"help": "Use MDTM to set modification time (VsFtpd quirk)",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "force_list_hidden",
+				"help": "Use LIST -a to force listing of hidden files and folders. This will disable the use of MLSD.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "idle_timeout",
+				"help": "Max time before closing idle connections.",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "close_timeout",
+				"help": "Maximum time to wait for a response to close.",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tls_cache_size",
+				"help": "Size of TLS session cache for all control and data connections.",
+				"type": "int",
+				"default": "32",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_tls13",
+				"help": "Disable TLS 1.3 (workaround for FTP servers with buggy TLS)",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "allow_insecure_tls_ciphers",
+				"help": "Allow insecure TLS ciphers",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "shut_timeout",
+				"help": "Maximum time to wait for data connection closing status.",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "ask_password",
+				"help": "Allow asking for FTP password when needed.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "socks_proxy",
+				"help": "Socks 5 proxy host.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "http_proxy",
+				"help": "URL for HTTP CONNECT proxy",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_check_upload",
+				"help": "Don't check the upload is OK",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Del,Ctl,RightSpace,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "Asterisk,Ctl,Dot,Slash",
+						"help": "ProFTPd can't handle '*' in file names"
+					},
+					{
+						"value": "BackSlash,Ctl,Del,Dot,RightSpace,Slash,SquareBracket",
+						"help": "PureFTPd can't handle '[]' or '*' in file names"
+					},
+					{
+						"value": "Ctl,LeftPeriod,Slash",
+						"help": "VsFTPd can't handle file names starting with dot"
+					}
+				]
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "google cloud storage",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "project_number",
+				"help": "Project number.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user_project",
+				"help": "User project.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_account_file",
+				"help": "Service Account Credentials JSON file path.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "service_account_credentials",
+				"help": "Service Account Credentials JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "access_token",
+				"help": "Short-lived access token.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "anonymous",
+				"help": "Access public buckets and objects without credentials.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "object_acl",
+				"help": "Access Control List for new objects.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "authenticatedRead",
+						"help": "Object owner gets OWNER access."
+					},
+					{
+						"value": "bucketOwnerFullControl",
+						"help": "Object owner gets OWNER access."
+					},
+					{
+						"value": "bucketOwnerRead",
+						"help": "Object owner gets OWNER access."
+					},
+					{
+						"value": "private",
+						"help": "Object owner gets OWNER access."
+					},
+					{
+						"value": "projectPrivate",
+						"help": "Object owner gets OWNER access."
+					},
+					{
+						"value": "publicRead",
+						"help": "Object owner gets OWNER access."
+					}
+				]
+			},
+			{
+				"name": "bucket_acl",
+				"help": "Access Control List for new buckets.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "authenticatedRead",
+						"help": "Project team owners get OWNER access."
+					},
+					{
+						"value": "private",
+						"help": "Project team owners get OWNER access."
+					},
+					{
+						"value": "projectPrivate",
+						"help": "Project team members get access according to their roles."
+					},
+					{
+						"value": "publicRead",
+						"help": "Project team owners get OWNER access."
+					},
+					{
+						"value": "publicReadWrite",
+						"help": "Project team owners get OWNER access."
+					}
+				]
+			},
+			{
+				"name": "bucket_policy_only",
+				"help": "Access checks should use bucket-level IAM policies.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "location",
+				"help": "Location for the newly created buckets.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "Empty for default location (US)"
+					},
+					{
+						"value": "asia",
+						"help": "Multi-regional location for Asia"
+					},
+					{
+						"value": "eu",
+						"help": "Multi-regional location for Europe"
+					},
+					{
+						"value": "us",
+						"help": "Multi-regional location for United States"
+					},
+					{
+						"value": "asia-east1",
+						"help": "Taiwan"
+					},
+					{
+						"value": "asia-east2",
+						"help": "Hong Kong"
+					},
+					{
+						"value": "asia-northeast1",
+						"help": "Tokyo"
+					},
+					{
+						"value": "asia-northeast2",
+						"help": "Osaka"
+					},
+					{
+						"value": "asia-northeast3",
+						"help": "Seoul"
+					},
+					{
+						"value": "asia-south1",
+						"help": "Mumbai"
+					},
+					{
+						"value": "asia-south2",
+						"help": "Delhi"
+					},
+					{
+						"value": "asia-southeast1",
+						"help": "Singapore"
+					},
+					{
+						"value": "asia-southeast2",
+						"help": "Jakarta"
+					},
+					{
+						"value": "australia-southeast1",
+						"help": "Sydney"
+					},
+					{
+						"value": "australia-southeast2",
+						"help": "Melbourne"
+					},
+					{
+						"value": "europe-north1",
+						"help": "Finland"
+					},
+					{
+						"value": "europe-west1",
+						"help": "Belgium"
+					},
+					{
+						"value": "europe-west2",
+						"help": "London"
+					},
+					{
+						"value": "europe-west3",
+						"help": "Frankfurt"
+					},
+					{
+						"value": "europe-west4",
+						"help": "Netherlands"
+					},
+					{
+						"value": "europe-west6",
+						"help": "Zürich"
+					},
+					{
+						"value": "europe-central2",
+						"help": "Warsaw"
+					},
+					{
+						"value": "us-central1",
+						"help": "Iowa"
+					},
+					{
+						"value": "us-east1",
+						"help": "South Carolina"
+					},
+					{
+						"value": "us-east4",
+						"help": "Northern Virginia"
+					},
+					{
+						"value": "us-east5",
+						"help": "Ohio"
+					},
+					{
+						"value": "us-west1",
+						"help": "Oregon"
+					},
+					{
+						"value": "us-west2",
+						"help": "California"
+					},
+					{
+						"value": "us-west3",
+						"help": "Salt Lake City"
+					},
+					{
+						"value": "us-west4",
+						"help": "Las Vegas"
+					},
+					{
+						"value": "northamerica-northeast1",
+						"help": "Montréal"
+					},
+					{
+						"value": "northamerica-northeast2",
+						"help": "Toronto"
+					},
+					{
+						"value": "southamerica-east1",
+						"help": "São Paulo"
+					},
+					{
+						"value": "southamerica-west1",
+						"help": "Santiago"
+					},
+					{
+						"value": "asia1",
+						"help": "Dual region: asia-northeast1 and asia-northeast2."
+					},
+					{
+						"value": "eur4",
+						"help": "Dual region: europe-north1 and europe-west4."
+					},
+					{
+						"value": "nam4",
+						"help": "Dual region: us-central1 and us-east1."
+					}
+				]
+			},
+			{
+				"name": "storage_class",
+				"help": "The storage class to use when storing objects in Google Cloud Storage.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "Default"
+					},
+					{
+						"value": "MULTI_REGIONAL",
+						"help": "Multi-regional storage class"
+					},
+					{
+						"value": "REGIONAL",
+						"help": "Regional storage class"
+					},
+					{
+						"value": "NEARLINE",
+						"help": "Nearline storage class"
+					},
+					{
+						"value": "COLDLINE",
+						"help": "Coldline storage class"
+					},
+					{
+						"value": "ARCHIVE",
+						"help": "Archive storage class"
+					},
+					{
+						"value": "DURABLE_REDUCED_AVAILABILITY",
+						"help": "Durable reduced availability storage class"
+					}
+				]
+			},
+			{
+				"name": "directory_markers",
+				"help": "Upload an empty object with a trailing slash when a new directory is created",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_check_bucket",
+				"help": "If set, don't attempt to check the bucket exists or create it.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "decompress",
+				"help": "If set this will decompress gzip encoded objects.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint",
+				"help": "Custom endpoint for the storage API. Leave blank to use the provider default.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "storage.example.org",
+						"help": "Specify a custom endpoint"
+					},
+					{
+						"value": "storage.example.org:4443",
+						"help": "Specifying a custom endpoint with port"
+					},
+					{
+						"value": "storage.example.org:4443/gcs/api",
+						"help": "Specifying a subpath, see the note, uploads won't use the custom path!"
+					}
+				]
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,CrLf,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "env_auth",
+				"help": "Get GCP IAM credentials from runtime (environment variables or instance meta data if no env vars).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "false",
+						"help": "Enter credentials in the next step."
+					},
+					{
+						"value": "true",
+						"help": "Get GCP IAM credentials from the environment (env vars or IAM)."
+					}
+				]
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "hdfs",
+		"options": [
+			{
+				"name": "namenode",
+				"help": "Hadoop name nodes and ports.",
+				"type": "CommaSepList",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "username",
+				"help": "Hadoop user name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "root",
+						"help": "Connect to hdfs as root."
+					}
+				]
+			},
+			{
+				"name": "service_principal_name",
+				"help": "Kerberos service principal name for the namenode.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "data_transfer_protection",
+				"help": "Kerberos data transfer protection: authentication|integrity|privacy.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "privacy",
+						"help": "Ensure authentication, integrity and encryption enabled."
+					}
+				]
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Colon,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "hidrive",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "scope_access",
+				"help": "Access permissions that rclone should use when requesting access from HiDrive.",
+				"type": "string",
+				"default": "rw",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "rw",
+						"help": "Read and write access to resources."
+					},
+					{
+						"value": "ro",
+						"help": "Read-only access to resources."
+					}
+				]
+			},
+			{
+				"name": "scope_role",
+				"help": "User-level that rclone should use when requesting access from HiDrive.",
+				"type": "string",
+				"default": "user",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "user",
+						"help": "User-level access to management permissions."
+					},
+					{
+						"value": "admin",
+						"help": "Extensive access to management permissions."
+					},
+					{
+						"value": "owner",
+						"help": "Full access to management permissions."
+					}
+				]
+			},
+			{
+				"name": "root_prefix",
+				"help": "The root/parent folder for all paths.",
+				"type": "string",
+				"default": "/",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "/",
+						"help": "The topmost directory accessible by rclone."
+					},
+					{
+						"value": "root",
+						"help": "The topmost directory of the HiDrive user account"
+					},
+					{
+						"value": "",
+						"help": "This specifies that there is no root-prefix for your paths."
+					}
+				]
+			},
+			{
+				"name": "endpoint",
+				"help": "Endpoint for the service.",
+				"type": "string",
+				"default": "https://api.hidrive.strato.com/2.1",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_fetching_member_count",
+				"help": "Do not fetch number of objects in directories unless it is absolutely necessary.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Chunksize for chunked uploads.",
+				"type": "SizeSuffix",
+				"default": "48Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff/Threshold for chunked uploads.",
+				"type": "SizeSuffix",
+				"default": "96Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for chunked uploads.",
+				"type": "int",
+				"default": "4",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "huaweidrive",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Upload chunk size.",
+				"type": "SizeSuffix",
+				"default": "8Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_chunk",
+				"help": "Size of listing chunk 1-1000.",
+				"type": "int",
+				"default": "1000",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to resumable upload.",
+				"type": "SizeSuffix",
+				"default": "20Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Del,Ctl,LeftSpace,LeftPeriod,LeftTilde,RightSpace,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "internxt",
+		"options": [
+			{
+				"name": "email",
+				"help": "Email of your Internxt account.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "mnemonic",
+				"help": "Mnemonic (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_hash_validation",
+				"help": "Skip hash validation when downloading files.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for multipart uploads.",
+				"type": "int",
+				"default": "4",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to multipart upload.",
+				"type": "SizeSuffix",
+				"default": "100Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Chunk size for multipart uploads.",
+				"type": "SizeSuffix",
+				"default": "30Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,CrLf,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "jottacloud",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "md5_memory_limit",
+				"help": "Files bigger than this will be cached on disk to calculate the MD5 if required.",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "trashed_only",
+				"help": "Only show files that are in the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hard_delete",
+				"help": "Delete files permanently rather than putting them into the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_resume_limit",
+				"help": "Files bigger than this can be resumed if the upload fail's.",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_versions",
+				"help": "Avoid server side versioning by deleting files and recreating files instead of overwriting them.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,Percent,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "kdrive",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Del,Ctl,LeftSpace,RightSpace,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "The folder to use as root.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "drive_id",
+				"help": "ID of the kDrive to use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Files above this size are uploaded in chunks of this size.",
+				"type": "SizeSuffix",
+				"default": "20Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for chunked uploads.",
+				"type": "int",
+				"default": "4",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint",
+				"help": "The API endpoint to use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "koofr",
+		"options": [
+			{
+				"name": "provider",
+				"help": "Choose your storage provider.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "koofr",
+						"help": "Koofr, https://app.koofr.net/"
+					},
+					{
+						"value": "digistorage",
+						"help": "Digi Storage, https://storage.rcs-rds.ro/"
+					},
+					{
+						"value": "other",
+						"help": "Any other Koofr API compatible storage service"
+					}
+				]
+			},
+			{
+				"name": "endpoint",
+				"help": "The Koofr API endpoint to use.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "other",
+				"examples": []
+			},
+			{
+				"name": "mountid",
+				"help": "Mount ID of the mount to use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "setmtime",
+				"help": "Does the backend support setting modification time.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user",
+				"help": "Your user name.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Your password for rclone generate one at https://app.koofr.net/app/admin/preferences/password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "koofr",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Your password for rclone generate one at https://storage.rcs-rds.ro/app/admin/preferences/password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "digistorage",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Your password for rclone (generate one at your service's settings page).",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "other",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "mailru",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user",
+				"help": "User name (usually email).",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "speedup_enable",
+				"help": "Skip full upload if there is another file with same data hash.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "true",
+						"help": "Enable"
+					},
+					{
+						"value": "false",
+						"help": "Disable"
+					}
+				]
+			},
+			{
+				"name": "speedup_file_patterns",
+				"help": "Comma separated list of file name patterns eligible for speedup (put by hash).",
+				"type": "string",
+				"default": "*.mkv,*.avi,*.mp4,*.mp3,*.zip,*.gz,*.rar,*.pdf",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "Empty list completely disables speedup (put by hash)."
+					},
+					{
+						"value": "*",
+						"help": "All files will be attempted for speedup."
+					},
+					{
+						"value": "*.mkv,*.avi,*.mp4,*.mp3",
+						"help": "Only common audio/video files will be tried for put by hash."
+					},
+					{
+						"value": "*.zip,*.gz,*.rar,*.pdf",
+						"help": "Only common archives or PDF books will be tried for speedup."
+					}
+				]
+			},
+			{
+				"name": "speedup_max_disk",
+				"help": "This option allows you to disable speedup (put by hash) for large files.",
+				"type": "SizeSuffix",
+				"default": "3Gi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "0",
+						"help": "Completely disable speedup (put by hash)."
+					},
+					{
+						"value": "1G",
+						"help": "Files larger than 1Gb will be uploaded directly."
+					},
+					{
+						"value": "3G",
+						"help": "Choose this option if you have less than 3Gb free on local disk."
+					}
+				]
+			},
+			{
+				"name": "speedup_max_memory",
+				"help": "Files larger than the size given below will always be hashed on disk.",
+				"type": "SizeSuffix",
+				"default": "32Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "0",
+						"help": "Preliminary hashing will always be done in a temporary disk location."
+					},
+					{
+						"value": "32M",
+						"help": "Do not dedicate more than 32Mb RAM for preliminary hashing."
+					},
+					{
+						"value": "256M",
+						"help": "You have at most 256Mb RAM free for hash calculations."
+					}
+				]
+			},
+			{
+				"name": "check_hash",
+				"help": "What should copy do if file checksum is mismatched or invalid.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "true",
+						"help": "Fail with error."
+					},
+					{
+						"value": "false",
+						"help": "Ignore and continue."
+					}
+				]
+			},
+			{
+				"name": "user_agent",
+				"help": "HTTP user agent used internally by client.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "quirks",
+				"help": "Comma separated list of internal maintenance flags.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "mega",
+		"options": [
+			{
+				"name": "user",
+				"help": "User name.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "2fa",
+				"help": "The 2FA code of your MEGA account if the account is set up with one",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "session_id",
+				"help": "Session (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "master_key",
+				"help": "Master key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "debug",
+				"help": "Output more debug from Mega.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hard_delete",
+				"help": "Delete files permanently rather than putting them into the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_https",
+				"help": "Use HTTPS for transfers.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "netstorage",
+		"options": [
+			{
+				"name": "protocol",
+				"help": "Select between HTTP or HTTPS protocol.",
+				"type": "string",
+				"default": "https",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "http",
+						"help": "HTTP protocol"
+					},
+					{
+						"value": "https",
+						"help": "HTTPS protocol"
+					}
+				]
+			},
+			{
+				"name": "host",
+				"help": "Domain+path of NetStorage host to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "account",
+				"help": "Set the NetStorage account name",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "secret",
+				"help": "Set the NetStorage account secret/G2O key for authentication.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "onedrive",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "region",
+				"help": "Choose national cloud region for OneDrive.",
+				"type": "string",
+				"default": "global",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "global",
+						"help": "Microsoft Cloud Global"
+					},
+					{
+						"value": "us",
+						"help": "Microsoft Cloud for US Government"
+					},
+					{
+						"value": "de",
+						"help": "Microsoft Cloud Germany (deprecated - try global region first)."
+					},
+					{
+						"value": "cn",
+						"help": "Azure and Office 365 operated by Vnet Group in China"
+					}
+				]
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to chunked upload.",
+				"type": "SizeSuffix",
+				"default": "off",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant_url",
+				"help": "The tenant URL for non-admin OneDrive access.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant_api_version",
+				"help": "The SharePoint API version to use with tenant_url.",
+				"type": "string",
+				"default": "v2.0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Chunk size to upload files with - must be multiple of 320k (327,680 bytes).",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "drive_id",
+				"help": "The ID of the drive to use.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "drive_type",
+				"help": "The type of the drive (personal | business | documentLibrary).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "access_scopes",
+				"help": "Set scopes to be requested by rclone.",
+				"type": "SpaceSepList",
+				"default": "Files.Read Files.ReadWrite Files.Read.All Files.ReadWrite.All Sites.Read.All offline_access",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "Files.Read Files.ReadWrite Files.Read.All Files.ReadWrite.All Sites.Read.All offline_access",
+						"help": "Read and write access to all resources"
+					},
+					{
+						"value": "Files.Read Files.Read.All Sites.Read.All offline_access",
+						"help": "Read only access to all resources"
+					},
+					{
+						"value": "Files.Read Files.ReadWrite Files.Read.All Files.ReadWrite.All offline_access",
+						"help": "Read and write access to all resources, without the ability to browse SharePoint sites. "
+					}
+				]
+			},
+			{
+				"name": "tenant",
+				"help": "ID of the service principal's tenant. Also called its directory ID.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "disable_site_permission",
+				"help": "Disable the request for Sites.Read.All permission.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "expose_onenote_files",
+				"help": "Set to make OneNote files show up in directory listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "server_side_across_configs",
+				"help": "Deprecated: use --server-side-across-configs instead.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_chunk",
+				"help": "Size of listing chunk.",
+				"type": "int",
+				"default": "1000",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_versions",
+				"help": "Remove all versions on modifying operations.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hard_delete",
+				"help": "Permanently delete files on removal.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "link_scope",
+				"help": "Set the scope of the links created by the link command.",
+				"type": "string",
+				"default": "anonymous",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "anonymous",
+						"help": "Anyone with the link has access, without needing to sign in."
+					},
+					{
+						"value": "organization",
+						"help": "Anyone signed into your organization (tenant) can use the link to get access."
+					}
+				]
+			},
+			{
+				"name": "link_type",
+				"help": "Set the type of the links created by the link command.",
+				"type": "string",
+				"default": "view",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "view",
+						"help": "Creates a read-only link to the item."
+					},
+					{
+						"value": "edit",
+						"help": "Creates a read-write link to the item."
+					},
+					{
+						"value": "embed",
+						"help": "Creates an embeddable link to the item."
+					}
+				]
+			},
+			{
+				"name": "link_password",
+				"help": "Set the password for links created by the link command.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hash_type",
+				"help": "Specify the hash in use for the backend.",
+				"type": "string",
+				"default": "auto",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "auto",
+						"help": "Rclone chooses the best hash"
+					},
+					{
+						"value": "quickxor",
+						"help": "QuickXor"
+					},
+					{
+						"value": "sha1",
+						"help": "SHA1"
+					},
+					{
+						"value": "sha256",
+						"help": "SHA256"
+					},
+					{
+						"value": "crc32",
+						"help": "CRC32"
+					},
+					{
+						"value": "none",
+						"help": "None - don't use any hashes"
+					}
+				]
+			},
+			{
+				"name": "av_override",
+				"help": "Allows download of files the server thinks has a virus.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "delta",
+				"help": "If set rclone will use delta listing to implement recursive listings.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "metadata_permissions",
+				"help": "Control whether permissions should be read or written in metadata.",
+				"type": "Bits",
+				"default": "off",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "off",
+						"help": "Do not read or write the value"
+					},
+					{
+						"value": "read",
+						"help": "Read the value only"
+					},
+					{
+						"value": "write",
+						"help": "Write the value only"
+					},
+					{
+						"value": "read,write",
+						"help": "Read and Write the value."
+					},
+					{
+						"value": "failok",
+						"help": "If writing fails log errors only, don't fail the transfer"
+					}
+				]
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Del,Ctl,LeftSpace,LeftTilde,RightSpace,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "opendrive",
+		"options": [
+			{
+				"name": "username",
+				"help": "Username.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,LeftSpace,LeftCrLfHtVt,RightSpace,RightCrLfHtVt,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Files will be uploaded in chunks this size.",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "access",
+				"help": "Files and folders will be uploaded with this access permission (default private)",
+				"type": "string",
+				"default": "private",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "private",
+						"help": "The file or folder access can be granted in a way that will allow select users to view, read or write what is absolutely essential for them."
+					},
+					{
+						"value": "public",
+						"help": "The file or folder can be downloaded by anyone from a web browser. The link can be shared in any way,"
+					},
+					{
+						"value": "hidden",
+						"help": "The file or folder can be accessed has the same restrictions as  Public if the user knows the URL of the file or folder link in order to access the contents"
+					}
+				]
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "pcloud",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "Fill in for rclone to use a non root folder as its starting point.",
+				"type": "string",
+				"default": "d0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hostname",
+				"help": "Hostname to connect to.",
+				"type": "string",
+				"default": "api.pcloud.com",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "api.pcloud.com",
+						"help": "Original/US region"
+					},
+					{
+						"value": "eapi.pcloud.com",
+						"help": "EU region"
+					}
+				]
+			},
+			{
+				"name": "username",
+				"help": "Your pcloud username.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "Your pcloud password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "pikpak",
+		"options": [
+			{
+				"name": "user",
+				"help": "Pikpak username.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Pikpak password.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "device_id",
+				"help": "Device ID used for authorization.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user_agent",
+				"help": "HTTP user agent for pikpak.",
+				"type": "string",
+				"default": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_trash",
+				"help": "Send files to the trash instead of deleting permanently.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "trashed_only",
+				"help": "Only show files that are in the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_media_link",
+				"help": "Use original file links instead of media links.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hash_memory_limit",
+				"help": "Files bigger than this will be cached on disk to calculate hash if required.",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to chunked upload.",
+				"type": "SizeSuffix",
+				"default": "200Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Chunk size for multipart uploads.",
+				"type": "SizeSuffix",
+				"default": "5Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for multipart uploads.",
+				"type": "int",
+				"default": "4",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Ctl,LeftSpace,RightSpace,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "protondrive",
+		"options": [
+			{
+				"name": "username",
+				"help": "The username of your proton account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "password",
+				"help": "The password of your proton account.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "mailbox_password",
+				"help": "The mailbox password of your two-password proton account.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "2fa",
+				"help": "The 2FA code",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "otp_secret_key",
+				"help": "The OTP secret key",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_uid",
+				"help": "Client uid key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_access_token",
+				"help": "Client access token key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_refresh_token",
+				"help": "Client refresh token key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_salted_key_pass",
+				"help": "Client salted key pass key (internal use only)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LeftSpace,RightSpace,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "original_file_size",
+				"help": "Return the file size before encryption",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "app_version",
+				"help": "The app version string ",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "replace_existing_draft",
+				"help": "Create a new revision when filename conflict is detected",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "enable_caching",
+				"help": "Caches the files and folders metadata to reduce API calls",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "qingstor",
+		"options": [
+			{
+				"name": "env_auth",
+				"help": "Get QingStor credentials from runtime.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "false",
+						"help": "Enter QingStor credentials in the next step."
+					},
+					{
+						"value": "true",
+						"help": "Get QingStor credentials from the environment (env vars or IAM)."
+					}
+				]
+			},
+			{
+				"name": "access_key_id",
+				"help": "QingStor Access Key ID.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "secret_access_key",
+				"help": "QingStor Secret Access Key (password).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint",
+				"help": "Enter an endpoint URL to connection QingStor API.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "zone",
+				"help": "Zone to connect to.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "pek3a",
+						"help": "The Beijing (China) Three Zone."
+					},
+					{
+						"value": "sh1a",
+						"help": "The Shanghai (China) First Zone."
+					},
+					{
+						"value": "gd2a",
+						"help": "The Guangdong (China) Second Zone."
+					}
+				]
+			},
+			{
+				"name": "connection_retries",
+				"help": "Number of connection retries.",
+				"type": "int",
+				"default": "3",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to chunked upload.",
+				"type": "SizeSuffix",
+				"default": "200Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Chunk size to use for uploading.",
+				"type": "SizeSuffix",
+				"default": "4Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_concurrency",
+				"help": "Concurrency for multipart uploads.",
+				"type": "int",
+				"default": "1",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Ctl,InvalidUtf8",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "quatrix",
+		"options": [
+			{
+				"name": "api_key",
+				"help": "API key for accessing Quatrix account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "host",
+				"help": "Host name of Quatrix account",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,BackSlash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "effective_upload_time",
+				"help": "Wanted upload time for one chunk",
+				"type": "string",
+				"default": "4s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "minimal_chunk_size",
+				"help": "The minimal size for one chunk",
+				"type": "SizeSuffix",
+				"default": "9.537Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "maximal_summary_chunk_size",
+				"help": "The maximal summary for all chunks. It should not be less than 'transfers'*'minimal_chunk_size'",
+				"type": "SizeSuffix",
+				"default": "95.367Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hard_delete",
+				"help": "Delete files permanently rather than putting them into the trash",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "skip_project_folders",
+				"help": "Skip project folders in operations",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "seafile",
+		"options": [
+			{
+				"name": "url",
+				"help": "URL of seafile host to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "https://cloud.seafile.com/",
+						"help": "Connect to cloud.seafile.com."
+					}
+				]
+			},
+			{
+				"name": "user",
+				"help": "User name (usually email address).",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "2fa",
+				"help": "Two-factor authentication ('true' if the account has 2FA enabled).",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "library",
+				"help": "Name of the library.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "library_key",
+				"help": "Library password (for encrypted libraries only).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "create_library",
+				"help": "Should rclone create a library if it doesn't exist.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_token",
+				"help": "Authentication token.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,DoubleQuote,BackSlash,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "sia",
+		"options": [
+			{
+				"name": "api_url",
+				"help": "Sia daemon API URL, like http://sia.daemon.host:9980.",
+				"type": "string",
+				"default": "http://127.0.0.1:9980",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "api_password",
+				"help": "Sia Daemon API Password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user_agent",
+				"help": "Siad User Agent",
+				"type": "string",
+				"default": "Sia-Agent",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Question,Hash,Percent,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "smb",
+		"options": [
+			{
+				"name": "host",
+				"help": "SMB server hostname to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "user",
+				"help": "SMB username.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "port",
+				"help": "SMB port number.",
+				"type": "int",
+				"default": "445",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "SMB password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "domain",
+				"help": "Domain name for NTLM authentication.",
+				"type": "string",
+				"default": "WORKGROUP",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "spn",
+				"help": "Service principal name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "workstation",
+				"help": "Workstation name sent in NTLM authentication.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_kerberos",
+				"help": "Use Kerberos authentication.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "idle_timeout",
+				"help": "Max time before closing idle connections.",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hide_special_share",
+				"help": "Hide special shares (e.g. print$) which users aren't supposed to access.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "case_insensitive",
+				"help": "Whether the server is configured to be case-insensitive.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "kerberos_ccache",
+				"help": "Path to the Kerberos credential cache (krb5cc).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,LtGt,DoubleQuote,Colon,Question,Asterisk,Pipe,BackSlash,Ctl,RightSpace,RightPeriod,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "storj",
+		"options": [
+			{
+				"name": "provider",
+				"help": "Choose an authentication method.",
+				"type": "string",
+				"default": "existing",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "existing",
+						"help": "Use an existing access grant."
+					},
+					{
+						"value": "new",
+						"help": "Create a new access grant from satellite address, API key, and passphrase."
+					}
+				]
+			},
+			{
+				"name": "access_grant",
+				"help": "Access grant.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "existing",
+				"examples": []
+			},
+			{
+				"name": "satellite_address",
+				"help": "Satellite address.",
+				"type": "string",
+				"default": "us1.storj.io",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "new",
+				"examples": [
+					{
+						"value": "us1.storj.io",
+						"help": "US1"
+					},
+					{
+						"value": "eu1.storj.io",
+						"help": "EU1"
+					},
+					{
+						"value": "ap1.storj.io",
+						"help": "AP1"
+					}
+				]
+			},
+			{
+				"name": "api_key",
+				"help": "API key.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "new",
+				"examples": []
+			},
+			{
+				"name": "passphrase",
+				"help": "Encryption passphrase.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "new",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "swift",
+		"options": [
+			{
+				"name": "env_auth",
+				"help": "Get swift credentials from environment variables in standard OpenStack form.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "false",
+						"help": "Enter swift credentials in the next step."
+					},
+					{
+						"value": "true",
+						"help": "Get swift credentials from environment vars."
+					}
+				]
+			},
+			{
+				"name": "user",
+				"help": "User name to log in (OS_USERNAME).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "key",
+				"help": "API key or password (OS_PASSWORD).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth",
+				"help": "Authentication URL for server (OS_AUTH_URL).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "https://auth.api.rackspacecloud.com/v1.0",
+						"help": "Rackspace US"
+					},
+					{
+						"value": "https://lon.auth.api.rackspacecloud.com/v1.0",
+						"help": "Rackspace UK"
+					},
+					{
+						"value": "https://identity.api.rackspacecloud.com/v2.0",
+						"help": "Rackspace v2"
+					},
+					{
+						"value": "https://auth.storage.memset.com/v1.0",
+						"help": "Memset Memstore UK"
+					},
+					{
+						"value": "https://auth.storage.memset.com/v2.0",
+						"help": "Memset Memstore UK v2"
+					},
+					{
+						"value": "https://auth.cloud.ovh.net/v3",
+						"help": "OVH"
+					},
+					{
+						"value": "https://authenticate.ain.net",
+						"help": "Blomp Cloud Storage"
+					},
+					{
+						"value": "https://swiss-backup01.infomaniak.com/identity/v3",
+						"help": "Infomaniak Swiss Backup Location 01"
+					},
+					{
+						"value": "https://swiss-backup02.infomaniak.com/identity/v3",
+						"help": "Infomaniak Swiss Backup Location 02"
+					},
+					{
+						"value": "https://swiss-backup03.infomaniak.com/identity/v3",
+						"help": "Infomaniak Swiss Backup Location 03"
+					},
+					{
+						"value": "https://swiss-backup04.infomaniak.com/identity/v3",
+						"help": "Infomaniak Swiss Backup Location 04"
+					}
+				]
+			},
+			{
+				"name": "user_id",
+				"help": "User ID to log in - optional - most swift systems use user and leave this blank (v3 auth) (OS_USER_ID).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "domain",
+				"help": "User domain - optional (v3 auth) (OS_USER_DOMAIN_NAME)",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant",
+				"help": "Tenant name - optional for v1 auth, this or tenant_id required otherwise (OS_TENANT_NAME or OS_PROJECT_NAME).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant_id",
+				"help": "Tenant ID - optional for v1 auth, this or tenant required otherwise (OS_TENANT_ID).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tenant_domain",
+				"help": "Tenant domain - optional (v3 auth) (OS_PROJECT_DOMAIN_NAME).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "region",
+				"help": "Region name - optional (OS_REGION_NAME).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "storage_url",
+				"help": "Storage URL - optional (OS_STORAGE_URL).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_token",
+				"help": "Auth Token from alternate authentication - optional (OS_AUTH_TOKEN).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "application_credential_id",
+				"help": "Application Credential ID (OS_APPLICATION_CREDENTIAL_ID).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "application_credential_name",
+				"help": "Application Credential Name (OS_APPLICATION_CREDENTIAL_NAME).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "application_credential_secret",
+				"help": "Application Credential Secret (OS_APPLICATION_CREDENTIAL_SECRET).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_version",
+				"help": "AuthVersion - optional - set to (1,2,3) if your auth URL has no version (ST_AUTH_VERSION).",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "endpoint_type",
+				"help": "Endpoint type to choose from the service catalogue (OS_ENDPOINT_TYPE).",
+				"type": "string",
+				"default": "public",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "public",
+						"help": "Public (default, choose this if not sure)"
+					},
+					{
+						"value": "internal",
+						"help": "Internal (use internal service net)"
+					},
+					{
+						"value": "admin",
+						"help": "Admin"
+					}
+				]
+			},
+			{
+				"name": "leave_parts_on_error",
+				"help": "If true avoid calling abort upload on a failure.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "storage_policy",
+				"help": "The storage policy to use when creating a new container.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "",
+						"help": "Default"
+					},
+					{
+						"value": "pcs",
+						"help": "OVH Public Cloud Storage"
+					},
+					{
+						"value": "pca",
+						"help": "OVH Public Cloud Archive"
+					}
+				]
+			},
+			{
+				"name": "fetch_until_empty_page",
+				"help": "When paginating, always fetch unless we received an empty page.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "partial_page_fetch_threshold",
+				"help": "When paginating, fetch if the current page is within this percentage of the limit.",
+				"type": "int",
+				"default": "0",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "chunk_size",
+				"help": "Above this size files will be chunked.",
+				"type": "SizeSuffix",
+				"default": "5Gi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_chunk",
+				"help": "Don't chunk files during streaming upload.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "no_large_objects",
+				"help": "Disable support for static and dynamic large objects",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "use_segments_container",
+				"help": "Choose destination for large object segments",
+				"type": "Tristate",
+				"default": "unset",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,InvalidUtf8",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "webdav",
+		"options": [
+			{
+				"name": "url",
+				"help": "URL of http host to connect to.",
+				"type": "string",
+				"default": "",
+				"required": true,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "vendor",
+				"help": "Name of the WebDAV site/service/software you are using.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "fastmail",
+						"help": "Fastmail Files"
+					},
+					{
+						"value": "nextcloud",
+						"help": "Nextcloud"
+					},
+					{
+						"value": "owncloud",
+						"help": "Owncloud 10 PHP based WebDAV server"
+					},
+					{
+						"value": "infinitescale",
+						"help": "ownCloud Infinite Scale"
+					},
+					{
+						"value": "sharepoint",
+						"help": "Sharepoint Online, authenticated by Microsoft account"
+					},
+					{
+						"value": "sharepoint-ntlm",
+						"help": "Sharepoint with NTLM authentication, usually self-hosted or on-premises"
+					},
+					{
+						"value": "rclone",
+						"help": "rclone WebDAV server to serve a remote over HTTP via the WebDAV protocol"
+					},
+					{
+						"value": "other",
+						"help": "Other site/service or software"
+					}
+				]
+			},
+			{
+				"name": "user",
+				"help": "User name.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pass",
+				"help": "Password.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": true,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "bearer_token",
+				"help": "Bearer token instead of user/pass (e.g. a Macaroon).",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "bearer_token_command",
+				"help": "Command to run to get a bearer token.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "headers",
+				"help": "Set HTTP headers for all transactions.",
+				"type": "CommaSepList",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "pacer_min_sleep",
+				"help": "Minimum time to sleep between API calls.",
+				"type": "Duration",
+				"default": "10ms",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "nextcloud_chunk_size",
+				"help": "Nextcloud upload chunk size.",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "owncloud_exclude_shares",
+				"help": "Exclude ownCloud shares",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "owncloud_exclude_mounts",
+				"help": "Exclude ownCloud mounted storages",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "unix_socket",
+				"help": "Path to a unix domain socket to dial to, instead of opening a TCP connection directly",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_redirect",
+				"help": "Preserve authentication on redirect.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "yandex",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "hard_delete",
+				"help": "Delete files permanently rather than putting them into the trash.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Slash,Del,Ctl,InvalidUtf8,Dot",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "spoof_ua",
+				"help": "Set the user agent to match an official version of the yandex disk client. May help with upload performance.",
+				"type": "bool",
+				"default": "true",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": true,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_wait",
+				"help": "Wait this long after an upload before setting the modification time.",
+				"type": "Duration",
+				"default": "0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "app_folder",
+				"help": "Use the application folder as the root.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	},
+	{
+		"name": "zoho",
+		"options": [
+			{
+				"name": "client_id",
+				"help": "OAuth Client Id.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_secret",
+				"help": "OAuth Client Secret.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token",
+				"help": "OAuth Access Token as a JSON blob.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "auth_url",
+				"help": "Auth server URL.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "token_url",
+				"help": "Token server url.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "client_credentials",
+				"help": "Use client credentials OAuth flow.",
+				"type": "bool",
+				"default": "false",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "region",
+				"help": "Zoho region to connect to.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": false,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": [
+					{
+						"value": "com",
+						"help": "United states / Global"
+					},
+					{
+						"value": "eu",
+						"help": "Europe"
+					},
+					{
+						"value": "in",
+						"help": "India"
+					},
+					{
+						"value": "jp",
+						"help": "Japan"
+					},
+					{
+						"value": "com.cn",
+						"help": "China"
+					},
+					{
+						"value": "com.au",
+						"help": "Australia"
+					}
+				]
+			},
+			{
+				"name": "root_folder_id",
+				"help": "ID of the root folder.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "upload_cutoff",
+				"help": "Cutoff for switching to large file upload api (>= 10 MiB).",
+				"type": "SizeSuffix",
+				"default": "10Mi",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tpslimit",
+				"help": "Max number of API transactions per second.",
+				"type": "float64",
+				"default": "6",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "tpslimit_burst",
+				"help": "Number of API calls to allow back-to-back without sleeping, for --zoho-tpslimit.",
+				"type": "int",
+				"default": "1",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_folder_limit",
+				"help": "Max listings of the SAME folder allowed per --zoho-list-folder-window.",
+				"type": "int",
+				"default": "19",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_folder_window",
+				"help": "The window for --zoho-list-folder-limit.",
+				"type": "Duration",
+				"default": "1m0s",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "list_folder_burst",
+				"help": "Same-folder listings allowed back-to-back before --zoho-list-folder-limit paces them.",
+				"type": "int",
+				"default": "6",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "encoding",
+				"help": "The encoding for the backend.",
+				"type": "Encoding",
+				"default": "Del,Ctl,InvalidUtf8",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			},
+			{
+				"name": "description",
+				"help": "Description of the remote.",
+				"type": "string",
+				"default": "",
+				"required": false,
+				"password": false,
+				"advanced": true,
+				"hidden": false,
+				"exclusive": false,
+				"provider": "",
+				"examples": []
+			}
+		]
+	}
+]

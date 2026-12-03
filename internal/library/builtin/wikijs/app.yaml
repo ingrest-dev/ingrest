@@ -1,0 +1,33 @@
+slug: wikijs
+name: Wiki.js
+version: 2.5.317
+category: productivity
+description: Wiki with a Markdown and visual editor, search and fine-grained access rules.
+website: https://js.wiki
+icon: book-open
+license: AGPL-3.0
+requirements: {memory: 256}
+needs: [postgres]
+pooler: transaction
+web: {service: wiki, port: 3000, max_body_size: 64m}
+notes: Finish the setup page to create the administrator and set the site URL.
+compose: |
+  services:
+    wiki:
+      image: ghcr.io/requarks/wiki:2.5.317@sha256:e4708eed80c014449c0c8426c8d466c7a52a62131555bb44372fa48378b448b8
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:3000
+      environment:
+        DB_TYPE: postgres
+        DB_HOST: ${DB_HOST}
+        DB_PORT: ${DB_PORT}
+        DB_USER: ${DB_USER}
+        DB_PASS: ${DB_PASSWORD}
+        DB_NAME: ${DB_NAME}
+      networks: [default, pg]
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

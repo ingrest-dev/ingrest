@@ -1,0 +1,456 @@
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { tx } from "@/i18n";
+import { render } from "../../test/render";
+import FirewallPage from "./FirewallPage";
+import { clickStill } from "../../test/clickStill";
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": status === 200 ? "application/json" : "application/problem+json" },
+  });
+
+afterEach(() => vi.unstubAllGlobals());
+
+type Access = { service: string; sources: string[] };
+type Body = { rules: { ports?: string; action: string }[]; access?: Access[] };
+
+function lockedFirewall(start: Access[]) {
+  const api = { access: start, refuse: "", puts: [] as { dryRun: boolean; body: Body }[] };
+  const rules = [{ id: "r1", action: "accept", protocol: "tcp", ports: "8080" }];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const url = new URL(input.url);
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    if (path === "/firewall" && input.method === "PUT") {
+      const dryRun = url.searchParams.get("dry_run") === "true";
+      const body = (await input.json()) as Body;
+      api.puts.push({ dryRun, body });
+      if (api.refuse)
+        return json(
+          {
+            status: 422,
+            detail: api.refuse,
+            errors: [{ location: "body.access[1].sources", message: api.refuse }],
+          },
+          422,
+        );
+      if (!dryRun) api.access = body.access ?? [];
+      return json({ changed: true, diff: "+x\n", dry_run: dryRun });
+    }
+    if (path === "/firewall") {
+      return json({
+        config: {
+          enabled: true,
+          policy: "accept",
+          allow_ping: true,
+          ssh_rate: 0,
+          containers: true,
+          rules,
+          access: api.access,
+        },
+        essentials: [
+          { protocol: "tcp", port: 22, reason: "ssh", service: "ssh" },
+          { protocol: "tcp", port: 80, reason: "web", service: "web" },
+          { protocol: "tcp", port: 443, reason: "web", service: "web" },
+          { protocol: "tcp", port: 24817, reason: "panel", service: "panel" },
+        ],
+        system: [],
+        active: true,
+        available: true,
+        trusted_bots: { url: "", needed: false, entries: 0 },
+      });
+    }
+    return json({ items: [] });
+  });
+  return api;
+}
+
+function lockedRows() {
+  const row = (match: string) =>
+    [...document.querySelectorAll("tr")].find((tr) =>
+      tr.querySelector("td:nth-child(3)")?.textContent?.startsWith(match),
+    )!;
+  const sheet = () => document.querySelector("[data-slot=sheet-content]");
+  const checkApply = () => page.getByRole("button", { name: tx("common.checkApply") });
+  async function openRow(match: string) {
+    await expect.poll(() => row(match)).toBeTruthy();
+    await userEvent.click(row(match));
+    await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.access.sources"));
+  }
+  async function apply() {
+    await clickStill(checkApply());
+    await clickStill(page.getByRole("button", { name: tx("firewall.review.apply") }));
+    await expect.poll(() => document.querySelector("[role=dialog]")).toBeNull();
+  }
+  return { row, sheet, checkApply, openRow, apply };
+}
+
+it("locked rows edit their sources through the draft and keep the rules", async () => {
+  const { puts } = lockedFirewall([]);
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, sheet, openRow, apply } = lockedRows();
+  const changed = tx("firewall.states.changed");
+
+  await openRow("22/tcp");
+  const input = page.getByLabelText(tx("firewall.access.sources"));
+  await clickStill(input);
+  await userEvent.keyboard("AS64496{Enter}192.0.2.7{Enter}");
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(sheet).toBeNull();
+  await expect.poll(() => row("22/tcp").textContent).toContain("@asn:64496, 192.0.2.7");
+  expect(row("22/tcp").textContent).toContain(changed);
+  expect(row("80/tcp").textContent).toContain(tx("firewall.anySource"));
+  await apply();
+  const sent = puts.at(-1)!;
+  expect(sent.dryRun).toBe(false);
+  expect(sent.body.access).toEqual([{ service: "ssh", sources: ["@asn:64496", "192.0.2.7"] }]);
+  expect(sent.body.rules.map((r) => r.ports)).toEqual(["8080"]);
+  await expect.poll(() => row("22/tcp").textContent).not.toContain(changed);
+});
+
+it("a refused check keeps the locked row draft for the next apply", async () => {
+  const api = lockedFirewall([{ service: "ssh", sources: ["@asn:64496", "192.0.2.7"] }]);
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, checkApply, openRow, apply } = lockedRows();
+
+  await openRow("443/tcp");
+  await clickStill(page.getByLabelText(tx("firewall.access.sources")));
+  await userEvent.keyboard("198.51.100.0/24{Enter}");
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(() => row("80/tcp").textContent).toContain("198.51.100.0/24");
+  expect(row("22/tcp").textContent).toContain("@asn:64496");
+
+  api.refuse = "these sources hold no addresses yet";
+  await clickStill(checkApply());
+  await expect.poll(() => row("80/tcp").nextElementSibling?.textContent).toContain(api.refuse);
+  api.refuse = "";
+
+  await openRow("22/tcp");
+  await clickStill(page.getByRole("button", { name: tx("firewall.access.openAll") }));
+  await expect.poll(() => row("22/tcp").textContent).toContain(tx("firewall.anySource"));
+  await apply();
+  expect(api.puts.at(-1)!.body.access).toEqual([{ service: "web", sources: ["198.51.100.0/24"] }]);
+});
+
+it("an only rule on an essential port points to its locked row", async () => {
+  lockedFirewall([]);
+  await using screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, sheet } = lockedRows();
+  await expect.poll(() => row("22/tcp")).toBeTruthy();
+
+  await screen.getByRole("button", { name: tx("firewall.rule.add") }).click();
+  await clickStill(page.getByRole("tab", { name: tx("firewall.actions.only"), exact: true }));
+  await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "22");
+  await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.rule.onlyEssential"));
+  await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "2200");
+  await expect.poll(() => sheet()?.textContent).not.toContain(tx("firewall.rule.onlyEssential"));
+});
+
+it("panel sources open from the link after the data and show errors with the firewall off", async () => {
+  const refuse = "this would block your own address 198.51.100.9 from the panel";
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => (release = resolve));
+  const puts: Body[] = [];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const url = new URL(input.url);
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    if (path === "/firewall" && input.method === "PUT") {
+      puts.push((await input.json()) as Body);
+      return json(
+        {
+          status: 422,
+          detail: refuse,
+          errors: [{ location: "body.access[0]", message: refuse }],
+        },
+        422,
+      );
+    }
+    if (path === "/firewall") {
+      await loaded;
+      return json({
+        config: {
+          enabled: false,
+          policy: "accept",
+          allow_ping: true,
+          ssh_rate: 0,
+          containers: true,
+          rules: [],
+          access: [{ service: "panel", sources: ["192.0.2.0/24"] }],
+        },
+        essentials: [{ protocol: "tcp", port: 24817, reason: "panel", service: "panel" }],
+        system: [],
+        active: false,
+        available: true,
+        trusted_bots: { url: "", needed: false, entries: 0 },
+      });
+    }
+    return json({ items: [] });
+  });
+  await using screen = await render(<FirewallPage />, { path: "/firewall?access=panel#inbound" });
+  const sheet = () => document.querySelector("[data-slot=sheet-content]");
+  await new Promise((r) => setTimeout(r, 100));
+  expect(sheet()).toBeNull();
+  release();
+  await expect.poll(() => sheet()?.textContent).toContain("192.0.2.0/24");
+  await clickStill(page.getByLabelText(tx("firewall.access.sources")));
+  await userEvent.keyboard("203.0.113.0/24{Enter}");
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(sheet).toBeNull();
+  await clickStill(screen.getByRole("button", { name: tx("common.checkApply") }));
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]!.access).toEqual([
+    { service: "panel", sources: ["192.0.2.0/24", "203.0.113.0/24"] },
+  ]);
+  await expect.poll(() => document.body.textContent).toContain(refuse);
+});
+
+it("a stored only rule on an essential port stays editable after a draft round trip", async () => {
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    if (path === "/firewall")
+      return json({
+        config: {
+          enabled: true,
+          policy: "accept",
+          allow_ping: true,
+          ssh_rate: 0,
+          containers: true,
+          rules: [
+            { id: "r1", action: "only", protocol: "tcp", ports: "22", sources: ["192.0.2.1"] },
+          ],
+        },
+        essentials: [{ protocol: "tcp", port: 22, reason: "ssh", service: "ssh" }],
+        system: [],
+        active: true,
+        available: true,
+        trusted_bots: { url: "", needed: false, entries: 0 },
+      });
+    return json({ items: [] });
+  });
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const row = () =>
+    [...document.querySelectorAll("tr")].find((tr) =>
+      /^22(?!\d)/.test(tr.querySelector("td:nth-child(3)")?.textContent ?? ""),
+    );
+  const sheet = () => document.querySelector("[data-slot=sheet-content]");
+  const ports = () => page.getByLabelText(tx("firewall.rule.ports"));
+  await expect.poll(row).toBeTruthy();
+  await userEvent.click(row()!);
+  await expect.poll(sheet).toBeTruthy();
+  await userEvent.fill(ports(), "2200");
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(sheet).toBeNull();
+  const edited = [...document.querySelectorAll("tr")].find((tr) =>
+    /^2200(?!\d)/.test(tr.querySelector("td:nth-child(3)")?.textContent ?? ""),
+  )!;
+  await userEvent.click(edited);
+  await expect.poll(sheet).toBeTruthy();
+  await userEvent.fill(ports(), "22");
+  await new Promise((r) => setTimeout(r, 100));
+  expect(sheet()?.textContent).not.toContain(tx("firewall.rule.onlyEssential"));
+});
+
+it("locked and rule rows open from the keyboard, warn on bypassing rules and add my address", async () => {
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    if (path === "/panel/access")
+      return json({ client_ip: "198.51.100.9", port: 24817, host_interfaces: [] });
+    if (path === "/firewall")
+      return json({
+        config: {
+          enabled: true,
+          policy: "accept",
+          allow_ping: true,
+          ssh_rate: 0,
+          containers: true,
+          rules: [{ id: "r1", action: "accept", protocol: "tcp", ports: "8080" }],
+          access: [{ service: "ssh", sources: ["192.0.2.0/24"] }],
+        },
+        essentials: [
+          { protocol: "tcp", port: 22, reason: "ssh", service: "ssh" },
+          { protocol: "tcp", port: 80, reason: "web", service: "web" },
+          { protocol: "tcp", port: 443, reason: "web", service: "web" },
+          { protocol: "tcp", port: 7443, reason: "nodes", service: "nodes" },
+        ],
+        system: [],
+        active: true,
+        available: true,
+        trusted_bots: { url: "", needed: false, entries: 0 },
+      });
+    return json({ items: [] });
+  });
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const row = (match: string) =>
+    [...document.querySelectorAll("tr")].find((tr) =>
+      new RegExp(`^${match}(?!\\d)`).test(tr.querySelector("td:nth-child(3)")?.textContent ?? ""),
+    );
+  const sheet = () => document.querySelector("[data-slot=sheet-content]");
+  const addMine = tx("firewall.access.addMine", { ip: "198.51.100.9" });
+  const containers = tx("firewall.access.containersPass");
+  const limited = tx("firewall.rule.warn.limited");
+  async function enterOn(match: string) {
+    await expect.poll(() => row(match)).toBeTruthy();
+    row(match)!.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(sheet).toBeTruthy();
+  }
+
+  await enterOn("22/tcp");
+  await expect.poll(() => sheet()?.textContent).toContain(addMine);
+  expect(sheet()?.textContent).not.toContain(containers);
+  await clickStill(page.getByRole("button", { name: addMine }));
+  await expect.poll(() => sheet()?.textContent).not.toContain(addMine);
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(sheet).toBeNull();
+  await expect.poll(() => row("22/tcp")?.textContent).toContain("192.0.2.0/24, 198.51.100.9");
+
+  await enterOn("443/tcp");
+  await expect.poll(() => sheet()?.textContent).toContain(containers);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(sheet).toBeNull();
+
+  await enterOn("7443/tcp");
+  await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.access.sourcesHint"));
+  expect(sheet()?.textContent).not.toContain(addMine);
+  expect(sheet()?.textContent).not.toContain(containers);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(sheet).toBeNull();
+
+  await enterOn("8080");
+  expect((page.getByLabelText(tx("firewall.rule.ports")).element() as HTMLInputElement).value).toBe(
+    "8080",
+  );
+  await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "22");
+  await expect.poll(() => sheet()?.textContent).toContain(limited);
+  await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "80");
+  await expect.poll(() => sheet()?.textContent).not.toContain(limited);
+  await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "");
+  await expect.poll(() => sheet()?.textContent).toContain(limited);
+  await page.getByRole("tab", { name: tx("firewall.actions.drop"), exact: true }).click();
+  await expect.poll(() => sheet()?.textContent).not.toContain(limited);
+});
+
+it("kept allow_ips show while the panel row has no sources", async () => {
+  let kept: string[] | undefined = ["192.0.2.1", "192.0.2.2", "192.0.2.3"];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    if (path === "/firewall")
+      return json({
+        config: {
+          enabled: true,
+          policy: "accept",
+          allow_ping: true,
+          ssh_rate: 0,
+          containers: true,
+          rules: [],
+        },
+        essentials: [{ protocol: "tcp", port: 24817, reason: "panel", service: "panel" }],
+        system: [],
+        active: true,
+        available: true,
+        trusted_bots: { url: "", needed: false, entries: 0 },
+        kept_allow_ips: kept,
+      });
+    return json({ items: [] });
+  });
+  const title = tx("firewall.keptAllow.title");
+  const first = await render(<FirewallPage />, { path: "/firewall#ports" });
+  await expect.poll(() => document.body.textContent).toContain(title);
+  expect(document.body.textContent).toContain(tx("firewall.keptAllow.text", { count: 3 }));
+  await first[Symbol.asyncDispose]();
+  kept = undefined;
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#ports" });
+  await expect.poll(() => document.body.textContent).toContain("policy accept");
+  expect(document.body.textContent).not.toContain(title);
+});
+
+function trustedFirewall(start: Record<string, unknown> = {}) {
+  let config: Record<string, unknown> = {
+    enabled: true,
+    policy: "accept",
+    allow_ping: true,
+    ssh_rate: 0,
+    containers: true,
+    rules: [],
+    geo_block: ["XA"],
+    ...start,
+  };
+  const puts: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const url = new URL(input.url);
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    if (path === "/firewall" && input.method === "PUT") {
+      const dryRun = url.searchParams.get("dry_run") === "true";
+      const body = (await input.json()) as Record<string, unknown>;
+      puts.push(body);
+      if (!dryRun) config = { ...config, ...body };
+      return json({ changed: true, diff: "+x\n", dry_run: dryRun });
+    }
+    if (path === "/firewall") {
+      return json({
+        config,
+        essentials: [
+          { protocol: "tcp", port: 22, reason: "ssh", service: "ssh" },
+          { protocol: "tcp", port: 80, reason: "web", service: "web" },
+          { protocol: "tcp", port: 443, reason: "web", service: "web" },
+        ],
+        system: [],
+        active: true,
+        available: true,
+        trusted_bots: { url: "", needed: true, entries: 12, updated_at: new Date().toISOString() },
+      });
+    }
+    return json({ items: [] });
+  });
+  return puts;
+}
+
+const trustedLine = () => document.querySelector("[data-testid=access-trusted-bots]")?.textContent;
+
+it("trusted bots: a country source in web access shows the trusted bots line", async () => {
+  const puts = trustedFirewall();
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, sheet, apply } = lockedRows();
+
+  await expect.poll(() => row("443/tcp")).toBeTruthy();
+  await userEvent.click(row("443/tcp"));
+  await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.access.sources"));
+  expect(trustedLine()).toBeUndefined();
+  await clickStill(page.getByLabelText(tx("firewall.access.sources")));
+  await userEvent.keyboard("198.51.100.0/24{Enter}");
+  expect(trustedLine()).toBeUndefined();
+  await userEvent.keyboard("@country:XB{Enter}");
+  await expect.poll(trustedLine).toContain(tx("firewall.access.trustedOn"));
+  await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+  await expect.poll(sheet).toBeNull();
+  await apply();
+  expect(puts.at(-1)!.trusted_bots_off).toBe(false);
+});
+
+it("trusted bots: one switch in Lists turns the line in web access off", async () => {
+  const puts = trustedFirewall({ access: [{ service: "web", sources: ["@country:XB"] }] });
+  await using screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, sheet, apply } = lockedRows();
+  await expect.poll(() => row("443/tcp")).toBeTruthy();
+
+  await screen.getByRole("tab", { name: new RegExp(tx("firewall.tabs.lists")) }).click();
+  const toggle = page.getByRole("switch", { name: tx("firewall.intel.trustedSwitch") });
+  await expect.element(toggle).toBeChecked();
+  await expect
+    .poll(() => document.querySelector("[data-testid=trusted-bots-status]")?.textContent)
+    .toContain("12");
+  await toggle.click();
+  await expect.element(toggle).not.toBeChecked();
+  await apply();
+  expect(puts.at(-1)!.trusted_bots_off).toBe(true);
+  expect(puts.at(-1)!.geo_block).toEqual(["XA"]);
+  await expect.element(toggle).not.toBeChecked();
+
+  await screen.getByRole("tab", { name: new RegExp(tx("firewall.tabs.inbound")) }).click();
+  await expect.poll(() => row("443/tcp")).toBeTruthy();
+  await userEvent.click(row("443/tcp"));
+  await expect.poll(trustedLine).toContain(tx("firewall.access.trustedOff"));
+  await clickStill(page.getByRole("button", { name: tx("common.cancel") }));
+  await expect.poll(sheet).toBeNull();
+});

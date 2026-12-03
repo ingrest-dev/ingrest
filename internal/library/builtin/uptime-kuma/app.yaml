@@ -1,0 +1,23 @@
+slug: uptime-kuma
+name: Uptime Kuma
+version: 2.5.12
+category: monitoring
+description: HTTP, TCP, DNS and keyword checks with notifications and status pages.
+website: https://uptime.kuma.pet
+icon: activity
+license: MIT
+requirements: {memory: 128}
+web: {service: kuma, port: 3001, websocket: true}
+backup: {volumes: [data]}
+notes: Open the app and create the admin account; choose the embedded SQLite database.
+compose: |
+  services:
+    kuma:
+      image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:3001
+      volumes:
+        - data:/app/data
+  volumes:
+    data:

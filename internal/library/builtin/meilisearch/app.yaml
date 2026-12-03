@@ -1,0 +1,33 @@
+slug: meilisearch
+name: Meilisearch
+version: 1.57.0
+category: development
+description: Fast typo-tolerant search with facets and filters behind an API key.
+website: https://www.meilisearch.com
+icon: search
+license: MIT
+requirements: {memory: 512}
+params:
+  type: object
+  required: [MASTER_KEY]
+  properties:
+    MASTER_KEY: {type: string, title: Master key, minLength: 16, x-generate: 32, x-secret: true, x-order: 1}
+web: {service: meilisearch, port: 7700, max_body_size: 100m}
+backup: {volumes: [data]}
+notes: Create search and admin API keys with the master key; do not use the master key in browsers.
+compose: |
+  services:
+    meilisearch:
+      image: getmeili/meilisearch:v1.57.0@sha256:91bf09897482c17205c8faeca8daa8d57999fb9de20d862763cdfa92ba4ec790
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:7700
+      environment:
+        MEILI_MASTER_KEY: ${MASTER_KEY}
+        MEILI_ENV: production
+        MEILI_NO_ANALYTICS: "true"
+        MEILI_UPGRADE_DB: "true"
+      volumes:
+        - data:/meili_data
+  volumes:
+    data:

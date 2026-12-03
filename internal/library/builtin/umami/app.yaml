@@ -1,0 +1,36 @@
+slug: umami
+name: Umami
+version: 3.5.0
+category: analytics
+description: Cookie-free web analytics that complements the built-in log analytics.
+website: https://umami.is
+icon: chart-pie
+license: MIT
+requirements: {memory: 256}
+needs: [postgres]
+pooler: transaction
+params:
+  type: object
+  required: [APP_SECRET]
+  properties:
+    APP_SECRET: {type: string, title: App secret, x-generate: 32, x-secret: true, x-order: 1}
+web: {service: umami, port: 3000}
+notes: Sign in with admin / umami and change the password right away.
+compose: |
+  services:
+    umami:
+      image: ghcr.io/umami-software/umami:3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
+      restart: unless-stopped
+      ports:
+        - 127.0.0.1:${INGREST_PORT}:3000
+      environment:
+        DATABASE_URL: ${DATABASE_URL}
+        APP_SECRET: ${APP_SECRET}
+        DISABLE_TELEMETRY: "1"
+        DISABLE_UPDATES: "1"
+      networks: [default, pg]
+
+  networks:
+    pg:
+      external: true
+      name: ${INGREST_PG_NETWORK}

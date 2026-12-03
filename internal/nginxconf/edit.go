@@ -1,0 +1,193 @@
+package nginxconf
+
+import (
+	"slices"
+	"strings"
+)
+
+const indentUnit = "    "
+
+func Quote(arg string) string {
+	if arg != "" && !strings.ContainsAny(arg, " \t\r\n;{}\"'") && arg[0] != '#' {
+		return arg
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`, "\r", `\r`).Replace(arg) + `"`
+}
+
+func (f *File) Splice(start, end int, text string) (*File, error) {
+	src := make([]byte, 0, len(f.Src)-(end-start)+len(text))
+	src = append(src, f.Src[:start]...)
+	src = append(src, text...)
+	src = append(src, f.Src[end:]...)
+	return Parse(src)
+}
+
+func (f *File) lineStart(pos int) int {
+	for pos > 0 && f.Src[pos-1] != '\n' {
+		pos--
+	}
+	return pos
+}
+
+func (f *File) lineEnd(pos int) int {
+	for pos < len(f.Src) && f.Src[pos] != '\n' {
+		pos++
+	}
+	return pos
+}
+
+func (f *File) Indent(n *Node) string {
+	ls := f.lineStart(n.Start)
+	prefix := string(f.Src[ls:n.Start])
+	if strings.TrimLeft(prefix, " \t") != "" {
+		return leading(prefix)
+	}
+	return prefix
+}
+
+func leading(s string) string {
+	return s[:len(s)-len(strings.TrimLeft(s, " \t"))]
+}
+
+func (f *File) childIndent(parent *Node) string {
+	var children []*Node
+	if parent == nil {
+		children = f.Nodes
+	} else {
+		children = parent.Block
+	}
+	if len(children) > 0 {
+		return f.Indent(children[0])
+	}
+	if parent == nil {
+		return ""
+	}
+	return f.Indent(parent) + indentUnit
+}
+
+func reindent(text, indent string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != "" {
+			lines[i] = indent + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (f *File) restOfLineBlank(pos int) bool {
+	rest := strings.TrimLeft(string(f.Src[pos:f.lineEnd(pos)]), " \t\r")
+	return rest == "" || rest[0] == '#'
+}
+
+func (f *File) SetArgs(n *Node, args ...string) (*File, error) {
+	raws := make([]string, len(args))
+	for i, a := range args {
+		raws[i] = Quote(a)
+		if i < len(n.Args) && n.Args[i].Value == a {
+			raws[i] = n.Args[i].Raw
+		}
+	}
+	return f.setRaw(n, raws)
+}
+
+func (f *File) setRaw(n *Node, raws []string) (*File, error) {
+	text := strings.Join(raws, " ")
+	if len(n.Args) == 0 {
+		if text == "" {
+			return f, nil
+		}
+		return f.Splice(n.NameEnd, n.NameEnd, " "+text)
+	}
+	start := n.Args[0].Start
+	end := n.Args[len(n.Args)-1].End
+	if text == "" {
+		start = n.NameEnd
+	}
+	return f.Splice(start, end, text)
+}
+
+func (f *File) Insert(parent, after *Node, text string) (*File, error) {
+	indent := f.childIndent(parent)
+	if after != nil {
+		indent = f.Indent(after)
+	}
+	body := reindent(text, indent)
+	switch {
+	case after != nil:
+		pos := after.End
+		if f.restOfLineBlank(pos) {
+			pos = f.lineEnd(pos)
+		}
+		return f.Splice(pos, pos, "\n"+indent+body)
+	case parent == nil:
+		return f.Splice(0, 0, body+"\n")
+	}
+	pos := parent.Open + 1
+	if f.restOfLineBlank(pos) {
+		pos = f.lineEnd(pos)
+	}
+	closeOnLine := f.lineStart(parent.Close) <= pos
+	ins := "\n" + indent + body
+	if closeOnLine {
+		ins += "\n" + f.Indent(parent)
+		if parent.Close != pos {
+			return f.Splice(pos, parent.Close, ins)
+		}
+	}
+	return f.Splice(pos, pos, ins)
+}
+
+func (f *File) Append(parent *Node, text string) (*File, error) {
+	var children []*Node
+	if parent == nil {
+		children = f.Nodes
+	} else {
+		children = parent.Block
+	}
+	if len(children) == 0 {
+		if parent == nil {
+			return f.Splice(len(f.Src), len(f.Src), strings.TrimRight(text, "\n")+"\n")
+		}
+		return f.Insert(parent, nil, text)
+	}
+	return f.Insert(parent, children[len(children)-1], text)
+}
+
+func (f *File) Delete(n *Node) (*File, error) {
+	start, end := n.Start, n.End
+	ls := f.lineStart(start)
+	if strings.TrimLeft(string(f.Src[ls:start]), " \t") == "" && f.restOfLineBlank(end) {
+		start = ls
+		end = f.lineEnd(end)
+		if end < len(f.Src) {
+			end++
+		} else if start > 0 {
+			start--
+		}
+	}
+	return f.Splice(start, end, "")
+}
+
+func (f *File) Replace(n *Node, text string) (*File, error) {
+	return f.Splice(n.Start, n.End, reindent(text, f.Indent(n)))
+}
+
+func Find(nodes []*Node, name string, args ...string) *Node {
+	for _, n := range nodes {
+		if n.Name == name && len(n.Args) >= len(args) && slices.Equal(n.Values()[:len(args)], args) {
+			return n
+		}
+	}
+	return nil
+}
+
+func FindAll(nodes []*Node, name string) []*Node {
+	var out []*Node
+	for _, n := range nodes {
+		if n.Name == name {
+			out = append(out, n)
+		}
+	}
+	return out
+}

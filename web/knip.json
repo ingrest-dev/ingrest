@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@6.47.0/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "scripts/*.{mjs,js,ts}",
+    "e2e/**/*.ts",
+    "smoke/**/*.ts",
+    "test/**/*.ts",
+    "*.config.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx}"],
+  "ignore": ["src/api/gen/**", "src/components/ui/**"],
+  "ignoreDependencies": [
+    "tailwindcss",
+    "tw-animate-css",
+    "@fontsource/geist",
+    "@fontsource/geist-mono",
+    "shadcn",
+    "jscpd",
+    "react-resizable-panels"
+  ],
+  "ignoreIssues": {
+    "src/components/kit/**": ["exports", "types"]
+  }
+}
