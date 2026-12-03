@@ -59,7 +59,7 @@ fi
 if [ -n "${NOTES:-}" ]; then
 	sed -n 's/^[[:space:]]*\(new\|fix\|sec\)[[:space:]]*:[[:space:]]*\(.*\)$/- \1: \2/p' "$NOTES" >"$notes"
 fi
-printf '\nVerify: `sha256sum -c checksums.txt`. Panels verify the signed manifest in the release `channels`.\n' >>"$notes"
+printf '\nVerify: `sha256sum -c checksums.txt`; `checksums.txt.minisig` signs it with the key in `packaging/ingrest.pub`. Panels verify the signed manifest in the release `channels`.\n' >>"$notes"
 
 gh release view channels -R "$REPO" >/dev/null 2>&1 ||
 	gh release create channels -R "$REPO" --target main --prerelease --latest=false --title channels \
@@ -73,7 +73,7 @@ if [ -n "$pre" ]; then
 	published="$(gh release view channels -R "$REPO" --json assets --jq '.assets[].name')"
 	printf '%s\n' "$published" | grep -qx stable.json && latest="--prerelease --latest=false"
 fi
-assets="$(find dist -maxdepth 1 -type f \( -name 'ingrest_linux_*' -o -name '*.deb' -o -name '*.rpm' -o -name checksums.txt -o -name THIRD_PARTY_NOTICES.txt -o -name install.sh \) | sort)"
+assets="$(find dist -maxdepth 1 -type f \( -name 'ingrest_linux_*' -o -name '*.deb' -o -name '*.rpm' -o -name checksums.txt -o -name checksums.txt.minisig -o -name THIRD_PARTY_NOTICES.txt -o -name install.sh \) | sort)"
 # shellcheck disable=SC2086
 gh release create "$tag" -R "$REPO" --target main --title "$tag" --notes-file "$notes" $latest $assets
 
