@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This issue is public. Check the message and the stack for host names, paths, tokens or other private data before you submit.
+        Write in English or Russian. This issue is public. Check the message and the stack for host names, paths, tokens or other private data before you submit.
         If someone outside can trigger the crash (a request, a webhook, a file), do not file it here: report it privately through Security → Report a vulnerability.
   - type: input
     id: kind

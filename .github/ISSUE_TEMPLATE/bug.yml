@@ -1,0 +1,47 @@
+name: Bug report
+description: Something works wrong or not as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Russian. This issue is public. Remove host names, addresses, tokens and other private data from logs and screenshots.
+        A panel crash has its own template: use Crash report.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `ingrest version`
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      description: For example Debian 13 amd64, Ubuntu 24.04 arm64
+    validations:
+      required: true
+  - type: input
+    id: virtualization
+    attributes:
+      label: Virtualization
+      description: VPS, bare metal, Proxmox LXC, ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The failed job output or `journalctl -u ingrest` lines around the problem.
+      render: text
