@@ -341,7 +341,7 @@ func TestDockerSwitchKeepsDistroDockerUntilTheScriptIsHere(t *testing.T) {
 		_, _ = w.Write([]byte("#!/bin/sh\necho installed\n"))
 	}))
 	t.Cleanup(srv.Close)
-	host := &fakeHost{out: map[string]string{query: "docker.io ii  26.1.5+dfsg1-9+deb13u1\n"}, path: map[string]bool{"systemd-run": true}}
+	host := &fakeHost{out: map[string]string{query: "docker.io ii  26.1.5+dfsg1-9+deb13u1\ndocker-compose-v2 ii  2.40.3+ds1-0ubuntu1\n"}, path: map[string]bool{"systemd-run": true}}
 	s := newTestService(t, "ID=debian\nPRETTY_NAME=\"Debian 13\"\n", host, nil)
 	s.d.Client = srv.Client()
 	s.dockerScript = srv.URL
@@ -358,7 +358,7 @@ func TestDockerSwitchKeepsDistroDockerUntilTheScriptIsHere(t *testing.T) {
 	up, host.runs = true, nil
 	_ = s.installDocker(t.Context(), io.Discard, "")
 	units := slices.DeleteFunc(slices.Clone(host.runs), func(r string) bool { return !strings.HasPrefix(r, "systemd-run ") })
-	if len(units) != 1 || !strings.Contains(units[0], " remove -y -q docker.io && sh ") {
+	if len(units) != 1 || !strings.Contains(units[0], " remove -y -q docker.io docker-compose-v2 && rm -f "+dockerNuke+" && sh ") {
 		t.Fatalf("a panel death between the removal and the script leaves no Docker: %v", units)
 	}
 	for _, want := range []string{" apt-get -o Dpkg::Use-Pty=0 remove ", " sh "} {
