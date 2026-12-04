@@ -96,8 +96,9 @@ func (s *Service) installDocker(ctx context.Context, w io.Writer, want string) e
 		distro := names(s.installed(ctx, fam, dockerDistroApt...))
 		if len(distro) > 0 {
 			fmt.Fprintf(w, "Removing distribution packages: %v (images, containers and volumes in /var/lib/docker are kept)\n", distro)
-			steps = append(steps, "apt-get -o Dpkg::Use-Pty=0 remove -y -q "+strings.Join(distro, " "), "rm -f "+dockerNuke)
+			steps = append(steps, "apt-get -o Dpkg::Use-Pty=0 remove -y -q "+strings.Join(distro, " "))
 		}
+		steps = append(steps, "rm -f "+dockerNuke)
 	case FamilyDnf:
 		distro := names(s.installed(ctx, fam, dockerDistroDnf...))
 		if len(distro) > 0 {
@@ -152,6 +153,9 @@ func (s *Service) updateDocker(ctx context.Context, w io.Writer, fam Family, wan
 	if len(have) == 0 {
 		return errors.New("docker-ce is not installed")
 	}
+	if fam == FamilyApt {
+		s.dropDockerNuke(w)
+	}
 	fmt.Fprintf(w, "Updating %v; running containers restart with the daemon\n", have)
 	var err error
 	switch fam {
@@ -177,6 +181,12 @@ func (s *Service) updateDocker(ctx context.Context, w io.Writer, fam Family, wan
 		fmt.Fprintln(w, "No Docker package changed; rootless daemons keep running")
 	}
 	return err
+}
+
+func (s *Service) dropDockerNuke(w io.Writer) {
+	if err := os.Remove(s.path(dockerNuke)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(w, "Warning: %s was not removed; purging docker.io would delete /var/lib/docker: %v\n", dockerNuke, err)
+	}
 }
 
 func (s *Service) approved(ctx context.Context, fam Family, want string) error {

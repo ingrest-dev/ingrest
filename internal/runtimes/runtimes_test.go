@@ -462,3 +462,50 @@ func TestEnsureAppArmor(t *testing.T) {
 		})
 	}
 }
+
+func TestDockerNukeScriptNeverOutlivesTheSwitch(t *testing.T) {
+	const query = "dpkg-query -W -f ${Package} ${db:Status-Abbrev} ${Version}\n docker"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("#!/bin/sh\necho installed\n"))
+	}))
+	t.Cleanup(srv.Close)
+	host := &fakeHost{out: map[string]string{query: "docker.io rc  29.1.3-0ubuntu4.1\n"}, path: map[string]bool{"systemd-run": true}}
+	s := newTestService(t, "ID=ubuntu\nPRETTY_NAME=\"Ubuntu 26.04\"\n", host, nil)
+	s.d.Client = srv.Client()
+	s.dockerScript = srv.URL
+	s.d.Layout = func(context.Context) engine.Layout { return engine.Layout{} }
+	nuke := s.path(dockerNuke)
+	plant := func() {
+		if err := os.MkdirAll(filepath.Dir(nuke), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(nuke, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.installDocker(t.Context(), io.Discard, ""); err != nil {
+		t.Fatal(err)
+	}
+	units := slices.DeleteFunc(slices.Clone(host.runs), func(r string) bool { return !strings.HasPrefix(r, "systemd-run ") })
+	if len(units) != 1 || strings.Contains(units[0], " remove ") || !strings.Contains(units[0], "rm -f "+dockerNuke+" && sh ") {
+		t.Fatalf("switch with docker.io only in rc state keeps the purge script: %v", units)
+	}
+
+	host.out[query] = "docker-ce ii  5:29.10.1-1~ubuntu.26.04~resolute\n"
+	for i, planted := range []bool{true, false, true} {
+		if planted {
+			plant()
+		}
+		var log strings.Builder
+		if err := s.updateDocker(t.Context(), &log, FamilyApt, ""); err != nil {
+			t.Fatalf("update %d: %v", i, err)
+		}
+		if s.exists(dockerNuke) {
+			t.Fatalf("update %d left %s", i, dockerNuke)
+		}
+		if strings.Contains(log.String(), "Warning:") {
+			t.Fatalf("update %d: %s", i, log.String())
+		}
+	}
+}
