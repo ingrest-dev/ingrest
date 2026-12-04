@@ -17,7 +17,7 @@ import (
 
 var (
 	dockerOfficial  = []string{"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin", "docker-ce-rootless-extras", "docker-model-plugin"}
-	dockerDistroApt = []string{"docker.io", "docker-cli", "docker-buildx", "docker-compose", "docker-doc", "podman-docker", "containerd", "runc"}
+	dockerDistroApt = []string{"docker.io", "docker-cli", "docker-buildx", "docker-compose", "docker-compose-v2", "docker-doc", "podman-docker", "containerd", "runc"}
 	dockerDistroDnf = []string{"docker", "docker-client", "docker-client-latest", "docker-common", "docker-latest", "docker-latest-logrotate", "docker-logrotate", "docker-engine", "podman-docker", "moby-engine"}
 )
 
@@ -68,6 +68,8 @@ func names(pkgs []pkg) []string {
 	return out
 }
 
+const dockerNuke = "/var/lib/docker/nuke-graph-directory.sh"
+
 const dockerDefaults = "{\n  \"log-opts\": {\"max-size\": \"10m\", \"max-file\": \"3\"}\n}\n"
 
 func (s *Service) installDocker(ctx context.Context, w io.Writer, want string) error {
@@ -94,7 +96,7 @@ func (s *Service) installDocker(ctx context.Context, w io.Writer, want string) e
 		distro := names(s.installed(ctx, fam, dockerDistroApt...))
 		if len(distro) > 0 {
 			fmt.Fprintf(w, "Removing distribution packages: %v (images, containers and volumes in /var/lib/docker are kept)\n", distro)
-			steps = append(steps, "apt-get -o Dpkg::Use-Pty=0 remove -y -q "+strings.Join(distro, " "))
+			steps = append(steps, "apt-get -o Dpkg::Use-Pty=0 remove -y -q "+strings.Join(distro, " "), "rm -f "+dockerNuke)
 		}
 	case FamilyDnf:
 		distro := names(s.installed(ctx, fam, dockerDistroDnf...))
