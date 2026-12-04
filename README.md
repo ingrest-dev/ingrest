@@ -22,6 +22,25 @@ curl -fsSL https://github.com/ingrest-dev/ingrest/releases/latest/download/insta
 The installer prints one-time links for creating the administrator. Options, what the installer changes and how to
 uninstall: [Install](https://ingrest.com/docs/start/install/).
 
+## Security
+
+A server panel runs as root, so access to it is access to the server. What guards each way in (browser, API, MCP,
+terminal, other servers), how the web server is confined and how updates are verified:
+[Security model](https://ingrest.com/docs/about/security-model/).
+
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+
+## How it is built
+
+Ingrest is written by one author with Claude. About 2,700 commits were made in a private repository; the public
+history starts at 0.2.0.
+
+- Every change lands with tests; fixes replay edit sequences from the UI and check invariants after each step.
+- 2,700 Go tests and 22 fuzz targets; about 950 web unit and browser tests.
+- 120 scenario tests on disposable VMs before each release: install, update and rollback, firewall, multi-node,
+  backups and restores, the web server under AppArmor, browser flows on a real panel.
+- A security review of every area before the public release; CodeQL on every change, dependency scans every 6 hours.
+
 ## What it manages
 
 - Sites: reverse proxy, static files, redirects, TCP/UDP streams on an nginx edge with Lua; ACME certificates.
@@ -52,16 +71,6 @@ uninstall: [Install](https://ingrest.com/docs/start/install/).
   </tr>
 </table>
 
-## How it is built
-
-Ingrest is written by one author with Claude (Anthropic) as a coding assistant. It has been developed privately since
-October 2026 (about 2,700 commits); the public history starts at 0.2.0.
-
-- 2,700 Go tests and 22 fuzz targets; about 950 web unit and browser tests.
-- 120 scenario tests on disposable VMs before each release: install, update and rollback, firewall, multi-node,
-  backups and restores, the web server under AppArmor, browser flows on a real panel.
-- A security review of every area before the public release; CodeQL on every change, dependency scans every 6 hours.
-
 ## Build
 
 Go 1.27 and bun 1.4.
@@ -71,14 +80,6 @@ make web build    # bin/ingrest with the UI embedded
 make test
 make lint
 ```
-
-## Security
-
-A server panel runs as root, so access to it is access to the server. What guards each way in (browser, API, MCP,
-terminal, other servers), how the web server is confined and how updates are verified:
-[Security model](https://ingrest.com/docs/about/security-model/).
-
-Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 
