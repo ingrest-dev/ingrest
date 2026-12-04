@@ -52,6 +52,16 @@ uninstall: [Install](https://ingrest.com/docs/start/install/).
   </tr>
 </table>
 
+## How it is built
+
+Ingrest is written by one author with Claude (Anthropic) as a coding assistant. It has been developed privately since
+October 2026 (about 2,700 commits); the public history starts at 0.2.0.
+
+- 2,700 Go tests and 22 fuzz targets; about 950 web unit and browser tests.
+- 120 scenario tests on disposable VMs before each release: install, update and rollback, firewall, multi-node,
+  backups and restores, the web server under AppArmor, browser flows on a real panel.
+- A security review of every area before the public release; CodeQL on every change, dependency scans every 6 hours.
+
 ## Build
 
 Go 1.27 and bun 1.4.
@@ -63,6 +73,10 @@ make lint
 ```
 
 ## Security
+
+A server panel runs as root, so access to it is access to the server. What guards each way in (browser, API, MCP,
+terminal, other servers), how the web server is confined and how updates are verified:
+[Security model](https://ingrest.com/docs/about/security-model/).
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
