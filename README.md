@@ -6,6 +6,11 @@ firewall on Debian or Ubuntu, scans what is running for vulnerabilities and keep
 [Website](https://ingrest.com) · [Docs](https://ingrest.com/docs/) · [Screens](https://ingrest.com/docs/about/screens/) ·
 [Releases](https://github.com/ingrest-dev/ingrest/releases) · [Security](SECURITY.md)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/ingrest-dev/ingrest/ci.yml?branch=main&event=push&style=for-the-badge&label=CI)](https://github.com/ingrest-dev/ingrest/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![Release](https://img.shields.io/github/v/release/ingrest-dev/ingrest?style=for-the-badge&label=release&color=2f6feb)](https://github.com/ingrest-dev/ingrest/releases/latest)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/ingrest-dev/ingrest?style=for-the-badge&logo=go&logoColor=white&label=Go&color=00add8)](go.mod)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/dashboard-dark.png">
   <img alt="Dashboard" src="docs/screens/dashboard-light.png">
