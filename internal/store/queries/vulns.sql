@@ -98,3 +98,22 @@ UPDATE vuln_responses SET vulns = ?, state = ?, due_at = ?, prev_maintenance = ?
 
 -- name: PruneVulnResponses :exec
 DELETE FROM vuln_responses WHERE node_id = ? AND closed_at IS NOT NULL AND closed_at < ?;
+
+-- name: CountVulnData :one
+SELECT
+  (SELECT count(*) FROM vuln_targets t WHERE t.node_id = @node_id) AS targets,
+  (SELECT count(*) FROM vuln_findings f WHERE f.node_id = @node_id) AS findings,
+  (SELECT count(*) FROM vuln_ignores i WHERE i.node_id = @node_id) AS ignores,
+  (SELECT count(*) FROM vuln_responses r WHERE r.node_id = @node_id) AS responses;
+
+-- name: DeleteVulnTargetsOfNode :exec
+DELETE FROM vuln_targets WHERE node_id = ?;
+
+-- name: DeleteVulnFindingsOfNode :exec
+DELETE FROM vuln_findings WHERE node_id = ?;
+
+-- name: DeleteVulnIgnoresOfNode :exec
+DELETE FROM vuln_ignores WHERE node_id = ?;
+
+-- name: DeleteVulnResponsesOfNode :exec
+DELETE FROM vuln_responses WHERE node_id = ?;

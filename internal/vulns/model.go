@@ -32,6 +32,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrBusy     = errors.New("a vulnerability scan is already running")
 	ErrNoEngine = errors.New("choose a vulnerability engine first")
+	ErrDisabled = errors.New("the vulnerability scanner is turned off")
 )
 
 var severities = []string{"critical", "high", "medium", "low", "unknown"}
@@ -129,6 +130,7 @@ type VulnAdvisory struct {
 
 type VulnStatus struct {
 	Engine       string       `json:"engine,omitempty" enum:"trivy,osv" doc:"Empty until chosen"`
+	Disabled     bool         `json:"disabled,omitempty" doc:"The scanner is turned off"`
 	TrivyVersion string       `json:"trivy_version"`
 	DBUpdatedAt  *time.Time   `json:"db_updated_at,omitempty"`
 	IntelAt      *time.Time   `json:"intel_at,omitempty" doc:"Last KEV and EPSS download"`

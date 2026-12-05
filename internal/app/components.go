@@ -23,6 +23,7 @@ func (a *App) registerComponents() {
 		Activate: func(ctx context.Context, logf components.Logf) error { return a.Guard.ApplyImage(ctx, logf) },
 	})
 	c.Register("trivy", components.Applier{
+		Used: a.Vulns.InUse,
 		Verify: func(ctx context.Context, e components.Entry, logf components.Logf) error {
 			return a.Vulns.VerifyTrivy(ctx, e.Ref, logf)
 		},

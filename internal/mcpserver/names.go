@@ -49,6 +49,7 @@ var toolNames = map[string]string{
 	"chmodFiles":                       "files_chmod",
 	"chownFiles":                       "files_chown",
 	"clearOutboundData":                "outbound_delete_data",
+	"clearVulnData":                    "vulns_delete_data",
 	"clonePgDatabase":                  "postgres_clone_database",
 	"configureLibraryInstall":          "library_configure_install",
 	"confirmFirewall":                  "firewall_confirm",

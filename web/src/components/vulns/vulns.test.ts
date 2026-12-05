@@ -35,3 +35,8 @@ test("sourcesBody keeps lists when the server returned none", () => {
   expect(body.osv_exclude).toEqual([]);
   expect(body.db_repositories).toEqual([]);
 });
+
+test("sourcesBody keeps the scanner off", () => {
+  expect(sourcesBody({ ...view, disabled: true } as VulnSourcesView).disabled).toBe(true);
+  expect(sourcesBody(view).disabled).toBe(false);
+});

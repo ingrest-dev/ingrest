@@ -10,6 +10,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/sites"
+	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
 type fakeSites struct {
@@ -20,6 +21,7 @@ type fakeSites struct {
 func newRespondService(t *testing.T, now *time.Time, list []sites.Site) (*Service, *fakeSites) {
 	t.Helper()
 	s := newTestService(t)
+	useEngine(t, s)
 	fs := &fakeSites{maint: map[string]bool{}}
 	s.d.Now = func() time.Time { return *now }
 	s.d.Sites = func(context.Context) ([]sites.Site, error) { return list, nil }
@@ -34,6 +36,15 @@ func newRespondService(t *testing.T, now *time.Time, list []sites.Site) (*Servic
 		return prev, nil
 	}
 	return s, fs
+}
+
+func useEngine(t *testing.T, s *Service) {
+	t.Helper()
+	src := DefaultSources()
+	src.Engine, src.Host = EngineTrivy, true
+	if err := store.SaveJSON(t.Context(), s.d.Store.Q, sourcesKey, src); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func quarantinePolicy() VulnResponseSettings {

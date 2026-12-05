@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/ai"
@@ -57,6 +58,7 @@ type Deps struct {
 	Reschedule      func(key string)
 	SetMaintenance  func(ctx context.Context, siteID string, on bool, actor string) (bool, error)
 	ContainerAction func(ctx context.Context, runtime, name, action string) error
+	DropImage       func(ctx context.Context, ref string) (bool, error)
 	AI              *ai.Service
 	OnChange        func(op, target string)
 	Now             func() time.Time
@@ -69,6 +71,7 @@ type Service struct {
 	dbMu      sync.RWMutex
 	stateMu   sync.Mutex
 	checksMu  sync.Mutex
+	srcMu     sync.Mutex
 	mu        sync.Mutex
 	running   bool
 	jobID     string
@@ -77,6 +80,7 @@ type Service struct {
 	respondMu sync.Mutex
 	wake      chan struct{}
 	every     time.Duration
+	dirty     atomic.Bool
 }
 
 func NewService(d Deps) *Service {
@@ -114,7 +118,7 @@ func (s *Service) changed(op, target string) {
 func (s *Service) Task() systasks.Task {
 	return systasks.Task{Key: taskKey, Every: scanEvery, Interval: s.interval, First: 5 * time.Minute, Pausable: true, Run: func(ctx context.Context, _ bool) error {
 		err := s.Scan(ctx, false, func(string, ...any) {})
-		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNoEngine) {
+		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNoEngine) || errors.Is(err, ErrDisabled) {
 			return nil
 		}
 		return err
@@ -142,6 +146,9 @@ func (s *Service) StartScan(ctx context.Context, actor string) (string, error) {
 	}
 	if src.Engine == "" {
 		return "", invalid("engine", ErrNoEngine.Error())
+	}
+	if src.Disabled {
+		return "", invalid("disabled", ErrDisabled.Error())
 	}
 	s.mu.Lock()
 	busy := s.running || s.jobID != ""
@@ -178,6 +185,10 @@ func (s *Service) editState(ctx context.Context, edit func(*scanState)) error {
 }
 
 func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)) error {
+	if !s.scanMu.TryLock() {
+		return ErrBusy
+	}
+	defer s.unlockScan(ctx)
 	src, err := s.Sources(ctx)
 	if err != nil {
 		return err
@@ -185,10 +196,9 @@ func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)
 	if src.Engine == "" {
 		return ErrNoEngine
 	}
-	if !s.scanMu.TryLock() {
-		return ErrBusy
+	if src.Disabled {
+		return ErrDisabled
 	}
-	defer s.scanMu.Unlock()
 	s.mu.Lock()
 	s.running = true
 	s.mu.Unlock()
@@ -252,12 +262,11 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 	if err != nil {
 		return run, err
 	}
+	if err := s.reconcile(ctx); err != nil {
+		return run, err
+	}
 	var meta dbMeta
-	if t.listOnly {
-		if err := s.dropTrivy(ctx); err != nil {
-			return run, err
-		}
-	} else {
+	if !t.listOnly {
 		var digest string
 		var check VulnSourceCheck
 		meta, digest, check = s.refreshDB(ctx, t, st, src.DBRepositories, logf)
@@ -409,7 +418,7 @@ func (s *Service) VerifyTrivy(ctx context.Context, image string, logf func(strin
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	defer s.scanMu.Unlock()
+	defer s.unlockScan(ctx)
 	s.dbMu.RLock()
 	defer s.dbMu.RUnlock()
 	if _, err := os.Stat(filepath.Join(t.cache, "db", "metadata.json")); err != nil {
@@ -437,6 +446,73 @@ func lastLine(s string) string {
 		return strings.TrimSpace(s[i+1:])
 	}
 	return s
+}
+
+func (s *Service) InUse(ctx context.Context) bool {
+	src, err := s.Sources(ctx)
+	return err == nil && src.active()
+}
+
+func (s *Service) unlockScan(ctx context.Context) {
+	s.scanMu.Unlock()
+	if err := s.settle(context.WithoutCancel(ctx)); err != nil {
+		slog.Warn("vulnerability sources", "err", err)
+	}
+}
+
+func (s *Service) settle(ctx context.Context) error {
+	for s.dirty.Load() && s.scanMu.TryLock() {
+		s.dirty.Store(false)
+		err := s.reconcile(ctx)
+		s.scanMu.Unlock()
+		if err != nil {
+			s.dirty.Store(true)
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) reconcile(ctx context.Context) error {
+	src, err := s.Sources(ctx)
+	if err != nil {
+		return err
+	}
+	if src.Engine != EngineTrivy {
+		if err := s.dropTrivy(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.dropOSV(ctx, src); err != nil {
+		return err
+	}
+	if !src.Host {
+		if err := s.dropHost(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.intel.drop(!src.KEV, !src.EPSS); err != nil {
+		return err
+	}
+	s.kick()
+	return nil
+}
+
+func (s *Service) dropHost(ctx context.Context) error {
+	row, err := s.d.Store.Q.GetVulnTargetByKey(ctx, db.GetVulnTargetByKeyParams{NodeID: store.LocalNode, Key: hostKey})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.d.Store.Q.DeleteVulnTarget(ctx, row.ID); err != nil {
+		return err
+	}
+	if err := os.Remove(s.reportPath(row.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) dropTrivy(ctx context.Context) error {
@@ -673,7 +749,7 @@ func (s *Service) Status(ctx context.Context) (*VulnStatus, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	out := &VulnStatus{Engine: src.Engine, TrivyVersion: trivyVersion(), Running: s.running || s.jobID != "", JobID: s.jobID, LastScan: st.LastScan, LastError: st.LastError, Duration: st.Duration, Targets: []VulnTarget{}}
+	out := &VulnStatus{Engine: src.Engine, Disabled: src.Disabled, TrivyVersion: trivyVersion(), Running: s.running || s.jobID != "", JobID: s.jobID, LastScan: st.LastScan, LastError: st.LastError, Duration: st.Duration, Targets: []VulnTarget{}}
 	s.mu.Unlock()
 	t := &trivy{cache: s.dir("cache")}
 	if m, err := t.dbMeta(); err == nil && !m.UpdatedAt.IsZero() {

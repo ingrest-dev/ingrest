@@ -188,5 +188,6 @@ export function sourcesBody(s: VulnSourcesView): VulnSources {
     kev: s.kev,
     epss: s.epss,
     db_repositories: s.db_repositories ?? [],
+    disabled: s.disabled ?? false,
   };
 }
