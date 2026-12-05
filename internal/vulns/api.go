@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 )
@@ -114,6 +115,14 @@ type vulnImagesOut struct {
 
 type vulnImagesIn struct {
 	Body VulnImageSettings
+}
+
+type vulnPurgeIn struct {
+	DryRun bool `query:"dry_run" doc:"Only count what would be deleted"`
+}
+
+type vulnPurgeOut struct {
+	Body *VulnPurge
 }
 
 func apiErr(err error) error {
@@ -327,8 +336,9 @@ func Register(r *api.Registry, svc *Service) {
 
 	api.Register(r, api.Op{
 		ID: "updateVulnSources", Method: http.MethodPut, Path: "/vulns/sources", Tag: tag, Scope: "vulns:write", Sudo: true, Destructive: true,
-		Summary:     "Save vulnerability data sources",
-		Description: "A new interval applies at once. Turning OSV off or excluding packages deletes their OSV findings on the next check.",
+		Summary: "Save vulnerability data sources",
+		Description: "Applies at once: turning a source off deletes what it found (OSV findings, the host target, KEV and EPSS files), switching to OSV deletes Trivy findings and the database. " +
+			"disabled stops scans, downloads and image checks and closes live responses without restoring sites or containers; findings stay readable.",
 	}, func(ctx context.Context, in *vulnSourcesIn) (*vulnSourcesOut, error) {
 		if _, err := svc.SaveSources(ctx, in.Body); err != nil {
 			return nil, apiErr(err)
@@ -366,5 +376,21 @@ func Register(r *api.Registry, svc *Service) {
 			return nil, err
 		}
 		return &vulnImagesOut{Body: &v}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "clearVulnData", Method: http.MethodDelete, Path: "/vulns/data", Tag: tag, Scope: "vulns:write", Sudo: true, Destructive: true,
+		Summary: "Delete all vulnerability data",
+		Description: "Deletes findings, targets, ignores, responses, reports, the database, KEV and EPSS files and the Trivy images, and resets the engine to not chosen. " +
+			"Policies and other settings stay. Sites in maintenance and containers stopped by a response stay as they are; kept lists them.",
+	}, func(ctx context.Context, in *vulnPurgeIn) (*vulnPurgeOut, error) {
+		if in.DryRun {
+			audit.Detail(ctx, "dry_run", true)
+		}
+		v, err := svc.PurgeData(ctx, in.DryRun)
+		if err != nil {
+			return nil, apiErr(err)
+		}
+		return &vulnPurgeOut{Body: v}, nil
 	})
 }

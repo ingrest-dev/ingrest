@@ -26,6 +26,33 @@ func (q *Queries) CloseVulnFindingsOfTarget(ctx context.Context, arg CloseVulnFi
 	return err
 }
 
+const countVulnData = `-- name: CountVulnData :one
+SELECT
+  (SELECT count(*) FROM vuln_targets t WHERE t.node_id = ?1) AS targets,
+  (SELECT count(*) FROM vuln_findings f WHERE f.node_id = ?1) AS findings,
+  (SELECT count(*) FROM vuln_ignores i WHERE i.node_id = ?1) AS ignores,
+  (SELECT count(*) FROM vuln_responses r WHERE r.node_id = ?1) AS responses
+`
+
+type CountVulnDataRow struct {
+	Targets   int64
+	Findings  int64
+	Ignores   int64
+	Responses int64
+}
+
+func (q *Queries) CountVulnData(ctx context.Context, nodeID string) (CountVulnDataRow, error) {
+	row := q.db.QueryRowContext(ctx, countVulnData, nodeID)
+	var i CountVulnDataRow
+	err := row.Scan(
+		&i.Targets,
+		&i.Findings,
+		&i.Ignores,
+		&i.Responses,
+	)
+	return i, err
+}
+
 const deleteVulnFindings = `-- name: DeleteVulnFindings :exec
 DELETE FROM vuln_findings WHERE node_id = ? AND id IN (/*SLICE:ids*/?)
 `
@@ -51,6 +78,15 @@ func (q *Queries) DeleteVulnFindings(ctx context.Context, arg DeleteVulnFindings
 	return err
 }
 
+const deleteVulnFindingsOfNode = `-- name: DeleteVulnFindingsOfNode :exec
+DELETE FROM vuln_findings WHERE node_id = ?
+`
+
+func (q *Queries) DeleteVulnFindingsOfNode(ctx context.Context, nodeID string) error {
+	_, err := q.db.ExecContext(ctx, deleteVulnFindingsOfNode, nodeID)
+	return err
+}
+
 const deleteVulnIgnore = `-- name: DeleteVulnIgnore :exec
 DELETE FROM vuln_ignores WHERE id = ?
 `
@@ -60,12 +96,39 @@ func (q *Queries) DeleteVulnIgnore(ctx context.Context, id string) error {
 	return err
 }
 
+const deleteVulnIgnoresOfNode = `-- name: DeleteVulnIgnoresOfNode :exec
+DELETE FROM vuln_ignores WHERE node_id = ?
+`
+
+func (q *Queries) DeleteVulnIgnoresOfNode(ctx context.Context, nodeID string) error {
+	_, err := q.db.ExecContext(ctx, deleteVulnIgnoresOfNode, nodeID)
+	return err
+}
+
+const deleteVulnResponsesOfNode = `-- name: DeleteVulnResponsesOfNode :exec
+DELETE FROM vuln_responses WHERE node_id = ?
+`
+
+func (q *Queries) DeleteVulnResponsesOfNode(ctx context.Context, nodeID string) error {
+	_, err := q.db.ExecContext(ctx, deleteVulnResponsesOfNode, nodeID)
+	return err
+}
+
 const deleteVulnTarget = `-- name: DeleteVulnTarget :exec
 DELETE FROM vuln_targets WHERE id = ?
 `
 
 func (q *Queries) DeleteVulnTarget(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteVulnTarget, id)
+	return err
+}
+
+const deleteVulnTargetsOfNode = `-- name: DeleteVulnTargetsOfNode :exec
+DELETE FROM vuln_targets WHERE node_id = ?
+`
+
+func (q *Queries) DeleteVulnTargetsOfNode(ctx context.Context, nodeID string) error {
+	_, err := q.db.ExecContext(ctx, deleteVulnTargetsOfNode, nodeID)
 	return err
 }
 

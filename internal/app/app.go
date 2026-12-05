@@ -599,7 +599,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		SetMaintenance: func(ctx context.Context, id string, on bool, actor string) (bool, error) {
 			return a.Sites.SetMaintenance(ctx, id, on, sites.Options{Actor: actor})
 		},
-		ContainerAction: a.vulnContainerAction, AI: a.AI, RegistryAuth: a.registryLogin, Reschedule: func(key string) { a.Sys.Reschedule(key) },
+		ContainerAction: a.vulnContainerAction, DropImage: a.dropComponentImage, AI: a.AI, RegistryAuth: a.registryLogin, Reschedule: func(key string) { a.Sys.Reschedule(key) },
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Vulnerabilities", Target: target, Scope: "vulns:read"})
 		},

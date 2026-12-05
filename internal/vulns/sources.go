@@ -47,6 +47,11 @@ type VulnSources struct {
 	KEV            bool     `json:"kev" doc:"Download the CISA KEV catalog (a plain GET, nothing is sent)"`
 	EPSS           bool     `json:"epss" doc:"Send the CVE ids found here to api.first.org for EPSS scores"`
 	DBRepositories []string `json:"db_repositories" minItems:"1" maxItems:"5" doc:"OCI repositories of the Trivy database in order of priority, host/path:tag; credentials come from saved registries"`
+	Disabled       bool     `json:"disabled,omitempty" doc:"The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable"`
+}
+
+func (src VulnSources) active() bool {
+	return src.Engine != "" && !src.Disabled
 }
 
 type VulnSourceCheck struct {
@@ -193,7 +198,10 @@ func (s *Service) SaveSources(ctx context.Context, in VulnSources) (VulnSources,
 		return in, invalid("db_repositories", "list 1 to 5 repositories")
 	}
 	in.DBRepositories = repos
-	if err := store.SaveJSON(ctx, s.d.Store.Q, sourcesKey, in); err != nil {
+	s.srcMu.Lock()
+	err := store.SaveJSON(ctx, s.d.Store.Q, sourcesKey, in)
+	s.srcMu.Unlock()
+	if err != nil {
 		return in, err
 	}
 	s.mu.Lock()
@@ -202,8 +210,10 @@ func (s *Service) SaveSources(ctx context.Context, in VulnSources) (VulnSources,
 	if s.d.Reschedule != nil {
 		s.d.Reschedule(taskKey)
 	}
+	s.dirty.Store(true)
+	err = s.settle(context.WithoutCancel(ctx))
 	s.changed("updateVulnSources", "")
-	return in, nil
+	return in, err
 }
 
 func (s *Service) interval() time.Duration {

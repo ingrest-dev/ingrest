@@ -16,6 +16,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getVulnSources,
+  scanVulns,
   updateVulnSources,
   type VulnSourceCheck,
   type VulnSources,
@@ -36,9 +37,15 @@ import {
   TagsInputItemDelete,
   TagsInputItemText,
 } from "@/components/kit/tags-input";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { Spinner } from "@/components/kit/spinner";
 import { formatRelative } from "@/composables/datetime";
+import { notifyError, notifySuccess } from "@/composables/feedback";
+import { isSudoCanceled, withSudo } from "@/composables/sudo";
 import { useSections } from "./sections";
+import { sourcesBody } from "./vulns";
 import VulnEngineDialog from "./VulnEngineDialog";
+import VulnPurge from "./VulnPurge";
 
 type Form = Omit<
   VulnSources,
@@ -60,6 +67,7 @@ function serverForm(s: VulnSources): Form {
       kev: s.kev,
       epss: s.epss,
       db_repositories: [...(s.db_repositories ?? [])],
+      disabled: s.disabled ?? false,
     };
     forms.set(s, f);
   }
@@ -87,6 +95,7 @@ export default function VulnSourcesSettings(_props: Props) {
       kev: true,
       epss: true,
       db_repositories: [...defaults],
+      disabled: false,
     }),
     async (body) => {
       await updateVulnSources({
@@ -159,6 +168,25 @@ export default function VulnSourcesSettings(_props: Props) {
   const engine = sources.data?.engine;
   const osvOnly = engine === "osv";
   const [choosing, setChoosing] = useState(false);
+  const off = !!sources.data?.disabled;
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  async function setScanner(disabled: boolean) {
+    const s = sources.data;
+    if (!s) return;
+    setSwitching(true);
+    try {
+      await withSudo(() => updateVulnSources({ body: { ...sourcesBody(s), disabled } }));
+      if (!disabled) await scanVulns();
+      setConfirmOff(false);
+      await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("vuln") });
+      notifySuccess(disabled ? t("vulns.engine.turnedOff") : t("vulns.engine.turnedOn"));
+    } catch (err) {
+      if (!isSudoCanceled(err)) notifyError(err);
+    } finally {
+      setSwitching(false);
+    }
+  }
   const dbCheck = checkLine(sources.data?.db_check, (r) => r);
   const osvCheck = checkLine(sources.data?.osv_check, (n) =>
     t("vulns.sources.osvSent", { n: Number(n) }),
@@ -173,19 +201,47 @@ export default function VulnSourcesSettings(_props: Props) {
       <SheetSection
         title={t("vulns.engine.section")}
         action={
-          <Button
-            variant="outline"
-            onClick={() => {
-              setChoosing(true);
-            }}
-          >
-            {engine ? t("vulns.engine.change") : t("vulns.engine.choose")}
-          </Button>
+          <>
+            {engine ? (
+              <Button
+                variant="outline"
+                disabled={switching}
+                onClick={() => {
+                  if (off) void setScanner(false);
+                  else setConfirmOff(true);
+                }}
+              >
+                {switching && off ? <Spinner /> : null}
+                {off ? t("vulns.engine.turnOn") : t("vulns.engine.turnOff")}
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              onClick={() => {
+                setChoosing(true);
+              }}
+            >
+              {engine ? t("vulns.engine.change") : t("vulns.engine.choose")}
+            </Button>
+          </>
         }
       >
         <p className="text-sm">{engine ? t(`vulns.engine.${engine}`) : t("vulns.engine.none")}</p>
-        {engine ? <FieldDescription>{t(`vulns.engine.${engine}Hint`)}</FieldDescription> : null}
+        {off ? (
+          <FieldDescription>{t("vulns.engine.offHint")}</FieldDescription>
+        ) : engine ? (
+          <FieldDescription>{t(`vulns.engine.${engine}Hint`)}</FieldDescription>
+        ) : null}
         <VulnEngineDialog open={choosing} onOpenChange={setChoosing} />
+        <ConfirmDialog
+          open={confirmOff}
+          onOpenChange={setConfirmOff}
+          title={t("vulns.engine.offTitle")}
+          message={t("vulns.engine.offMessage")}
+          action={t("vulns.engine.turnOff")}
+          busy={switching}
+          onConfirm={() => void setScanner(true)}
+        />
       </SheetSection>
       <SheetSection
         title={t("vulns.sources.schedule")}
@@ -479,6 +535,7 @@ export default function VulnSourcesSettings(_props: Props) {
           }}
         />
       </SheetSection>
+      {engine ? <VulnPurge /> : null}
     </>
   );
 }

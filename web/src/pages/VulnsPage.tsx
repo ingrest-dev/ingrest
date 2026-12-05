@@ -10,6 +10,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bug,
+  CirclePause,
   CalendarOff,
   CircleCheck,
   Clock,
@@ -35,6 +36,7 @@ import {
   scanVulns,
   setSystemTaskPaused,
   updateVulnResponse,
+  updateVulnSources,
   type VulnAdvisory,
   type VulnImageCheck,
   type VulnIgnore,
@@ -101,6 +103,7 @@ import {
   noteText,
   severityDot,
   severityVariant,
+  sourcesBody,
   stateTile,
   stateVariant,
   subjectLink,
@@ -226,6 +229,23 @@ export default function VulnsPage(_props: Props) {
       notifyError(err);
     } finally {
       setStarting(false);
+    }
+  }
+  const scannerOff = !!st?.disabled;
+  const [turningOn, setTurningOn] = useState(false);
+  async function turnScannerOn() {
+    const s = sources.data;
+    if (!s) return;
+    setTurningOn(true);
+    try {
+      await withSudo(() => updateVulnSources({ body: { ...sourcesBody(s), disabled: false } }));
+      await scanVulns();
+      await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("vuln") });
+      notifySuccess(t("vulns.engine.turnedOn"));
+    } catch (err) {
+      if (!isSudoCanceled(err)) notifyError(err);
+    } finally {
+      setTurningOn(false);
     }
   }
   async function enableSchedule() {
@@ -623,12 +643,24 @@ export default function VulnsPage(_props: Props) {
             {t("vulns.policy.add")}
           </Button>
         ) : null}
-        <Button disabled={running || starting} onClick={scan}>
+        <Button disabled={running || starting || scannerOff} onClick={scan}>
           {running || starting ? <Spinner swap /> : <RefreshCw />}
           {running ? t("vulns.scanning") : t("vulns.scan")}
         </Button>
       </PageHeader>
-      {scheduleOff ? (
+      {scannerOff ? (
+        <Alert>
+          <CirclePause />
+          <AlertTitle>{t("vulns.engine.offBanner")}</AlertTitle>
+          <AlertDescription>{t("vulns.engine.offHint")}</AlertDescription>
+          <AlertAction>
+            <Button variant="outline" disabled={turningOn || !sources.data} onClick={turnScannerOn}>
+              {turningOn ? <Spinner /> : null}
+              {t("vulns.engine.turnOn")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : scheduleOff ? (
         <Alert>
           <CalendarOff />
           <AlertTitle>{t("vulns.schedule.off")}</AlertTitle>

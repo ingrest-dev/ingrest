@@ -12652,6 +12652,38 @@ export type VulnPolicy = {
     sites: Array<string>;
 };
 
+export type VulnPurge = {
+    /**
+     * Vulnerability database, reports, KEV and EPSS files
+     */
+    disk_bytes: number;
+    dry_run: boolean;
+    /**
+     * Images that could not be removed
+     */
+    errors?: Array<string>;
+    findings: number;
+    ignores: number;
+    /**
+     * Trivy images removed, or to be removed on a dry run
+     */
+    images: Array<string>;
+    /**
+     * Sites in maintenance and stopped containers that stay as they are
+     */
+    kept: Array<VulnPurgeKept>;
+    responses: number;
+    targets: number;
+};
+
+export type VulnPurgeKept = {
+    kind: 'quarantine' | 'stop';
+    /**
+     * Site or container
+     */
+    name: string;
+};
+
 export type VulnResponse = {
     acted_at?: string;
     actor?: string;
@@ -12757,6 +12789,10 @@ export type VulnSources = {
      */
     db_repositories: Array<string>;
     /**
+     * The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable
+     */
+    disabled?: boolean;
+    /**
      * trivy keeps the vulnerability database on this server; osv sends package names and versions to api.osv.dev and stores no database. Empty until chosen; nothing is scanned or downloaded before that
      */
     engine?: 'trivy' | 'osv';
@@ -12797,6 +12833,10 @@ export type VulnSourcesView = {
      */
     db_repositories: Array<string>;
     /**
+     * The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable
+     */
+    disabled?: boolean;
+    /**
      * trivy keeps the vulnerability database on this server; osv sends package names and versions to api.osv.dev and stores no database. Empty until chosen; nothing is scanned or downloaded before that
      */
     engine?: 'trivy' | 'osv';
@@ -12831,6 +12871,10 @@ export type VulnSourcesView = {
 
 export type VulnStatus = {
     db_updated_at?: string;
+    /**
+     * The scanner is turned off
+     */
+    disabled?: boolean;
     /**
      * Seconds of the last scan
      */
@@ -27858,6 +27902,36 @@ export type GetVulnAdvisoryResponses = {
 };
 
 export type GetVulnAdvisoryResponse = GetVulnAdvisoryResponses[keyof GetVulnAdvisoryResponses];
+
+export type ClearVulnDataData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only count what would be deleted
+         */
+        dry_run?: boolean;
+    };
+    url: '/vulns/data';
+};
+
+export type ClearVulnDataErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ClearVulnDataError = ClearVulnDataErrors[keyof ClearVulnDataErrors];
+
+export type ClearVulnDataResponses = {
+    /**
+     * OK
+     */
+    200: VulnPurge;
+};
+
+export type ClearVulnDataResponse = ClearVulnDataResponses[keyof ClearVulnDataResponses];
 
 export type ListVulnIgnoresData = {
     body?: never;

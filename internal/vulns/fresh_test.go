@@ -302,6 +302,7 @@ func init() { dbSize = 0 }
 
 func TestGateDownloadIsNotRepeatedByScan(t *testing.T) {
 	s := newTestService(t)
+	useEngine(t, s)
 	var digest atomic.Value
 	digest.Store("sha256:aaa")
 	srv, public, _ := registry(t, &digest)
