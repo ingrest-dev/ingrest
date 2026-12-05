@@ -189,6 +189,7 @@ func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)
 		return ErrBusy
 	}
 	defer s.unlockScan(ctx)
+	start := s.d.Now()
 	src, err := s.Sources(ctx)
 	if err != nil {
 		return err
@@ -203,7 +204,6 @@ func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)
 	s.running = true
 	s.mu.Unlock()
 	s.changed("scanVulns", "")
-	start := s.d.Now()
 	st, err := s.state(context.WithoutCancel(ctx))
 	var run scanRun
 	if err == nil {
@@ -212,29 +212,7 @@ func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)
 	s.mu.Lock()
 	s.running = false
 	s.mu.Unlock()
-	if serr := s.editState(context.WithoutCancel(ctx), func(st *scanState) {
-		if err != nil {
-			st.LastError = err.Error()
-		} else {
-			at := s.d.Now()
-			st.LastScan, st.LastError, st.Duration = &at, "", at.Sub(start).Seconds()
-			if run.full {
-				st.LastFull = &at
-			}
-			if run.evaluated {
-				st.DBUpdatedAt = run.db
-			}
-		}
-		if run.digest != "" {
-			st.DBDigest = run.digest
-		}
-		if run.dbCheck.At != nil {
-			st.DBCheck = run.dbCheck
-		}
-		if run.osvCheck.At != nil {
-			st.OSVCheck = run.osvCheck
-		}
-	}); serr != nil {
+	if serr := s.editState(context.WithoutCancel(ctx), func(st *scanState) { s.scanDone(st, start, run, err) }); serr != nil {
 		logf("Saving the scan state failed: %v", serr)
 		if err == nil {
 			err = serr
@@ -245,6 +223,33 @@ func (s *Service) Scan(ctx context.Context, full bool, logf func(string, ...any)
 		s.kick()
 	}
 	return err
+}
+
+func (s *Service) scanDone(st *scanState, start time.Time, run scanRun, err error) {
+	if err != nil {
+		st.LastError = err.Error()
+	} else {
+		at := s.d.Now()
+		st.LastScan, st.LastError, st.Duration = &at, "", at.Sub(start).Seconds()
+		if run.full {
+			st.LastFull = &at
+			if st.StaleSince != nil && !start.Before(*st.StaleSince) {
+				st.StaleSince = nil
+			}
+		}
+		if run.evaluated {
+			st.DBUpdatedAt = run.db
+		}
+	}
+	if run.digest != "" {
+		st.DBDigest = run.digest
+	}
+	if run.dbCheck.At != nil {
+		st.DBCheck = run.dbCheck
+	}
+	if run.osvCheck.At != nil {
+		st.OSVCheck = run.osvCheck
+	}
 }
 
 type scanRun struct {
@@ -276,7 +281,7 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		}
 		run.db, run.digest = meta.UpdatedAt, digest
 	}
-	run.full = full || st.LastFull == nil || s.d.Now().Sub(*st.LastFull) > time.Duration(src.FullHours)*time.Hour
+	run.full = full || st.LastFull == nil || st.StaleSince != nil || s.d.Now().Sub(*st.LastFull) > time.Duration(src.FullHours)*time.Hour
 	dbChanged := !t.listOnly && !meta.UpdatedAt.Equal(st.DBUpdatedAt)
 	if src.KEV {
 		if err := s.refreshKEV(ctx, time.Duration(src.CheckMinutes)*time.Minute, logf); err != nil {

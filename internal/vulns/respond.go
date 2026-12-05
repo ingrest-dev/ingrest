@@ -382,6 +382,11 @@ func (s *Service) Respond(ctx context.Context) error {
 		return err
 	}
 	off := src.Disabled
+	st, err := s.state(ctx)
+	if err != nil {
+		return err
+	}
+	unsure := off || st.StaleSince != nil
 	if (off || !slices.ContainsFunc(set.Policies, func(p VulnPolicy) bool { return p.Enabled })) && !slices.ContainsFunc(rows, func(r db.VulnResponse) bool { return slices.Contains(liveState, r.State) }) {
 		return nil
 	}
@@ -472,7 +477,7 @@ func (s *Service) Respond(ctx context.Context) error {
 		v := responseFromRow(r)
 		at := now
 		switch {
-		case off && r.State == StateActive:
+		case unsure && r.State == StateActive:
 			continue
 		case off:
 			v.State, v.ClosedAt, v.Actor, v.Note = closedState(r.State), &at, systemActor, "the vulnerability scanner is turned off"

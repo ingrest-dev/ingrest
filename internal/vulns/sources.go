@@ -199,7 +199,14 @@ func (s *Service) SaveSources(ctx context.Context, in VulnSources) (VulnSources,
 	}
 	in.DBRepositories = repos
 	s.srcMu.Lock()
-	err := store.SaveJSON(ctx, s.d.Store.Q, sourcesKey, in)
+	old, err := s.Sources(ctx)
+	if err == nil {
+		err = store.SaveJSON(ctx, s.d.Store.Q, sourcesKey, in)
+	}
+	if err == nil && findingsChange(old, in) {
+		at := s.d.Now()
+		err = s.editState(ctx, func(st *scanState) { st.StaleSince = &at })
+	}
 	s.srcMu.Unlock()
 	if err != nil {
 		return in, err
@@ -214,6 +221,11 @@ func (s *Service) SaveSources(ctx context.Context, in VulnSources) (VulnSources,
 	err = s.settle(context.WithoutCancel(ctx))
 	s.changed("updateVulnSources", "")
 	return in, err
+}
+
+func findingsChange(old, cur VulnSources) bool {
+	return old.Engine != cur.Engine || old.OSV != cur.OSV || old.Host != cur.Host || old.KEV != cur.KEV || old.EPSS != cur.EPSS ||
+		!slices.Equal(old.OSVExclude, cur.OSVExclude)
 }
 
 func (s *Service) interval() time.Duration {

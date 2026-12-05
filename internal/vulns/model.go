@@ -154,4 +154,5 @@ type scanState struct {
 	OSVCheck    VulnSourceCheck `json:"osv_check"`
 	LastError   string          `json:"last_error,omitempty"`
 	Duration    float64         `json:"duration,omitempty"`
+	StaleSince  *time.Time      `json:"stale_since,omitempty"`
 }

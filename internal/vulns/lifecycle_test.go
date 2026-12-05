@@ -504,8 +504,62 @@ func TestQuarantineSurvivesOffAndOn(t *testing.T) {
 	if err := s.Respond(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if got := activeOf(t, s, ActionQuarantine); got.ID != id || !l.fs.maint["s1"] {
+		t.Fatalf("auto restore ran before the new engine scanned: %+v %v", got, l.fs.calls)
+	}
+
+	early := l.now.Add(-time.Minute)
+	scanDone(t, s, early, false)
+	scanDone(t, s, early, true)
+	if err := s.Respond(ctx); err != nil || responseByID(t, s, id).State != StateActive {
+		t.Fatalf("a scan started before the engine change lifted the quarantine: %v", err)
+	}
+	scanDone(t, s, *l.now, false)
+	if err := s.Respond(ctx); err != nil || responseByID(t, s, id).State != StateActive {
+		t.Fatalf("a partial scan lifted the quarantine: %v", err)
+	}
+	scanDone(t, s, *l.now, true)
+	if err := s.Respond(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if got := responseByID(t, s, id); got.State != StateRestored || l.fs.maint["s1"] {
-		t.Fatalf("auto restore must resume once the scanner is on: %+v %v", got, l.fs.calls)
+		t.Fatalf("auto restore must resume after a full scan: %+v %v", got, l.fs.calls)
+	}
+}
+
+func scanDone(t *testing.T, s *Service, start time.Time, full bool) {
+	t.Helper()
+	if err := s.editState(t.Context(), func(st *scanState) { s.scanDone(st, start, scanRun{full: full}, nil) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceEditsForceAFullScan(t *testing.T) {
+	l := lifeService(t)
+	s := l.s
+	ctx := t.Context()
+	scanDone(t, s, *l.now, true)
+	for _, c := range []struct {
+		name  string
+		edit  func(*VulnSources)
+		stale bool
+	}{
+		{"schedule", func(v *VulnSources) { v.CheckMinutes = 15 }, false},
+		{"off", func(v *VulnSources) { v.Disabled = true }, false},
+		{"on", func(v *VulnSources) { v.Disabled = false }, false},
+		{"osv exclude", func(v *VulnSources) { v.OSVExclude = []string{"left-*"} }, true},
+		{"host", func(v *VulnSources) { v.Host = false }, true},
+		{"kev", func(v *VulnSources) { v.KEV = false }, true},
+		{"engine", func(v *VulnSources) { v.Engine = EngineOSV }, true},
+	} {
+		saveEdit(t, s, c.edit)
+		st, err := s.state(ctx)
+		if err != nil || (st.StaleSince != nil) != c.stale {
+			t.Fatalf("%s: stale since %v, want stale %v (%v)", c.name, st.StaleSince, c.stale, err)
+		}
+		if c.stale {
+			scanDone(t, s, *l.now, true)
+		}
 	}
 }
 
