@@ -12701,10 +12701,7 @@ export type VulnResponse = {
     note?: string;
     policy_id?: string;
     policy_name?: string;
-    /**
-     * kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand
-     */
-    state: 'pending' | 'active' | 'open' | 'skipped' | 'canceled' | 'restored' | 'closed' | 'failed' | 'kept';
+    state: 'pending' | 'active' | 'open' | 'skipped' | 'canceled' | 'restored' | 'closed' | 'failed';
     /**
      * site:<id> or target:<id>
      */
@@ -12792,7 +12789,7 @@ export type VulnSources = {
      */
     db_repositories: Array<string>;
     /**
-     * The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable
+     * The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable
      */
     disabled?: boolean;
     /**
@@ -12836,7 +12833,7 @@ export type VulnSourcesView = {
      */
     db_repositories: Array<string>;
     /**
-     * The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable
+     * The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable
      */
     disabled?: boolean;
     /**

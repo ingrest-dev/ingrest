@@ -28,7 +28,6 @@ const (
 	StateRestored = "restored"
 	StateClosed   = "closed"
 	StateFailed   = "failed"
-	StateKept     = "kept"
 
 	respondEvery   = time.Minute
 	respondFull    = 15 * time.Minute
@@ -57,7 +56,7 @@ type VulnResponse struct {
 	PolicyID    string         `json:"policy_id,omitempty"`
 	PolicyName  string         `json:"policy_name,omitempty"`
 	Vulns       []string       `json:"vulns"`
-	State       string         `json:"state" enum:"pending,active,open,skipped,canceled,restored,closed,failed,kept" doc:"kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand"`
+	State       string         `json:"state" enum:"pending,active,open,skipped,canceled,restored,closed,failed"`
 	DueAt       *time.Time     `json:"due_at,omitempty"`
 	AutoRestore bool           `json:"auto_restore"`
 	Note        string         `json:"note,omitempty"`
@@ -474,9 +473,9 @@ func (s *Service) Respond(ctx context.Context) error {
 		at := now
 		switch {
 		case off && r.State == StateActive:
-			v.State, v.ClosedAt, v.Actor, v.Note = StateKept, &at, systemActor, offNote(r)
+			continue
 		case off:
-			v.State, v.ClosedAt, v.Actor, v.Note = closedState(r.State), &at, systemActor, offNote(r)
+			v.State, v.ClosedAt, v.Actor, v.Note = closedState(r.State), &at, systemActor, "the vulnerability scanner is turned off"
 		case r.State == StatePending, r.State == StateOpen, r.State == StateSkipped, r.State == StateFailed && r.Kind == ActionNotify:
 			v.State, v.ClosedAt, v.Note = closedState(r.State), &at, "no finding matches any more"
 		case r.State == StateActive && r.Kind == ActionQuarantine && r.AutoRestore == 1:
@@ -511,18 +510,6 @@ func (s *Service) Respond(ctx context.Context) error {
 	}
 	_ = s.d.Store.Q.PruneVulnResponses(ctx, db.PruneVulnResponsesParams{NodeID: store.LocalNode, ClosedAt: sql.NullTime{Time: now.Add(-responsesKeep), Valid: true}})
 	return nil
-}
-
-func offNote(r db.VulnResponse) string {
-	switch {
-	case r.State != StateActive:
-		return "the vulnerability scanner is turned off"
-	case r.Kind == ActionQuarantine:
-		return "the vulnerability scanner is turned off; the site stays in maintenance"
-	case r.Kind == ActionStop:
-		return "the vulnerability scanner is turned off; the container stays stopped"
-	}
-	return "the vulnerability scanner is turned off"
 }
 
 func closedState(state string) string {
@@ -615,39 +602,8 @@ func (s *Service) act(ctx context.Context, v *VulnResponse, actor string) (bool,
 	default:
 		return false, ErrState
 	}
-	kept, err := s.takeOverKept(ctx, v)
-	if err != nil {
-		return false, err
-	}
-	if kept != nil {
-		prev = kept.PrevMaintenance == 1
-	}
 	v.State, v.ActedAt, v.DueAt, v.Actor = StateActive, &at, nil, actor
 	return prev, nil
-}
-
-func (s *Service) takeOverKept(ctx context.Context, v *VulnResponse) (*db.VulnResponse, error) {
-	rows, err := s.d.Store.Q.ListVulnResponses(ctx, db.ListVulnResponsesParams{NodeID: store.LocalNode, States: []string{StateKept}})
-	if err != nil {
-		return nil, err
-	}
-	var first *db.VulnResponse
-	for i := range rows {
-		r := rows[i]
-		if r.Kind != v.Kind || r.Subject != v.Subject || r.ID == v.ID {
-			continue
-		}
-		if first == nil {
-			first = &rows[i]
-		}
-		old := responseFromRow(r)
-		at := s.d.Now()
-		old.State, old.ClosedAt, old.Note = StateClosed, &at, "a new response took this over"
-		if err := s.updateResponse(ctx, s.d.Store.Q, old, r.PrevMaintenance == 1); err != nil {
-			return nil, err
-		}
-	}
-	return first, nil
 }
 
 func (s *Service) restore(ctx context.Context, v *VulnResponse, prev bool, actor string) error {
@@ -721,7 +677,7 @@ func (s *Service) control(ctx context.Context, id, op string, minutes int, actor
 			return nil, err
 		}
 		prev = p
-	case op == "restore" && (v.State == StateActive || v.State == StateKept):
+	case op == "restore" && v.State == StateActive:
 		if err := s.restore(ctx, &v, prev, actor); err != nil {
 			return nil, err
 		}

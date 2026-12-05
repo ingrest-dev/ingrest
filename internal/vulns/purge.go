@@ -78,7 +78,7 @@ func (s *Service) purge(ctx context.Context, dry bool) (*VulnPurge, error) {
 	if err != nil {
 		return nil, err
 	}
-	live, err := s.d.Store.Q.ListVulnResponses(ctx, db.ListVulnResponsesParams{NodeID: store.LocalNode, States: []string{StateActive, StateKept}})
+	live, err := s.d.Store.Q.ListVulnResponses(ctx, db.ListVulnResponsesParams{NodeID: store.LocalNode, States: []string{StateActive}})
 	if err != nil {
 		return nil, err
 	}

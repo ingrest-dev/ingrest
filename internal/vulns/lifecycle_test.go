@@ -261,9 +261,6 @@ func checkLife(t tb, l *life) {
 			t.Fatalf("advisory %s keeps intel of a source that is off: %+v", a.ID, a.Intel)
 		}
 	}
-	if !src.active() && got.Live != "" {
-		t.Fatalf("the scanner is off but responses stay live: %s", got.Live)
-	}
 	live, err := s.Responses(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +268,9 @@ func checkLife(t tb, l *life) {
 	for _, v := range live {
 		if v.State == StateActive {
 			continue
+		}
+		if !src.active() {
+			t.Fatalf("the scanner is off but a %s %s response stays live: %s", v.State, v.Kind, got.Live)
 		}
 		if !slices.ContainsFunc(v.Vulns, func(id string) bool { return open[id] }) {
 			t.Fatalf("live response %s %s has no open finding behind it: %v", v.Kind, v.SubjectName, v.Vulns)
@@ -364,18 +364,23 @@ func TestScannerEditSequence(t *testing.T) {
 			if _, err := s.StartScan(ctx, "admin"); !errors.As(err, &fe) || fe.Field != "disabled" {
 				t.Fatalf("manual scan while off: %v", err)
 			}
-		}, want: lifeSnap{Engine: "trivy", Disabled: true, Trivy: 3, Targets: 2, DB: true, Maint: true}},
+		}, want: lifeSnap{Engine: "trivy", Disabled: true, Trivy: 3, Targets: 2, DB: true, Live: "quarantine:active:shop", Maint: true}},
 		{name: "scanner on again", edit: func(v *VulnSources) { v.Disabled = false }, want: lifeSnap{
 			Engine: "trivy", Trivy: 3, Targets: 2, DB: true,
-			Live: "quarantine:pending:shop", Maint: true,
+			Live: "quarantine:active:shop", Maint: true,
 		}},
-		{name: "engine osv", edit: func(v *VulnSources) { v.Engine = EngineOSV }, want: lifeSnap{Engine: "osv", Targets: 2, Maint: true}},
+		{name: "scanner off again", edit: func(v *VulnSources) { v.Disabled = true }, want: lifeSnap{
+			Engine: "trivy", Disabled: true, Trivy: 3, Targets: 2, DB: true, Live: "quarantine:active:shop", Maint: true,
+		}},
+		{name: "engine osv while off", edit: func(v *VulnSources) { v.Engine = EngineOSV }, want: lifeSnap{
+			Engine: "osv", Disabled: true, Targets: 2, Live: "quarantine:active:shop", Maint: true,
+		}},
 		{name: "purge dry run", act: func(t *testing.T) {
 			p, err := s.PurgeData(ctx, true)
-			if err != nil || p.Targets != 2 || p.Findings != 0 || p.Responses != 4 || len(p.Images) == 0 || len(l.dropped) > 0 {
+			if err != nil || p.Targets != 2 || p.Findings != 0 || p.Responses != 3 || len(p.Kept) != 1 || len(p.Images) == 0 || len(l.dropped) > 0 {
 				t.Fatalf("dry run %+v %v dropped %v", p, err, l.dropped)
 			}
-		}, want: lifeSnap{Engine: "osv", Targets: 2, Maint: true}},
+		}, want: lifeSnap{Engine: "osv", Disabled: true, Targets: 2, Live: "quarantine:active:shop", Maint: true}},
 		{name: "purge", act: func(t *testing.T) {
 			var err error
 			if purge, err = s.PurgeData(ctx, false); err != nil {
@@ -448,26 +453,20 @@ func TestDisableKeepsQuarantineAndStop(t *testing.T) {
 			graceEnds(t, l)
 			id := activeOf(t, s, action).ID
 			saveEdit(t, s, func(v *VulnSources) { v.Disabled = true })
-			if err := s.Respond(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if got := liveResponses(t, s); len(got) != 0 {
-				t.Fatalf("responses stay live: %+v", got)
-			}
-			note := map[string]string{ActionQuarantine: "site stays in maintenance", ActionStop: "container stays stopped"}[action]
-			if got := responseByID(t, s, id); got.State != StateKept || !strings.Contains(got.Note, note) {
-				t.Fatalf("kept with a note expected: %+v", got)
+			graceEnds(t, l)
+			if got := activeOf(t, s, action); got.ID != id {
+				t.Fatalf("the action in force must stay the same response: %+v", got)
 			}
 			if slices.Contains(l.fs.calls, "s1:off") || slices.Contains(l.ctr, "web:start") {
 				t.Fatalf("turning off undid the action: sites %v containers %v", l.fs.calls, l.ctr)
 			}
 			p, err := s.PurgeData(ctx, true)
 			if err != nil || len(p.Kept) != 1 {
-				t.Fatalf("a kept action is listed by the purge: %+v %v", p, err)
+				t.Fatalf("the purge lists the action in force: %+v %v", p, err)
 			}
 			v, err := s.Control(ctx, id, "restore", 0, "admin")
 			if err != nil || v.State != StateRestored {
-				t.Fatalf("restore of a kept action: %+v %v", v, err)
+				t.Fatalf("restore while off: %+v %v", v, err)
 			}
 			if action == ActionQuarantine && l.fs.maint["s1"] || action == ActionStop && !slices.Contains(l.ctr, "web:start") {
 				t.Fatalf("restore did nothing: sites %v containers %v", l.fs.calls, l.ctr)
@@ -476,7 +475,7 @@ func TestDisableKeepsQuarantineAndStop(t *testing.T) {
 	}
 }
 
-func TestQuarantineAfterOffAndOnRestoresTheSite(t *testing.T) {
+func TestQuarantineSurvivesOffAndOn(t *testing.T) {
 	l := lifeService(t)
 	s := l.s
 	ctx := t.Context()
@@ -485,22 +484,28 @@ func TestQuarantineAfterOffAndOnRestoresTheSite(t *testing.T) {
 	}
 	seedFindings(t, s, *l.now)
 	graceEnds(t, l)
-	first := activeOf(t, s, ActionQuarantine).ID
+	id := activeOf(t, s, ActionQuarantine).ID
 	saveEdit(t, s, func(v *VulnSources) { v.Disabled = true })
-	if err := s.Respond(ctx); err != nil || responseByID(t, s, first).State != StateKept {
-		t.Fatalf("off keeps the quarantine: %v", err)
-	}
 	saveEdit(t, s, func(v *VulnSources) { v.Disabled = false })
 	graceEnds(t, l)
-	second := activeOf(t, s, ActionQuarantine).ID
-	if second == first || responseByID(t, s, first).State != StateClosed {
-		t.Fatalf("the new quarantine must take over the kept one: %+v", responseByID(t, s, first))
+	if got := activeOf(t, s, ActionQuarantine); got.ID != id {
+		t.Fatalf("a second quarantine replaced the first: %+v", got)
 	}
-	if _, err := s.Control(ctx, second, "restore", 0, "admin"); err != nil {
+
+	saveEdit(t, s, func(v *VulnSources) { v.Disabled = true })
+	saveEdit(t, s, func(v *VulnSources) { v.Engine, v.OSVExclude = EngineOSV, []string{"minimist"} })
+	if err := s.Respond(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if l.fs.maint["s1"] {
-		t.Fatalf("the site stays in maintenance after restore: %v", l.fs.calls)
+	if got := activeOf(t, s, ActionQuarantine); got.ID != id || !l.fs.maint["s1"] || len(l.offWhileOff) > 0 {
+		t.Fatalf("auto restore ran while the scanner was off: %+v %v", got, l.fs.calls)
+	}
+	saveEdit(t, s, func(v *VulnSources) { v.Disabled = false })
+	if err := s.Respond(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := responseByID(t, s, id); got.State != StateRestored || l.fs.maint["s1"] {
+		t.Fatalf("auto restore must resume once the scanner is on: %+v %v", got, l.fs.calls)
 	}
 }
 

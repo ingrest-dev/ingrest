@@ -6566,10 +6566,10 @@ export default {
       turnedOn: "The scanner is on",
       offTitle: "Turn off the scanner?",
       offMessage:
-        "Scans, downloads and the image check before start stop. Open responses close and their alerts stop. Quarantined sites and stopped containers stay as they are. Findings of the last scan stay readable.",
+        "Scans, downloads and the image check before start stop. Notifications and pending actions close and their alerts stop. Quarantined sites and stopped containers stay so until you restore them. Findings of the last scan stay readable.",
       offBanner: "The scanner is off",
       offHint:
-        "Nothing is scanned or downloaded, images start without a check and responses are closed. Findings are from the last scan.",
+        "Nothing is scanned or downloaded, images start without a check, new responses are not created. Findings are from the last scan.",
     },
     purge: {
       title: "Delete scanner data",
@@ -6735,6 +6735,7 @@ export default {
     },
     note: {
       gone: "no affected packages left",
+      scannerOff: "the vulnerability scanner is turned off",
       goneManual: "no affected packages left; restore by hand",
       containerGone: "the container no longer exists",
       restoreFailed: "automatic restore failed: {{v}}",
@@ -6802,7 +6803,6 @@ export default {
       canceled: "Canceled",
       restored: "Restored",
       closed: "Closed",
-      kept: "Left in force",
     },
     response: {
       live: "Current",

@@ -47,7 +47,7 @@ type VulnSources struct {
 	KEV            bool     `json:"kev" doc:"Download the CISA KEV catalog (a plain GET, nothing is sent)"`
 	EPSS           bool     `json:"epss" doc:"Send the CVE ids found here to api.first.org for EPSS scores"`
 	DBRepositories []string `json:"db_repositories" minItems:"1" maxItems:"5" doc:"OCI repositories of the Trivy database in order of priority, host/path:tag; credentials come from saved registries"`
-	Disabled       bool     `json:"disabled,omitempty" doc:"The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable"`
+	Disabled       bool     `json:"disabled,omitempty" doc:"The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable"`
 }
 
 func (src VulnSources) active() bool {

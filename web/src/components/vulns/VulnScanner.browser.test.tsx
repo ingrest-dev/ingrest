@@ -88,7 +88,7 @@ it("turns the scanner off and on, and other saves keep it off", async () => {
   const dialog = page.getByRole("alertdialog");
   await expect
     .element(
-      dialog.getByText("Quarantined sites and stopped containers stay as they are", {
+      dialog.getByText("Quarantined sites and stopped containers stay so until you restore them", {
         exact: false,
       }),
     )

@@ -30423,7 +30423,6 @@
             "type": "string"
           },
           "state": {
-            "description": "kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand",
             "enum": [
               "pending",
               "active",
@@ -30432,8 +30431,7 @@
               "canceled",
               "restored",
               "closed",
-              "failed",
-              "kept"
+              "failed"
             ],
             "type": "string"
           },
@@ -30648,7 +30646,7 @@
             "type": "array"
           },
           "disabled": {
-            "description": "The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable",
+            "description": "The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable",
             "type": "boolean"
           },
           "engine": {
@@ -30730,7 +30728,7 @@
             "type": "array"
           },
           "disabled": {
-            "description": "The scanner is off: no scans, downloads or image checks, live responses close. Findings of the last scan stay readable",
+            "description": "The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable",
             "type": "boolean"
           },
           "engine": {
