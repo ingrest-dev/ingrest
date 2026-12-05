@@ -214,6 +214,9 @@ func (s *Service) respondLoop(ctx context.Context, tick <-chan time.Time, passes
 func (s *Service) respondDue(ctx context.Context) error {
 	s.respondMu.Lock()
 	defer s.respondMu.Unlock()
+	if src, err := s.storedSources(ctx); err != nil || src.Disabled {
+		return err
+	}
 	acted, err := s.executeDue(ctx)
 	if acted {
 		s.changed("respondVulns", "")
@@ -374,12 +377,24 @@ func (s *Service) Respond(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(set.Policies, func(p VulnPolicy) bool { return p.Enabled }) && !slices.ContainsFunc(rows, func(r db.VulnResponse) bool { return slices.Contains(liveState, r.State) }) {
-		return nil
-	}
-	cands, err := s.candidates(ctx, set)
+	src, err := s.storedSources(ctx)
 	if err != nil {
 		return err
+	}
+	off := src.Disabled
+	st, err := s.state(ctx)
+	if err != nil {
+		return err
+	}
+	unsure := off || st.StaleSince != nil
+	if (off || !slices.ContainsFunc(set.Policies, func(p VulnPolicy) bool { return p.Enabled })) && !slices.ContainsFunc(rows, func(r db.VulnResponse) bool { return slices.Contains(liveState, r.State) }) {
+		return nil
+	}
+	cands := map[string]*candidate{}
+	if !off {
+		if cands, err = s.candidates(ctx, set); err != nil {
+			return err
+		}
 	}
 	now := s.d.Now()
 	live := map[string]db.VulnResponse{}
@@ -462,6 +477,10 @@ func (s *Service) Respond(ctx context.Context) error {
 		v := responseFromRow(r)
 		at := now
 		switch {
+		case unsure && r.State == StateActive:
+			continue
+		case off:
+			v.State, v.ClosedAt, v.Actor, v.Note = closedState(r.State), &at, systemActor, "the vulnerability scanner is turned off"
 		case r.State == StatePending, r.State == StateOpen, r.State == StateSkipped, r.State == StateFailed && r.Kind == ActionNotify:
 			v.State, v.ClosedAt, v.Note = closedState(r.State), &at, "no finding matches any more"
 		case r.State == StateActive && r.Kind == ActionQuarantine && r.AutoRestore == 1:
@@ -485,9 +504,11 @@ func (s *Service) Respond(ctx context.Context) error {
 		}
 		changed = true
 	}
-	acted, err := s.executeDue(ctx)
-	if err != nil {
-		return err
+	acted := false
+	if !off {
+		if acted, err = s.executeDue(ctx); err != nil {
+			return err
+		}
 	}
 	if changed || acted {
 		s.changed("respondVulns", "")

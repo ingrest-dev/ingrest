@@ -1,6 +1,7 @@
 package vulns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -169,9 +170,21 @@ func (s *Service) CheckImage(ctx context.Context, logf func(string, ...any), run
 	if g.Mode == GateOff {
 		return nil
 	}
+	src, err := s.Sources(ctx)
+	if err != nil {
+		return err
+	}
+	if !src.active() {
+		logf("The vulnerability scanner is off: %s starts without an image check", image)
+		return nil
+	}
 	check := VulnImageCheck{Kind: CheckGate, Subject: subject, Image: image, Runtime: runtime}
 	logf("Scanning %s for vulnerabilities before it starts", image)
 	rep, err := s.gateScan(ctx, runtime, image, logf)
+	if errors.Is(err, ErrDisabled) {
+		logf("The vulnerability scanner is off: %s starts without an image check", image)
+		return nil
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return err
@@ -240,6 +253,9 @@ func (s *Service) gateScan(ctx context.Context, runtime, image string, logf func
 	}
 	s.dbMu.RLock()
 	defer s.dbMu.RUnlock()
+	if src, err := s.Sources(ctx); err != nil || !src.active() {
+		return nil, cmp.Or(err, ErrDisabled)
+	}
 	return s.scanImage(ctx, t, runtime, image, 0, "")
 }
 
@@ -251,6 +267,9 @@ func (s *Service) ensureDB(ctx context.Context, t *trivy, repos []string, logf f
 	defer s.dbMu.Unlock()
 	if _, err := t.dbMeta(); err == nil {
 		return nil
+	}
+	if src, err := s.Sources(ctx); err != nil || !src.active() || src.Engine != EngineTrivy {
+		return cmp.Or(err, ErrDisabled)
 	}
 	if err := hostres.CheckFree(s.dir("cache"), "vulnerability database", dbSize); err != nil {
 		return err
@@ -313,6 +332,13 @@ func (s *Service) Fixable(ctx context.Context, logf func(string, ...any), runtim
 	set, err := s.ImageSettings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	src, err := s.Sources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !src.active() {
+		return nil, ErrDisabled
 	}
 	g := VulnGate{MinSeverity: set.Gate.MinSeverity, FixAvailable: true}
 	rep, err := s.gateScan(ctx, runtime, image, logf)

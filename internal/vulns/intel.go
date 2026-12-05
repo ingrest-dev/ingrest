@@ -114,6 +114,28 @@ func (i *intel) load() error {
 	return nil
 }
 
+func (i *intel) drop(kev, epss bool) error {
+	var names []string
+	if kev {
+		names = append(names, kevFile, kevMetaFile)
+	}
+	if epss {
+		names = append(names, epssFile)
+	}
+	removed := false
+	for _, n := range names {
+		err := os.Remove(filepath.Join(i.dir, n))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		removed = removed || err == nil
+	}
+	if !removed {
+		return nil
+	}
+	return i.load()
+}
+
 func (i *intel) readEPSS() (epssCache, error) {
 	c := epssCache{Scores: map[string]epssEntry{}}
 	raw, err := os.ReadFile(filepath.Join(i.dir, epssFile))

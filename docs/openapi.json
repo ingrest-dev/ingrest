@@ -30288,6 +30288,88 @@
         ],
         "type": "object"
       },
+      "VulnPurge": {
+        "additionalProperties": false,
+        "properties": {
+          "disk_bytes": {
+            "description": "Vulnerability database, reports, KEV and EPSS files",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "errors": {
+            "description": "Images that could not be removed",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "findings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ignores": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "images": {
+            "description": "Trivy images removed, or to be removed on a dry run",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "Sites in maintenance and stopped containers that stay as they are",
+            "items": {
+              "$ref": "#/components/schemas/VulnPurgeKept"
+            },
+            "type": "array"
+          },
+          "responses": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targets": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "targets",
+          "findings",
+          "ignores",
+          "responses",
+          "disk_bytes",
+          "images",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "VulnPurgeKept": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "quarantine",
+              "stop"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Site or container",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
       "VulnResponse": {
         "additionalProperties": false,
         "properties": {
@@ -30563,6 +30645,10 @@
             "minItems": 1,
             "type": "array"
           },
+          "disabled": {
+            "description": "The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable",
+            "type": "boolean"
+          },
           "engine": {
             "description": "trivy keeps the vulnerability database on this server; osv sends package names and versions to api.osv.dev and stores no database. Empty until chosen; nothing is scanned or downloaded before that",
             "enum": [
@@ -30641,6 +30727,10 @@
             "minItems": 1,
             "type": "array"
           },
+          "disabled": {
+            "description": "The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable",
+            "type": "boolean"
+          },
           "engine": {
             "description": "trivy keeps the vulnerability database on this server; osv sends package names and versions to api.osv.dev and stores no database. Empty until chosen; nothing is scanned or downloaded before that",
             "enum": [
@@ -30712,6 +30802,10 @@
           "db_updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "disabled": {
+            "description": "The scanner is turned off",
+            "type": "boolean"
           },
           "duration": {
             "description": "Seconds of the last scan",
@@ -62794,6 +62888,65 @@
         "x-ingrest-sudo": false
       }
     },
+    "/vulns/data": {
+      "delete": {
+        "description": "Deletes findings, targets, ignores, responses, reports, the database, KEV and EPSS files and the Trivy images, and resets the engine to not chosen. Policies and other settings stay. Sites in maintenance and containers stopped by a response stay as they are; kept lists them.",
+        "operationId": "clearVulnData",
+        "parameters": [
+          {
+            "description": "Only count what would be deleted",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Only count what would be deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VulnPurge"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete all vulnerability data",
+        "tags": [
+          "Vulnerabilities"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "vulns:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
     "/vulns/ignores": {
       "get": {
         "description": "Ignored findings are hidden from open counts and never trigger a response.",
@@ -63386,7 +63539,7 @@
         "x-ingrest-sudo": false
       },
       "put": {
-        "description": "A new interval applies at once. Turning OSV off or excluding packages deletes their OSV findings on the next check.",
+        "description": "Applies at once: turning a source off deletes what it found (OSV findings, the host target, KEV and EPSS files), switching to OSV deletes Trivy findings and the database. disabled stops scans, downloads and image checks and closes live responses without restoring sites or containers; findings stay readable.",
         "operationId": "updateVulnSources",
         "requestBody": {
           "content": {

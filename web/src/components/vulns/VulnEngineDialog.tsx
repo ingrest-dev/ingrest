@@ -87,15 +87,9 @@ export default function VulnEngineDialog({ open = false, onOpenChange }: Props) 
           },
         }),
       );
-      await scanVulns();
-      await Promise.all(
-        ["vuln-sources", "vulns"].map((k) =>
-          qc.invalidateQueries({
-            queryKey: [k],
-          }),
-        ),
-      );
+      await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("vuln") });
       onOpenChange?.(false);
+      if (!s.disabled) await scanVulns();
     } catch (err) {
       if (!isSudoCanceled(err)) notifyError(err);
     } finally {

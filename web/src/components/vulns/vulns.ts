@@ -142,6 +142,7 @@ export const actionIcon: Record<VulnPolicy["action"], LucideIcon> = {
 const notes: [RegExp, string][] = [
   [/^no finding matches any more; restore by hand$/, "vulns.note.goneManual"],
   [/^no finding matches any more$/, "vulns.note.gone"],
+  [/^the vulnerability scanner is turned off$/, "vulns.note.scannerOff"],
   [/^the container no longer exists$/, "vulns.note.containerGone"],
   [/^automatic restore failed: (.*)$/s, "vulns.note.restoreFailed"],
   [/^limit of (\d+) actions per evaluation reached$/, "vulns.note.limit"],
@@ -188,5 +189,6 @@ export function sourcesBody(s: VulnSourcesView): VulnSources {
     kev: s.kev,
     epss: s.epss,
     db_repositories: s.db_repositories ?? [],
+    disabled: s.disabled ?? false,
   };
 }
