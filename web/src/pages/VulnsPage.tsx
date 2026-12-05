@@ -239,9 +239,9 @@ export default function VulnsPage(_props: Props) {
     setTurningOn(true);
     try {
       await withSudo(() => updateVulnSources({ body: { ...sourcesBody(s), disabled: false } }));
-      await scanVulns();
       await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("vuln") });
       notifySuccess(t("vulns.engine.turnedOn"));
+      await scanVulns();
     } catch (err) {
       if (!isSudoCanceled(err)) notifyError(err);
     } finally {

@@ -6,6 +6,7 @@ import VulnSettingsSheet from "./VulnSettingsSheet";
 type Call = { method: string; path: string; query: string; body: Record<string, unknown> | null };
 let calls: Call[] = [];
 let server: Record<string, unknown>;
+let scanBusy = false;
 
 function respond(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -24,6 +25,7 @@ const purge = {
 
 beforeEach(() => {
   calls = [];
+  scanBusy = false;
   server = {
     engine: "trivy",
     check_minutes: 60,
@@ -43,6 +45,18 @@ beforeEach(() => {
       const body = text ? (JSON.parse(text) as Record<string, unknown>) : null;
       calls.push({ method: input.method, path, query: url.search, body });
       if (path === "/vulns/sources" && body) server = { ...body };
+      if (path === "/vulns/scan" && scanBusy)
+        return new Response(
+          JSON.stringify({
+            title: "Conflict",
+            status: 409,
+            detail: "a vulnerability scan is already running",
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        );
       if (path === "/vulns/data") {
         if (url.searchParams.get("dry_run") === "true") return respond(purge);
         server = { ...server, engine: undefined, disabled: false };
@@ -133,4 +147,26 @@ it("previews the purge and deletes only after the typed confirmation", async () 
   );
   await expect.element(page.getByText("Not chosen, nothing is scanned yet")).toBeVisible();
   await expect.element(page.getByText("Delete scanner data")).not.toBeInTheDocument();
+});
+
+it("shows the scanner on even when the scan after turning on is refused", async () => {
+  server = { ...server, disabled: true };
+  scanBusy = true;
+  await using _screen = await render(<VulnSettingsSheet tab="sources" />);
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/vulns/scan")).toBe(true));
+  expect(puts()[0]).toMatchObject({ disabled: false });
+  await expect.element(page.getByRole("button", { name: "Turn off" })).toBeVisible();
+});
+
+it("changes the engine while off without starting a scan", async () => {
+  server = { ...server, disabled: true };
+  await using _screen = await render(<VulnSettingsSheet tab="sources" />);
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByText("OSV.dev API").click();
+  await page.getByRole("button", { name: "Save and scan" }).click();
+  await vi.waitFor(() => expect(puts()).toHaveLength(1));
+  expect(puts()[0]).toMatchObject({ engine: "osv", disabled: true });
+  await expect.element(page.getByRole("button", { name: "Save and scan" })).not.toBeInTheDocument();
+  expect(calls.some((c) => c.path === "/vulns/scan")).toBe(false);
 });

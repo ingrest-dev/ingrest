@@ -177,10 +177,10 @@ export default function VulnSourcesSettings(_props: Props) {
     setSwitching(true);
     try {
       await withSudo(() => updateVulnSources({ body: { ...sourcesBody(s), disabled } }));
-      if (!disabled) await scanVulns();
       setConfirmOff(false);
       await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("vuln") });
       notifySuccess(disabled ? t("vulns.engine.turnedOff") : t("vulns.engine.turnedOn"));
+      if (!disabled) await scanVulns();
     } catch (err) {
       if (!isSudoCanceled(err)) notifyError(err);
     } finally {
