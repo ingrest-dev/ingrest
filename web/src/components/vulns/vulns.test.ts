@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import type { VulnSourcesView } from "@/api/gen";
-import { sourcesBody } from "./vulns";
+import type { VulnResponse, VulnSourcesView } from "@/api/gen";
+import { controls, sourcesBody } from "./vulns";
 
 const view = {
   engine: "osv",
@@ -39,4 +39,8 @@ test("sourcesBody keeps lists when the server returned none", () => {
 test("sourcesBody keeps the scanner off", () => {
   expect(sourcesBody({ ...view, disabled: true } as VulnSourcesView).disabled).toBe(true);
   expect(sourcesBody(view).disabled).toBe(false);
+});
+
+test("a response left in force after the scanner went off can be restored", () => {
+  expect(controls({ state: "kept", kind: "quarantine" } as VulnResponse)).toEqual(["restore"]);
 });

@@ -30423,6 +30423,7 @@
             "type": "string"
           },
           "state": {
+            "description": "kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand",
             "enum": [
               "pending",
               "active",
@@ -30431,7 +30432,8 @@
               "canceled",
               "restored",
               "closed",
-              "failed"
+              "failed",
+              "kept"
             ],
             "type": "string"
           },

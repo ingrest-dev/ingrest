@@ -28,6 +28,7 @@ const (
 	StateRestored = "restored"
 	StateClosed   = "closed"
 	StateFailed   = "failed"
+	StateKept     = "kept"
 
 	respondEvery   = time.Minute
 	respondFull    = 15 * time.Minute
@@ -56,7 +57,7 @@ type VulnResponse struct {
 	PolicyID    string         `json:"policy_id,omitempty"`
 	PolicyName  string         `json:"policy_name,omitempty"`
 	Vulns       []string       `json:"vulns"`
-	State       string         `json:"state" enum:"pending,active,open,skipped,canceled,restored,closed,failed"`
+	State       string         `json:"state" enum:"pending,active,open,skipped,canceled,restored,closed,failed,kept" doc:"kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand"`
 	DueAt       *time.Time     `json:"due_at,omitempty"`
 	AutoRestore bool           `json:"auto_restore"`
 	Note        string         `json:"note,omitempty"`
@@ -214,7 +215,7 @@ func (s *Service) respondLoop(ctx context.Context, tick <-chan time.Time, passes
 func (s *Service) respondDue(ctx context.Context) error {
 	s.respondMu.Lock()
 	defer s.respondMu.Unlock()
-	if src, err := s.Sources(ctx); err != nil || !src.active() {
+	if src, err := s.storedSources(ctx); err != nil || src.Disabled {
 		return err
 	}
 	acted, err := s.executeDue(ctx)
@@ -377,11 +378,11 @@ func (s *Service) Respond(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	src, err := s.Sources(ctx)
+	src, err := s.storedSources(ctx)
 	if err != nil {
 		return err
 	}
-	off := !src.active()
+	off := src.Disabled
 	if (off || !slices.ContainsFunc(set.Policies, func(p VulnPolicy) bool { return p.Enabled })) && !slices.ContainsFunc(rows, func(r db.VulnResponse) bool { return slices.Contains(liveState, r.State) }) {
 		return nil
 	}
@@ -472,6 +473,8 @@ func (s *Service) Respond(ctx context.Context) error {
 		v := responseFromRow(r)
 		at := now
 		switch {
+		case off && r.State == StateActive:
+			v.State, v.ClosedAt, v.Actor, v.Note = StateKept, &at, systemActor, offNote(r)
 		case off:
 			v.State, v.ClosedAt, v.Actor, v.Note = closedState(r.State), &at, systemActor, offNote(r)
 		case r.State == StatePending, r.State == StateOpen, r.State == StateSkipped, r.State == StateFailed && r.Kind == ActionNotify:
@@ -612,8 +615,39 @@ func (s *Service) act(ctx context.Context, v *VulnResponse, actor string) (bool,
 	default:
 		return false, ErrState
 	}
+	kept, err := s.takeOverKept(ctx, v)
+	if err != nil {
+		return false, err
+	}
+	if kept != nil {
+		prev = kept.PrevMaintenance == 1
+	}
 	v.State, v.ActedAt, v.DueAt, v.Actor = StateActive, &at, nil, actor
 	return prev, nil
+}
+
+func (s *Service) takeOverKept(ctx context.Context, v *VulnResponse) (*db.VulnResponse, error) {
+	rows, err := s.d.Store.Q.ListVulnResponses(ctx, db.ListVulnResponsesParams{NodeID: store.LocalNode, States: []string{StateKept}})
+	if err != nil {
+		return nil, err
+	}
+	var first *db.VulnResponse
+	for i := range rows {
+		r := rows[i]
+		if r.Kind != v.Kind || r.Subject != v.Subject || r.ID == v.ID {
+			continue
+		}
+		if first == nil {
+			first = &rows[i]
+		}
+		old := responseFromRow(r)
+		at := s.d.Now()
+		old.State, old.ClosedAt, old.Note = StateClosed, &at, "a new response took this over"
+		if err := s.updateResponse(ctx, s.d.Store.Q, old, r.PrevMaintenance == 1); err != nil {
+			return nil, err
+		}
+	}
+	return first, nil
 }
 
 func (s *Service) restore(ctx context.Context, v *VulnResponse, prev bool, actor string) error {
@@ -687,7 +721,7 @@ func (s *Service) control(ctx context.Context, id, op string, minutes int, actor
 			return nil, err
 		}
 		prev = p
-	case op == "restore" && v.State == StateActive:
+	case op == "restore" && (v.State == StateActive || v.State == StateKept):
 		if err := s.restore(ctx, &v, prev, actor); err != nil {
 			return nil, err
 		}

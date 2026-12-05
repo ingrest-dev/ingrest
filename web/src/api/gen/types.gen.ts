@@ -12701,7 +12701,10 @@ export type VulnResponse = {
     note?: string;
     policy_id?: string;
     policy_name?: string;
-    state: 'pending' | 'active' | 'open' | 'skipped' | 'canceled' | 'restored' | 'closed' | 'failed';
+    /**
+     * kept: the scanner was turned off while the quarantine or stop was in force; it stays in force and can be restored by hand
+     */
+    state: 'pending' | 'active' | 'open' | 'skipped' | 'canceled' | 'restored' | 'closed' | 'failed' | 'kept';
     /**
      * site:<id> or target:<id>
      */

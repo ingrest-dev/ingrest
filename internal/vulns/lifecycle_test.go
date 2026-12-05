@@ -411,6 +411,28 @@ func TestScannerEditSequence(t *testing.T) {
 	}
 }
 
+func activeOf(t *testing.T, s *Service, kind string) VulnResponse {
+	t.Helper()
+	live := slices.DeleteFunc(liveResponses(t, s), func(v VulnResponse) bool { return v.Kind != kind })
+	if len(live) != 1 || live[0].State != StateActive {
+		t.Fatalf("one active %s expected: %+v", kind, live)
+	}
+	return live[0]
+}
+
+func responseByID(t *testing.T, s *Service, id string) VulnResponse {
+	t.Helper()
+	all, err := s.Responses(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(v VulnResponse) bool { return v.ID == id })
+	if i < 0 {
+		t.Fatalf("response %s is gone", id)
+	}
+	return all[i]
+}
+
 func TestDisableKeepsQuarantineAndStop(t *testing.T) {
 	for _, action := range []string{ActionQuarantine, ActionStop} {
 		t.Run(action, func(t *testing.T) {
@@ -424,11 +446,7 @@ func TestDisableKeepsQuarantineAndStop(t *testing.T) {
 			}
 			seedFindings(t, s, *l.now)
 			graceEnds(t, l)
-			live := slices.DeleteFunc(liveResponses(t, s), func(v VulnResponse) bool { return v.Kind == ActionNotify })
-			if len(live) != 1 || live[0].State != StateActive || live[0].Kind != action {
-				t.Fatalf("active %s expected: %+v", action, live)
-			}
-			id := live[0].ID
+			id := activeOf(t, s, action).ID
 			saveEdit(t, s, func(v *VulnSources) { v.Disabled = true })
 			if err := s.Respond(ctx); err != nil {
 				t.Fatal(err)
@@ -436,27 +454,53 @@ func TestDisableKeepsQuarantineAndStop(t *testing.T) {
 			if got := liveResponses(t, s); len(got) != 0 {
 				t.Fatalf("responses stay live: %+v", got)
 			}
-			v, err := s.Control(ctx, id, "restore", 0, "admin")
-			if !errors.Is(err, ErrState) {
-				t.Fatalf("closed response restored: %+v %v", v, err)
-			}
-			all, err := s.Responses(ctx, false)
-			if err != nil {
-				t.Fatal(err)
-			}
 			note := map[string]string{ActionQuarantine: "site stays in maintenance", ActionStop: "container stays stopped"}[action]
-			i := slices.IndexFunc(all, func(v VulnResponse) bool { return v.ID == id })
-			if all[i].State != StateClosed || !strings.Contains(all[i].Note, note) {
-				t.Fatalf("closed with a note expected: %+v", all[i])
+			if got := responseByID(t, s, id); got.State != StateKept || !strings.Contains(got.Note, note) {
+				t.Fatalf("kept with a note expected: %+v", got)
 			}
 			if slices.Contains(l.fs.calls, "s1:off") || slices.Contains(l.ctr, "web:start") {
 				t.Fatalf("turning off undid the action: sites %v containers %v", l.fs.calls, l.ctr)
 			}
 			p, err := s.PurgeData(ctx, true)
-			if err != nil || len(p.Kept) != 0 {
-				t.Fatalf("closed responses are not kept actions: %+v %v", p, err)
+			if err != nil || len(p.Kept) != 1 {
+				t.Fatalf("a kept action is listed by the purge: %+v %v", p, err)
+			}
+			v, err := s.Control(ctx, id, "restore", 0, "admin")
+			if err != nil || v.State != StateRestored {
+				t.Fatalf("restore of a kept action: %+v %v", v, err)
+			}
+			if action == ActionQuarantine && l.fs.maint["s1"] || action == ActionStop && !slices.Contains(l.ctr, "web:start") {
+				t.Fatalf("restore did nothing: sites %v containers %v", l.fs.calls, l.ctr)
 			}
 		})
+	}
+}
+
+func TestQuarantineAfterOffAndOnRestoresTheSite(t *testing.T) {
+	l := lifeService(t)
+	s := l.s
+	ctx := t.Context()
+	if _, err := s.SaveResponse(ctx, quarantinePolicy()); err != nil {
+		t.Fatal(err)
+	}
+	seedFindings(t, s, *l.now)
+	graceEnds(t, l)
+	first := activeOf(t, s, ActionQuarantine).ID
+	saveEdit(t, s, func(v *VulnSources) { v.Disabled = true })
+	if err := s.Respond(ctx); err != nil || responseByID(t, s, first).State != StateKept {
+		t.Fatalf("off keeps the quarantine: %v", err)
+	}
+	saveEdit(t, s, func(v *VulnSources) { v.Disabled = false })
+	graceEnds(t, l)
+	second := activeOf(t, s, ActionQuarantine).ID
+	if second == first || responseByID(t, s, first).State != StateClosed {
+		t.Fatalf("the new quarantine must take over the kept one: %+v", responseByID(t, s, first))
+	}
+	if _, err := s.Control(ctx, second, "restore", 0, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if l.fs.maint["s1"] {
+		t.Fatalf("the site stays in maintenance after restore: %v", l.fs.calls)
 	}
 }
 

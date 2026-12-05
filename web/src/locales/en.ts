@@ -6563,7 +6563,7 @@ export default {
       turnOff: "Turn off",
       turnOn: "Turn on",
       turnedOff: "The scanner is off",
-      turnedOn: "The scanner is on, a scan has started",
+      turnedOn: "The scanner is on",
       offTitle: "Turn off the scanner?",
       offMessage:
         "Scans, downloads and the image check before start stop. Open responses close and their alerts stop. Quarantined sites and stopped containers stay as they are. Findings of the last scan stay readable.",
@@ -6802,6 +6802,7 @@ export default {
       canceled: "Canceled",
       restored: "Restored",
       closed: "Closed",
+      kept: "Left in force",
     },
     response: {
       live: "Current",

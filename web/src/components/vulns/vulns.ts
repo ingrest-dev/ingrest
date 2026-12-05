@@ -76,6 +76,7 @@ export const stateVariant: Record<ResponseState, BadgeVariant> = {
   canceled: "muted",
   restored: "muted",
   closed: "muted",
+  kept: "warning",
 };
 
 export const stateTile: Record<ResponseState, string> = {
@@ -87,6 +88,7 @@ export const stateTile: Record<ResponseState, string> = {
   canceled: "bg-muted text-muted-foreground border-border",
   restored: "bg-muted text-muted-foreground border-border",
   closed: "bg-muted text-muted-foreground border-border",
+  kept: "bg-warning-bg text-warning-fg border-warning-border",
 };
 
 export type ControlOp = "cancel" | "postpone" | "act" | "restore" | "dismiss" | "advise";
@@ -95,7 +97,7 @@ export function controls(r: VulnResponse, advisor = false): ControlOp[] {
   const out: ControlOp[] = [];
   if (r.state === "pending") out.push("act", "postpone", "cancel");
   if (r.state === "skipped") out.push("act", "cancel");
-  if (r.state === "active") out.push("restore");
+  if (r.state === "active" || r.state === "kept") out.push("restore");
   if (r.state === "open" && r.kind !== "notify") out.push("act");
   if (r.state === "failed" && r.kind !== "notify") out.push("act");
   if (r.state === "open" || r.state === "failed") out.push("dismiss");
