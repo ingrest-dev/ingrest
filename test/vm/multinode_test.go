@@ -57,6 +57,14 @@ func (h *Host) shape(t *testing.T, peer string) func() {
 
 func secondHost(t *testing.T) *Host {
 	t.Helper()
+	h := secondBare(t)
+	h.Install(t)
+	h.Job(t, "POST", "/webserver/deploy", nil)
+	return h
+}
+
+func secondBare(t *testing.T) *Host {
+	t.Helper()
 	addr := os.Getenv("VM_HOST2")
 	if addr == "" {
 		t.Skip("VM_HOST2 is not set")
@@ -68,8 +76,6 @@ func secondHost(t *testing.T) *Host {
 		h.pullCover(t.Name())
 		h.close()
 	})
-	h.Install(t)
-	h.Job(t, "POST", "/webserver/deploy", nil)
 	return h
 }
 
