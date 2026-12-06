@@ -208,6 +208,28 @@ func (h *Host) Install(t *testing.T) {
 	h.pinLocalEdge(t)
 }
 
+func (h *Host) swapBinary(t *testing.T, binary string) {
+	t.Helper()
+	h.Put(t, binary, "/root/ingrest")
+	h.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
+	h.waitAPI(t, 2*time.Minute)
+}
+
+func (h *Host) afterUpgrade(t *testing.T) {
+	t.Helper()
+	if ref := h.pinLocalEdge(t); ref != "" {
+		h.Job(t, "POST", "/webserver/image/update", nil)
+		var img struct {
+			Current string `json:"current"`
+		}
+		h.API(t, "GET", "/webserver/image", nil, &img)
+		if img.Current != ref {
+			t.Fatalf("web server after the image update runs %q, want the pinned %s", img.Current, ref)
+		}
+	}
+	h.Job(t, "POST", "/webserver/deploy", nil)
+}
+
 func (h *Host) devSetup(t *testing.T) {
 	t.Helper()
 	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)

@@ -148,13 +148,6 @@ func (h *Host) setPanelFamily(t *testing.T, family string) {
 	h.API(t, "PUT", "/panel/access", map[string]any{"port": access.Port, "listen": map[string]any{"family": family, "interfaces": []string{}}}, nil)
 }
 
-func (h *Host) swapBinary(t *testing.T, binary string) {
-	t.Helper()
-	h.Put(t, binary, "/root/ingrest")
-	h.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
-	h.waitAPI(t, 2*time.Minute)
-}
-
 func TestMultiNodeVersions(t *testing.T) {
 	release := lastRelease(t)
 	old := buildAt(t, release)
@@ -178,13 +171,7 @@ func TestMultiNodeVersions(t *testing.T) {
 
 	t.Run("node updated before its controller", func(t *testing.T) {
 		b.swapBinary(t, env(t, "VM_BINARY"))
-		if ref := b.pinLocalEdge(t); ref != "" {
-			b.Job(t, "POST", "/webserver/image/update", nil)
-			if img := strings.TrimSpace(b.Run(t, "docker inspect -f '{{.Config.Image}}' ingrest-edge")); img != ref {
-				t.Fatalf("edge after the update runs %s, want the pinned %s", img, ref)
-			}
-		}
-		b.Job(t, "POST", "/webserver/deploy", nil)
+		b.afterUpgrade(t)
 		if c := b.controllerSeen(t, true); *c.APILevel != 0 {
 			t.Fatalf("controller of %s as the node sees it: %+v", release, c)
 		}
