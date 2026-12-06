@@ -686,6 +686,22 @@ fe80::/10
 	}
 }
 
+func TestParseTorExitList(t *testing.T) {
+	in := "2.56.10.36\n2001:67c:e60:c0c:192:42:116:16\n2a0b:f4c2::1\n2a0b:f4c2::1\n185.220.101.1\n2620:7:6003::ffff:c759:e640\n"
+	list, skipped, err := parseList(strings.NewReader(in), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(list))
+	for i, p := range list {
+		got[i] = p.String()
+	}
+	want := "2.56.10.36/32,185.220.101.1/32,2001:67c:e60:c0c:192:42:116:16/128,2620:7:6003::ffff:c759:e640/128,2a0b:f4c2::1/128"
+	if strings.Join(got, ",") != want || skipped != 0 {
+		t.Fatalf("got %v skipped %d", got, skipped)
+	}
+}
+
 func TestIntelRender(t *testing.T) {
 	cfg := Config{Enabled: true, GeoBlock: []string{"xa", "XC", "XA"}, Lists: []IPList{
 		{Name: "Spamhaus DROP", URL: "https://www.spamhaus.org/drop/drop_v4.json"},

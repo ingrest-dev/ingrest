@@ -74,8 +74,12 @@ const PRESETS = [
     url: "https://lists.blocklist.de/lists/all.txt",
   },
   {
-    name: "Tor exit nodes",
+    name: "Tor exit nodes IPv4",
     url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/tor_exits.ipset",
+  },
+  {
+    name: "Tor exit nodes IPv4+IPv6",
+    url: "https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
   },
 ];
 
