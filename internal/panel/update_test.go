@@ -79,9 +79,7 @@ func TestUpdateFlow(t *testing.T) {
 	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
 	svc.d.Jobs = runner
 	svc.RegisterJobs(runner)
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	id, err := svc.SubmitUpdate(t.Context(), "admin", "")
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +157,14 @@ func TestUpdateFlow(t *testing.T) {
 	if err := svc.UpdateTask().Run(t.Context(), true); err == nil || !strings.Contains(err.Error(), "signature") {
 		t.Fatalf("manual check with a failing manifest: %v", err)
 	}
+}
+
+func startRunner(t *testing.T, runner *jobs.Runner) {
+	t.Helper()
+	if err := runner.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(runner.Wait)
 }
 
 func releaseBuild(t *testing.T, v string) {
@@ -422,9 +428,7 @@ func runUpdateJob(t *testing.T, svc *Service) *jobs.Job {
 	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
 	svc.d.Jobs = runner
 	svc.RegisterJobs(runner)
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	id, err := svc.SubmitUpdate(t.Context(), "admin", "")
 	if err != nil {
 		t.Fatal(err)
@@ -604,9 +608,7 @@ func TestAutoUpdateBacksOffAfterAFailure(t *testing.T) {
 	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
 	svc.d.Jobs = runner
 	svc.RegisterJobs(runner)
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	if err := svc.SaveUpdateSettings(t.Context(), UpdateSettings{Channel: "stable", Auto: "security"}); err != nil {
 		t.Fatal(err)
 	}
@@ -711,9 +713,7 @@ func TestTransientUpdateErrorsDoNotBackOff(t *testing.T) {
 	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
 	svc.d.Jobs = runner
 	svc.RegisterJobs(runner)
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	id, err := svc.SubmitUpdate(t.Context(), "admin", "")
 	if err != nil {
 		t.Fatal(err)
@@ -1207,9 +1207,7 @@ func TestUpdateJobInstallsOnlyTheApprovedRelease(t *testing.T) {
 	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
 	svc.d.Jobs = runner
 	svc.RegisterJobs(runner)
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	id, err := svc.SubmitUpdate(t.Context(), "system", "9.9.9")
 	if err != nil {
 		t.Fatal(err)
@@ -1383,9 +1381,7 @@ func TestUpdateWaitsForRunningJobsBeforeTheRestart(t *testing.T) {
 		}
 		return nil, nil
 	}})
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	wait := func(id string) *jobs.Job {
 		t.Helper()
 		for range 500 {
@@ -1457,9 +1453,7 @@ func TestUpdateHoldsNewJobsUntilTheRestart(t *testing.T) {
 		ran.Store(true)
 		return nil, nil
 	}})
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	var during atomic.Bool
 	svc.d.Restart = func() error {
 		if _, err := runner.Submit(t.Context(), jobs.Spec{Kind: "test.late", Target: "a", Actor: "system"}); err != nil {
@@ -1517,9 +1511,7 @@ func TestUpdateDecidesAfterTheWait(t *testing.T) {
 		}
 		return nil, nil
 	}})
-	if err := runner.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	startRunner(t, runner)
 	wait := func(id string) *jobs.Job {
 		t.Helper()
 		for range 500 {
