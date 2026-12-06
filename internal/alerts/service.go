@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -396,6 +397,84 @@ func (s *Service) UpdateRule(ctx context.Context, id string, in AlertRuleInput) 
 	}
 	s.poke()
 	return s.Rule(ctx, id)
+}
+
+func (s *Service) SetRulesChannels(ctx context.Context, in AlertRulesChannelsInput) ([]AlertRule, error) {
+	if len(in.Add) == 0 && len(in.Remove) == 0 && in.ChannelsOnly == nil {
+		return nil, invalid("add", "choose channels to add or remove, or set channels_only")
+	}
+	for i, id := range in.Remove {
+		if slices.Contains(in.Add, id) {
+			return nil, invalid(fmt.Sprintf("remove[%d]", i), "channel %s is also in add", id)
+		}
+	}
+	err := s.deps.Store.Tx(ctx, func(q *db.Queries) error {
+		known, err := q.ListAlertChannels(ctx, store.LocalNode)
+		if err != nil {
+			return err
+		}
+		chans := map[string]bool{}
+		for _, c := range known {
+			chans[c.ID] = true
+		}
+		for _, f := range []struct {
+			name string
+			ids  []string
+		}{{"add", in.Add}, {"remove", in.Remove}} {
+			for i, id := range f.ids {
+				if !chans[id] {
+					return invalid(fmt.Sprintf("%s[%d]", f.name, i), "unknown channel %s", id)
+				}
+			}
+		}
+		rows, err := q.ListAlertRules(ctx, store.LocalNode)
+		if err != nil {
+			return err
+		}
+		byID := make(map[string]db.AlertRule, len(rows))
+		for _, r := range rows {
+			byID[r.ID] = r
+		}
+		seen := map[string]bool{}
+		for i, id := range in.IDs {
+			r, ok := byID[id]
+			if !ok || seen[id] {
+				return invalid(fmt.Sprintf("ids[%d]", i), "unknown or repeated rule")
+			}
+			seen[id] = true
+			v := ruleView(r)
+			next := slices.DeleteFunc(slices.Clone(v.Channels), func(c string) bool { return slices.Contains(in.Remove, c) })
+			for _, c := range in.Add {
+				if !slices.Contains(next, c) {
+					next = append(next, c)
+				}
+			}
+			if len(next) > 20 {
+				return invalid(fmt.Sprintf("ids[%d]", i), "rule %s would have more than 20 channels", v.Expression)
+			}
+			only := v.ChannelsOnly
+			if in.ChannelsOnly != nil {
+				only = *in.ChannelsOnly
+			}
+			if slices.Equal(next, v.Channels) && only == v.ChannelsOnly {
+				continue
+			}
+			channels, _ := json.Marshal(next)
+			if err := q.UpdateAlertRule(ctx, db.UpdateAlertRuleParams{Name: r.Name, Params: r.Params, Severity: r.Severity, Channels: string(channels), ChannelsOnly: boolInt(only), Enabled: r.Enabled, UpdatedAt: store.Now(), ID: r.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.poke()
+	all, err := s.Rules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(r AlertRule) bool { return !slices.Contains(in.IDs, r.ID) }), nil
 }
 
 func (s *Service) SetRuleEnabled(ctx context.Context, id string, enabled bool) (*AlertRule, error) {

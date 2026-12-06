@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -158,6 +159,16 @@ func (s *Service) Overview(ctx context.Context) (*alertsOut, error) {
 	return out, nil
 }
 
+type alertRulesChannelsIn struct {
+	Body AlertRulesChannelsInput
+}
+
+type alertRulesOut struct {
+	Body struct {
+		Rules []AlertRule `json:"rules"`
+	}
+}
+
 type notificationsOut struct {
 	Body *AlertNotifications
 }
@@ -240,6 +251,22 @@ func Register(r *api.Registry, svc *Service) {
 		}
 		audit.SetTarget(ctx, rule.Expression)
 		return &alertRuleOut{Body: *rule}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "setAlertRulesChannels", Method: http.MethodPost, Path: "/alerts/rules/channels", Tag: tag, Scope: "alerts:write", Idempotent: true,
+		Summary:     "Add or remove channels on several rules at once",
+		Description: "Adds and removes the given channel ids on every listed rule and optionally sets channels_only; other rule fields stay as they are. All rules change or none.",
+	}, func(ctx context.Context, in *alertRulesChannelsIn) (*alertRulesOut, error) {
+		rules, err := svc.SetRulesChannels(ctx, in.Body)
+		if err != nil {
+			return nil, apiErr(err)
+		}
+		audit.SetTarget(ctx, fmt.Sprintf("%d rules", len(rules)))
+		audit.Detail(ctx, "rules", in.Body.IDs)
+		out := &alertRulesOut{}
+		out.Body.Rules = rules
+		return out, nil
 	})
 
 	api.Register(r, api.Op{

@@ -122,6 +122,13 @@ type AlertRuleInput struct {
 	Enabled      *bool           `json:"enabled,omitempty"`
 }
 
+type AlertRulesChannelsInput struct {
+	IDs          []string `json:"ids" minItems:"1" maxItems:"200" doc:"Rule ids to change"`
+	Add          []string `json:"add,omitempty" maxItems:"20" doc:"Channel ids to add to every rule"`
+	Remove       []string `json:"remove,omitempty" maxItems:"20" doc:"Channel ids to remove from every rule"`
+	ChannelsOnly *bool    `json:"channels_only,omitempty" doc:"Set channels_only on every rule; omitted keeps each rule's value"`
+}
+
 type AlertIncident struct {
 	ID            string      `json:"id"`
 	RuleID        string      `json:"rule_id"`
