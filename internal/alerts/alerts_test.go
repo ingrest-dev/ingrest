@@ -1249,3 +1249,43 @@ func TestBackupFailureTitles(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedAddsEachKindOnceFromEveryVersion(t *testing.T) {
+	last, _ := strconv.Atoi(seedVersion)
+	for ver := range seedAdded {
+		if n, _ := strconv.Atoi(ver); n > last {
+			t.Fatalf("seedAdded has version %s above seedVersion %s: panels on %s never get it", ver, seedVersion, seedVersion)
+		}
+	}
+	for v := 1; v <= last; v++ {
+		s := newTestService(t, Deps{})
+		ctx := t.Context()
+		if _, err := s.CreateRule(ctx, AlertRuleInput{Kind: KindCron, Severity: SeverityWarning}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: seededKey, Value: strconv.Itoa(v), UpdatedAt: store.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := s.seed(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rules, _ := s.Rules(ctx)
+		kinds := map[string]int{}
+		for _, r := range rules {
+			kinds[seedKey(r.Kind, r.Params.Metric)]++
+		}
+		for ver, added := range seedAdded {
+			n, _ := strconv.Atoi(ver)
+			for _, key := range added {
+				if want := map[bool]int{true: 1}[n > v]; kinds[key] != want {
+					t.Fatalf("from version %d: %s (added in %s) present %d times, want %d", v, key, ver, kinds[key], want)
+				}
+			}
+		}
+		if got, _ := s.deps.Store.Q.GetSetting(ctx, seededKey); got != seedVersion {
+			t.Fatalf("from version %d: seed version %q", v, got)
+		}
+	}
+}
