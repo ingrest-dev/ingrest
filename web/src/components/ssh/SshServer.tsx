@@ -90,7 +90,7 @@ export default function SshServer(_props: Props) {
   );
   const hostAddresses = [
     ...onHost,
-    ...(status.data?.settings.listen_addresses ?? [])
+    ...(current?.listen_addresses ?? [])
       .filter((a) => !onHost.some((h) => h.address === a))
       .map((address) => ({ address, interface: "", gone: true })),
   ].filter((a) => fitsFamily(a.address, form.family));

@@ -28,6 +28,10 @@ import KpiStrip from "@/components/KpiStrip";
 import ListCard from "@/components/ListCard";
 import PageHeader from "@/components/PageHeader";
 import SegmentedControl from "@/components/SegmentedControl";
+import FamilyControl, { type IpFamily } from "@/components/FamilyControl";
+import InterfaceInput from "@/components/InterfaceInput";
+import ListenPicker from "@/components/ListenPicker";
+import type { HostInterface } from "@/api/gen";
 import SettingRow from "@/components/SettingRow";
 import StatusDot from "@/components/StatusDot";
 import StatusBadge from "@/components/StatusBadge";
@@ -107,6 +111,26 @@ const demoProviders = (
     protection: kind === "s3",
   },
 }));
+
+const demoInterfaces: HostInterface[] = [
+  {
+    name: "eth0",
+    kind: "physical",
+    up: true,
+    addresses: [
+      { address: "192.0.2.10", family: "ipv4" },
+      { address: "2001:db8::10", family: "ipv6" },
+    ],
+  },
+  {
+    name: "tailscale0",
+    kind: "tailscale",
+    up: true,
+    addresses: [{ address: "100.64.0.2", family: "ipv4" }],
+  },
+  { name: "wg0", kind: "wireguard", up: false, addresses: [] },
+  { name: "lo", kind: "loopback", up: true, addresses: [{ address: "127.0.0.1", family: "ipv4" }] },
+];
 
 export default function UiPage() {
   const text = [
@@ -209,6 +233,10 @@ export default function UiPage() {
   const [choice, setChoice] = useState(true);
   const [provider, setProvider] = useState("s3-r2");
   const [segment, setSegment] = useState("week");
+  const [family, setFamily] = useState<IpFamily>("any");
+  const [listenIfaces, setListenIfaces] = useState<string[]>([]);
+  const [listenAddrs, setListenAddrs] = useState(["192.0.2.10", "198.51.100.3"]);
+  const [iface, setIface] = useState("");
   const [tags, setTags] = useState(["web", "api"]);
   const [picked, setPicked] = useState("one");
   const pickOptions = ["one", "two", "three", "four", "five", "six", "seven", "eight"].map((v) => ({
@@ -640,6 +668,34 @@ export default function UiPage() {
             onValueChange={setSegment}
             options={segments}
             size="sm"
+          />
+        </div>
+        <div data-preview="ListenPicker" className="grid gap-6 lg:grid-cols-2">
+          <ListenPicker
+            mode="interface"
+            interfaces={demoInterfaces}
+            value={listenIfaces}
+            onValueChange={setListenIfaces}
+            family={family}
+            onFamilyChange={setFamily}
+          />
+          <ListenPicker
+            mode="address"
+            interfaces={demoInterfaces}
+            value={listenAddrs}
+            onValueChange={setListenAddrs}
+            family={family}
+            onFamilyChange={setFamily}
+            custom
+          />
+        </div>
+        <div data-preview="FamilyControl" className="flex flex-wrap items-center gap-3">
+          <FamilyControl value={family} onValueChange={setFamily} />
+          <InterfaceInput
+            value={iface}
+            onValueChange={setIface}
+            aria-label="Interface"
+            className="w-48"
           />
         </div>
         <ChoiceGroup

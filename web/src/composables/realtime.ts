@@ -178,7 +178,7 @@ export const tagKeys: Record<string, string[][]> = {
   Networks: [["networks"]],
   Volumes: [["volumes"], ["disk-usage"]],
   Rootless: [["rootless"], ["nodes"]],
-  "Private network": [["mesh"], ["mesh-peers"]],
+  "Private network": [["mesh"], ["mesh-peers"], ["host-interfaces"]],
   fail2ban: [["fail2ban"]],
   Panel: [["panel"], ["updates"], ["update-history"]],
   Outbound: [["outbound"]],
@@ -193,7 +193,7 @@ export const tagKeys: Record<string, string[][]> = {
     ["updates"],
     ["update-history"],
   ],
-  Host: [["system"]],
+  Host: [["system"], ["host-interfaces"]],
   Vulnerabilities: [
     ["vulns"],
     ["vuln-advisories"],

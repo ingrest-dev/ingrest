@@ -1,0 +1,212 @@
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import type { HostInterface } from "@/api/gen";
+import FamilyControl, { fitsFamily, type IpFamily } from "@/components/FamilyControl";
+import { Badge } from "@/components/kit/badge";
+import { TextButton } from "@/components/kit/text-button";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+type Props = {
+  mode: "interface" | "address";
+  interfaces: HostInterface[];
+  value: string[];
+  onValueChange: (value: string[]) => void;
+  family?: IpFamily;
+  onFamilyChange?: (family: IpFamily) => void;
+  custom?: boolean;
+  disabled?: boolean;
+  className?: string;
+};
+
+function KindBadge({ kind }: { kind: HostInterface["kind"] }) {
+  const { t } = useTranslation();
+  if (kind === "physical") return null;
+  return <Badge variant="muted">{t(`listen.kind.${kind}`)}</Badge>;
+}
+
+function Row({
+  checked,
+  disabled,
+  onCheckedChange,
+  children,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (on: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex min-w-0 items-center gap-2 text-sm" data-checked={checked || undefined}>
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+      {children}
+    </label>
+  );
+}
+
+export default function ListenPicker({
+  mode,
+  interfaces,
+  value,
+  onValueChange,
+  family = "any",
+  onFamilyChange,
+  custom,
+  disabled,
+  className,
+}: Props) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(value.length > 0);
+  const [draft, setDraft] = useState("");
+  const allLabel = t(mode === "interface" ? "listen.allInterfaces" : "listen.allAddresses");
+  const groups = interfaces
+    .map((i) => ({ ...i, addresses: i.addresses.filter((a) => fitsFamily(a.address, family)) }))
+    .filter((i) => mode === "interface" || i.addresses.length);
+  const known =
+    mode === "interface"
+      ? interfaces.map((i) => i.name)
+      : interfaces.flatMap((i) => i.addresses.map((a) => a.address));
+  const gone = value.filter(
+    (v) => !known.includes(v) && (mode === "interface" || fitsFamily(v, family)),
+  );
+  const order = [
+    ...groups.flatMap((g) => (mode === "interface" ? [g.name] : g.addresses.map((a) => a.address))),
+    ...gone,
+  ];
+
+  function toggle(item: string, on: boolean) {
+    setOpen(true);
+    const next = value.filter((v) => v !== item);
+    if (on) next.push(item);
+    onValueChange([
+      ...order.filter((o) => next.includes(o)),
+      ...next.filter((v) => !order.includes(v)),
+    ]);
+  }
+  function setFamily(f: IpFamily) {
+    if (value.length) setOpen(true);
+    onFamilyChange?.(f);
+    if (mode === "address" && value.some((v) => !fitsFamily(v, f)))
+      onValueChange(value.filter((v) => fitsFamily(v, f)));
+  }
+  function addDraft() {
+    const v = draft.trim();
+    if (!v) return;
+    setOpen(true);
+    if (!value.includes(v)) onValueChange([...value, v]);
+    setDraft("");
+  }
+
+  return (
+    <div data-slot="listen-picker" className={cn("flex min-w-0 flex-col gap-3", className)}>
+      {onFamilyChange ? (
+        <FamilyControl value={family} onValueChange={setFamily} disabled={disabled} />
+      ) : null}
+      {!open && !value.length ? (
+        <div data-slot="listen-all" className="flex items-baseline gap-1.5 text-sm">
+          <span>{allLabel}</span>
+          <span className="text-muted-foreground">·</span>
+          <TextButton type="button" disabled={disabled} onClick={() => setOpen(true)}>
+            {t("listen.change")}
+          </TextButton>
+        </div>
+      ) : (
+        <fieldset
+          data-slot="listen-list"
+          aria-label={allLabel}
+          className="flex min-w-0 flex-col gap-2"
+        >
+          <Row
+            checked={!value.length}
+            disabled={disabled || !value.length}
+            onCheckedChange={(on) => {
+              if (on) onValueChange([]);
+            }}
+          >
+            {allLabel}
+          </Row>
+          {mode === "interface"
+            ? groups.map((i) => (
+                <Row
+                  key={i.name}
+                  checked={value.includes(i.name)}
+                  disabled={disabled}
+                  onCheckedChange={(on) => toggle(i.name, on)}
+                >
+                  <span className="font-mono">{i.name}</span>
+                  <KindBadge kind={i.kind} />
+                  {i.up ? null : <span className="text-muted-foreground">{t("listen.down")}</span>}
+                  <span className="text-muted-foreground min-w-0 truncate font-mono">
+                    {i.addresses.length
+                      ? i.addresses.map((a) => a.address).join(", ")
+                      : t("listen.noAddresses")}
+                  </span>
+                </Row>
+              ))
+            : groups.map((i) => (
+                <div key={i.name} data-slot="listen-group" className="flex flex-col gap-2">
+                  <div className="text-muted-foreground flex items-center gap-2 text-sm">
+                    <span className="font-mono">{i.name}</span>
+                    <KindBadge kind={i.kind} />
+                    {i.up ? null : <span>{t("listen.down")}</span>}
+                  </div>
+                  {i.addresses.map((a) => (
+                    <Row
+                      key={a.address}
+                      checked={value.includes(a.address)}
+                      disabled={disabled}
+                      onCheckedChange={(on) => toggle(a.address, on)}
+                    >
+                      <span className="truncate font-mono">{a.address}</span>
+                    </Row>
+                  ))}
+                </div>
+              ))}
+          {gone.length ? (
+            <div data-slot="listen-gone" className="flex flex-col gap-2">
+              {mode === "address" ? (
+                <div className="text-muted-foreground text-sm">{t("listen.goneGroup")}</div>
+              ) : null}
+              {gone.map((v) => (
+                <Row key={v} checked disabled={disabled} onCheckedChange={(on) => toggle(v, on)}>
+                  <span className="truncate font-mono">{v}</span>
+                  {mode === "interface" ? (
+                    <span className="text-muted-foreground">{t("listen.gone")}</span>
+                  ) : null}
+                </Row>
+              ))}
+            </div>
+          ) : null}
+          {custom ? (
+            <div className="flex max-w-sm gap-2">
+              <Input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  addDraft();
+                }}
+                aria-label={t("listen.addAddress")}
+                placeholder={t("listen.addAddress")}
+                disabled={disabled}
+                className="font-mono"
+                autoComplete="off"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={disabled || !draft.trim()}
+                onClick={addDraft}
+              >
+                {t("listen.add")}
+              </Button>
+            </div>
+          ) : null}
+        </fieldset>
+      )}
+    </div>
+  );
+}

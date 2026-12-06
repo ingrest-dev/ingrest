@@ -32,6 +32,7 @@ import {
   getDiskOverview,
   getFirewall,
   getSsh,
+  getHostInterfaces,
   getMesh,
   getOutbound,
   getOutboundSummary,
@@ -416,6 +417,12 @@ export const queries = {
       },
     }),
   mesh: () => queryOptions({ queryKey: ["mesh"], queryFn: async () => (await getMesh()).data }),
+  hostInterfaces: () =>
+    queryOptions({
+      queryKey: ["host-interfaces"],
+      queryFn: async () => (await getHostInterfaces()).data.items,
+      staleTime: 30_000,
+    }),
   meshPeers: () =>
     queryOptions({
       queryKey: ["mesh-peers"],
