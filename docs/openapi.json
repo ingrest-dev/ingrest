@@ -995,7 +995,8 @@
               "host_units",
               "account_change",
               "ssh_login",
-              "edge_denied"
+              "edge_denied",
+              "controller_outdated"
             ],
             "type": "string"
           },
@@ -1095,7 +1096,8 @@
               "host_units",
               "account_change",
               "ssh_login",
-              "edge_denied"
+              "edge_denied",
+              "controller_outdated"
             ],
             "type": "string"
           },

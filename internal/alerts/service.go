@@ -86,6 +86,13 @@ type MeshPeerTarget struct {
 	Used   bool
 }
 
+type ControllerTarget struct {
+	ID      string
+	Name    string
+	Version string
+	Node    string
+}
+
 type NodeTarget struct {
 	ID      string
 	Name    string
@@ -196,6 +203,7 @@ type Deps struct {
 	Processes        func(ctx context.Context) ([]ProcessTarget, error)
 	MeshPeers        func(ctx context.Context) ([]MeshPeerTarget, error)
 	Nodes            func(ctx context.Context) ([]NodeTarget, error)
+	Controllers      func(ctx context.Context) ([]ControllerTarget, error)
 	Upstreams        func(ctx context.Context) ([]UpstreamTarget, error)
 	PgPools          func(ctx context.Context) ([]PgPoolTarget, error)
 	PgReplicas       func(ctx context.Context) ([]PgReplicaTarget, error)

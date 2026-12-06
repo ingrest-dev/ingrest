@@ -22,6 +22,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/systemd"
+	"github.com/ingrest-dev/ingrest/internal/version"
 )
 
 func (a *App) loginAlert(ip, userAgent string, newIP bool) {
@@ -190,6 +191,18 @@ func (a *App) alertNodes(ctx context.Context) ([]alerts.NodeTarget, error) {
 			continue
 		}
 		out = append(out, alerts.NodeTarget{ID: row.ID, Name: row.Name, Online: st.Online, Unknown: st.Checked.IsZero(), Error: st.Error})
+	}
+	return out, nil
+}
+
+func (a *App) alertControllers(ctx context.Context) ([]alerts.ControllerTarget, error) {
+	list, err := a.Agent.Outdated(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []alerts.ControllerTarget{}
+	for _, c := range list {
+		out = append(out, alerts.ControllerTarget{ID: c.ID, Name: c.Name, Version: c.Version, Node: version.Version})
 	}
 	return out, nil
 }

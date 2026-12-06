@@ -393,7 +393,7 @@ export type AlertRule = {
     readonly expression: string;
     readonly firing: number;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     /**
      * Empty uses the default name of the kind
      */
@@ -410,7 +410,7 @@ export type AlertRuleInput = {
      */
     channels_only?: boolean;
     enabled?: boolean;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     name?: string;
     params: AlertRuleParams;
     severity: 'info' | 'warning' | 'critical';
@@ -13172,7 +13172,7 @@ export type AlertRuleWritable = {
     created_at: string;
     enabled: boolean;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     /**
      * Empty uses the default name of the kind
      */

@@ -152,6 +152,7 @@ beforeEach(() => {
         fingerprint: "cd".repeat(32),
         created_at: "2026-11-11T11:00:00Z",
         connected: false,
+        outdated: false,
       };
       agent = { ...agent, controllers: [c] };
       return json(c);
