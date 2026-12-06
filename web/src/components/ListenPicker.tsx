@@ -21,6 +21,12 @@ type Props = {
   className?: string;
 };
 
+export function sameListen(a: string[], b: string[]) {
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+
 function KindBadge({ kind }: { kind: HostInterface["kind"] }) {
   const { t } = useTranslation();
   if (kind === "physical") return null;

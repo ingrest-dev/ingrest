@@ -3,10 +3,12 @@ package panel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
@@ -97,7 +99,7 @@ func (s *Service) publicView(ctx context.Context) (*PanelPublic, string) {
 	_, p, _ := net.SplitHostPort(addr)
 	port, _ := strconv.Atoi(p)
 	closed := s.d.Config.PublicEdgeOnly
-	pub := &PanelPublic{Enabled: true, Port: port, Domain: ds.Domain, Certificate: ds.Certificate, WebServer: new(ds.viaEdge()), Family: familyOfHost(addr), EdgeOnly: new(closed), Path: s.d.Config.PublicPath}
+	pub := &PanelPublic{Enabled: true, Port: port, Domain: ds.Domain, Certificate: ds.Certificate, WebServer: new(ds.viaEdge()), Family: familyOfHost(addr), EdgeOnly: new(closed), Interfaces: slices.Clone(s.d.Config.PublicInterfaces), Path: s.d.Config.PublicPath}
 	if ds.viaEdge() {
 		if ready, _ := s.certReady(ctx, ds.Certificate); ready || closed {
 			return pub, "https://" + ds.Domain
@@ -133,6 +135,7 @@ type publicPlan struct {
 	off        bool
 	closed     bool
 	addr       string
+	ifaces     []string
 	ds         domainSetting
 	chain, key string
 }
@@ -152,7 +155,12 @@ func (s *Service) planPublic(ctx context.Context, in *PanelPublic, panelPort int
 	if err != nil {
 		return nil, err
 	}
-	plan := &publicPlan{addr: addr}
+	plan := &publicPlan{addr: addr, ifaces: s.d.Config.PublicInterfaces}
+	if in.Interfaces != nil {
+		if plan.ifaces, err = publicIfaces(in.Interfaces); err != nil {
+			return nil, err
+		}
+	}
 	domain, err := parseDomain("public.domain", in.Domain)
 	if err != nil {
 		return nil, err
@@ -165,6 +173,16 @@ func (s *Service) planPublic(ctx context.Context, in *PanelPublic, panelPort int
 	}
 	if domain != "" {
 		plan.ds = domainSetting{Domain: domain, Certificate: in.Certificate, WebServer: inheritWebServer(domain, in.WebServer, prev)}
+	}
+	if len(plan.ifaces) > 0 && config.HostFixed(addr) {
+		return nil, invalid("public.interfaces", "the public port is pinned to %s; interfaces need it to listen on every address of a family", addr)
+	}
+	if len(plan.ifaces) > 0 && plan.ds.viaEdge() {
+		field := "public.web_server"
+		if len(in.Interfaces) > 0 {
+			field = "public.interfaces"
+		}
+		return nil, invalid(field, "the web server serves the public domain on 443 on every interface, so the interfaces of the public port would not limit it; turn the web server off for the domain or clear the interfaces")
 	}
 	if err := s.planClosed(ctx, plan, in.EdgeOnly, cur); err != nil {
 		return nil, err
@@ -255,7 +273,7 @@ func (s *Service) planCert(ctx context.Context, plan *publicPlan) error {
 func (s *Service) applyPublicOff(ctx context.Context, prevPub, main domainSetting, actor string) error {
 	cfg := s.d.Config
 	next := *cfg
-	next.PublicListen, next.PublicEdgeOnly = "", false
+	next.PublicListen, next.PublicEdgeOnly, next.PublicInterfaces = "", false, nil
 	if err := next.Save(cfg.Path()); err != nil {
 		return err
 	}
@@ -265,8 +283,8 @@ func (s *Service) applyPublicOff(ctx context.Context, prevPub, main domainSettin
 			return errors.Join(err, cfg.Save(cfg.Path()))
 		}
 	}
-	cfg.PublicListen, cfg.PublicEdgeOnly = "", false
-	_ = s.d.Server.SetPublic("", false)
+	cfg.PublicListen, cfg.PublicEdgeOnly, cfg.PublicInterfaces = "", false, nil
+	_ = s.d.Server.SetPublic("", nil, false)
 	_ = s.d.Server.SetPublicCert("", "")
 	if err := s.d.Store.Q.DeleteSetting(ctx, publicKey); err != nil {
 		slog.Warn("public address setting", "err", err)
@@ -297,7 +315,7 @@ func (s *Service) applyPublic(ctx context.Context, plan *publicPlan, actor strin
 	was := cfg.PublicEdgeOnly && cur != ""
 	keep := plan.closed && was
 	next := *cfg
-	next.PublicListen, next.PublicEdgeOnly = plan.addr, plan.closed
+	next.PublicListen, next.PublicEdgeOnly, next.PublicInterfaces = plan.addr, plan.closed, plan.ifaces
 	if next.PublicTLS.Cert == "" || next.PublicTLS.Key == "" {
 		next.PublicTLS = config.PublicTLSPaths(cfg.Dir())
 	}
@@ -307,15 +325,15 @@ func (s *Service) applyPublic(ctx context.Context, plan *publicPlan, actor strin
 	if err := s.d.Server.SetPublicOwn(next.PublicTLS.Cert, next.PublicTLS.Key); err != nil {
 		return false, err
 	}
-	moved := plan.addr != cur || keep != was
+	moved := plan.addr != cur || keep != was || !slices.Equal(plan.ifaces, cfg.PublicInterfaces)
 	if moved {
-		if err := s.d.Server.SetPublic(plan.addr, keep); err != nil {
+		if err := s.d.Server.SetPublic(plan.addr, plan.ifaces, keep); err != nil {
 			return false, &fielderr.Error{Field: "public.port", Msg: "the port cannot be opened: " + err.Error(), Err: ErrInvalid}
 		}
 	}
 	undo := func() {
 		if moved || plan.closed != keep {
-			_ = s.d.Server.SetPublic(cur, was)
+			_ = s.d.Server.SetPublic(cur, cfg.PublicInterfaces, was)
 		}
 	}
 	if err := next.Save(cfg.Path()); err != nil {
@@ -333,10 +351,11 @@ func (s *Service) applyPublic(ctx context.Context, plan *publicPlan, actor strin
 		return false, errors.Join(err, cfg.Save(cfg.Path()))
 	}
 	if plan.closed != keep {
-		_ = s.d.Server.SetPublic(plan.addr, true)
+		_ = s.d.Server.SetPublic(plan.addr, plan.ifaces, true)
 	}
-	cfg.PublicListen, cfg.PublicTLS, cfg.PublicEdgeOnly = next.PublicListen, next.PublicTLS, next.PublicEdgeOnly
-	changed := plan.addr != cur || plan.closed != was
+	prevIfaces := cfg.PublicInterfaces
+	cfg.PublicListen, cfg.PublicTLS, cfg.PublicEdgeOnly, cfg.PublicInterfaces = next.PublicListen, next.PublicTLS, next.PublicEdgeOnly, next.PublicInterfaces
+	changed := plan.addr != cur || plan.closed != was || !slices.Equal(plan.ifaces, prevIfaces)
 	if err := s.d.Server.SetPublicCert(plan.chain, plan.key); err != nil {
 		return changed, invalid("public.certificate", "%s", err.Error())
 	}
@@ -405,6 +424,21 @@ func (s *Service) edgeClash(ctx context.Context, main domainSetting, plan *publi
 		return invalid(field, "the web server serves %s for the panel and for the public address at once; use another domain for one of them", main.Domain)
 	}
 	return nil
+}
+
+func publicIfaces(in []string) ([]string, error) {
+	for i, name := range in {
+		if !config.ValidInterface(name) {
+			return nil, invalid(fmt.Sprintf("public.interfaces[%d]", i), "%q is not an interface name", name)
+		}
+	}
+	names := slices.Clone(in)
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return names, nil
 }
 
 func (s *Service) PublicViaEdge(ctx context.Context) bool {

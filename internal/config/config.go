@@ -80,6 +80,7 @@ type Config struct {
 	ListenEdgeOnly   bool     `yaml:"listen_edge_only,omitempty"`
 	PublicListen     string   `yaml:"public_listen,omitempty"`
 	PublicEdgeOnly   bool     `yaml:"public_edge_only,omitempty"`
+	PublicInterfaces []string `yaml:"public_interfaces,omitempty"`
 	PublicPath       string   `yaml:"public_path,omitempty"`
 	PublicTLS        TLS      `yaml:"public_tls,omitempty"`
 	EntryPath        string   `yaml:"entry_path"`
@@ -262,8 +263,10 @@ func ValidInterface(name string) bool {
 	return ifaceRe.MatchString(name) && name != "." && name != ".."
 }
 
-func (c *Config) ListenHostFixed() bool {
-	host, _, _ := net.SplitHostPort(c.Listen)
+func (c *Config) ListenHostFixed() bool { return HostFixed(c.Listen) }
+
+func HostFixed(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
 	return host != "" && host != "0.0.0.0" && host != "::"
 }
 
@@ -273,15 +276,28 @@ func (c *Config) validListenScope() error {
 	default:
 		return errors.New("listen_family: must be ipv4, ipv6 or empty for both")
 	}
-	seen := map[string]bool{}
-	for _, name := range c.ListenInterfaces {
-		if !ValidInterface(name) || seen[name] {
-			return fmt.Errorf("listen_interfaces: %q is not a valid interface name or is listed twice", name)
-		}
-		seen[name] = true
+	if err := validInterfaces("listen_interfaces", c.ListenInterfaces); err != nil {
+		return err
+	}
+	if err := validInterfaces("public_interfaces", c.PublicInterfaces); err != nil {
+		return err
 	}
 	if (c.ListenFamily != "" || len(c.ListenInterfaces) > 0) && c.ListenHostFixed() {
 		return errors.New("listen_family and listen_interfaces need listen without a fixed address, like :24817")
+	}
+	if len(c.PublicInterfaces) > 0 && HostFixed(c.PublicListen) {
+		return errors.New("public_interfaces need public_listen without a fixed address, like 0.0.0.0:41234")
+	}
+	return nil
+}
+
+func validInterfaces(key string, names []string) error {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !ValidInterface(name) || seen[name] {
+			return fmt.Errorf("%s: %q is not a valid interface name or is listed twice", key, name)
+		}
+		seen[name] = true
 	}
 	return nil
 }
@@ -301,12 +317,22 @@ func (c *Config) Binds() []string {
 	case FamilyIPv6:
 		host = "::"
 	}
-	addr := net.JoinHostPort(host, port)
-	if len(c.ListenInterfaces) == 0 {
+	return BindsOn(net.JoinHostPort(host, port), c.ListenInterfaces)
+}
+
+func (c *Config) PublicBinds() []string {
+	if c.PublicListen == "" || c.PublicEdgeOnly {
+		return []string{}
+	}
+	return BindsOn(c.PublicListen, c.PublicInterfaces)
+}
+
+func BindsOn(addr string, ifaces []string) []string {
+	if len(ifaces) == 0 {
 		return []string{addr}
 	}
-	out := make([]string, 0, len(c.ListenInterfaces))
-	for _, name := range c.ListenInterfaces {
+	out := make([]string, 0, len(ifaces))
+	for _, name := range ifaces {
 		out = append(out, addr+"@"+name)
 	}
 	return out

@@ -32,7 +32,20 @@ beforeEach(() => {
     urls: [],
     restart: false,
     listen: { family: "any", interfaces: [] },
-    host_interfaces: [],
+    host_interfaces: [
+      {
+        name: "eth0",
+        kind: "physical",
+        up: true,
+        addresses: [{ address: "203.0.113.2", family: "ipv4" }],
+      },
+      {
+        name: "tailscale0",
+        kind: "tailscale",
+        up: true,
+        addresses: [{ address: "100.64.0.2", family: "ipv4" }],
+      },
+    ],
     public: {
       enabled: true,
       port: 35960,
@@ -58,6 +71,7 @@ beforeEach(() => {
           web_server: p.domain ? (p.web_server ?? view.public!.web_server) : false,
           edge_only: p.edge_only ?? view.public!.edge_only,
           family: p.family ?? view.public!.family,
+          interfaces: p.interfaces ?? view.public!.interfaces,
           path: p.path ?? view.public!.path,
         },
         public_url: p.domain && p.web_server ? `https://${p.domain}` : view.public_url,
@@ -118,6 +132,92 @@ describe("public address", () => {
     await vi.waitFor(() => expect(save().disabled).toBe(false));
     await userEvent.click(toggle()!);
     await settled(save);
+  });
+
+  it("interfaces: sent as chosen, never together with the web server, warnings after each edit", async () => {
+    await using screen = await render(<SettingsPublic />);
+    const root = screen.container;
+    const text = () => root.textContent ?? "";
+    const save = () =>
+      [...root.querySelectorAll<HTMLButtonElement>("button[type=submit]")].find(
+        (b) => b.getAttribute("form") === "settings-public",
+      )!;
+    const box = async (name: string) => {
+      root.querySelector<HTMLButtonElement>("[data-slot=listen-all] button")?.click();
+      return await vi.waitFor(() =>
+        [...root.querySelectorAll("[data-slot=listen-list] label")]
+          .find((l) => l.querySelector(".font-mono")?.textContent === name)!
+          .querySelector<HTMLElement>("[data-slot=checkbox]")!,
+      );
+    };
+    const web = () => switchOf(root, "pub-web");
+    const domain = () => root.querySelector<HTMLInputElement>("#pub-domain")!;
+    const chosen = () =>
+      root.querySelector("[data-slot=listen-all]")
+        ? ["all"]
+        : [...root.querySelectorAll("[data-slot=listen-list] label")]
+            .filter((l) => l.querySelector("[aria-checked=true]"))
+            .map((l) => l.querySelector(".font-mono")?.textContent ?? "all");
+    const ifacesWarning = "reach the panel only through these interfaces";
+    const withWeb = "interfaces would not limit it";
+    await vi.waitFor(() => expect(text()).toContain("All interfaces"));
+    const steps: [
+      string,
+      () => Promise<unknown>,
+      { ifaces: string[]; conflict?: boolean; saved?: string[] },
+    ][] = [
+      ["loaded", async () => {}, { ifaces: [] }],
+      [
+        "tailnet only",
+        async () => userEvent.click(await box("tailscale0")),
+        { ifaces: ["tailscale0"] },
+      ],
+      ["saved", () => userEvent.click(save()), { ifaces: ["tailscale0"], saved: ["tailscale0"] }],
+      ["domain", () => userEvent.fill(domain(), "hooks.example.com"), { ifaces: ["tailscale0"] }],
+      [
+        "web server on clashes",
+        () => userEvent.click(web()!),
+        { ifaces: ["tailscale0"], conflict: true },
+      ],
+      ["every interface", async () => userEvent.click(await box("tailscale0")), { ifaces: [] }],
+      ["saved with the web server", () => userEvent.click(save()), { ifaces: [], saved: [] }],
+      [
+        "eth0 clashes",
+        async () => userEvent.click(await box("eth0")),
+        { ifaces: ["eth0"], conflict: true },
+      ],
+      ["domain cleared", () => userEvent.fill(domain(), ""), { ifaces: ["eth0"] }],
+      [
+        "domain back",
+        () => userEvent.fill(domain(), "hooks.example.com"),
+        { ifaces: ["eth0"], conflict: true },
+      ],
+      ["web server off", () => userEvent.click(web()!), { ifaces: ["eth0"] }],
+      ["saved on eth0", () => userEvent.click(save()), { ifaces: ["eth0"], saved: ["eth0"] }],
+      ["every interface again", async () => userEvent.click(await box("eth0")), { ifaces: [] }],
+      ["saved open", () => userEvent.click(save()), { ifaces: [], saved: [] }],
+    ];
+    for (const [name, act, want] of steps) {
+      const before = sent.length;
+      await act();
+      if (want.saved) {
+        await vi.waitFor(() => expect(sent).toHaveLength(before + 1));
+        expect(sent.at(-1)!.public!.interfaces, name).toEqual(want.saved);
+        await settled(save);
+      }
+      await vi.waitFor(() =>
+        expect(chosen(), name).toEqual(want.ifaces.length ? want.ifaces : ["all"]),
+      );
+      const conflict = !!want.conflict;
+      expect(text().includes(withWeb), `${name}: clash shown`).toBe(conflict);
+      expect(text().includes(ifacesWarning), `${name}: interfaces warning`).toBe(
+        want.ifaces.length > 0 && !conflict,
+      );
+      if (conflict) expect(save().disabled, `${name}: save blocked`).toBe(true);
+      expect(text(), `${name}: no firewall wording`).not.toContain(
+        "ports 80 and 443 of every site",
+      );
+    }
   });
 
   it("the port closes only with the web server, and the web server switch takes it along", async () => {

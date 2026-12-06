@@ -3,9 +3,11 @@ package firewall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -294,5 +296,60 @@ func TestCallerInterfaceComesFromTheListener(t *testing.T) {
 	}
 	if err := s.CheckAccess(t.Context(), cfg, guessed); err == nil {
 		t.Fatal("a caller with an unknown interface passed an interface-bound panel port")
+	}
+}
+
+func TestPublicInterfacesFollowTheBind(t *testing.T) {
+	s := newService(t, &fakeNFT{})
+	port := 41234
+	s.env.PublicPort = func() int { return port }
+	s.env.SitePorts = func(context.Context) ([]Port, error) {
+		return []Port{{Protocol: "udp", Port: 443, Reason: "HTTP/3", Service: ServiceWeb}, {Protocol: "tcp", Port: 8443, Reason: "site s1", Service: "site:s1"}}, nil
+	}
+	var ifaces []string
+	s.env.PublicInterfaces = func() []string { return ifaces }
+	steps := []struct {
+		name    string
+		port    int
+		ifaces  []string
+		limited []string
+	}{
+		{name: "every interface", port: 41234},
+		{name: "tailnet only", port: 41234, ifaces: []string{"tailscale0"}, limited: []string{"tcp/41234"}},
+		{name: "two interfaces", port: 41234, ifaces: []string{"eth1", "tailscale0"}, limited: []string{"tcp/41234"}},
+		{name: "port closed", port: 0, ifaces: []string{"eth1"}},
+		{name: "open again", port: 41235, ifaces: []string{"eth1"}, limited: []string{"tcp/41235"}},
+		{name: "cleared", port: 41235},
+	}
+	for _, step := range steps {
+		port, ifaces = step.port, step.ifaces
+		got, err := s.essentials(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var limited []string
+		for _, p := range got {
+			if len(p.Interfaces) == 0 {
+				continue
+			}
+			limited = append(limited, fmt.Sprintf("%s/%d", p.Protocol, p.Port))
+			if p.Service != ServicePublic || !slices.Equal(p.Interfaces, step.ifaces) {
+				t.Fatalf("%s: %s %s/%d interfaces %v", step.name, p.Service, p.Protocol, p.Port, p.Interfaces)
+			}
+		}
+		if !slices.Equal(limited, step.limited) {
+			t.Fatalf("%s: limited %v, want %v", step.name, limited, step.limited)
+		}
+		ruleset := render(renderInput{Config: Config{Enabled: true, Policy: "drop"}, Essentials: got})
+		for _, l := range step.limited {
+			proto, port, _ := strings.Cut(l, "/")
+			want := fmt.Sprintf("%s %s dport %s accept", ifaceMatch(step.ifaces), proto, port)
+			if !strings.Contains(ruleset, want) {
+				t.Fatalf("%s: ruleset misses %q:\n%s", step.name, want, ruleset)
+			}
+		}
+		if regexp.MustCompile(`iifname \S+ (tcp|udp) dport (80|443) `).MatchString(ruleset) {
+			t.Fatalf("%s: web ports limited to interfaces:\n%s", step.name, ruleset)
+		}
 	}
 }

@@ -75,34 +75,35 @@ func (OSNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte, err
 }
 
 type Env struct {
-	PanelPort     int
-	PublicPort    func() int
-	NodePort      func() int
-	PanelAudience func() Audience
-	SSHPorts      func(ctx context.Context) ([]int, error)
-	SitePorts     func(ctx context.Context) ([]Port, error)
-	SiteNames     func(ctx context.Context) ([]string, error)
-	PanelKept     func() (*httpx.PrefixSet, []string)
-	Runtimes      func(ctx context.Context) []engine.Runtime
-	Countries     func(codes []string) (map[string][]netip.Prefix, error)
-	Country       func(ip netip.Addr) string
-	ASNs          func(numbers []uint32) (map[uint32][]netip.Prefix, error)
-	ASN           func(ip netip.Addr) uint32
-	Fail2banJail  func(ctx context.Context, ip netip.Addr) string
-	ListsDir      string
-	Workloads     func(ctx context.Context) (Workloads, error)
-	HostNeeds     func(ctx context.Context) []HostNeed
-	Cmd           CmdFunc
-	ForwardDir    string
-	BootDir       string
-	DaemonFile    func(ctx context.Context) string
-	Root          string
-	Drift         *drift.Board
-	Protected     func(ctx context.Context) []netip.Addr
-	Resolver      func(ctx context.Context) string
-	Bridges       func(ctx context.Context) ([]string, error)
-	PeerPorts     func(ctx context.Context) []PeerPort
-	Uplinks       func(ctx context.Context) ([]string, error)
+	PanelPort        int
+	PublicPort       func() int
+	NodePort         func() int
+	PanelAudience    func() Audience
+	PublicInterfaces func() []string
+	SSHPorts         func(ctx context.Context) ([]int, error)
+	SitePorts        func(ctx context.Context) ([]Port, error)
+	SiteNames        func(ctx context.Context) ([]string, error)
+	PanelKept        func() (*httpx.PrefixSet, []string)
+	Runtimes         func(ctx context.Context) []engine.Runtime
+	Countries        func(codes []string) (map[string][]netip.Prefix, error)
+	Country          func(ip netip.Addr) string
+	ASNs             func(numbers []uint32) (map[uint32][]netip.Prefix, error)
+	ASN              func(ip netip.Addr) uint32
+	Fail2banJail     func(ctx context.Context, ip netip.Addr) string
+	ListsDir         string
+	Workloads        func(ctx context.Context) (Workloads, error)
+	HostNeeds        func(ctx context.Context) []HostNeed
+	Cmd              CmdFunc
+	ForwardDir       string
+	BootDir          string
+	DaemonFile       func(ctx context.Context) string
+	Root             string
+	Drift            *drift.Board
+	Protected        func(ctx context.Context) []netip.Addr
+	Resolver         func(ctx context.Context) string
+	Bridges          func(ctx context.Context) ([]string, error)
+	PeerPorts        func(ctx context.Context) []PeerPort
+	Uplinks          func(ctx context.Context) ([]string, error)
 
 	RepairNetwork   func(ctx context.Context, kind string) error
 	NetworkExpected func(ctx context.Context, kind string) bool
@@ -361,7 +362,10 @@ func (s *Service) essentialsFor(ctx context.Context, ssh []int) ([]Port, error) 
 	}
 	if s.env.PublicPort != nil {
 		if p := s.env.PublicPort(); p > 0 {
-			add("tcp", p, "panel public", "public")
+			add("tcp", p, "panel public", ServicePublic)
+			if s.env.PublicInterfaces != nil {
+				out[len(out)-1].Interfaces = s.env.PublicInterfaces()
+			}
 		}
 	}
 	if s.env.NodePort != nil {

@@ -292,11 +292,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return a.Controller.EndpointPort()
 		},
-		PanelAudience: a.panelAudience,
-		SSHPorts:      a.SSH.Ports,
-		SitePorts:     a.sitePorts,
-		SiteNames:     a.siteNames,
-		PanelKept:     func() (*httpx.PrefixSet, []string) { return a.keptAllow, a.keptIPs },
+		PanelAudience:    a.panelAudience,
+		PublicInterfaces: a.Server.PublicInterfaces,
+		SSHPorts:         a.SSH.Ports,
+		SitePorts:        a.sitePorts,
+		SiteNames:        a.siteNames,
+		PanelKept:        func() (*httpx.PrefixSet, []string) { return a.keptAllow, a.keptIPs },
 		Runtimes: func(ctx context.Context) []engine.Runtime {
 			rts, _ := a.Engines.All(ctx)
 			return rts

@@ -7,7 +7,7 @@ import { updateSsh, type Settings } from "@/api/gen";
 import FormFooter from "@/components/FormFooter";
 import FormSection from "@/components/FormSection";
 import { useSshFinishing } from "@/components/ssh/SshPendingBar";
-import ListenPicker from "@/components/ListenPicker";
+import ListenPicker, { sameListen } from "@/components/ListenPicker";
 import SegmentedControl from "@/components/SegmentedControl";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import { FieldError } from "@/components/ui/field";
@@ -25,10 +25,6 @@ import { queries } from "@/queries";
 
 type RootLogin = Settings["permit_root_login"];
 type Family = Settings["address_family"];
-const sameList = (a: string[], b: string[]) => {
-  const sorted = [...b].sort();
-  return a.length === b.length && [...a].sort().every((x, i) => x === sorted[i]);
-};
 type Props = Record<string, never>;
 export default function SshServer(_props: Props) {
   const { t } = useTranslation();
@@ -78,7 +74,7 @@ export default function SshServer(_props: Props) {
     !pending &&
     (portChanging ||
       form.family !== current.address_family ||
-      !sameList(form.addresses, current.listen_addresses));
+      !sameListen(form.addresses, current.listen_addresses));
   const dirty = (() => {
     const s = status.data?.settings;
     return (
@@ -87,7 +83,7 @@ export default function SshServer(_props: Props) {
         s.password_auth !== form.passwordAuth ||
         s.permit_root_login !== form.rootLogin ||
         s.address_family !== form.family ||
-        !sameList(s.listen_addresses, form.addresses))
+        !sameListen(s.listen_addresses, form.addresses))
     );
   })();
   async function save() {

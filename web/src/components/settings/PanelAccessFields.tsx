@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ExternalLink, Lock, Timer, TriangleAlert } from "lucide-react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { cancelPanelAccess, confirmPanelAccess, type PanelAccessView } from "@/api/gen";
-import ListenPicker from "@/components/ListenPicker";
+import ListenPicker, { sameListen } from "@/components/ListenPicker";
 import type { IpFamily } from "@/components/FamilyControl";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/kit/alert";
 import { Spinner } from "@/components/kit/spinner";
@@ -31,18 +31,12 @@ export function accessForm(a?: PanelAccessView): AccessForm {
 
 export function listenChanged(f: AccessForm, a: PanelAccessView) {
   return (
-    f.family !== (a.listen?.family ?? "any") || !sameList(f.ifaces, a.listen?.interfaces ?? [])
+    f.family !== (a.listen?.family ?? "any") || !sameListen(f.ifaces, a.listen?.interfaces ?? [])
   );
 }
 
 export function sameAccess(f: AccessForm, a: PanelAccessView) {
   return !listenChanged(f, a);
-}
-
-function sameList(a: string[], b: string[]) {
-  const x = [...a].sort();
-  const y = [...b].sort();
-  return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
 function countdown(s: number) {

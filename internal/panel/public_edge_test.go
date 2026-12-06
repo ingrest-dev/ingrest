@@ -1,17 +1,20 @@
 package panel
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
+	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 )
 
@@ -191,5 +194,116 @@ func TestPublicOffKeepsEverythingWhenTheWebServerFails(t *testing.T) {
 	}
 	if pub, err := svc.publicSetting(t.Context()); err != nil || pub.Domain != "hooks.example.com" || fs.applies != applies {
 		t.Fatalf("the public site went while config.yaml keeps the public listener: %+v %v", pub, err)
+	}
+}
+
+func TestPublicInterfacesSequence(t *testing.T) {
+	svc, _, srv, cfg := newTest(t)
+	cfg.Listen = ":24817"
+	client := netip.MustParseAddr("203.0.113.7")
+	notified := 0
+	svc.d.OnAccess = func(context.Context) { notified++ }
+	port := 0
+	put := func(p *PanelPublic) (*PanelAccessView, error) {
+		if p != nil && p.Enabled && p.Port == 0 {
+			p.Port = port
+		}
+		return svc.Update(t.Context(), PanelAccess{Port: 24817, Public: p}, client, true, "admin")
+	}
+	check := func(step string, v *PanelAccessView, want []string, notify bool) {
+		t.Helper()
+		if v.Public.Interfaces == nil {
+			v.Public.Interfaces = []string{}
+		}
+		if !slices.Equal(v.Public.Interfaces, want) {
+			t.Fatalf("%s: view %v, want %v", step, v.Public.Interfaces, want)
+		}
+		disk, err := config.Load(cfg.Path())
+		if err != nil || !slices.Equal(append([]string{}, disk.PublicInterfaces...), want) || !slices.Equal(append([]string{}, cfg.PublicInterfaces...), want) {
+			t.Fatalf("%s: config on disk %v, in memory %v (%v)", step, disk.PublicInterfaces, cfg.PublicInterfaces, err)
+		}
+		if !slices.Equal(append([]string{}, srv.publicIfaces...), want) {
+			t.Fatalf("%s: the public port listens on %v, want %v", step, srv.publicIfaces, want)
+		}
+		pub, _ := svc.publicSetting(t.Context())
+		if len(want) > 0 && pub.viaEdge() {
+			t.Fatalf("%s: interfaces %v together with the web server", step, want)
+		}
+		if (notified > 0) != notify {
+			t.Fatalf("%s: firewall notified %d times, want %v", step, notified, notify)
+		}
+		notified = 0
+		if v.Public.Enabled {
+			port = v.Public.Port
+		}
+	}
+	const domain, cert = "hooks.example.com", "cert-1"
+	steps := []struct {
+		name   string
+		in     *PanelPublic
+		want   []string
+		notify bool
+		field  string
+	}{
+		{name: "on", in: &PanelPublic{Enabled: true}, want: []string{}, notify: true},
+		{name: "two interfaces, one twice", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg0", "eth0", "wg0"}}, want: []string{"eth0", "wg0"}, notify: true},
+		{name: "omitted keeps them", in: &PanelPublic{Enabled: true, Family: FamilyIPv4}, want: []string{"eth0", "wg0"}, notify: true},
+		{name: "same list again", in: &PanelPublic{Enabled: true, Family: FamilyIPv4, Interfaces: []string{"wg0", "eth0"}}, want: []string{"eth0", "wg0"}},
+		{name: "bad name points at its own index", in: &PanelPublic{Enabled: true, Interfaces: []string{"eth0", "bad name!"}}, want: []string{"eth0", "wg0"}, field: "public.interfaces[1]"},
+		{name: "not on the host yet", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg9"}}, want: []string{"wg9"}, notify: true},
+		{name: "web server refused while interfaces stay", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(true)}, want: []string{"wg9"}, field: "public.web_server"},
+		{name: "domain without the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(false)}, want: []string{"wg9"}},
+		{name: "empty list clears", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, Interfaces: []string{}}, want: []string{}, notify: true},
+		{name: "through the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(true)}, want: []string{}},
+		{name: "interfaces refused with the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, Interfaces: []string{"tailscale0"}}, want: []string{}, field: "public.interfaces"},
+		{name: "web server off and tailnet only at once", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(false), Interfaces: []string{"tailscale0"}}, want: []string{"tailscale0"}, notify: true},
+		{name: "off", in: &PanelPublic{}, want: []string{}, notify: true},
+		{name: "on again listens everywhere", in: &PanelPublic{Enabled: true}, want: []string{}, notify: true},
+	}
+	for _, step := range steps {
+		v, err := put(step.in)
+		if step.field != "" {
+			var fe *fielderr.Error
+			if !errors.As(err, &fe) || fe.Field != step.field {
+				t.Fatalf("%s: error %v, want field %s", step.name, err, step.field)
+			}
+			if v, err = svc.Access(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+		} else if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		check(step.name, v, step.want, step.notify)
+	}
+}
+
+func TestPublicInterfacesNeedAnUnpinnedHost(t *testing.T) {
+	svc, _, srv, cfg := newTest(t)
+	cfg.Listen = ":24817"
+	client := netip.MustParseAddr("203.0.113.7")
+	put := func(p *PanelPublic) (*PanelAccessView, error) {
+		return svc.Update(t.Context(), PanelAccess{Port: 24817, Public: p}, client, true, "admin")
+	}
+	v, err := put(&PanelPublic{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := "192.0.2.5:" + strconv.Itoa(v.Public.Port)
+	srv.public, cfg.PublicListen = pinned, pinned
+	if err := cfg.Save(cfg.Path()); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []*PanelPublic{
+		{Enabled: true, Port: v.Public.Port, Interfaces: []string{"eth0"}},
+		{Enabled: true, Port: v.Public.Port, Family: FamilyAny, Interfaces: []string{"eth0", "wg0"}},
+	} {
+		var fe *fielderr.Error
+		if _, err := put(in); !errors.As(err, &fe) || fe.Field != "public.interfaces" {
+			t.Fatalf("interfaces on a pinned host %v: %v", in.Interfaces, err)
+		}
+		disk, err := config.Load(cfg.Path())
+		if err != nil || len(disk.PublicInterfaces) > 0 || len(srv.publicIfaces) > 0 {
+			t.Fatalf("config after a refusal: %v %v, bound %v", disk, err, srv.publicIfaces)
+		}
 	}
 }

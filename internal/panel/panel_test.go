@@ -59,14 +59,15 @@ func (f *fakeSites) ApplyPanel(ctx context.Context, _ sites.Options, p []sites.S
 }
 
 type fakeServer struct {
-	restricted bool
-	public     string
-	closed     bool
-	cert       string
-	own        string
-	failListen bool
-	panelHost  string
-	panelCert  string
+	restricted   bool
+	public       string
+	publicIfaces []string
+	closed       bool
+	cert         string
+	own          string
+	failListen   bool
+	panelHost    string
+	panelCert    string
 }
 
 func (f *fakeServer) SetPanelCert(domain, cert, _ string) error {
@@ -81,11 +82,11 @@ func (f *fakeServer) SetPublicOwn(cert, _ string) error {
 
 func (f *fakeServer) Restricted() bool { return f.restricted }
 
-func (f *fakeServer) SetPublic(addr string, closed bool) error {
+func (f *fakeServer) SetPublic(addr string, ifaces []string, closed bool) error {
 	if f.failListen && addr != "" && !closed {
 		return errors.New("bind")
 	}
-	f.public, f.closed = addr, closed
+	f.public, f.publicIfaces, f.closed = addr, slices.Clone(ifaces), closed
 	return nil
 }
 

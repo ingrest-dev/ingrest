@@ -267,7 +267,11 @@ export default function FwRules({
                       sources.length
                         ? t("firewall.essentialLimitedHint")
                         : p.interfaces?.length
-                          ? t("firewall.essentialIfaceHint")
+                          ? t(
+                              p.service === "public"
+                                ? "firewall.essentialPublicIfaceHint"
+                                : "firewall.essentialIfaceHint",
+                            )
                           : t("firewall.essentialHint")
                     }
                     packets={

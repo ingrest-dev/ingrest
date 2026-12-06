@@ -6793,6 +6793,10 @@ export type PanelPublic = {
      */
     family?: 'any' | 'ipv4' | 'ipv6';
     /**
+     * Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface
+     */
+    interfaces?: Array<string>;
+    /**
      * Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root
      */
     path?: string;

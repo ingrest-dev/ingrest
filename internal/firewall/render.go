@@ -21,6 +21,7 @@ const (
 	KeyACME        = "acme"
 	ServicePanel   = "panel"
 	ServiceWeb     = "web"
+	ServicePublic  = "public"
 	siteServicePfx = "site:"
 	accessKeyPfx   = "access:"
 	ruleKeyPrefix  = "rule:"

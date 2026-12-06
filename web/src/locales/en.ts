@@ -1298,6 +1298,8 @@ export default {
     essentials: "Always open after rules",
     essentialHint: "System port, open to everyone. Click to limit its sources",
     essentialIfaceHint: "Panel port: open only on the interfaces chosen in the Panel tab",
+    essentialPublicIfaceHint:
+      "Public port: open only on the interfaces it listens on, chosen under Public address",
     systemHint: "Added by the panel, checked before your rules",
     containersOnly: "containers only",
     systemNote:
@@ -3187,11 +3189,6 @@ export default {
       listenSome: "The panel port accepts connections only on {{list}}.",
       listenWarning:
         "Applied at once when this browser keeps its connection. Otherwise nothing changes until you confirm from a new address within 3 minutes. If you lose access, run ingrest panel listen-reset over SSH.",
-      family: {
-        any: "IPv4 + IPv6",
-        ipv4: "IPv4",
-        ipv6: "IPv6",
-      },
       entryWarning:
         "The panel restarts and the old path stops working: update bookmarks, and reconnect MCP clients that signed in with OAuth. Webhooks and API tokens keep working.",
       allow: "Who reaches the panel",
@@ -3257,9 +3254,14 @@ export default {
         "Git providers and MCP clients check the certificate: issue one for the domain.",
       webServerHint:
         "nginx serves https://{{domain}} on 443 and proxies it to the public routes over a local socket; the public URL then has no port. It stops working while the web server is down; the public port keeps working.",
-      family: "IP versions",
+      family: "Interfaces and IP versions",
+      ifaces: "Interfaces",
       familyHint:
-        "IP versions the public port accepts. The web server address follows the web server.",
+        "Where the public port listens: one socket on each chosen interface. The web server address follows the web server.",
+      ifacesWarning:
+        "Webhooks from GitHub and GitLab, MCP clients and API tokens reach the panel only through these interfaces.",
+      ifacesWithWeb:
+        "The web server serves the domain on 443 on every interface, so interfaces would not limit it. Clear the interfaces or turn the web server off.",
       url: "Public URL",
       urlHint: "Use it for webhooks, MCP and the API.",
       path: "Secret path for MCP and OAuth",

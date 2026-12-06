@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,17 +18,17 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/tlsutil"
 )
 
 type publicListener struct {
 	mu      sync.Mutex
-	ctx     context.Context
-	srv     *http.Server
+	ls      listenSet
 	addr    string
+	ifaces  []string
 	closed  bool
-	ln      net.Listener
 	own     atomic.Pointer[tlsutil.Reloader]
 	domain  atomic.Pointer[tlsutil.Reloader]
 	on      atomic.Bool
@@ -48,68 +50,95 @@ func (s *Server) PublicClosed() bool {
 	return s.pub.closed
 }
 
-func (s *Server) SetPublic(addr string, closed bool) error {
+func (s *Server) PublicInterfaces() []string {
+	s.pub.mu.Lock()
+	defer s.pub.mu.Unlock()
+	if s.pub.addr == "" || s.pub.closed {
+		return nil
+	}
+	return slices.Clone(s.pub.ifaces)
+}
+
+func (s *Server) PublicListening() []string {
+	s.pub.mu.Lock()
+	defer s.pub.mu.Unlock()
+	return s.pub.ls.listening()
+}
+
+func (s *Server) SetPublic(addr string, ifaces []string, closed bool) error {
 	p := &s.pub
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.bind(addr, closed)
+	return p.bind(addr, ifaces, closed)
 }
 
-func serving(addr string, closed bool, ln net.Listener) bool {
-	return addr != "" && (ln != nil || closed)
+func (p *publicListener) binds(addr string, ifaces []string, closed bool) []string {
+	if addr == "" || closed {
+		return []string{}
+	}
+	return config.BindsOn(addr, ifaces)
 }
 
-func (p *publicListener) bind(addr string, closed bool) error {
-	target := addr
-	if closed {
-		target = ""
-	}
-	bound := ""
-	if p.ln != nil {
-		bound = p.addr
-	}
-	if p.srv == nil || target == bound {
-		p.addr, p.closed = addr, closed
-		p.on.Store(addr != "" && (p.srv == nil || serving(addr, closed, p.ln)))
+func (p *publicListener) bind(addr string, ifaces []string, closed bool) error {
+	want := p.binds(addr, ifaces, closed)
+	if p.ls.srv == nil {
+		p.addr, p.ifaces, p.closed = addr, slices.Clone(ifaces), closed
+		p.ls.want = want
+		p.on.Store(addr != "")
 		return nil
 	}
-	samePort := target != "" && p.ln != nil && portOf(target) == portOf(p.ln.Addr().String())
-	if samePort {
-		drop(p.ln, nil)
-		p.ln = nil
+	if slices.Equal(want, p.ls.want) {
+		p.addr, p.ifaces, p.closed = addr, slices.Clone(ifaces), closed
+		p.settle()
+		return nil
 	}
-	var ln net.Listener
-	if target != "" {
-		var lc net.ListenConfig
-		l, err := lc.Listen(p.ctx, parseBind(target).network, target)
-		if err != nil {
-			if samePort {
-				if back, berr := lc.Listen(p.ctx, parseBind(p.addr).network, p.addr); berr == nil {
-					p.ln = track(back, bind{})
-					go p.serve(p.srv, p.ln)
-				} else {
-					p.on.Store(false)
-				}
-			}
+	prev := p.ls.want
+	if len(p.ls.open) > 0 && portOf(addr) != strconv.FormatInt(p.port.Load(), 10) {
+		p.ls.want = append(p.ls.listening(), want...)
+		if err := failed(p.ls.reconcile()); err != nil {
+			p.ls.want = prev
+			p.ls.reconcile()
+			p.settle()
 			return err
 		}
-		ln = track(l, bind{})
 	}
-	if p.ln != nil {
-		drop(p.ln, nil)
-		slog.Info("public port stopped listening", "addr", p.addr)
+	p.ls.want = want
+	if err := failed(p.ls.reconcile()); err != nil {
+		p.ls.want = prev
+		p.ls.reconcile()
+		p.settle()
+		return err
 	}
-	p.addr, p.closed, p.ln = addr, closed, ln
-	p.on.Store(serving(addr, closed, ln))
-	p.port.Store(0)
-	if ln != nil {
-		if a, ok := ln.Addr().(*net.TCPAddr); ok {
-			p.port.Store(int64(a.Port))
+	p.addr, p.ifaces, p.closed = addr, slices.Clone(ifaces), closed
+	p.settle()
+	return nil
+}
+
+func failed(errs []error) error {
+	for _, err := range errs {
+		if !errors.As(err, new(ifaceMissing)) {
+			return err
 		}
-		slog.Info("public port listening", "addr", target)
-		go p.serve(p.srv, ln)
 	}
 	return nil
+}
+
+func (p *publicListener) settle() {
+	p.port.Store(0)
+	for _, ln := range p.ls.open {
+		if a, ok := ln.Addr().(*net.TCPAddr); ok {
+			p.port.Store(int64(a.Port))
+			break
+		}
+	}
+	p.on.Store(p.addr != "" && (len(p.ls.open) > 0 || p.closed))
+}
+
+func (p *publicListener) reconcile() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ls.reconcile()
+	p.settle()
 }
 
 func (s *Server) SetPublicOwn(cert, key string) error {
@@ -169,14 +198,6 @@ func portOf(addr string) string {
 	return port
 }
 
-func (p *publicListener) serve(srv *http.Server, ln net.Listener) {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.getCertificate, NextProtos: []string{"h2", "http/1.1"}}
-	err := srv.Serve(newTLSListener(ln, cfg))
-	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-		slog.Warn("public port", "err", err)
-	}
-}
-
 func (s *Server) runPublic(ctx context.Context) func() {
 	p := &s.pub
 	if s.cfg.PublicTLS.Cert != "" {
@@ -186,12 +207,14 @@ func (s *Server) runPublic(ctx context.Context) func() {
 	}
 	srv := httpServer(ctx, s.PublicHandler())
 	srv.ErrorLog = slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)
+	srv.ConnContext = deviceContext
 	p.mu.Lock()
-	p.ctx, p.srv = ctx, srv
-	if err := p.bind(p.addr, p.closed); err != nil {
+	p.ls.ctx, p.ls.srv = ctx, srv
+	p.ls.tls = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.getCertificate, NextProtos: []string{"h2", "http/1.1"}}
+	if err := failed(p.ls.reconcile()); err != nil {
 		slog.Error("public port listen: hooks, OAuth and tokens stay on the main port", "addr", p.addr, "err", err)
-		p.on.Store(false)
 	}
+	p.settle()
 	p.mu.Unlock()
 	return func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
