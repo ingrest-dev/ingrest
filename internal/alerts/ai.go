@@ -199,7 +199,7 @@ func (s *Service) think(base context.Context, r AlertRule, inc db.AlertIncident,
 		}
 		return
 	}
-	if cur.Status != StatusFiring || cur.NotifiedAt.Valid || cur.Digest == 1 {
+	if cur.Status != StatusFiring || cur.NotifiedAt.Valid || cur.AckedAt.Valid || cur.Digest == 1 {
 		return
 	}
 	rule, err := s.Rule(base, r.ID)

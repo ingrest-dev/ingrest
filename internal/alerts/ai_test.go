@@ -299,3 +299,29 @@ func TestIncidentAIReserve(t *testing.T) {
 		t.Fatal("a released slot was not given back")
 	}
 }
+
+func TestIncidentAIAckDuringHold(t *testing.T) {
+	r := newAIRig(t)
+	ctx := t.Context()
+	release := make(chan struct{})
+	r.set(AIPlan{Explain: true}, func(f IncidentFacts) *IncidentAI {
+		<-release
+		return explained("late")(f)
+	}, oom("held"))
+	r.s.Evaluate(ctx)
+	firing, _, err := r.s.Incidents(ctx, 10)
+	if err != nil || len(firing) != 1 {
+		t.Fatalf("firing %d %v", len(firing), err)
+	}
+	if _, err := r.s.Ack(ctx, firing[0].ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * r.s.aiWait)
+	if got := r.texts(); len(got) != 0 {
+		t.Fatalf("an incident acked during the hold was sent: %q", got)
+	}
+	close(release)
+	r.incidentAI("late answer stored", "held")
+	r.s.Evaluate(ctx)
+	r.waitSent("acked incident after the hold", 0)
+}

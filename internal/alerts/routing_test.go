@@ -328,3 +328,57 @@ func TestRoutingRetriesEventWhenChannelsFailToLoad(t *testing.T) {
 		t.Fatalf("crash alert was not retried after the channel list came back: %v", got)
 	}
 }
+
+func TestRoutingSkipsAckedOnSubscribe(t *testing.T) {
+	r := newRouteRig(t)
+	ctx := t.Context()
+	if _, err := r.s.SetSettings(ctx, AlertSettings{Repeat: 5, Resolved: true, Language: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.CreateRule(ctx, AlertRuleInput{Kind: KindOOM, Severity: SeverityWarning}); err != nil {
+		t.Fatal(err)
+	}
+	r.fail("a", "b")
+	firing, err := r.s.deps.Store.Q.ListFiringIncidents(ctx)
+	if err != nil || len(firing) != 2 {
+		t.Fatalf("firing: %d %v", len(firing), err)
+	}
+	for _, inc := range firing {
+		if inc.Title == oomTitle("a") {
+			if _, err := r.s.Ack(ctx, inc.ID, "admin"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	in := hookInput(r.hookURL)
+	in.MinSeverity = SeverityWarning
+	if _, err := r.s.CreateChannel(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]int{oomTitle("b"): 1}
+	r.s.Evaluate(ctx)
+	r.check("subscribed after ack", sent, 1)
+	r.s.Evaluate(ctx)
+	r.check("next pass", sent, 1)
+	r.s.now = func() time.Time { return time.Now().Add(time.Hour) }
+	r.s.Evaluate(ctx)
+	r.check("repeat window passed", sent, 1)
+	r.fail("c")
+	sent[oomTitle("c")] = 1
+	r.check("new incident", sent, 1)
+	r.mu.Lock()
+	r.names = []string{"b", "c"}
+	r.mu.Unlock()
+	r.s.Evaluate(ctx)
+	r.check("acked incident resolved", sent, 1)
+	for _, ev := range r.h.events() {
+		if ev != "firing" && ev != "repeat" {
+			t.Fatalf("unexpected %s message: %v", ev, r.h.events())
+		}
+	}
+	for _, m := range r.h.msgs {
+		if strings.Contains(m.Title, oomTitle("a")) {
+			t.Fatalf("acked incident reached the channel: %+v", m)
+		}
+	}
+}
