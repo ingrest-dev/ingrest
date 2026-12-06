@@ -328,13 +328,32 @@ func TestFloorRaiseDeploysTheFloorUnderNotify(t *testing.T) {
 	if !m.RaiseToFloor(ctx, runner) {
 		t.Fatal("not raised")
 	}
-	for range 500 {
-		if st, _ := m.State(ctx); st != nil && st.Image != old.Ref {
-			break
+	waitImageJobs(t, runner, 1)
+	r.expect("raised to the floor, not the newest entry", ref('f'), old.Ref, nil, true)
+	if st, err := m.imageState(ctx); err != nil || st.Floor != ref('f') {
+		t.Fatalf("floor not recorded: %q %v", st.Floor, err)
+	}
+}
+
+func waitImageJobs(t *testing.T, runner *jobs.Runner, want int) {
+	t.Helper()
+	for range 1000 {
+		list, err := runner.List(t.Context(), jobs.ListFilter{Kind: JobImageUpdate, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, j := range list {
+			if j.Status != jobs.StatusQueued && j.Status != jobs.StatusRunning {
+				n++
+			}
+		}
+		if n == want && !runner.Held("edge") {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	r.expect("raised to the floor, not the newest entry", ref('f'), old.Ref, nil, true)
+	t.Fatalf("%d image update jobs did not finish", want)
 }
 
 func TestFloorRaiseRetriesAfterTheNewestImageBreaks(t *testing.T) {
@@ -360,35 +379,15 @@ func TestFloorRaiseRetriesAfterTheNewestImageBreaks(t *testing.T) {
 	}
 	Floor = Image{Version: "50.0.0.1", Ref: ref('f'), Directives: old.Directives}
 	r.rt.failImages = map[string]bool{ref('n'): true}
-	finished := func(want int) {
-		t.Helper()
-		for range 1000 {
-			list, err := runner.List(ctx, jobs.ListFilter{Kind: JobImageUpdate, Limit: 10})
-			if err != nil {
-				t.Fatal(err)
-			}
-			n := 0
-			for _, j := range list {
-				if j.Status != jobs.StatusQueued && j.Status != jobs.StatusRunning {
-					n++
-				}
-			}
-			if n == want && !runner.Held("edge") {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("%d image update jobs did not finish", want)
-	}
 	if !m.RaiseToFloor(ctx, runner) {
 		t.Fatal("not raised")
 	}
-	finished(1)
+	waitImageJobs(t, runner, 1)
 	r.expect("the newest image broke", old.Ref, "", []string{ref('n')}, true)
 	if !m.RaiseToFloor(ctx, runner) {
 		t.Fatal("a raise whose newest image broke is not retried")
 	}
-	finished(2)
+	waitImageJobs(t, runner, 2)
 	r.expect("raised to the floor", ref('f'), old.Ref, []string{ref('n')}, false)
 	if m.RaiseToFloor(ctx, runner) {
 		t.Fatal("raised again after the floor runs")
