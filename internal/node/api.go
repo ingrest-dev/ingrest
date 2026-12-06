@@ -69,11 +69,15 @@ type nodeItem struct {
 	LastSeen    *time.Time    `json:"last_seen,omitempty"`
 	ConnectedAt *time.Time    `json:"connected_at,omitempty" doc:"When the current connection of the agent came up"`
 	Error       string        `json:"error,omitempty"`
+	APILevel    *int          `json:"api_level,omitempty" doc:"API level the node reported; 0 for releases before levels"`
+	Compat      string        `json:"compat,omitempty" enum:"current,behind,unsupported,ahead" doc:"How the node's API compares with this controller: behind works through a compatibility layer, unsupported needs a node update, ahead needs a controller update and the node refuses changes"`
 }
 
 type RemoteStatus struct {
 	Online      bool
 	Version     string
+	APILevel    int
+	Compat      string
 	Error       string
 	ConnectedAt time.Time
 	Node        []byte
@@ -128,7 +132,10 @@ func (s *Service) remoteItem(row db.Node) nodeItem {
 			if len(st.Node) > 0 {
 				_ = json.Unmarshal(st.Node, &it)
 			}
-			it.Online, it.Error, it.Version = st.Online, st.Error, st.Version
+			it.Online, it.Error, it.Version, it.APILevel, it.Compat = st.Online, st.Error, st.Version, nil, ""
+			if st.Online {
+				it.APILevel, it.Compat = &st.APILevel, st.Compat
+			}
 			if !st.ConnectedAt.IsZero() {
 				at := st.ConnectedAt
 				it.ConnectedAt = &at

@@ -14837,6 +14837,21 @@
             "description": "Address the agent last connected from",
             "type": "string"
           },
+          "api_level": {
+            "description": "API level the node reported; 0 for releases before levels",
+            "format": "int64",
+            "type": "integer"
+          },
+          "compat": {
+            "description": "How the node's API compares with this controller: behind works through a compatibility layer, unsupported needs a node update, ahead needs a controller update and the node refuses changes",
+            "enum": [
+              "current",
+              "behind",
+              "unsupported",
+              "ahead"
+            ],
+            "type": "string"
+          },
           "connected_at": {
             "description": "When the current connection of the agent came up",
             "format": "date-time",

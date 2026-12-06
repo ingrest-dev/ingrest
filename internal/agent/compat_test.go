@@ -138,3 +138,11 @@ func TestOlderControllerChangesAreRefused(t *testing.T) {
 		t.Fatalf("a revoked controller is still remembered: %v", peers)
 	}
 }
+
+func TestCompatOfLevels(t *testing.T) {
+	for level, want := range map[int]Compat{APILevel + 1: CompatAhead, APILevel + 5: CompatAhead, APILevel: CompatCurrent, APILevel - 1: CompatBehind, APILevel - 2: CompatUnsupported, APILevel - 9: CompatUnsupported} {
+		if got := CompatOf(level); got != want {
+			t.Errorf("level %d: %s, want %s", level, got, want)
+		}
+	}
+}
