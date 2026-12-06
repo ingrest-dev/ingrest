@@ -102,16 +102,80 @@ func (h *Host) nodeCompat(t *testing.T, id, want string) {
 	}
 }
 
+func (h *Host) sshSettings(t *testing.T) map[string]any {
+	t.Helper()
+	var st struct {
+		Settings map[string]any `json:"settings"`
+		Pending  any            `json:"pending"`
+	}
+	h.API(t, "GET", "/ssh", nil, &st)
+	if st.Pending != nil {
+		t.Fatalf("ssh change pending: %+v", st.Pending)
+	}
+	return st.Settings
+}
+
+func (h *Host) sshdFamily(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSpace(h.Run(t, "sshd -T | awk '$1 == \"addressfamily\" {print $2}'"))
+}
+
+func (h *Host) setSSHFamily(t *testing.T, family string) {
+	t.Helper()
+	st := h.sshSettings(t)
+	st["address_family"] = family
+	h.API(t, "PUT", "/ssh", st, nil)
+	h.API(t, "POST", "/ssh/confirm", nil, nil)
+}
+
+func (h *Host) panelFamily(t *testing.T) string {
+	t.Helper()
+	var access struct {
+		Listen struct {
+			Family string `json:"family"`
+		} `json:"listen"`
+	}
+	h.API(t, "GET", "/panel/access", nil, &access)
+	return access.Listen.Family
+}
+
+func (h *Host) setPanelFamily(t *testing.T, family string) {
+	t.Helper()
+	var access struct {
+		Port int `json:"port"`
+	}
+	h.API(t, "GET", "/panel/access", nil, &access)
+	h.API(t, "PUT", "/panel/access", map[string]any{"port": access.Port, "listen": map[string]any{"family": family, "interfaces": []string{}}}, nil)
+}
+
+func (h *Host) swapBinary(t *testing.T, binary string) {
+	t.Helper()
+	h.Put(t, binary, "/root/ingrest")
+	h.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
+	h.waitAPI(t, 2*time.Minute)
+}
+
 func TestMultiNodeVersions(t *testing.T) {
 	release := lastRelease(t)
 	old := buildAt(t, release)
-	b := secondHost(t)
+	b := secondBare(t)
+	b.InstallBinary(t, old)
+	b.Job(t, "POST", "/webserver/deploy", nil)
 	a := Ready(t)
 	a.InstallBinary(t, old)
 	nodeID := joinNode(t, a, b, "newer", false)
 	remote := a.asNode(t, nodeID)
 
-	t.Run("older controller", func(t *testing.T) {
+	t.Run("settings in the old names", func(t *testing.T) {
+		b.setSSHFamily(t, "inet")
+		b.setPanelFamily(t, "ipv4")
+		if f := b.sshdFamily(t); f != "inet" {
+			t.Fatalf("sshd address family on %s: %q", release, f)
+		}
+	})
+
+	t.Run("node updated before its controller", func(t *testing.T) {
+		b.swapBinary(t, env(t, "VM_BINARY"))
 		if c := b.controllerSeen(t, true); *c.APILevel != 0 {
 			t.Fatalf("controller of %s as the node sees it: %+v", release, c)
 		}
@@ -135,24 +199,41 @@ func TestMultiNodeVersions(t *testing.T) {
 			}
 		}
 		b.firingKind(t, "controller_outdated", true)
+		if f := b.sshSettings(t)["address_family"]; f != "ipv4" {
+			t.Fatalf("ssh family read from the %s config: %v", release, f)
+		}
+		if f := b.panelFamily(t); f != "ipv4" {
+			t.Fatalf("panel family kept from %s: %q", release, f)
+		}
+		b.API(t, "PUT", "/ssh", b.sshSettings(t), nil)
+		if f := b.sshdFamily(t); f != "inet" {
+			t.Fatalf("sshd address family after saving the same settings: %q", f)
+		}
+		if f := b.sshSettings(t)["address_family"]; f != "ipv4" {
+			t.Fatalf("ssh family after saving the same settings: %v", f)
+		}
 	})
 
 	t.Run("controller updated", func(t *testing.T) {
-		a.Put(t, env(t, "VM_BINARY"), "/root/ingrest")
-		a.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
-		a.waitAPI(t, 2*time.Minute)
+		a.swapBinary(t, env(t, "VM_BINARY"))
 		if c := b.controllerSeen(t, false); *c.APILevel != 1 || c.Version == "" {
 			t.Fatalf("updated controller as the node sees it: %+v", c)
 		}
 		a.nodeCompat(t, nodeID, "current")
 		remote.addSite(t, "skew", "skew.test.lan")
 		b.firingKind(t, "controller_outdated", false)
+		if f := remote.panelFamily(t); f != "ipv4" {
+			t.Fatalf("panel family through the controller: %q", f)
+		}
+		remote.setPanelFamily(t, "any")
+		remote.setSSHFamily(t, "any")
+		if f := b.sshdFamily(t); f != "any" {
+			t.Fatalf("sshd address family after any through the controller: %q", f)
+		}
 	})
 
 	t.Run("older node", func(t *testing.T) {
-		b.Put(t, old, "/root/ingrest")
-		b.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
-		b.waitAPI(t, 2*time.Minute)
+		b.swapBinary(t, old)
 		a.nodeCompat(t, nodeID, "behind")
 		var access map[string]json.RawMessage
 		remote.API(t, "GET", "/panel/access", nil, &access)

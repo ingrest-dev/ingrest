@@ -27,7 +27,7 @@ type vmTest struct {
 	Kind kind
 }
 
-var secondHostFuncs = []string{"secondHost"}
+var secondHostFuncs = []string{"secondHost", "secondBare"}
 
 func discover(dir string) ([]vmTest, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
