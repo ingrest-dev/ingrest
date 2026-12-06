@@ -585,9 +585,9 @@ func TestNextDownloadMatchesDue(t *testing.T) {
 	files(time.Hour)
 	s.saveState(ctx, state{LastAttempt: now.Add(-2 * time.Hour), Installed: ProviderFree})
 	agree("fresh files", false)
-	files(48 * time.Hour)
-	s.saveState(ctx, state{LastAttempt: now.Add(-49 * time.Hour), Installed: ProviderFree})
-	agree("two-day-old free files", false)
+	files(19 * time.Hour)
+	s.saveState(ctx, state{LastAttempt: now.Add(-20 * time.Hour), Installed: ProviderFree})
+	agree("19-hour-old free files", false)
 	s.saveState(ctx, state{LastAttempt: now.Add(-2 * time.Hour), Installed: "dbip"})
 	agree("old provider", true)
 	s.saveState(ctx, state{LastAttempt: now.Add(-10 * time.Minute), Installed: "dbip"})
@@ -625,15 +625,15 @@ func TestDownloadAgePerProvider(t *testing.T) {
 		due      bool
 		next     time.Duration
 	}{
-		{ProviderFree, 23 * time.Hour, false, 145 * time.Hour},
-		{ProviderFree, 25 * time.Hour, false, 143 * time.Hour},
-		{ProviderFree, 167 * time.Hour, false, time.Hour},
-		{ProviderFree, 169 * time.Hour, true, 0},
+		{ProviderFree, 2 * time.Hour, false, 18 * time.Hour},
+		{ProviderFree, 19 * time.Hour, false, time.Hour},
+		{ProviderFree, 21 * time.Hour, true, 0},
+		{ProviderFree, 24 * time.Hour, true, 0},
 		{ProviderMaxMind, 25 * time.Hour, false, 47 * time.Hour},
 		{ProviderMaxMind, 71 * time.Hour, false, time.Hour},
 		{ProviderMaxMind, 73 * time.Hour, true, 0},
-		{ProviderFree, 73 * time.Hour, false, 95 * time.Hour},
-		{ProviderFree, 169 * time.Hour, true, 0},
+		{ProviderFree, 19 * time.Hour, false, time.Hour},
+		{ProviderFree, 73 * time.Hour, true, 0},
 	}
 	for _, st := range steps {
 		in := SettingsInput{Provider: st.provider, AutoUpdate: true}
