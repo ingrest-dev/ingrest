@@ -779,16 +779,21 @@ func (r Renderer) http(s Site) string {
 	if sp.Compression {
 		r.compression(&w, sp.Algorithms, sp.Compress)
 	}
+	utf8 := s.Type == TypeStatic && rawLeavesCharset(rawNodes(sp.Raw))
 	if s.Type == TypeStatic {
 		w.field("spec.root")
 		w.line("root %s;", r.root(s, ""))
+		if utf8 {
+			w.field("conf")
+			w.line("charset utf-8;")
+		}
 	}
 	hasRoot := rawRoot(sp)
 	for i, l := range sp.Locations {
 		if l.Match == "prefix" && l.Path == "/" {
 			hasRoot = true
 		}
-		r.location(&w, s, fmt.Sprintf("spec.locations[%d]", i), l)
+		r.location(&w, s, fmt.Sprintf("spec.locations[%d]", i), l, utf8)
 	}
 	if !hasRoot {
 		r.defaultLocation(&w, s)
@@ -1010,7 +1015,7 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 	}
 }
 
-func (r Renderer) location(w *writer, s Site, field string, l Location) {
+func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 bool) {
 	w.field(field + ".path")
 	switch l.Match {
 	case "exact":
@@ -1035,8 +1040,14 @@ func (r Renderer) location(w *writer, s Site, field string, l Location) {
 	switch l.Action {
 	case "proxy":
 		r.proxy(w, s, proxyPass{upstream: l.Upstream, https: l.HTTPS, host: l.Host, strip: l.StripPrefix}, l.ProxyTuning, locationCache(s, l), cmp.Or(l.Access, s.Spec.Access))
+		if utf8 {
+			w.line("charset off;")
+		}
 	case "fastcgi":
 		r.fastcgi(w, s, l)
+		if utf8 {
+			w.line("charset off;")
+		}
 	case "inherit":
 		r.mainHandler(w, s, cmp.Or(l.Access, s.Spec.Access), locationCache(s, l), true)
 	}
@@ -1368,4 +1379,29 @@ func (r Renderer) cache(w *writer, s Site, c Cache, edgeAuth bool) {
 	if len(stale) > 0 {
 		w.line("proxy_cache_use_stale %s;", strings.Join(stale, " "))
 	}
+}
+
+var upstreamPasses = []string{"proxy_pass", "fastcgi_pass", "uwsgi_pass", "scgi_pass", "grpc_pass"}
+
+func rawLeavesCharset(nodes []*nginxconf.Node) bool {
+	if nginxconf.Find(nodes, "charset") != nil {
+		return false
+	}
+	free := true
+	nginxconf.Walk(nodes, func(n *nginxconf.Node) bool {
+		if slices.Contains(upstreamPasses, n.Name) && !charsetAbove(n) {
+			free = false
+		}
+		return free
+	})
+	return free
+}
+
+func charsetAbove(n *nginxconf.Node) bool {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if nginxconf.Find(p.Block, "charset") != nil {
+			return true
+		}
+	}
+	return false
 }
