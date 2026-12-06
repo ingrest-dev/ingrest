@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { HostInterface } from "@/api/gen";
-import FamilyControl, { fitsFamily, type IpFamily } from "@/components/FamilyControl";
+import FamilyControl from "@/components/FamilyControl";
+import { fitsFamily, type IpFamily } from "@/lib/family";
 import { Badge } from "@/components/kit/badge";
 import { TextButton } from "@/components/kit/text-button";
 import { Button } from "@/components/ui/button";

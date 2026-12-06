@@ -52,11 +52,7 @@ export default {
     loadMore: "Показать ещё",
   },
   listen: {
-    family: {
-      any: "IPv4 + IPv6",
-      ipv4: "IPv4",
-      ipv6: "IPv6",
-    },
+    familyAny: "IPv4 + IPv6",
     allInterfaces: "Все интерфейсы",
     allAddresses: "Все адреса",
     change: "Изменить",
@@ -1529,7 +1525,6 @@ export default {
     action: "Действие",
     comment: "Комментарий",
     any: "Любой",
-    bothFamilies: "Обе",
     allPorts: "все",
     anySource: "любой",
     actions: {

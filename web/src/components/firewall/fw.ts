@@ -1,12 +1,12 @@
 import type { TFunction } from "i18next";
 import type { SearchOption, Suggestion } from "@/composables/suggest";
 import { COUNTRY_CODES } from "@/lib/countries";
+import { familyName } from "@/lib/family";
 import type {
   Config,
   Exposure,
   ExposureListen,
   Fail2BanStatus,
-  FamilyExposure,
   Forward,
   IpList,
   NetworkItem,
@@ -671,12 +671,10 @@ export function denyErrors(
   return e;
 }
 
-const FAMILY_LABEL: Record<FamilyExposure["family"], string> = { ipv4: "IPv4", ipv6: "IPv6" };
-
 export function listenParts(l: ExposureListen, all: string) {
   const wildcard = l.address === "0.0.0.0" || l.address === "::";
   const where = l.interfaces.length ? l.interfaces.join(", ") : wildcard ? all : "";
-  return [l.address, l.families.map((f) => FAMILY_LABEL[f]).join(" + "), where].filter(Boolean);
+  return [l.address, l.families.map(familyName).join(" + "), where].filter(Boolean);
 }
 
 export function familyGroups(e: Pick<Exposure, "status" | "via" | "families">) {
@@ -684,8 +682,8 @@ export function familyGroups(e: Pick<Exposure, "status" | "via" | "families">) {
   if (!e.families?.length) return [{ status: e.status, via: e.via, families: [] as string[] }];
   for (const f of e.families) {
     const g = groups.find((x) => x.status === f.status && x.via === f.via);
-    if (g) g.families.push(FAMILY_LABEL[f.family]);
-    else groups.push({ status: f.status, via: f.via, families: [FAMILY_LABEL[f.family]] });
+    if (g) g.families.push(familyName(f.family));
+    else groups.push({ status: f.status, via: f.via, families: [familyName(f.family)] });
   }
   return groups;
 }

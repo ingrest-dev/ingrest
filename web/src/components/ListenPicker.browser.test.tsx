@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
 import type { HostInterface } from "@/api/gen";
 import ListenPicker from "@/components/ListenPicker";
-import { fitsFamily, type IpFamily } from "@/components/FamilyControl";
+import { fitsFamily, type IpFamily } from "@/lib/family";
 import { render } from "../../test/render";
 
 const host: HostInterface[] = [

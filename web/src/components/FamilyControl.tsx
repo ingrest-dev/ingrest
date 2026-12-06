@@ -1,18 +1,6 @@
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import SegmentedControl from "@/components/SegmentedControl";
-
-export type IpFamily = "any" | "ipv4" | "ipv6";
-
-const families: IpFamily[] = ["any", "ipv4", "ipv6"];
-
-export function familyLabel(t: TFunction, family: IpFamily) {
-  return t(`listen.family.${family}`);
-}
-
-export function fitsFamily(address: string, family: IpFamily) {
-  return family === "any" || (family === "ipv6") === address.includes(":");
-}
+import { FAMILIES, familyLabel, type IpFamily } from "@/lib/family";
 
 type Props = {
   value: IpFamily;
@@ -29,7 +17,7 @@ export default function FamilyControl({ value, onValueChange, disabled, classNam
       onValueChange={onValueChange}
       disabled={disabled}
       className={className}
-      options={families.map((f) => ({ value: f, label: familyLabel(t, f) }))}
+      options={FAMILIES.map((f) => ({ value: f, label: familyLabel(t, f) }))}
     />
   );
 }

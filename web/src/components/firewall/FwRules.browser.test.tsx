@@ -94,7 +94,7 @@ it("shows the IP version of every row, read from the sources when the rule allow
   const marks = [...document.querySelectorAll("tbody tr")].map(
     (row) => row.querySelector("[data-slot=family]")?.textContent,
   );
-  expect(marks).toEqual(["IPv4 · IPv6", "IPv4", "IPv6", "IPv4 · IPv6", "IPv4 · IPv6", "IPv6"]);
+  expect(marks).toEqual(["IPv4 + IPv6", "IPv4", "IPv6", "IPv4 + IPv6", "IPv4 + IPv6", "IPv6"]);
 });
 
 it("lists the rules the panel adds before the user rules and hides them when the firewall is off", async () => {
@@ -154,9 +154,9 @@ it("lists the rules the panel adds before the user rules and hides them when the
   await expect.element(screen.getByText(/8080/)).toBeVisible();
   expect(rows()).toEqual([
     "accept | 15432/tcpIPv4 | 198.51.100.25, 192.168.1.237 | PostgreSQL secondary replicationcontainers only",
-    "drop | 15432/tcpIPv4 · IPv6 | any | PostgreSQL secondary replicationcontainers only",
-    "accept | 8080/tcpIPv4 · IPv6 | any | app",
-    "accept | 22/tcpIPv4 · IPv6 | any | ssh",
+    "drop | 15432/tcpIPv4 + IPv6 | any | PostgreSQL secondary replicationcontainers only",
+    "accept | 8080/tcpIPv4 + IPv6 | any | app",
+    "accept | 22/tcpIPv4 + IPv6 | any | ssh",
   ]);
   expect(document.querySelectorAll("tbody tr:not(:nth-child(3)) svg.lucide-lock").length).toBe(3);
   await expect.element(screen.getByText("invalid is dropped")).toBeVisible();
@@ -167,7 +167,7 @@ it("lists the rules the panel adds before the user rules and hides them when the
   await expect.element(screen.getByText("invalid is dropped")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "toggle" }).click();
-  await expect.poll(() => rows()).toEqual(["accept | 8080/tcpIPv4 · IPv6 | any | app"]);
+  await expect.poll(() => rows()).toEqual(["accept | 8080/tcpIPv4 + IPv6 | any | app"]);
   await expect.element(screen.getByText(/added by the panel/i)).not.toBeInTheDocument();
   await expect.element(screen.getByText("nft list table inet fw-test")).not.toBeInTheDocument();
 });
@@ -194,8 +194,8 @@ it("counts drops on a row limited only by interfaces", async () => {
   await expect.element(screen.getByText(/24817/)).toBeVisible();
   const rows = [...document.querySelectorAll("tbody tr")].map((r) => r.textContent);
   expect(rows.slice(1)).toEqual([
-    "accept22/tcpIPv4 · IPv6anyssh—",
-    "accept24817/tcpIPv4 · IPv6interface wg0panel42",
+    "accept22/tcpIPv4 + IPv6anyssh—",
+    "accept24817/tcpIPv4 + IPv6interface wg0panel42",
   ]);
 });
 

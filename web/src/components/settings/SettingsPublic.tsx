@@ -6,7 +6,7 @@ import { updatePanelAccess, type PanelAccessView, type PanelPublic } from "@/api
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormSection from "@/components/FormSection";
 import ListenPicker, { sameListen } from "@/components/ListenPicker";
-import type { IpFamily } from "@/components/FamilyControl";
+import type { IpFamily } from "@/lib/family";
 import PanelCertField from "@/components/settings/PanelCertField";
 import { SECRET_PATH_RE, randomSecretPath } from "@/components/settings/secretPath";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";

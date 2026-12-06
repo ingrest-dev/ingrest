@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { familyLabel } from "@/lib/family";
 import { RowActionsCell, RowErrorRow, RowNoteCell } from "./FwRowParts";
 import { cn } from "@/lib/utils";
 import { Fragment, type ReactNode } from "react";
@@ -382,15 +383,16 @@ function LockedRow({
 }
 
 function FamilyMark({ family }: { family: RuleFamily }) {
+  const { t } = useTranslation();
   if (family === "any")
     return (
       <span data-slot="family" className="text-muted-foreground font-sans text-xs">
-        IPv4 · IPv6
+        {familyLabel(t, family)}
       </span>
     );
   return (
     <Badge data-slot="family" variant="secondary">
-      {family === "ipv4" ? "IPv4" : "IPv6"}
+      {familyLabel(t, family)}
     </Badge>
   );
 }

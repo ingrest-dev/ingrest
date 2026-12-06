@@ -5,7 +5,7 @@ import { ExternalLink, Lock, Timer, TriangleAlert } from "lucide-react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { cancelPanelAccess, confirmPanelAccess, type PanelAccessView } from "@/api/gen";
 import ListenPicker, { sameListen } from "@/components/ListenPicker";
-import type { IpFamily } from "@/components/FamilyControl";
+import type { IpFamily } from "@/lib/family";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/kit/alert";
 import { Spinner } from "@/components/kit/spinner";
 import { TextLink } from "@/components/kit/text-button";

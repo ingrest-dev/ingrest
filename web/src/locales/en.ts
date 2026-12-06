@@ -52,11 +52,7 @@ export default {
     loadMore: "Load more",
   },
   listen: {
-    family: {
-      any: "IPv4 + IPv6",
-      ipv4: "IPv4",
-      ipv6: "IPv6",
-    },
+    familyAny: "IPv4 + IPv6",
     allInterfaces: "All interfaces",
     allAddresses: "All addresses",
     change: "Change",
@@ -1488,7 +1484,6 @@ export default {
     action: "Action",
     comment: "Comment",
     any: "Any",
-    bothFamilies: "Both",
     allPorts: "all",
     anySource: "any",
     actions: {

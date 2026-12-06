@@ -187,4 +187,66 @@ describe("firewall sheets", () => {
       expect.objectContaining({ family: "ipv4", sources: ["198.51.100.0/24"] }),
     );
   });
+
+  it("suggests host interfaces for the rule and the forward, and keeps a typed one", async () => {
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const items = input.url.includes("/system/interfaces")
+        ? [
+            {
+              name: "eth0",
+              kind: "physical",
+              up: true,
+              addresses: [{ address: "192.0.2.10", family: "ipv4" }],
+            },
+            {
+              name: "tailscale0",
+              kind: "tailscale",
+              up: true,
+              addresses: [{ address: "100.64.0.2", family: "ipv4" }],
+            },
+            { name: "wg0", kind: "wireguard", up: false, addresses: [] },
+          ]
+        : [];
+      return new Response(JSON.stringify({ items }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    for (const [name, Sheet, id] of [
+      ["rule", RuleSheet, "fw-iface"],
+      ["forward", ForwardSheet, "fwd-iface"],
+    ] as const) {
+      const onSave = vi.fn();
+      await using screen = await render(
+        <Harness surface={(p) => <Sheet {...p} onSave={onSave} />} />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Open" }));
+      const input = page.getByRole("dialog").element().querySelector<HTMLInputElement>(`#${id}`)!;
+      await userEvent.click(input);
+      await expect
+        .poll(() =>
+          page
+            .getByRole("option")
+            .elements()
+            .map((o) => o.textContent),
+        )
+        .toEqual(["eth0192.0.2.10", "tailscale0Tailscale · 100.64.0.2", "wg0WireGuard · down"]);
+      await userEvent.fill(input, "tail");
+      await userEvent.click(page.getByRole("option", { name: /tailscale0/ }));
+      expect(input.value, name).toBe("tailscale0");
+      await userEvent.fill(input, "wg9");
+      expect(input.value, `${name}: a typed interface that is not up yet`).toBe("wg9");
+      const dialog = page.getByRole("dialog").element();
+      if (name === "rule")
+        await userEvent.fill(page.getByLabelText(tx("firewall.rule.ports")), "8080");
+      else {
+        await userEvent.fill(dialog.querySelector<HTMLInputElement>("#fwd-port")!, "8080");
+        await userEvent.fill(dialog.querySelector<HTMLInputElement>("#fwd-target-port")!, "9090");
+      }
+      await userEvent.click(
+        dialog.querySelector<HTMLButtonElement>("[data-slot=sheet-footer] button[type=submit]")!,
+      );
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      expect(onSave, name).toHaveBeenCalledWith(expect.objectContaining({ iface: "wg9" }));
+    }
+  });
 });
