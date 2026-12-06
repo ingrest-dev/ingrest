@@ -2693,6 +2693,10 @@ export type ControllerItem = {
      * host:port of the controller endpoint this server connects to
      */
     address: string;
+    /**
+     * API level of the controller, from its last request; 0 for releases before levels
+     */
+    api_level?: number;
     connected: boolean;
     created_at: string;
     /**
@@ -2704,9 +2708,17 @@ export type ControllerItem = {
     last_seen?: string;
     name: string;
     /**
+     * The controller is older than this server: changes it forwards are refused until it is updated
+     */
+    outdated: boolean;
+    /**
      * When the connection came up or went down
      */
     since?: string;
+    /**
+     * Ingrest version of the controller, from its last request
+     */
+    version?: string;
 };
 
 export type Counter = {

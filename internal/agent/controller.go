@@ -94,6 +94,7 @@ type NodeEndpointStatus struct {
 type RemoteStatus struct {
 	Online      bool
 	Version     string
+	APILevel    int
 	Error       string
 	Checked     time.Time
 	ConnectedAt time.Time
@@ -300,6 +301,7 @@ func (c *Controller) newRemote(row db.Node) *remote {
 			if p := auth.PrincipalFrom(pr.In.Context()); p != nil {
 				pr.Out.Header.Set(HeaderPrincipal, encodePrincipal(p))
 			}
+			setPeerHeaders(pr.Out.Header, c.deps.Version)
 		},
 		ModifyResponse: func(res *http.Response) error {
 			dropHeaders(res.Header)
@@ -502,8 +504,9 @@ func (c *Controller) checkAll(ctx context.Context) {
 func (c *Controller) check(ctx context.Context, r *remote) {
 	st := RemoteStatus{Checked: time.Now().UTC()}
 	var res struct {
-		Version string          `json:"version"`
-		Node    json.RawMessage `json:"node"`
+		Version  string          `json:"version"`
+		APILevel int             `json:"api_level"`
+		Node     json.RawMessage `json:"node"`
 	}
 	c.mu.RLock()
 	id, sess := r.row.ID, r.sess
@@ -517,7 +520,7 @@ func (c *Controller) check(ctx context.Context, r *remote) {
 	if err != nil {
 		st.Error = err.Error()
 	} else {
-		st.Online, st.Version, st.Node = true, clipTo(res.Version, maxVersion), cleanInfo(res.Node)
+		st.Online, st.Version, st.APILevel, st.Node = true, clipTo(res.Version, maxVersion), min(max(res.APILevel, 0), maxAPILevel), cleanInfo(res.Node)
 	}
 	c.mu.Lock()
 	if r.sess != sess {
@@ -554,6 +557,7 @@ func (c *Controller) do(ctx context.Context, client *http.Client, method, path s
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
+	setPeerHeaders(req.Header, c.deps.Version)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -1074,6 +1078,7 @@ type enrollResponse struct {
 	Controller string `json:"controller"`
 	Node       string `json:"node"`
 	Version    string `json:"version"`
+	APILevel   int    `json:"api_level"`
 }
 
 func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
@@ -1151,7 +1156,7 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 	if c.deps.Name != nil {
 		ctlName = cleanName(c.deps.Name())
 	}
-	writeJSON(w, http.StatusOK, enrollResponse{Controller: ctlName, Node: node.Name, Version: c.deps.Version})
+	writeJSON(w, http.StatusOK, enrollResponse{Controller: ctlName, Node: node.Name, Version: c.deps.Version, APILevel: APILevel})
 }
 
 var errDuplicate = errors.New("duplicate")
