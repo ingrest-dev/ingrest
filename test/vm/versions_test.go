@@ -184,6 +184,7 @@ func TestMultiNodeVersions(t *testing.T) {
 				t.Fatalf("edge after the update runs %s, want the pinned %s", img, ref)
 			}
 		}
+		b.Job(t, "POST", "/webserver/deploy", nil)
 		if c := b.controllerSeen(t, true); *c.APILevel != 0 {
 			t.Fatalf("controller of %s as the node sees it: %+v", release, c)
 		}
