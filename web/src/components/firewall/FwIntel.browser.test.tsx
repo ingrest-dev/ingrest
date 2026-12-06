@@ -201,4 +201,39 @@ describe("FwIntel lists", () => {
     expect(state.exceptions).toEqual(["203.0.113.7"]);
     invariants();
   });
+
+  it("offers the IPv6 Tor list next to the IPv4 one", async () => {
+    await using screen = await render(<Form />);
+    const v4 = "Tor exit nodes IPv4";
+    const v6 = "Tor exit nodes IPv4+IPv6";
+    const chip = (name: string) =>
+      [...document.querySelectorAll("button")].some((b) => b.textContent === name);
+    const invariants = () => {
+      expect(rowsOf("block-list")).toEqual(state.lists.map((l) => l.name));
+      for (const name of [v4, v6]) {
+        expect(chip(name)).toBe(!state.lists.some((l) => l.name === name));
+      }
+      expect(new Set(state.lists.map((l) => l.url)).size).toBe(state.lists.length);
+    };
+    invariants();
+
+    await userEvent.click(screen.getByRole("button", { name: v4, exact: true }));
+    await expect.poll(() => state.lists).toHaveLength(1);
+    expect(state.lists[0]?.url).toContain("firehol/blocklist-ipsets/master/tor_exits.ipset");
+    invariants();
+
+    await userEvent.click(screen.getByRole("button", { name: v6, exact: true }));
+    await expect.poll(() => state.lists).toHaveLength(2);
+    expect(state.lists[1]?.url).toBe(
+      "https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
+    );
+    expect(state.lists[1]?.use).toBeUndefined();
+    invariants();
+
+    await userEvent.click(screen.getByRole("button", { name: `${v4}: Actions` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await expect.poll(() => state.lists.map((l) => l.name)).toEqual([v6]);
+    await expect.element(screen.getByRole("button", { name: v4, exact: true })).toBeVisible();
+    invariants();
+  });
 });
