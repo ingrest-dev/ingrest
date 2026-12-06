@@ -90,6 +90,9 @@ type Agent struct {
 	mu     sync.Mutex
 	ctx    context.Context
 	links  map[string]*link
+
+	peersMu sync.Mutex
+	peers   map[string]peer
 }
 
 type ControllerItem struct {
@@ -102,6 +105,9 @@ type ControllerItem struct {
 	Connected   bool       `json:"connected"`
 	Since       *time.Time `json:"since,omitempty" doc:"When the connection came up or went down"`
 	Error       string     `json:"error,omitempty" doc:"Why the last connection attempt failed"`
+	Version     string     `json:"version,omitempty" doc:"Ingrest version of the controller, from its last request"`
+	APILevel    *int       `json:"api_level,omitempty" doc:"API level of the controller, from its last request; 0 for releases before levels"`
+	Outdated    bool       `json:"outdated" doc:"The controller is older than this server: changes it forwards are refused until it is updated"`
 }
 
 type AgentStatus struct {
@@ -311,6 +317,7 @@ func (a *Agent) Status(ctx context.Context) (*AgentStatus, error) {
 		return nil, err
 	}
 	st := &AgentStatus{Fingerprint: a.id.Fingerprint, Controllers: []ControllerItem{}}
+	peers := a.peerSnapshot(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, r := range rows {
@@ -318,6 +325,9 @@ func (a *Agent) Status(ctx context.Context) (*AgentStatus, error) {
 		if r.LastSeen.Valid {
 			t := r.LastSeen.Time
 			it.LastSeen = &t
+		}
+		if p, ok := peers[r.ID]; ok {
+			it.Version, it.APILevel, it.Outdated = p.Version, &p.Level, p.outdated()
 		}
 		if l, ok := a.links[r.ID]; ok {
 			it.Connected, it.Error = l.state.Connected, l.state.Error
@@ -380,6 +390,9 @@ func (a *Agent) Join(ctx context.Context, code string) (ControllerItem, error) {
 		return ControllerItem{}, fmt.Errorf("the controller answered: %w", err)
 	}
 	row := db.InsertAgentControllerParams{ID: uuid.Must(uuid.NewV7()).String(), Name: cleanName(out.Controller), Fingerprint: fp, Address: addr, CreatedAt: store.Now()}
+	if old, err := a.deps.Store.Q.GetAgentControllerByFingerprint(ctx, fp); err == nil {
+		a.forget(ctx, old.ID)
+	}
 	err = a.deps.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := q.DeleteAgentControllerByFingerprint(ctx, fp); err != nil {
 			return err
@@ -389,6 +402,7 @@ func (a *Agent) Join(ctx context.Context, code string) (ControllerItem, error) {
 	if err != nil {
 		return ControllerItem{}, err
 	}
+	a.see(ctx, row.ID, peer{Level: min(max(out.APILevel, 0), maxAPILevel), Version: clipTo(out.Version, maxVersion)})
 	a.record(ctx, "agentJoin", db.AgentController{ID: row.ID, Name: row.Name, Fingerprint: fp, Address: addr}, http.StatusOK)
 	a.mu.Lock()
 	run := a.ctx
@@ -419,6 +433,7 @@ func (a *Agent) Revoke(ctx context.Context, id string) (string, error) {
 				return "", err
 			}
 			a.drop(id)
+			a.forget(ctx, id)
 			a.changed("agentRevoke", r.Name)
 			return r.Name, nil
 		}
@@ -437,8 +452,9 @@ func (a *Agent) drop(id string) {
 }
 
 type healthResponse struct {
-	Version string `json:"version"`
-	Node    any    `json:"node"`
+	Version  string `json:"version"`
+	APILevel int    `json:"api_level"`
+	Node     any    `json:"node"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -476,10 +492,12 @@ func (a *Agent) handler(ctl db.AgentController, peer netip.Addr) http.Handler {
 			problem(w, http.StatusForbidden, "untrusted", "this controller is not enrolled")
 			return
 		}
+		from := peerFrom(r.Header)
+		a.see(ctx, ctl.ID, from)
 		switch r.URL.Path {
 		case healthPath:
 			a.touch(ctx, ctl.ID)
-			res := healthResponse{Version: a.deps.Version}
+			res := healthResponse{Version: a.deps.Version, APILevel: APILevel}
 			if a.deps.Info != nil {
 				res.Node, _ = a.deps.Info(ctx)
 			}
@@ -492,6 +510,7 @@ func (a *Agent) handler(ctl db.AgentController, peer netip.Addr) http.Handler {
 			}
 			left := ctl
 			left.Address = peer.String()
+			a.forget(ctx, ctl.ID)
 			a.record(ctx, "agentLeave", left, http.StatusNoContent)
 			a.changed("agentLeave", ctl.Name)
 			w.WriteHeader(http.StatusNoContent)
@@ -508,6 +527,10 @@ func (a *Agent) handler(ctl db.AgentController, peer netip.Addr) http.Handler {
 			return
 		}
 		r.Header.Del(HeaderPrincipal)
+		if from.outdated() && refusable(r) {
+			problem(w, http.StatusConflict, "controller_outdated", a.outdatedRefusal(ctl.Name, from))
+			return
+		}
 		ctx = httpx.WithAgentPeer(ctx, peer)
 		ctx = auth.WithPrincipal(httpx.WithUserAgent(httpx.WithClientIP(ctx, p.IP), r.UserAgent()), p)
 		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {

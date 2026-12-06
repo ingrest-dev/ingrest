@@ -6467,6 +6467,11 @@
             "description": "host:port of the controller endpoint this server connects to",
             "type": "string"
           },
+          "api_level": {
+            "description": "API level of the controller, from its last request; 0 for releases before levels",
+            "format": "int64",
+            "type": "integer"
+          },
           "connected": {
             "type": "boolean"
           },
@@ -6491,9 +6496,17 @@
           "name": {
             "type": "string"
           },
+          "outdated": {
+            "description": "The controller is older than this server: changes it forwards are refused until it is updated",
+            "type": "boolean"
+          },
           "since": {
             "description": "When the connection came up or went down",
             "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Ingrest version of the controller, from its last request",
             "type": "string"
           }
         },
@@ -6503,7 +6516,8 @@
           "fingerprint",
           "address",
           "created_at",
-          "connected"
+          "connected",
+          "outdated"
         ],
         "type": "object"
       },
