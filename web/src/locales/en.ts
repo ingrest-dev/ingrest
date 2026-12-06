@@ -7139,6 +7139,9 @@ export default {
     },
     agent: {
       open: "Connect to a controller",
+      outdated:
+        "Runs {{version}}, older than this server: its changes are refused until it is updated",
+      olderRelease: "an older release",
       title: "This server as a node",
       hint: "Controllers this server connects to. Each one manages this server over a connection that this server opens; no port is open here.",
       controllers: "Controllers",
