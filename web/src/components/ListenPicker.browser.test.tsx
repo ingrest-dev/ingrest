@@ -202,7 +202,7 @@ describe("ListenPicker", () => {
     await expect.poll(() => root.textContent).not.toContain("old0");
   });
 
-  it("custom addresses are added once and shown as not on this server", async () => {
+  it("custom addresses: added once, on blur, pasted lists split, shown as not on this server", async () => {
     seen = [];
     family = "any";
     await using screen = await render(<Harness mode="address" custom />);
@@ -219,5 +219,21 @@ describe("ListenPicker", () => {
     expect(rows(root).at(-1)).toEqual(["203.0.113.9", "true"]);
     await userEvent.click(page.getByText("192.0.2.10"));
     await expect.poll(() => seen.at(-1)).toEqual(["192.0.2.10", "203.0.113.9"]);
+    await userEvent.fill(input, "198.51.100.4");
+    await userEvent.keyboard("{Tab}");
+    await expect.poll(() => seen.at(-1)).toEqual(["192.0.2.10", "203.0.113.9", "198.51.100.4"]);
+    expect(input.element()).toHaveProperty("value", "");
+    const data = new DataTransfer();
+    data.setData("text", "2001:db8::4, 203.0.113.9\n198.51.100.5");
+    input
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    await expect
+      .poll(() => seen.at(-1))
+      .toEqual(["192.0.2.10", "203.0.113.9", "198.51.100.4", "2001:db8::4", "198.51.100.5"]);
+    expect(input.element()).toHaveProperty("value", "");
+    expect(new Set(seen.at(-1)).size, "no duplicates").toBe(seen.at(-1)!.length);
   });
 });

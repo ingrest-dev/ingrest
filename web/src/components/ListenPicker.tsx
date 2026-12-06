@@ -100,12 +100,13 @@ export default function ListenPicker({
     if (mode === "address" && value.some((v) => !fitsFamily(v, f)))
       onValueChange(value.filter((v) => fitsFamily(v, f)));
   }
-  function addDraft() {
-    const v = draft.trim();
-    if (!v) return;
-    setOpen(true);
-    if (!value.includes(v)) onValueChange([...value, v]);
+  function addDraft(text = draft) {
+    const added = text.split(/[\s,]+/).filter((v, i, all) => v && all.indexOf(v) === i);
     setDraft("");
+    if (!added.length) return;
+    setOpen(true);
+    const next = added.filter((v) => !value.includes(v));
+    if (next.length) onValueChange([...value, ...next]);
   }
 
   return (
@@ -195,6 +196,13 @@ export default function ListenPicker({
               <Input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => addDraft()}
+                onPaste={(e) => {
+                  const text = e.clipboardData.getData("text");
+                  if (!/[\s,]/.test(text.trim())) return;
+                  e.preventDefault();
+                  addDraft(draft + text);
+                }}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
@@ -210,7 +218,7 @@ export default function ListenPicker({
                 type="button"
                 variant="outline"
                 disabled={disabled || !draft.trim()}
-                onClick={addDraft}
+                onClick={() => addDraft()}
               >
                 {t("listen.add")}
               </Button>
