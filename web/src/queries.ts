@@ -423,6 +423,13 @@ export const queries = {
       queryFn: async () => (await getHostInterfaces()).data.items,
       staleTime: 30_000,
     }),
+  controllerInterfaces: () =>
+    queryOptions({
+      queryKey: ["host-interfaces", "controller"],
+      queryFn: async () =>
+        (await getHostInterfaces({ headers: { [NODE_HEADER]: LOCAL_NODE } })).data.items,
+      staleTime: 30_000,
+    }),
   meshPeers: () =>
     queryOptions({
       queryKey: ["mesh-peers"],

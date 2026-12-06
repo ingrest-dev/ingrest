@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import FormActions from "@/components/FormActions";
 import { TriangleAlert } from "lucide-react";
 import { updateNodeEndpoint, type NodeEndpointStatus } from "@/api/gen";
 import StatusDot from "@/components/StatusDot";
+import SuggestInput from "@/components/SuggestInput";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import {
   Sheet,
@@ -21,6 +23,7 @@ import { TextButton } from "@/components/kit/text-button";
 import { copyText, notifySuccess } from "@/composables/feedback";
 import { useSubmit } from "@/composables/submit";
 import { withSudo } from "@/composables/sudo";
+import { queries } from "@/queries";
 
 const DEFAULT_ENDPOINT_PORT = 42010;
 
@@ -43,6 +46,10 @@ export default function EndpointSheet({ status, nodes = 0, open, onOpenChange, o
   const [enabled, setEnabled] = useState(false);
   const [port, setPort] = useState("");
   const [host, setHost] = useState("");
+  const ifaces = useQuery({ ...queries.controllerInterfaces(), retry: false, enabled: open });
+  const hostOptions = (ifaces.data ?? [])
+    .filter((i) => i.up && i.kind !== "loopback")
+    .flatMap((i) => i.addresses.map((a) => ({ value: a.address, hint: i.name })));
   const { busy, errors, message, run, clear, setErrors } = useSubmit({ known: ["host", "port"] });
   const [synced, setSynced] = useState<string>("");
   const key = open && status ? "open" : "";
@@ -137,15 +144,15 @@ export default function EndpointSheet({ status, nodes = 0, open, onOpenChange, o
               </Field>
               <Field data-invalid={!!errors.host || undefined}>
                 <FieldLabel htmlFor="ep-host">{t("nodes.endpoint.host")}</FieldLabel>
-                <Input
+                <SuggestInput
                   id="ep-host"
                   value={host}
-                  onChange={(e) => setHost(e.target.value)}
+                  onValueChange={setHost}
+                  options={hostOptions}
                   maxLength={253}
                   placeholder={status?.address?.replace(/:\d+$/, "").replace(/^\[|\]$/g, "")}
-                  autoComplete="off"
                   spellCheck="false"
-                  className="font-mono"
+                  mono
                 />
                 <FieldDescription>{t("nodes.endpoint.hostHint")}</FieldDescription>
                 {errors.host ? <FieldError>{errors.host}</FieldError> : null}
