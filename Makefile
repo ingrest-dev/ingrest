@@ -17,7 +17,7 @@ PKGS := ./cmd/... ./internal/... ./web
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: all web build test fuzz cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: all web build test fuzz cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -74,7 +74,12 @@ check-gen:
 	before=$$(sum); $(MAKE) --no-print-directory generate; \
 	test "$$before" = "$$(sum)" || { echo "generated files were stale, review and commit them"; exit 1; }
 
-lint: check-gen
+APICHECK_BASE := v0.2.0
+
+apicheck:
+	sh scripts/apicheck.sh $(APICHECK_BASE)
+
+lint: check-gen apicheck
 	golangci-lint run $(PKGS)
 	golangci-lint run --build-tags vm ./test/...
 	cd web && bun run lint
