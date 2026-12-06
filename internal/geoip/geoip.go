@@ -68,7 +68,7 @@ var Editions = []Edition{
 	{Name: "asn", File: "asn.mmdb", Free: "origin-asn", MaxMind: "GeoLite2-ASN"},
 }
 
-var maxAge = map[string]time.Duration{ProviderFree: 7 * 24 * time.Hour, ProviderMaxMind: 3 * 24 * time.Hour}
+var maxAge = map[string]time.Duration{ProviderFree: 20 * time.Hour, ProviderMaxMind: 3 * 24 * time.Hour}
 
 type Settings struct {
 	Provider   string `json:"provider"`
