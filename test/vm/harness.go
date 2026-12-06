@@ -215,11 +215,11 @@ func (h *Host) devSetup(t *testing.T) {
 	h.waitAPI(t, time.Minute)
 }
 
-func (h *Host) pinLocalEdge(t *testing.T) {
+func (h *Host) pinLocalEdge(t *testing.T) string {
 	t.Helper()
 	archive := os.Getenv("VM_EDGE")
 	if archive == "" {
-		return
+		return ""
 	}
 	h.Put(t, archive, "/root/edge-local.tar")
 	ref := strings.TrimSpace(h.Run(t, `name=$(docker load -q -i /root/edge-local.tar | sed -n 's/^Loaded image: //p' | head -n 1); rm -f /root/edge-local.tar; test -n "$name" && docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$name" | grep '^ghcr.io/ingrest-dev/edge@sha256:' | head -n 1 || true`))
@@ -227,6 +227,7 @@ func (h *Host) pinLocalEdge(t *testing.T) {
 		t.Fatalf("VM_EDGE must hold an image tagged ghcr.io/ingrest-dev/edge:<tag>, got %q", ref)
 	}
 	h.API(t, "PUT", "/webserver/image/pin", map[string]string{"image": ref}, nil)
+	return ref
 }
 
 func (h *Host) InstallBinary(t *testing.T, binary string) {
