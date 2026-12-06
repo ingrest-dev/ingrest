@@ -8,8 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/ingrest-dev/ingrest/internal/hostres"
 )
 
 const (
@@ -66,7 +64,7 @@ func MeshKind(name string) string {
 }
 
 func containerLink(name string) bool {
-	return name != "lo" && hostres.VirtualIface(name) || strings.HasPrefix(name, "podman")
+	return slices.ContainsFunc([]string{"docker", "br-", "veth", "podman", "cni"}, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 func kindOf(ifc net.Interface) string {

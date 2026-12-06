@@ -33,7 +33,7 @@ func TestListHost(t *testing.T) {
 
 func TestContainerLink(t *testing.T) {
 	for name, want := range map[string]bool{
-		"lo": false, "eth0": false, "tailscale0": false, "docker0": true, "br-1a2b": true, "veth12": true, "podman0": true, "cni0": true, "docker_gwbridge": true, "wg0": false,
+		"lo": false, "eth0": false, "tailscale0": false, "docker0": true, "br-1a2b": true, "veth12": true, "podman0": true, "cni0": true, "docker_gwbridge": true, "wg0": false, "virbr0": false, "lxcbr0": false, "flannel.1": false,
 	} {
 		if containerLink(name) != want {
 			t.Errorf("containerLink(%s) = %v", name, !want)
