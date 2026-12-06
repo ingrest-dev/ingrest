@@ -437,7 +437,7 @@ func (s *Service) followUp(ctx context.Context, rules map[string]AlertRule, ec e
 			continue
 		}
 		switch {
-		case !inc.NotifiedAt.Valid:
+		case !inc.NotifiedAt.Valid && !inc.AckedAt.Valid:
 			changed = s.notify(ctx, r, inc, "firing", ec) || changed
 		case !inc.AckedAt.Valid && ec.settings.Repeat > 0 && ec.now.Sub(inc.NotifiedAt.Time) >= time.Duration(ec.settings.Repeat)*time.Minute:
 			changed = s.notify(ctx, r, inc, "repeat", ec) || changed
