@@ -54,6 +54,7 @@ beforeEach(() => {
       path: "/PublicPath_123",
     },
     public_url: "https://203.0.113.2:35960",
+    public_listening: true,
   };
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = input.url;
@@ -314,5 +315,39 @@ describe("public address", () => {
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain("restarting with the new path"),
     );
+  });
+
+  it("the public URL or why there is none, after each state of the port", async () => {
+    const steps: [string, Partial<PanelAccessView>, string | null][] = [
+      ["everywhere", {}, "https://203.0.113.2:35960"],
+      [
+        "an interface with an address",
+        { public_url: "https://100.64.0.2:35960" },
+        "https://100.64.0.2:35960",
+      ],
+      ["an interface without an address", { public_url: "" }, null],
+      ["the interface is not on the host", { public_url: "", public_listening: false }, ""],
+      [
+        "the address came back",
+        { public_url: "https://100.64.0.2:35960" },
+        "https://100.64.0.2:35960",
+      ],
+    ];
+    const base = view;
+    for (const [name, patch, url] of steps) {
+      view = {
+        ...base,
+        ...patch,
+        public: { ...base.public!, interfaces: name === "everywhere" ? [] : ["tailscale0"] },
+      };
+      await using screen = await render(<SettingsPublic />);
+      const root = screen.container;
+      await vi.waitFor(() => expect(root.querySelector("#pub-path"), name).toBeTruthy());
+      await vi.waitFor(() => expect(screen.client.isFetching(), name).toBe(0));
+      const shown = root.querySelector<HTMLAnchorElement>("a[target=_blank]")?.textContent ?? "";
+      expect(shown, name).toBe(url ?? "");
+      expect(!!root.querySelector("[data-slot=public-unreachable]"), name).toBe(url === null);
+      expect(root.querySelector("[data-slot=public-unreachable] a"), name).toBeNull();
+    }
   });
 });

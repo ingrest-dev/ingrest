@@ -9,7 +9,9 @@ import FamilyControl from "@/components/FamilyControl";
 import ListenPicker, { sameListen } from "@/components/ListenPicker";
 import { useNodeCompat } from "@/composables/nodeSwitch";
 import { toFamily, type IpFamily } from "@/lib/family";
+import { publicOrigin } from "@/composables/publicOrigin";
 import PanelCertField from "@/components/settings/PanelCertField";
+import PublicUnreachable from "@/components/settings/PublicUnreachable";
 import { SECRET_PATH_RE, randomSecretPath } from "@/components/settings/secretPath";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import { Button } from "@/components/ui/button";
@@ -342,7 +344,11 @@ export default function SettingsPublic(_props: Props) {
                     id="pub-web"
                     checked={form.webServer}
                     onCheckedChange={(v) =>
-                      setForm((f) => ({ ...f, webServer: v, edgeOnly: v && f.edgeOnly }))
+                      setForm((f) => ({
+                        ...f,
+                        webServer: v,
+                        edgeOnly: v && f.edgeOnly,
+                      }))
                     }
                   />
                 </Field>
@@ -355,7 +361,10 @@ export default function SettingsPublic(_props: Props) {
                   <FieldContent>
                     <FieldLabel htmlFor="pub-edge-only">{t("settings.panel.edgeOnly")}</FieldLabel>
                     <FieldDescription>
-                      {t("settings.public.edgeOnlyHint", { domain, port: form.port.trim() })}
+                      {t("settings.public.edgeOnlyHint", {
+                        domain,
+                        port: form.port.trim(),
+                      })}
                     </FieldDescription>
                     {errors["public.edge_only"] ? (
                       <FieldError>{errors["public.edge_only"]}</FieldError>
@@ -475,6 +484,8 @@ export default function SettingsPublic(_props: Props) {
                     {t("settings.public.urlHint")}
                   </span>
                 </div>
+              ) : publicOrigin(access.data) === null ? (
+                <PublicUnreachable link={false} />
               ) : null}
             </FieldGroup>
           </form>

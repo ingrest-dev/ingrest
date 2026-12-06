@@ -3266,6 +3266,10 @@ export default {
       ifaces: "Interfaces",
       familyHint:
         "Where the public port listens: one socket on each chosen interface. The web server address follows the web server.",
+      noAddress: "No reachable address",
+      noAddressHint:
+        "The public port listens only on interfaces that are down or have no address of its IP version, so webhooks, MCP clients and API tokens have no URL to reach the panel. Pick other interfaces or another IP version.",
+      openSettings: "Public address settings",
       ifacesWarning:
         "Webhooks from GitHub and GitLab, MCP clients and API tokens reach the panel only through these interfaces.",
       ifacesWithWeb:

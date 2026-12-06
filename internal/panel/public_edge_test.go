@@ -207,7 +207,10 @@ func TestPublicInterfacesSequence(t *testing.T) {
 		netifstest.Iface("eth0", true, "198.51.100.10", "2001:db8::10"),
 		netifstest.Iface("wg0", true, "10.8.0.1"),
 		netifstest.Iface("tailscale0", true, "100.64.0.2"),
+		netifstest.Iface("wg1", false, "10.9.0.1"),
+		netifstest.Iface("wg2", true),
 	)
+	srv.missing = []string{"wg9"}
 	client := netip.MustParseAddr("203.0.113.7")
 	notified := 0
 	svc.d.OnAccess = func(context.Context) { notified++ }
@@ -218,10 +221,13 @@ func TestPublicInterfacesSequence(t *testing.T) {
 		}
 		return svc.Update(t.Context(), PanelAccess{Port: 24817, Public: p}, client, true, "admin")
 	}
-	check := func(step string, v *PanelAccessView, want []string, notify bool, host string) {
+	check := func(step string, v *PanelAccessView, want []string, notify bool, host string, listening bool) {
 		t.Helper()
 		if u, _ := url.Parse(v.PublicURL); u.Hostname() != host {
 			t.Fatalf("%s: public URL %q, want host %q", step, v.PublicURL, host)
+		}
+		if v.PublicListening != listening {
+			t.Fatalf("%s: public port listening %v, want %v", step, v.PublicListening, listening)
 		}
 		if v.Public.Interfaces == nil {
 			v.Public.Interfaces = []string{}
@@ -256,22 +262,26 @@ func TestPublicInterfacesSequence(t *testing.T) {
 		notify bool
 		field  string
 		host   string
+		idle   bool
 	}{
 		{name: "on", in: &PanelPublic{Enabled: true}, want: []string{}, notify: true, host: "192.0.2.10"},
 		{name: "two interfaces, one twice", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg0", "eth0", "wg0"}}, want: []string{"eth0", "wg0"}, notify: true, host: "198.51.100.10"},
 		{name: "omitted keeps them", in: &PanelPublic{Enabled: true, Family: FamilyIPv4}, want: []string{"eth0", "wg0"}, notify: true, host: "198.51.100.10"},
 		{name: "same list again", in: &PanelPublic{Enabled: true, Family: FamilyIPv4, Interfaces: []string{"wg0", "eth0"}}, want: []string{"eth0", "wg0"}, host: "198.51.100.10"},
 		{name: "bad name points at its own index", in: &PanelPublic{Enabled: true, Interfaces: []string{"eth0", "bad name!"}}, want: []string{"eth0", "wg0"}, field: "public.interfaces[1]", host: "198.51.100.10"},
-		{name: "not on the host yet", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg9"}}, want: []string{"wg9"}, notify: true},
-		{name: "web server refused while interfaces stay", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(true)}, want: []string{"wg9"}, field: "public.web_server"},
-		{name: "domain without the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(false)}, want: []string{"wg9"}, host: domain},
+		{name: "not on the host yet", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg9"}}, want: []string{"wg9"}, notify: true, idle: true},
+		{name: "web server refused while interfaces stay", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(true)}, want: []string{"wg9"}, field: "public.web_server", idle: true},
+		{name: "domain without the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(false)}, want: []string{"wg9"}, host: domain, idle: true},
 		{name: "empty list clears", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, Interfaces: []string{}}, want: []string{}, notify: true, host: domain},
 		{name: "through the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(true)}, want: []string{}, host: domain},
 		{name: "interfaces refused with the web server", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, Interfaces: []string{"tailscale0"}}, want: []string{}, field: "public.interfaces", host: domain},
 		{name: "web server off and tailnet only at once", in: &PanelPublic{Enabled: true, Domain: domain, Certificate: cert, WebServer: new(false), Interfaces: []string{"tailscale0"}}, want: []string{"tailscale0"}, notify: true, host: domain},
 		{name: "tailnet only without a domain", in: &PanelPublic{Enabled: true, Domain: "", Interfaces: []string{"tailscale0"}}, want: []string{"tailscale0"}, host: "100.64.0.2"},
 		{name: "IPv6 on eth0", in: &PanelPublic{Enabled: true, Family: FamilyIPv6, Interfaces: []string{"eth0"}}, want: []string{"eth0"}, notify: true, host: "2001:db8::10"},
-		{name: "off", in: &PanelPublic{}, want: []string{}, notify: true},
+		{name: "down interface listens without an address", in: &PanelPublic{Enabled: true, Family: FamilyAny, Interfaces: []string{"wg1"}}, want: []string{"wg1"}, notify: true},
+		{name: "up without an address", in: &PanelPublic{Enabled: true, Interfaces: []string{"wg2"}}, want: []string{"wg2"}, notify: true},
+		{name: "IPv6 where only IPv4 is", in: &PanelPublic{Enabled: true, Family: FamilyIPv6, Interfaces: []string{"wg0"}}, want: []string{"wg0"}, notify: true},
+		{name: "off", in: &PanelPublic{}, want: []string{}, notify: true, idle: true},
 		{name: "on again listens everywhere", in: &PanelPublic{Enabled: true}, want: []string{}, notify: true, host: "192.0.2.10"},
 	}
 	for _, step := range steps {
@@ -287,7 +297,7 @@ func TestPublicInterfacesSequence(t *testing.T) {
 		} else if err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
-		check(step.name, v, step.want, step.notify, step.host)
+		check(step.name, v, step.want, step.notify, step.host, !step.idle)
 	}
 }
 

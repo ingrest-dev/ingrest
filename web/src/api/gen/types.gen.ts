@@ -6749,7 +6749,11 @@ export type PanelAccessView = {
      */
     public?: PanelPublic;
     /**
-     * Base URL of the public address for webhooks, MCP and API tokens; empty while it is off
+     * The public port listens, so webhooks, MCP and API tokens answer only there; false while it is off or none of its interfaces is on the host, and they stay on the panel port
+     */
+    public_listening?: boolean;
+    /**
+     * Base URL of the public address for webhooks, MCP and API tokens; empty while it is off or has no address to name
      */
     public_url?: string;
     /**
