@@ -7,6 +7,7 @@ import ListCard from "@/components/ListCard";
 import SegmentedControl from "@/components/SegmentedControl";
 import StatusDot from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
+import PublicUnreachable from "@/components/settings/PublicUnreachable";
 import { usePublicOrigin } from "@/composables/publicOrigin";
 import { queries } from "@/queries";
 import { writeText } from "@/composables/feedback";
@@ -41,7 +42,9 @@ export default function McpConnect(_props: Props) {
       label: t("apiPage.connect.oauth"),
       value: oauthUrl,
       hint: tools.data?.consent_origin
-        ? t("apiPage.connect.oauthBrowser", { origin: tools.data.consent_origin })
+        ? t("apiPage.connect.oauthBrowser", {
+            origin: tools.data.consent_origin,
+          })
         : "",
     },
     {
@@ -100,62 +103,68 @@ export default function McpConnect(_props: Props) {
   }
   return (
     <ListCard title={t("apiPage.connect.title")} description={t("apiPage.connect.hint")}>
-      <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="flex min-w-0 flex-col divide-y border-b lg:border-r lg:border-b-0">
-          <div className="flex items-center gap-2.5 px-4 py-3.5">
-            <StatusDot tone={enabled ? "ok" : "off"} />
-            <span className="text-xs font-medium">
-              {enabled ? t("apiPage.connect.on") : t("apiPage.connect.off")}
-            </span>
-            {enabled && tools.data ? (
-              <span className="text-muted-foreground text-xs">
-                {"· "}
-                {compact
-                  ? `${t("apiPage.mcp.toolCount", { count: metaCount })} · ${t("apiPage.mcp.operationCount", { count: available })}`
-                  : t("apiPage.mcp.toolCount", { count: available })}
+      {origin === null ? (
+        <div className="p-4">
+          <PublicUnreachable />
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="flex min-w-0 flex-col divide-y border-b lg:border-r lg:border-b-0">
+            <div className="flex items-center gap-2.5 px-4 py-3.5">
+              <StatusDot tone={enabled ? "ok" : "off"} />
+              <span className="text-xs font-medium">
+                {enabled ? t("apiPage.connect.on") : t("apiPage.connect.off")}
               </span>
-            ) : null}
-          </div>
-          {endpoints.map((e) => (
-            <div key={e.key} className="flex min-w-0 flex-col gap-0.5 px-4 py-2.5">
-              <span className="text-muted-foreground text-xs">{e.label}</span>
-              <div className="flex min-w-0 items-center gap-2">
-                <span title={e.value} className="min-w-0 flex-1 truncate font-mono text-xs">
-                  {e.value}
+              {enabled && tools.data ? (
+                <span className="text-muted-foreground text-xs">
+                  {"· "}
+                  {compact
+                    ? `${t("apiPage.mcp.toolCount", { count: metaCount })} · ${t("apiPage.mcp.operationCount", { count: available })}`
+                    : t("apiPage.mcp.toolCount", { count: available })}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("common.copy")}
-                  onClick={() => {
-                    void copy(e.key, e.value);
-                  }}
-                >
-                  {copied === e.key ? <Check /> : <Copy />}
-                </Button>
-              </div>
-              {"hint" in e && e.hint ? (
-                <span className="text-muted-foreground text-xs">{e.hint}</span>
               ) : null}
             </div>
-          ))}
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <div className="scroll-fade-x scrollbar-thin overflow-x-auto border-b px-4 py-2.5">
-            <SegmentedControl value={client} onValueChange={setClient} options={clients} />
+            {endpoints.map((e) => (
+              <div key={e.key} className="flex min-w-0 flex-col gap-0.5 px-4 py-2.5">
+                <span className="text-muted-foreground text-xs">{e.label}</span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span title={e.value} className="min-w-0 flex-1 truncate font-mono text-xs">
+                    {e.value}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("common.copy")}
+                    onClick={() => {
+                      void copy(e.key, e.value);
+                    }}
+                  >
+                    {copied === e.key ? <Check /> : <Copy />}
+                  </Button>
+                </div>
+                {"hint" in e && e.hint ? (
+                  <span className="text-muted-foreground text-xs">{e.hint}</span>
+                ) : null}
+              </div>
+            ))}
           </div>
-          <CodeView
-            text={snippet.join("\n")}
-            language={client === "cursor" ? "javascript" : "bash"}
-            lineNumbers={false}
-            maxHeight="none"
-            className="bg-muted/50 flex-1 rounded-none border-0"
-          />
-          <div className="text-muted-foreground border-t px-4 py-2.5 text-sm">
-            {t(`apiPage.mcp.notes.${client}`)}
+          <div className="flex min-w-0 flex-col">
+            <div className="scroll-fade-x scrollbar-thin overflow-x-auto border-b px-4 py-2.5">
+              <SegmentedControl value={client} onValueChange={setClient} options={clients} />
+            </div>
+            <CodeView
+              text={snippet.join("\n")}
+              language={client === "cursor" ? "javascript" : "bash"}
+              lineNumbers={false}
+              maxHeight="none"
+              className="bg-muted/50 flex-1 rounded-none border-0"
+            />
+            <div className="text-muted-foreground border-t px-4 py-2.5 text-sm">
+              {t(`apiPage.mcp.notes.${client}`)}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </ListCard>
   );
 }

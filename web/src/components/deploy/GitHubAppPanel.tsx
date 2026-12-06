@@ -41,6 +41,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/kit/spinner";
 import { Switch } from "@/components/ui/switch";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
+import PublicUnreachable from "@/components/settings/PublicUnreachable";
 import { useHookBase } from "@/composables/publicOrigin";
 import { withSudo } from "@/composables/sudo";
 
@@ -81,7 +82,7 @@ export default function GitHubAppPanel({ url, error, onPick }: Props) {
           body: {
             origin,
             org: (forOrg && org.trim()) || undefined,
-            webhook_base: hooks,
+            webhook_base: hooks ?? undefined,
           },
         }),
       );
@@ -274,8 +275,13 @@ export default function GitHubAppPanel({ url, error, onPick }: Props) {
               </span>
               <span className="text-muted-foreground text-sm">{t("deploy.github.hint")}</span>
             </div>
+            {hooks === null && <PublicUnreachable />}
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" disabled={busy || (forOrg && !org.trim())} onClick={create}>
+              <Button
+                type="button"
+                disabled={busy || hooks === null || (forOrg && !org.trim())}
+                onClick={create}
+              >
                 {busy ? <Spinner swap /> : <ProviderIcon provider="github" className="size-4" />}
                 {t("deploy.github.create")}
               </Button>

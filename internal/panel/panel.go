@@ -91,14 +91,15 @@ type PanelAccess struct {
 
 type PanelAccessView struct {
 	PanelAccess
-	ClientIP       string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
-	URLs           []string               `json:"urls" doc:"Panel URLs, entry path included"`
-	Restart        bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
-	Pending        *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
-	PublicURL      string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
-	HostInterfaces []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
-	Restricted     bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
-	Warnings       []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
+	ClientIP        string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
+	URLs            []string               `json:"urls" doc:"Panel URLs, entry path included"`
+	Restart         bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
+	Pending         *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
+	PublicURL       string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off or has no address to name"`
+	PublicListening bool                   `json:"public_listening,omitempty" doc:"The public port listens, so webhooks, MCP and API tokens answer only there; false while it is off or none of its interfaces is on the host, and they stay on the panel port"`
+	HostInterfaces  []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
+	Restricted      bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
+	Warnings        []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
 }
 
 type PanelSystem struct {
@@ -124,6 +125,7 @@ type Server interface {
 	SetPublicOwn(cert, key string) error
 	SetPanelCert(domain, cert, key string) error
 	PublicAddr() string
+	PublicOn() bool
 }
 
 type Deps struct {
@@ -348,6 +350,7 @@ func (s *Service) Access(ctx context.Context, client netip.Addr) (*PanelAccessVi
 		}
 	}
 	v.Public, v.PublicURL = s.publicView(ctx)
+	v.PublicListening = s.d.Server.PublicOn()
 	v.Pending = s.pendingView()
 	v.Restricted = s.d.Server.Restricted()
 	if v.Restricted || s.narrowed() {

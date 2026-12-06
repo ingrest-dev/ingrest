@@ -68,6 +68,7 @@ type fakeServer struct {
 	failListen   bool
 	panelHost    string
 	panelCert    string
+	missing      []string
 }
 
 func (f *fakeServer) SetPanelCert(domain, cert, _ string) error {
@@ -96,6 +97,13 @@ func (f *fakeServer) SetPublicCert(cert, _ string) error {
 }
 
 func (f *fakeServer) PublicAddr() string { return f.public }
+
+func (f *fakeServer) PublicOn() bool {
+	if f.public == "" {
+		return false
+	}
+	return f.closed || len(f.publicIfaces) == 0 || slices.ContainsFunc(f.publicIfaces, func(i string) bool { return !slices.Contains(f.missing, i) })
+}
 
 func newTest(t *testing.T) (*Service, *fakeSites, *fakeServer, *config.Config) {
 	t.Helper()

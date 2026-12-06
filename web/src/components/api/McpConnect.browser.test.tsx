@@ -6,16 +6,20 @@ function respond(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 }
 
-function serve(tools: Record<string, unknown>, publicOn: boolean) {
+function serve(tools: Record<string, unknown>, publicOn: boolean | Record<string, unknown>) {
+  const access =
+    typeof publicOn === "object"
+      ? publicOn
+      : {
+          public: publicOn ? { enabled: true, port: 35960 } : { enabled: false },
+          public_url: publicOn ? "https://hooks.example.com" : "",
+          public_listening: publicOn,
+        };
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = input.url;
     if (url.includes("/mcp/tools")) return respond({ path: "/mcp", items: [], ...tools });
     if (url.includes("/mcp/settings")) return respond({ enabled: true });
-    if (url.includes("/panel/access"))
-      return respond({
-        public: publicOn ? { enabled: true, port: 35960 } : { enabled: false },
-        public_url: publicOn ? "https://hooks.example.com" : "",
-      });
+    if (url.includes("/panel/access")) return respond(access);
     return respond({});
   });
 }
@@ -42,5 +46,44 @@ describe("MCP connect card", () => {
     const text = () => screen.container.textContent ?? "";
     await vi.waitFor(() => expect(text()).toContain("/Entry_Path_123/mcp"));
     expect(text()).not.toContain("Sign-in continues");
+  });
+
+  it("follows where the public port can be reached", async () => {
+    const wg = { enabled: true, port: 35960, interfaces: ["wg0"] };
+    const steps: [string, Record<string, unknown>, string | null][] = [
+      [
+        "an address on the interface",
+        { public: wg, public_url: "https://10.8.0.1:35960", public_listening: true },
+        "https://10.8.0.1:35960/mcp",
+      ],
+      [
+        "interface gone: the main port",
+        { public: wg, public_listening: false },
+        `${location.origin}/mcp`,
+      ],
+      ["listening without an address", { public: wg, public_listening: true }, null],
+      [
+        "the address is back",
+        { public: wg, public_url: "https://10.8.0.1:35960", public_listening: true },
+        "https://10.8.0.1:35960/mcp",
+      ],
+    ];
+    for (const [name, access, want] of steps) {
+      serve({}, access);
+      await using screen = await render(<McpConnect />);
+      const root = screen.container;
+      await vi.waitFor(() => expect(screen.client.isFetching(), name).toBe(0));
+      await vi.waitFor(() =>
+        expect(
+          want === null
+            ? !!root.querySelector("[data-slot=public-unreachable]")
+            : root.textContent?.includes(want),
+          name,
+        ).toBe(true),
+      );
+      expect(!!root.querySelector("[data-slot=public-unreachable]"), name).toBe(want === null);
+      expect(root.textContent?.includes("claude mcp add"), name).toBe(want !== null);
+      vi.unstubAllGlobals();
+    }
   });
 });
