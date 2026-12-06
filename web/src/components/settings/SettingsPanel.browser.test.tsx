@@ -113,6 +113,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+function ifaceBox(root: ParentNode, name: string) {
+  root.querySelector<HTMLButtonElement>("[data-slot=listen-all] button")?.click();
+  const row = [...root.querySelectorAll("[data-slot=listen-list] label")].find(
+    (l) => l.querySelector(".font-mono")?.textContent === name,
+  );
+  return row?.querySelector<HTMLElement>("[data-slot=checkbox]");
+}
+
 describe("panel domain through the web server", () => {
   it("the switch follows the saved state and sends the field only with a domain", async () => {
     await using screen = await render(<SettingsPanel />);
@@ -233,10 +241,7 @@ describe("panel domain through the web server", () => {
       [...screen.container.querySelectorAll<HTMLButtonElement>("button[type=submit]")].find(
         (b) => b.getAttribute("form") === "settings-panel",
       )!;
-    const chip = (name: string) =>
-      [...screen.container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
-        (b) => b.textContent === name,
-      )!;
+    const chip = (name: string) => ifaceBox(screen.container, name)!;
     const tab = (label: string) =>
       [...screen.container.querySelectorAll<HTMLElement>("[role=tab]")].find(
         (b) => b.textContent === label,
@@ -312,7 +317,7 @@ describe("panel domain through the web server", () => {
         expect(sent.length, name).toBe(before + (want.sent ? 1 : 0));
         expect(save().disabled, name).toBe(!want.dirty);
         expect(
-          ["eth0", "wg0"].filter((n) => chip(n).getAttribute("aria-pressed") === "true"),
+          ["eth0", "wg0"].filter((n) => chip(n).getAttribute("aria-checked") === "true"),
           name,
         ).toEqual(want.pressed);
         expect(tab(want.family).getAttribute("aria-selected"), name).toBe("true");
@@ -338,10 +343,7 @@ describe("panel domain through the web server", () => {
       [...screen.container.querySelectorAll<HTMLButtonElement>("button")].find(
         (b) => b.textContent?.trim() === label,
       );
-    const chip = (name: string) =>
-      [...screen.container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
-        (b) => b.textContent === name,
-      )!;
+    const chip = (name: string) => ifaceBox(screen.container, name)!;
     const save = () =>
       [...screen.container.querySelectorAll<HTMLButtonElement>("button[type=submit]")].find(
         (b) => b.getAttribute("form") === "settings-panel",
@@ -353,7 +355,7 @@ describe("panel domain through the web server", () => {
     expect(sent.at(-1)!.listen).toEqual({ family: "any", interfaces: ["wg0"] });
     expect(screen.container.querySelector(`a[href="${elsewhere}"]`)).toBeTruthy();
     expect(button("Confirm"), "confirm offered on an address that is cut off").toBeUndefined();
-    expect(chip("wg0").getAttribute("aria-pressed"), "the form shows the saved state").toBe(
+    expect(chip("wg0").getAttribute("aria-checked"), "the form shows the saved state").toBe(
       "false",
     );
 
@@ -376,7 +378,7 @@ describe("panel domain through the web server", () => {
     await userEvent.click(button("Confirm")!);
     await vi.waitFor(() => expect(text()).not.toContain("Waiting for confirmation"));
     expect(confirms).toBe(1);
-    expect(chip("wg0").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("wg0").getAttribute("aria-checked")).toBe("true");
   });
 
   it("a domain save leaves edge only out unless it changed", async () => {
@@ -487,7 +489,7 @@ describe("panel domain through the web server", () => {
       "The panel port is closed: the panel answers only at dash.example.com",
     );
     expect(
-      root.querySelector("button[aria-pressed]"),
+      root.querySelector("[data-slot=listen-picker]"),
       "no interface choice while closed",
     ).toBeNull();
 
@@ -497,7 +499,7 @@ describe("panel domain through the web server", () => {
     await userEvent.click(save());
     await vi.waitFor(() => expect(domain().disabled).toBe(false));
     expect(sent.at(-1)!.edge_only).toBe(false);
-    expect(root.querySelector("button[aria-pressed]")).toBeTruthy();
+    expect(root.querySelector("[data-slot=listen-picker]")).toBeTruthy();
   });
 
   it("shows the panel sources from the firewall and links to its row", async () => {
@@ -536,10 +538,7 @@ describe("panel domain through the web server", () => {
       [...root.querySelectorAll<HTMLButtonElement>("button")].find(
         (b) => b.textContent?.trim() === "Cancel",
       );
-    const chip = (name: string) =>
-      [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
-        (b) => b.textContent === name,
-      )!;
+    const chip = (name: string) => ifaceBox(root, name)!;
     const domain = () => root.querySelector<HTMLInputElement>("#p-domain")!;
     expect(root.textContent).not.toContain("Who can open the panel");
     await vi.waitFor(() => expect(chip("eth0")).toBeTruthy());
@@ -551,13 +550,13 @@ describe("panel domain through the web server", () => {
     expect(save().disabled).toBe(false);
     await userEvent.click(cancel()!);
     expect(domain().value).toBe("dash.example.com");
-    expect(chip("eth0").getAttribute("aria-pressed")).toBe("false");
+    expect(chip("eth0").getAttribute("aria-checked")).toBe("false");
     expect(save().disabled).toBe(true);
 
     await userEvent.fill(domain(), "panel.example.com");
     await userEvent.click(chip("eth0"));
     expect(domain().value).toBe("panel.example.com");
-    expect(chip("eth0").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("eth0").getAttribute("aria-checked")).toBe("true");
     await userEvent.click(save());
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
@@ -565,7 +564,7 @@ describe("panel domain through the web server", () => {
       listen: { family: "any", interfaces: ["eth0"] },
     });
     await settled(save);
-    expect(chip("eth0").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("eth0").getAttribute("aria-checked")).toBe("true");
     expect(domain().value).toBe("panel.example.com");
 
     await userEvent.fill(domain(), "dash.example.com");
@@ -574,7 +573,7 @@ describe("panel domain through the web server", () => {
     expect("listen" in sent[1]!).toBe(false);
     expect("allow_ips" in sent[1]!).toBe(false);
     await settled(save);
-    expect(chip("eth0").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("eth0").getAttribute("aria-checked")).toBe("true");
   });
 
   it("the port or entry path and the interfaces cannot go in one save", async () => {
@@ -585,10 +584,7 @@ describe("panel domain through the web server", () => {
       [...root.querySelectorAll<HTMLButtonElement>("button[type=submit]")].find(
         (b) => b.getAttribute("form") === "settings-panel",
       )!;
-    const chip = (name: string) =>
-      [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
-        (b) => b.textContent === name,
-      )!;
+    const chip = (name: string) => ifaceBox(root, name)!;
     const blocked = () =>
       !!root.textContent?.includes(
         "Save the port or entry path and the interfaces or IP versions separately",
