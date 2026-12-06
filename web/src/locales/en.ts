@@ -8795,6 +8795,9 @@ export default {
     },
     rebuilt: "rebuilt image",
     held: "automatic updates skip this version: it failed or was rolled back here",
+    heldByController:
+      "automatic updates wait until controller {{controller}} ({{version}}) is updated; a manual update installs now",
+    olderRelease: "an older release",
     dockerRestart: "restarts every container",
     reboot: "reboot required",
     packages_one: "{{count}} package",

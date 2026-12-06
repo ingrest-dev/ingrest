@@ -516,7 +516,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Server.SetPublicEdgeSocket(filepath.Join(ap.Panel, sites.PublicSocket))
 	a.Panel = panel.NewService(panel.Deps{
 		History: a.History,
-		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: primaryIP,
+		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: primaryIP, ControllerHold: a.controllerHold,
 		OnAccess:  a.refreshPanelFirewall,
 		SetBinds:  a.Server.SetListen,
 		Listening: a.Server.Listening,

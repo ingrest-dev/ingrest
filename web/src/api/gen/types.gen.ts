@@ -6871,9 +6871,21 @@ export type PanelUpdate = {
     configured: boolean;
     current: string;
     error?: string;
+    /**
+     * A controller of this server runs an older version than the latest release: automatic updates wait until it is updated. A manual update still installs
+     */
+    held_by?: PanelUpdateHold;
     latest?: Release;
     platform: string;
     previous?: PreviousRelease;
+};
+
+export type PanelUpdateHold = {
+    controller: string;
+    /**
+     * Empty for releases that do not report their version
+     */
+    version?: string;
 };
 
 export type PasskeyBeginOutBody = {
@@ -12049,6 +12061,10 @@ export type UpdateItem = {
      * Automatic updates skip this version: it failed or was rolled back here; installing it by hand still works
      */
     held?: boolean;
+    /**
+     * Panel row: automatic updates wait until this controller of the server is updated; installing by hand still works
+     */
+    held_by?: PanelUpdateHold;
     /**
      * Instance id of postgres and pooler rows
      */

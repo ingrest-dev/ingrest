@@ -209,6 +209,8 @@ func TestPanelRowFollowsAnUpdateThroughFailureAndRetry(t *testing.T) {
 	}{
 		{"nothing new", func() {}, StateCurrent, "", "", "", ""},
 		{"release published", func() { offer("0.1.1", true) }, StateAvailable, "0.1.1", "", "", "update"},
+		{"an older controller holds it", func() { p.st.HeldBy = &panel.PanelUpdateHold{Controller: "main", Version: "0.1.0"} }, StateAvailable, "0.1.1", "", "", "update"},
+		{"the controller is updated", func() { p.st.HeldBy = nil }, StateAvailable, "0.1.1", "", "", "update"},
 		{"update running", func() { j.running = []*jobs.Job{{ID: "j1", Kind: panel.JobUpdate, Target: "panel"}} }, StateRunning, "0.1.1", "j1", "", "update"},
 		{"update failed", func() {
 			j.running = nil
@@ -241,6 +243,9 @@ func TestPanelRowFollowsAnUpdateThroughFailureAndRetry(t *testing.T) {
 		}
 		if it.Group != GroupPanel || it.Current != p.st.Current {
 			t.Fatalf("%s: %+v", st.name, it)
+		}
+		if want := p.st.HeldBy; it.HeldBy != want || p.st.Available == (it.Available == "") {
+			t.Fatalf("%s: held by %+v, want %+v", st.name, it.HeldBy, want)
 		}
 	}
 }
