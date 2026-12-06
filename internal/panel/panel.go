@@ -24,6 +24,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/hostname"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -88,14 +89,14 @@ type PanelAccess struct {
 
 type PanelAccessView struct {
 	PanelAccess
-	ClientIP       string           `json:"client_ip" doc:"Address of the current request as the panel sees it"`
-	URLs           []string         `json:"urls" doc:"Panel URLs, entry path included"`
-	Restart        bool             `json:"restart" doc:"The panel restarts to apply the new port"`
-	Pending        *PanelPending    `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
-	PublicURL      string           `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
-	HostInterfaces []PanelInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from"`
-	Restricted     bool             `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
-	Warnings       []string         `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
+	ClientIP       string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
+	URLs           []string               `json:"urls" doc:"Panel URLs, entry path included"`
+	Restart        bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
+	Pending        *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
+	PublicURL      string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
+	HostInterfaces []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
+	Restricted     bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
+	Warnings       []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
 }
 
 type PanelSystem struct {
@@ -141,7 +142,7 @@ type Deps struct {
 	Stop       func() error
 	SetBinds   func(binds []string)
 	Listening  func() []string
-	Interfaces Interfaces
+	Interfaces netifs.Source
 	EdgeUp     func(ctx context.Context) error
 
 	ConfirmWindow time.Duration
@@ -327,7 +328,7 @@ func (s *Service) Access(ctx context.Context, client netip.Addr) (*PanelAccessVi
 	v := &PanelAccessView{
 		PanelAccess:    PanelAccess{Domain: ds.Domain, Certificate: ds.Certificate, WebServer: new(ds.viaEdge()), Port: s.port(), EntryPath: s.d.Config.EntryPath, Listen: new(s.listenView()), EdgeOnly: new(s.d.Config.ListenEdgeOnly)},
 		URLs:           []string{},
-		HostInterfaces: s.interfaces(),
+		HostInterfaces: s.interfacesWith(s.d.Config.ListenInterfaces),
 	}
 	if client.IsValid() {
 		v.ClientIP = client.String()

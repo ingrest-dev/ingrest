@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 )
 
 func TestListenEditSequence(t *testing.T) {
@@ -76,15 +78,13 @@ func TestListenEditSequence(t *testing.T) {
 	}
 	check("addresses confirmed", one, false)
 
-	hosted := s.hostAddrs
+	hosted := s.ifaces
 	gone := func() {
-		s.hostAddrs = func() []SSHAddress {
-			return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-		}
+		s.ifaces = testHost("2001:db8::10")
 	}
 	gone()
-	if st, _ := s.Status(ctx); !slices.ContainsFunc(st.Addresses, func(a SSHAddress) bool { return a.Address == "192.0.2.10" && a.Gone }) {
-		t.Fatalf("configured address missing from the choice: %+v", st.Addresses)
+	if st, _ := s.Status(ctx); netifs.Owner(st.Interfaces, netip.MustParseAddr("192.0.2.10")) != "" || !slices.Contains(st.Settings.ListenAddresses, "192.0.2.10") {
+		t.Fatalf("a gone address: interfaces %+v, listen %v", st.Interfaces, st.Settings.ListenAddresses)
 	}
 	if _, err := s.Update(ctx, with(func(st *Settings) {
 		st.ListenAddresses = []string{"192.0.2.10"}
@@ -93,7 +93,7 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatal("a reload with no bindable address accepted")
 	}
 	check("only gone address refused", one, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	pair := with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} })
 	update("pair", pair)
 	if _, err := s.Confirm(ctx); err != nil {
@@ -117,7 +117,7 @@ func TestListenEditSequence(t *testing.T) {
 	check("listen change with a gone address refused", noPassword, false)
 	update("root login back", pair)
 	check("root login back", pair, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	update("back to one", one)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestListenEditSequence(t *testing.T) {
 	if data, _ := os.ReadFile(s.paths.DropIn); !strings.Contains(string(data), "AddressFamily inet6\n") {
 		t.Fatalf("revert target mixes the old family with the new addresses:\n%s", data)
 	}
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	update("one again", one)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -155,9 +155,7 @@ func TestListenEditSequence(t *testing.T) {
 		check(step, st, false)
 	}
 	confirmed("two addresses", with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} }))
-	s.hostAddrs = func() []SSHAddress {
-		return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-	}
+	s.ifaces = testHost("2001:db8::10")
 	only := with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1"} })
 	update("drop the gone address", only)
 	if data, _ := os.ReadFile(s.paths.DropIn); strings.Contains(string(data), "ListenAddress 192.0.2.10") {
@@ -170,17 +168,15 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatalf("revert restored the gone address:\n%s", data)
 	}
 	check("revert keeps the gone address out", only, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	confirmed("two addresses again", with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} }))
-	s.hostAddrs = func() []SSHAddress {
-		return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-	}
+	s.ifaces = testHost("2001:db8::10")
 	update("drop the gone address again", only)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	check("gone address dropped", only, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	confirmed("back to one address", one)
 
 	v6 := with(func(st *Settings) { st.AddressFamily = FamilyIPv6 })
@@ -328,16 +324,8 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 	}
 }
 
-func TestContainerLinksHidden(t *testing.T) {
-	for name, hidden := range map[string]bool{"docker0": true, "docker_gwbridge": true, "br-2eb3f7bfd4dd": true, "veth5834c90": true, "podman0": true, "cni0": true, "eth0": false, "tailscale0": false, "lo": false, "wg0": false} {
-		if containerLink(name) != hidden {
-			t.Fatalf("%s hidden %v", name, !hidden)
-		}
-	}
-}
-
 func TestGoneAddressKeptInAnyOrder(t *testing.T) {
-	host := []SSHAddress{{Address: "192.0.2.10", Interface: "eth0"}}
+	host := []netifs.HostInterface{netifstest.Iface("eth0", true, "192.0.2.10")}
 	cur := Settings{Port: 22, AddressFamily: FamilyAny, ListenAddresses: []string{"198.51.100.3", "192.0.2.10"}, PermitRootLogin: "yes"}
 	st := cur
 	st.ListenAddresses = []string{"192.0.2.10", "198.51.100.3"}
@@ -351,8 +339,8 @@ func TestGoneAddressKeptInAnyOrder(t *testing.T) {
 	if err := cleanListen(host, &moved, cur); err == nil {
 		t.Fatal("port change with a gone address accepted")
 	}
-	if got := withCurrent(host, cur.ListenAddresses); len(got) != 2 || !got[1].Gone || got[0].Gone {
-		t.Fatalf("gone flag: %+v", got)
+	if !absent(host, "198.51.100.3") || absent(host, "192.0.2.10") || absent(host, "::") {
+		t.Fatal("gone address detection")
 	}
 }
 

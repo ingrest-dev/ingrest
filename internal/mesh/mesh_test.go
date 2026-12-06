@@ -5,6 +5,9 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 )
 
 const tailscaleJSON = `{"Version":"1.102.4-t3caf7d9e7-g084ee3b64","BackendState":"Running",
@@ -17,11 +20,11 @@ const netbirdJSON = `{"daemonVersion":"0.59.1","netbirdIp":"100.92.0.5/16","fqdn
 {"fqdn":"old.netbird.cloud","netbirdIp":"100.92.0.9","status":"Idle","statusSince":"2026-10-19T10:00:00Z"}]}}`
 
 type fakeHost struct {
-	ifs  []MeshInterface
+	ifs  []netifs.HostInterface
 	bins map[string]string
 }
 
-func (h *fakeHost) Interfaces() ([]MeshInterface, error) { return h.ifs, nil }
+func (h *fakeHost) Interfaces() []netifs.HostInterface { return h.ifs }
 
 func (h *fakeHost) LookPath(name string) bool { _, ok := h.bins[name]; return ok }
 
@@ -57,7 +60,7 @@ func TestClients(t *testing.T) {
 }
 
 func TestTickReconcilesAndReportsAddresses(t *testing.T) {
-	h := &fakeHost{ifs: []MeshInterface{{Name: "tailscale0", Kind: KindTailscale, Up: true, Addresses: []string{"100.64.0.2"}}}}
+	h := &fakeHost{ifs: []netifs.HostInterface{netifstest.Iface("tailscale0", true, "100.64.0.2")}}
 	var changes []string
 	var addrChanges [][]string
 	reconciled := 0
@@ -72,7 +75,7 @@ func TestTickReconcilesAndReportsAddresses(t *testing.T) {
 	if reconciled != 1 || len(addrChanges) != 0 || len(changes) != 0 {
 		t.Fatalf("quiet tick: reconciled %d, addresses %v, changes %v", reconciled, addrChanges, changes)
 	}
-	h.ifs[0].Addresses = []string{"100.64.0.9"}
+	h.ifs[0] = netifstest.Iface("tailscale0", true, "100.64.0.9")
 	s.tick(t.Context())
 	if reconciled != 2 || len(addrChanges) != 1 || addrChanges[0][0] != "tailscale0" || !slices.Equal(changes, []string{"meshAddresses"}) {
 		t.Fatalf("address change: reconciled %d, addresses %v, changes %v", reconciled, addrChanges, changes)

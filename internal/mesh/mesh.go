@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/netip"
 	"os/exec"
 	"slices"
 	"strings"
@@ -19,13 +17,6 @@ const (
 	KindNetBird   = netifs.KindNetBird
 	KindWireGuard = netifs.KindWireGuard
 )
-
-type MeshInterface struct {
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind" enum:"tailscale,netbird,wireguard"`
-	Up        bool     `json:"up"`
-	Addresses []string `json:"addresses" doc:"Interface addresses without link-local ones"`
-}
 
 type MeshPeer struct {
 	Kind      string     `json:"kind" enum:"tailscale,netbird"`
@@ -48,35 +39,15 @@ type MeshClient struct {
 }
 
 type Host interface {
-	Interfaces() ([]MeshInterface, error)
+	Interfaces() []netifs.HostInterface
 	LookPath(name string) bool
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
 type OSHost struct{}
 
-func (OSHost) Interfaces() ([]MeshInterface, error) {
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	var out []MeshInterface
-	for _, ifc := range ifs {
-		if !netifs.MeshName(ifc.Name) {
-			continue
-		}
-		mi := MeshInterface{Name: ifc.Name, Kind: netifs.MeshKind(ifc.Name), Up: ifc.Flags&net.FlagUp != 0, Addresses: []string{}}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			p, err := netip.ParsePrefix(a.String())
-			if err != nil || p.Addr().IsLinkLocalUnicast() {
-				continue
-			}
-			mi.Addresses = append(mi.Addresses, p.Addr().String())
-		}
-		out = append(out, mi)
-	}
-	return out, nil
+func (OSHost) Interfaces() []netifs.HostInterface {
+	return slices.DeleteFunc(netifs.List(), func(h netifs.HostInterface) bool { return !h.Mesh() })
 }
 
 func (OSHost) LookPath(name string) bool {

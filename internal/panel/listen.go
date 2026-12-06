@@ -26,67 +26,12 @@ type PanelListen struct {
 	Interfaces []string `json:"interfaces" maxItems:"32" doc:"Network interfaces the panel port accepts connections on; empty accepts them on every interface"`
 }
 
-type PanelInterface struct {
-	Name  string   `json:"name"`
-	Addrs []string `json:"addrs" doc:"Addresses of the interface"`
-	Up    bool     `json:"up"`
-	Kind  string   `json:"kind,omitempty" enum:"tailscale,netbird,wireguard" doc:"Set for a private network interface"`
-}
-
-type Interfaces func(chosen []string) ([]PanelInterface, error)
-
-func bridge(name string) bool {
-	return strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "docker")
-}
-
-func HostInterfaces(chosen []string) ([]PanelInterface, error) {
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PanelInterface, 0, len(ifs))
-	for _, i := range ifs {
-		if strings.HasPrefix(i.Name, "veth") {
-			continue
-		}
-		if bridge(i.Name) && !slices.Contains(chosen, i.Name) {
-			continue
-		}
-		p := PanelInterface{Name: i.Name, Addrs: []string{}, Up: i.Flags&net.FlagUp != 0}
-		if netifs.MeshName(i.Name) {
-			p.Kind = netifs.MeshKind(i.Name)
-		}
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			if pfx, err := netip.ParsePrefix(a.String()); err == nil {
-				p.Addrs = append(p.Addrs, pfx.Addr().String())
-			}
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
-func (s *Service) interfaces() []PanelInterface {
-	out := s.interfacesWith(s.d.Config.ListenInterfaces)
-	for _, name := range s.d.Config.ListenInterfaces {
-		if !slices.ContainsFunc(out, func(i PanelInterface) bool { return i.Name == name }) {
-			out = append(out, PanelInterface{Name: name, Addrs: []string{}})
-		}
-	}
-	return out
-}
-
-func (s *Service) interfacesWith(chosen []string) []PanelInterface {
+func (s *Service) interfacesWith(chosen []string) []netifs.HostInterface {
 	list := s.d.Interfaces
 	if list == nil {
-		list = HostInterfaces
+		list = netifs.List
 	}
-	out, err := list(chosen)
-	if err != nil {
-		return []PanelInterface{}
-	}
-	return out
+	return list(chosen...)
 }
 
 func (s *Service) listenView() PanelListen {
@@ -95,17 +40,6 @@ func (s *Service) listenView() PanelListen {
 		fam = FamilyAny
 	}
 	return PanelListen{Family: fam, Interfaces: append([]string{}, s.d.Config.ListenInterfaces...)}
-}
-
-func ifaceOf(list []PanelInterface, a netip.Addr) string {
-	for _, i := range list {
-		for _, s := range i.Addrs {
-			if ip, err := netip.ParseAddr(s); err == nil && ip.Unmap() == a {
-				return i.Name
-			}
-		}
-	}
-	return ""
 }
 
 func familyOf(a netip.Addr) string {
@@ -154,7 +88,7 @@ func (s *Service) planListen(ctx context.Context, in *PanelListen, edgeOnly, loc
 	}
 	host := s.interfacesWith(names)
 	for i, name := range names {
-		if !config.ValidInterface(name) || !slices.Contains(current, name) && !slices.ContainsFunc(host, func(h PanelInterface) bool { return h.Name == name }) {
+		if !config.ValidInterface(name) || !slices.Contains(current, name) && !hasIface(host, name) {
 			return p, invalid(fmt.Sprintf("listen.interfaces[%d]", i), "no interface %s on this server", name)
 		}
 	}
@@ -185,7 +119,7 @@ func (s *Service) reaches(ctx context.Context, p listenPlan, a netip.Addr) bool 
 	if name := server.ListenDevice(ctx); name != "" {
 		return slices.Contains(p.interfaces, name)
 	}
-	name := ifaceOf(s.interfacesWith(p.interfaces), a)
+	name := netifs.Owner(s.interfacesWith(p.interfaces), a)
 	return name != "" && (slices.Contains(p.interfaces, name) || slices.Contains(p.interfaces, masterOf(name)))
 }
 
@@ -265,13 +199,18 @@ func (s *Service) urlHostsFor(family string, names []string) []string {
 	return out
 }
 
-func firstAddrs(ifaces []PanelInterface, names []string, family string) (v4, v6 string) {
+func hasIface(list []netifs.HostInterface, name string) bool {
+	_, ok := netifs.Find(list, name)
+	return ok
+}
+
+func firstAddrs(ifaces []netifs.HostInterface, names []string, family string) (v4, v6 string) {
 	for _, i := range ifaces {
 		if len(names) > 0 && !slices.Contains(names, i.Name) {
 			continue
 		}
-		for _, raw := range i.Addrs {
-			a, err := netip.ParseAddr(raw)
+		for _, raw := range i.Addresses {
+			a, err := netip.ParseAddr(raw.Address)
 			if err != nil || !a.IsGlobalUnicast() {
 				continue
 			}

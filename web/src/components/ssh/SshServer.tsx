@@ -85,9 +85,15 @@ export default function SshServer(_props: Props) {
     value: v,
     label: t(`ssh.family.${v}`),
   }));
-  const hostAddresses = (status.data?.addresses ?? []).filter((a) =>
-    fitsFamily(a.address, form.family),
+  const onHost = (status.data?.interfaces ?? []).flatMap((i) =>
+    i.addresses.map((a) => ({ address: a.address, interface: i.name, gone: false })),
   );
+  const hostAddresses = [
+    ...onHost,
+    ...(status.data?.settings.listen_addresses ?? [])
+      .filter((a) => !onHost.some((h) => h.address === a))
+      .map((address) => ({ address, interface: "", gone: true })),
+  ].filter((a) => fitsFamily(a.address, form.family));
   function setFamily(family: Family) {
     updateForm((d) => {
       d.family = family;

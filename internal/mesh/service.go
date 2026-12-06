@@ -2,18 +2,19 @@ package mesh
 
 import (
 	"context"
-	"log/slog"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
 
 const pollInterval = 10 * time.Second
 
 type MeshStatus struct {
-	Interfaces []MeshInterface `json:"interfaces"`
-	Clients    []MeshClient    `json:"clients"`
+	Interfaces []netifs.HostInterface `json:"interfaces" doc:"Interfaces named tailscale*, wt* (NetBird) and wg*"`
+	Clients    []MeshClient           `json:"clients"`
 }
 
 type Deps struct {
@@ -95,13 +96,9 @@ func (s *Service) changed(op string) {
 }
 
 func (s *Service) snapshot() map[string][]string {
-	ifs, err := s.d.Host.Interfaces()
-	if err != nil {
-		slog.Warn("mesh interfaces", "err", err)
-	}
 	out := map[string][]string{}
-	for _, i := range ifs {
-		a := slices.Clone(i.Addresses)
+	for _, i := range s.d.Host.Interfaces() {
+		a := i.Addrs()
 		slices.Sort(a)
 		if !i.Up {
 			a = nil
@@ -112,14 +109,13 @@ func (s *Service) snapshot() map[string][]string {
 }
 
 func (s *Service) Addrs(name string) []netip.Addr {
-	ifs, _ := s.d.Host.Interfaces()
 	var out []netip.Addr
-	for _, i := range ifs {
+	for _, i := range s.d.Host.Interfaces() {
 		if i.Name != name || !i.Up {
 			continue
 		}
 		for _, a := range i.Addresses {
-			if ip, err := netip.ParseAddr(a); err == nil {
+			if ip, err := netip.ParseAddr(a.Address); err == nil {
 				out = append(out, ip)
 			}
 		}
@@ -129,12 +125,9 @@ func (s *Service) Addrs(name string) []netip.Addr {
 }
 
 func (s *Service) Status(ctx context.Context) (*MeshStatus, error) {
-	ifs, err := s.d.Host.Interfaces()
-	if err != nil {
-		return nil, err
-	}
+	ifs := s.d.Host.Interfaces()
 	if ifs == nil {
-		ifs = []MeshInterface{}
+		ifs = []netifs.HostInterface{}
 	}
 	cs, _ := clients(ctx, s.d.Host)
 	if cs == nil {

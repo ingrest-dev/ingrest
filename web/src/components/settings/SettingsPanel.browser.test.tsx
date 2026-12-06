@@ -48,8 +48,18 @@ beforeEach(() => {
     restart: false,
     listen: { family: "any", interfaces: [] },
     host_interfaces: [
-      { name: "eth0", addrs: ["203.0.113.2"], up: true },
-      { name: "wg0", addrs: ["10.8.0.1"], up: true },
+      {
+        name: "eth0",
+        kind: "physical",
+        addresses: [{ address: "203.0.113.2", family: "ipv4" }],
+        up: true,
+      },
+      {
+        name: "wg0",
+        kind: "wireguard",
+        addresses: [{ address: "10.8.0.1", family: "ipv4" }],
+        up: true,
+      },
     ],
   };
   reject = undefined;

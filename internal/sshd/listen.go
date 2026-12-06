@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
 
 const (
@@ -45,12 +46,6 @@ type Listener struct {
 	Port int
 	IPv4 bool
 	IPv6 bool
-}
-
-type SSHAddress struct {
-	Address   string `json:"address"`
-	Interface string `json:"interface"`
-	Gone      bool   `json:"gone,omitempty" doc:"Set for sshd but no longer an address of this server"`
 }
 
 type listen struct {
@@ -96,12 +91,12 @@ func underWildcard(list []string, x string) bool {
 	})
 }
 
-func absent(host []SSHAddress, a string) bool {
+func absent(host []netifs.HostInterface, a string) bool {
 	ip, err := netip.ParseAddr(a)
-	return err == nil && !ip.IsUnspecified() && !slices.ContainsFunc(host, func(h SSHAddress) bool { return h.Address == a })
+	return err == nil && !ip.IsUnspecified() && netifs.Owner(host, ip) == ""
 }
 
-func present(host []SSHAddress, prev, next listen) listen {
+func present(host []netifs.HostInterface, prev, next listen) listen {
 	if len(prev.Addrs) == 0 {
 		return prev
 	}
@@ -180,16 +175,7 @@ func effectiveAddrs(hosts []netip.Addr, family string) []string {
 	return out
 }
 
-func withCurrent(host []SSHAddress, current []string) []SSHAddress {
-	for _, c := range current {
-		if absent(host, c) {
-			host = append(host, SSHAddress{Address: c, Gone: true})
-		}
-	}
-	return host
-}
-
-func cleanListen(host []SSHAddress, st *Settings, cur Settings) error {
+func cleanListen(host []netifs.HostInterface, st *Settings, cur Settings) error {
 	if st.AddressFamily == "" {
 		st.AddressFamily = FamilyAny
 	}
@@ -270,39 +256,6 @@ func (s *Service) socketTakesIPv4(ctx context.Context, st Settings) bool {
 func bindV6OnlyDefault() bool {
 	raw, err := os.ReadFile("/proc/sys/net/ipv6/bindv6only")
 	return err == nil && strings.TrimSpace(string(raw)) == "1"
-}
-
-func hostAddresses() []SSHAddress {
-	out := []SSHAddress{}
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return out
-	}
-	for _, ifc := range ifs {
-		if containerLink(ifc.Name) {
-			continue
-		}
-		addrs, err := ifc.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			n, ok := a.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			ip, ok := netip.AddrFromSlice(n.IP)
-			if !ok || ip.IsLinkLocalUnicast() {
-				continue
-			}
-			out = append(out, SSHAddress{Address: ip.Unmap().String(), Interface: ifc.Name})
-		}
-	}
-	return out
-}
-
-func containerLink(name string) bool {
-	return slices.ContainsFunc([]string{"docker", "br-", "veth", "podman", "cni"}, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 func (l listen) check(socks []Listener) error {

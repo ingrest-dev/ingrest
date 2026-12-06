@@ -55,7 +55,7 @@ export default function SiteDomains(_props: Props) {
   const meshIfaces = (() => {
     const list = (mesh.data?.interfaces ?? []).map((i) => ({
       name: i.name,
-      addresses: i.addresses,
+      addresses: i.addresses.map((a) => a.address),
     }));
     if (spec.private && !list.some((i) => i.name === spec.private))
       list.push({

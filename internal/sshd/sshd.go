@@ -22,6 +22,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
@@ -72,13 +73,13 @@ type SSHPending struct {
 }
 
 type Status struct {
-	Available bool         `json:"available"`
-	Managed   bool         `json:"managed" doc:"Whether the ingrest drop-in exists"`
-	Settings  Settings     `json:"settings" doc:"Effective values reported by sshd -T"`
-	Ports     []int        `json:"ports"`
-	Addresses []SSHAddress `json:"addresses" doc:"Addresses of this server sshd can listen on"`
-	Pending   *SSHPending  `json:"pending,omitempty"`
-	Error     string       `json:"error,omitempty" doc:"Why the effective settings could not be read"`
+	Available  bool                   `json:"available"`
+	Managed    bool                   `json:"managed" doc:"Whether the ingrest drop-in exists"`
+	Settings   Settings               `json:"settings" doc:"Effective values reported by sshd -T"`
+	Ports      []int                  `json:"ports"`
+	Interfaces []netifs.HostInterface `json:"interfaces" doc:"Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server"`
+	Pending    *SSHPending            `json:"pending,omitempty"`
+	Error      string                 `json:"error,omitempty" doc:"Why the effective settings could not be read"`
 }
 
 type Paths struct {
@@ -145,7 +146,7 @@ type Service struct {
 	expected      map[string]bool
 	keyFilesMu    sync.Mutex
 	keyFiles      []string
-	hostAddrs     func() []SSHAddress
+	ifaces        netifs.Source
 	listeners     func() ([]Listener, error)
 	v6onlyDefault func() bool
 	settle        time.Duration
@@ -155,7 +156,7 @@ func NewService(paths Paths, run Runner) *Service {
 	if run == nil {
 		run = execRunner
 	}
-	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, hostAddrs: hostAddresses, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
+	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, ifaces: netifs.List, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
 }
 
 func (s *Service) OnChange(fn func(ctx context.Context) error) { s.onChange = fn }
@@ -254,7 +255,7 @@ func (s *Service) Status(ctx context.Context) (*Status, error) {
 	switch {
 	case err == nil:
 		_, statErr := os.Stat(s.paths.DropIn)
-		out = &Status{Available: true, Managed: statErr == nil, Settings: st, Ports: ports, Addresses: withCurrent(s.hostAddrs(), st.ListenAddresses)}
+		out = &Status{Available: true, Managed: statErr == nil, Settings: st, Ports: ports, Interfaces: s.ifaces()}
 		s.mu.Lock()
 		if s.pending != nil {
 			p := *s.pending
@@ -267,8 +268,8 @@ func (s *Service) Status(ctx context.Context) (*Status, error) {
 	case !errors.Is(err, ErrUnavailable):
 		out.Error = err.Error()
 	}
-	if out.Addresses == nil {
-		out.Addresses = []SSHAddress{}
+	if out.Interfaces == nil {
+		out.Interfaces = []netifs.HostInterface{}
 	}
 	return out, nil
 }
@@ -309,7 +310,7 @@ func (s *Service) update(ctx context.Context, st Settings) error {
 	if err != nil {
 		return err
 	}
-	host := s.hostAddrs()
+	host := s.ifaces()
 	if err := cleanListen(host, &st, cur.Settings); err != nil {
 		return err
 	}

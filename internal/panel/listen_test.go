@@ -15,6 +15,8 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
@@ -35,13 +37,11 @@ func newListenRig(t *testing.T) *listenRig {
 		t.Fatal(err)
 	}
 	r := &listenRig{t: t, svc: svc, cfg: cfg, binds: cfg.Binds(), refuse: map[string]bool{}, sites: fs}
-	svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{
-			{Name: "lo", Addrs: []string{"127.0.0.1", "::1"}, Up: true},
-			{Name: "eth0", Addrs: []string{"192.0.2.10", "2001:db8::10"}, Up: true},
-			{Name: "wg0", Addrs: []string{"10.8.0.1"}, Up: true},
-		}, nil
-	}
+	svc.d.Interfaces = netifstest.Source(
+		netifstest.Iface("lo", true, "127.0.0.1", "::1"),
+		netifstest.Iface("eth0", true, "192.0.2.10", "2001:db8::10"),
+		netifstest.Iface("wg0", true, "10.8.0.1"),
+	)
 	svc.d.SetBinds = func(b []string) { r.binds = slices.Clone(b) }
 	svc.d.Listening = func() []string {
 		var out []string
@@ -228,15 +228,13 @@ func TestPanelListenInterfaceGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.check("both interfaces", "", "eth0", "wg0")
-	r.svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{{Name: "eth0", Addrs: []string{"192.0.2.10", "2001:db8::10"}, Up: true}}, nil
-	}
+	r.svc.d.Interfaces = netifstest.Source(netifstest.Iface("eth0", true, "192.0.2.10", "2001:db8::10"))
 	v, err := r.svc.Access(ctx, netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(v.HostInterfaces, func(i PanelInterface) bool { return i.Name == "wg0" && !i.Up }) {
-		t.Fatalf("a chosen interface that is gone is not offered, so it cannot be removed: %+v", v.HostInterfaces)
+	if hasIface(v.HostInterfaces, "wg0") || !slices.Contains(v.Listen.Interfaces, "wg0") {
+		t.Fatalf("a chosen interface that is gone: host %+v, chosen %v", v.HostInterfaces, v.Listen.Interfaces)
 	}
 	if err := r.set(ctx, FamilyIPv4, false, "eth0", "wg0"); err != nil {
 		t.Fatalf("keeping a chosen interface that is gone: %v", err)
@@ -431,12 +429,10 @@ func TestPanelListenPendingExpires(t *testing.T) {
 
 func TestReachesThroughAVRFMaster(t *testing.T) {
 	svc, _, _, _ := newTest(t)
-	svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{
-			{Name: "eth1", Addrs: []string{"192.0.2.10"}, Up: true},
-			{Name: "eth2", Addrs: []string{"198.51.100.10"}, Up: true},
-		}, nil
-	}
+	svc.d.Interfaces = netifstest.Source(
+		netifstest.Iface("eth1", true, "192.0.2.10"),
+		netifstest.Iface("eth2", true, "198.51.100.10"),
+	)
 	root := t.TempDir()
 	old := sysNet
 	sysNet = root
@@ -463,10 +459,10 @@ func TestReachesThroughAVRFMaster(t *testing.T) {
 }
 
 func TestFirstAddrs(t *testing.T) {
-	ifaces := []PanelInterface{
-		{Name: "lo", Addrs: []string{"127.0.0.1", "::1"}},
-		{Name: "eth0", Addrs: []string{"fe80::1", "192.0.2.10", "2001:db8::10", "192.0.2.11"}},
-		{Name: "wg0", Addrs: []string{"10.8.0.1", "fd00::1"}},
+	ifaces := []netifs.HostInterface{
+		netifstest.Iface("lo", false, "127.0.0.1", "::1"),
+		netifstest.Iface("eth0", false, "fe80::1", "192.0.2.10", "2001:db8::10", "192.0.2.11"),
+		netifstest.Iface("wg0", false, "10.8.0.1", "fd00::1"),
 	}
 	for _, c := range []struct {
 		names  []string

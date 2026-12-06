@@ -14264,39 +14264,6 @@
         ],
         "type": "object"
       },
-      "MeshInterface": {
-        "additionalProperties": false,
-        "properties": {
-          "addresses": {
-            "description": "Interface addresses without link-local ones",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "enum": [
-              "tailscale",
-              "netbird",
-              "wireguard"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "up": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "up",
-          "addresses"
-        ],
-        "type": "object"
-      },
       "MeshPeer": {
         "additionalProperties": false,
         "properties": {
@@ -14364,8 +14331,9 @@
             "type": "array"
           },
           "interfaces": {
+            "description": "Interfaces named tailscale*, wt* (NetBird) and wg*",
             "items": {
-              "$ref": "#/components/schemas/MeshInterface"
+              "$ref": "#/components/schemas/HostInterface"
             },
             "type": "array"
           }
@@ -16313,9 +16281,9 @@
             "type": "string"
           },
           "host_interfaces": {
-            "description": "Network interfaces of the server to choose from",
+            "description": "Network interfaces of the server to choose from; a chosen interface that is gone is missing here",
             "items": {
-              "$ref": "#/components/schemas/PanelInterface"
+              "$ref": "#/components/schemas/HostInterface"
             },
             "type": "array"
           },
@@ -16376,39 +16344,6 @@
           "host_interfaces",
           "restricted",
           "port"
-        ],
-        "type": "object"
-      },
-      "PanelInterface": {
-        "additionalProperties": false,
-        "properties": {
-          "addrs": {
-            "description": "Addresses of the interface",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "description": "Set for a private network interface",
-            "enum": [
-              "tailscale",
-              "netbird",
-              "wireguard"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "up": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "addrs",
-          "up"
         ],
         "type": "object"
       },
@@ -23921,26 +23856,6 @@
         ],
         "type": "object"
       },
-      "SSHAddress": {
-        "additionalProperties": false,
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "gone": {
-            "description": "Set for sshd but no longer an address of this server",
-            "type": "boolean"
-          },
-          "interface": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "address",
-          "interface"
-        ],
-        "type": "object"
-      },
       "SSHCount": {
         "additionalProperties": false,
         "properties": {
@@ -27399,19 +27314,19 @@
       "Status": {
         "additionalProperties": false,
         "properties": {
-          "addresses": {
-            "description": "Addresses of this server sshd can listen on",
-            "items": {
-              "$ref": "#/components/schemas/SSHAddress"
-            },
-            "type": "array"
-          },
           "available": {
             "type": "boolean"
           },
           "error": {
             "description": "Why the effective settings could not be read",
             "type": "string"
+          },
+          "interfaces": {
+            "description": "Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server",
+            "items": {
+              "$ref": "#/components/schemas/HostInterface"
+            },
+            "type": "array"
           },
           "managed": {
             "description": "Whether the ingrest drop-in exists",
@@ -27437,7 +27352,7 @@
           "managed",
           "settings",
           "ports",
-          "addresses"
+          "interfaces"
         ],
         "type": "object"
       },

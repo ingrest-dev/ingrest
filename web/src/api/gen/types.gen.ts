@@ -5864,16 +5864,6 @@ export type MeshClient = {
     version?: string;
 };
 
-export type MeshInterface = {
-    /**
-     * Interface addresses without link-local ones
-     */
-    addresses: Array<string>;
-    kind: 'tailscale' | 'netbird' | 'wireguard';
-    name: string;
-    up: boolean;
-};
-
 export type MeshPeer = {
     addresses: Array<string>;
     dns_name?: string;
@@ -5893,7 +5883,10 @@ export type MeshPeersOutBody = {
 
 export type MeshStatus = {
     clients: Array<MeshClient>;
-    interfaces: Array<MeshInterface>;
+    /**
+     * Interfaces named tailscale*, wt* (NetBird) and wg*
+     */
+    interfaces: Array<HostInterface>;
 };
 
 export type MetricsMount = {
@@ -6696,9 +6689,9 @@ export type PanelAccessView = {
      */
     entry_path?: string;
     /**
-     * Network interfaces of the server to choose from
+     * Network interfaces of the server to choose from; a chosen interface that is gone is missing here
      */
-    host_interfaces: Array<PanelInterface>;
+    host_interfaces: Array<HostInterface>;
     /**
      * Interfaces and IP versions of the panel port, applied at once; it must keep the interface and IP version of the current connection. Omitted keeps it as is
      */
@@ -6739,19 +6732,6 @@ export type PanelAccessView = {
      * Also serve the domain through the web server on ports 80 and 443, proxied to the panel over a local socket; that address then depends on the web server. Omitted keeps the current choice; a new domain starts without it
      */
     web_server?: boolean;
-};
-
-export type PanelInterface = {
-    /**
-     * Addresses of the interface
-     */
-    addrs: Array<string>;
-    /**
-     * Set for a private network interface
-     */
-    kind?: 'tailscale' | 'netbird' | 'wireguard';
-    name: string;
-    up: boolean;
 };
 
 export type PanelLicenses = {
@@ -10081,15 +10061,6 @@ export type RuntimesStatus = {
     os: string;
 };
 
-export type SshAddress = {
-    address: string;
-    /**
-     * Set for sshd but no longer an address of this server
-     */
-    gone?: boolean;
-    interface: string;
-};
-
 export type SshCount = {
     count: number;
     name: string;
@@ -11516,15 +11487,15 @@ export type Static = {
 };
 
 export type Status = {
-    /**
-     * Addresses of this server sshd can listen on
-     */
-    addresses: Array<SshAddress>;
     available: boolean;
     /**
      * Why the effective settings could not be read
      */
     error?: string;
+    /**
+     * Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server
+     */
+    interfaces: Array<HostInterface>;
     /**
      * Whether the ingrest drop-in exists
      */

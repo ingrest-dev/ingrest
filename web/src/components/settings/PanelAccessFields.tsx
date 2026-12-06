@@ -193,13 +193,18 @@ export function PanelListenFields({ access, form, onChange, errors, edgeDomain }
             onValueChange={(v) => onChange({ family: v })}
           />
           <div className="flex flex-wrap gap-1.5">
-            {access.host_interfaces.map((i) => {
+            {[
+              ...access.host_interfaces,
+              ...form.ifaces
+                .filter((n) => !access.host_interfaces.some((i) => i.name === n))
+                .map((name) => ({ name, addresses: [] })),
+            ].map((i) => {
               const on = form.ifaces.includes(i.name);
               return (
                 <Chip
                   key={i.name}
                   selected={on}
-                  title={i.addrs.join(", ")}
+                  title={i.addresses.map((a) => a.address).join(", ")}
                   className="font-mono"
                   onClick={() => toggleIface(i.name)}
                 >

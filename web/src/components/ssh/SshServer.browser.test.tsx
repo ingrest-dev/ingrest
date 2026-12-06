@@ -45,11 +45,22 @@ beforeEach(() => {
           permit_root_login: "prohibit-password",
         },
         ports: [22],
-        addresses: [
-          { address: "192.0.2.10", interface: "eth0" },
-          { address: "2001:db8::10", interface: "eth0" },
-          { address: "10.8.0.1", interface: "wg0" },
-          ...gone,
+        interfaces: [
+          {
+            name: "eth0",
+            kind: "physical",
+            up: true,
+            addresses: [
+              { address: "192.0.2.10", family: "ipv4" },
+              { address: "2001:db8::10", family: "ipv6" },
+            ],
+          },
+          {
+            name: "wg0",
+            kind: "wireguard",
+            up: true,
+            addresses: [{ address: "10.8.0.1", family: "ipv4" }],
+          },
         ],
         pending,
       });
