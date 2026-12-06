@@ -204,10 +204,15 @@ func (h *Host) WriteFile(t *testing.T, path, content string) {
 func (h *Host) Install(t *testing.T) {
 	t.Helper()
 	h.InstallBinary(t, env(t, "VM_BINARY"))
+	h.devSetup(t)
+	h.pinLocalEdge(t)
+}
+
+func (h *Host) devSetup(t *testing.T) {
+	t.Helper()
 	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)
 	h.Run(t, "c=/opt/ingrest/etc/config.yaml; grep -q '^dev:' $c || printf 'dev:\\n  firewall_confirm: 5s\\n  outbound_flush: 5s\\n' >> $c; systemctl restart ingrest")
 	h.waitAPI(t, time.Minute)
-	h.pinLocalEdge(t)
 }
 
 func (h *Host) pinLocalEdge(t *testing.T) {
