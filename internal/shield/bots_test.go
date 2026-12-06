@@ -39,6 +39,70 @@ func TestClassifyBot(t *testing.T) {
 	}
 }
 
+func TestClassifyVerifiesEveryProviderWithRanges(t *testing.T) {
+	nets := map[string][]netip.Prefix{
+		"anthropic":   {netip.MustParsePrefix("216.73.216.0/22")},
+		"commoncrawl": {netip.MustParsePrefix("2600:1f28:365:8000::/56")},
+		"duckduckgo":  {netip.MustParsePrefix("20.191.45.212/32")},
+	}
+	cases := []struct {
+		ua, ip, want string
+	}{
+		{"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)", "216.73.216.9", "ai verified"},
+		{"Mozilla/5.0 (compatible; Claude-SearchBot/1.0; +searchbot@anthropic.com)", "203.0.113.9", "ai fake"},
+		{"Claude-User (claude-code/2.1; +https://support.anthropic.com/)", "203.0.113.9", "ai"},
+		{"Claude-User (claude-code/2.1; +https://support.anthropic.com/)", "216.73.216.9", "ai"},
+		{"CCBot/2.0 (https://commoncrawl.org/faq/)", "2600:1f28:365:80b0::1", "ai verified"},
+		{"CCBot/2.0 (https://commoncrawl.org/faq/)", "203.0.113.9", "ai fake"},
+		{"DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)", "20.191.45.212", "search verified"},
+		{"Mozilla/5.0 (compatible; DuckAssistBot/1.2; +http://duckduckgo.com/duckassistbot.html)", "203.0.113.9", "search fake"},
+		{"Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)", "5.255.231.20", "search"},
+		{"Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)", "2a02:6b8:c0e:500:1::1", "search"},
+		{"Mozilla/5.0 (compatible; YandexMetrika/2.0; +http://yandex.com/bots)", "203.0.113.9", "search"},
+		{"Mozilla/5.0 (compatible; YandexImages/3.0; +http://yandex.com/bots)", "203.0.113.9", "search"},
+		{"Mozilla/5.0 (compatible; YandexMobileBot/3.0; +http://yandex.com/bots)", "203.0.113.9", "search"},
+		{"Mozilla/5.0 (compatible; SeznamBot/4.0; +https://o-seznam.cz/)", "203.0.113.9", "search"},
+		{"Mozilla/5.0 (compatible; Amazonbot/0.1)", "203.0.113.9", "ai"},
+	}
+	for _, c := range cases {
+		if got := ClassifyBot(c.ua, "", netip.MustParseAddr(c.ip), nets); got != c.want {
+			t.Errorf("%q from %s: %q, want %q", c.ua, c.ip, got, c.want)
+		}
+	}
+	for p := range nets {
+		if _, ok := BotProviders[p]; !ok {
+			t.Errorf("%s has no feed ids", p)
+		}
+	}
+	for _, s := range botSigs {
+		if _, ok := BotProviders[s.Provider]; ok != s.Verify {
+			t.Errorf("%s: verify %t but feed ids %t", s.Provider, s.Verify, ok)
+		}
+	}
+	r := ShieldRule{ID: "r-bot", Name: "fake crawlers", Action: ActionBlock, Conditions: []ShieldCondition{{Field: "bot", Op: "in", Values: []string{BotFake}}}}
+	providers := map[string][]string{}
+	for p, list := range nets {
+		providers[p] = []string{list[0].String()}
+	}
+	now := time.Now().UTC()
+	out := NewGuard(Config{Rules: []ShieldRule{r}, Sites: map[string]string{"s1": ModeOn}}, Env{Bots: BotRanges{UpdatedAt: &now, Providers: providers}}).
+		HTTP([]sites.Site{{ID: "s1", Name: "shop", Enabled: true}})
+	for _, want := range []string{
+		`"~*(yandex[a-z]*bot|yandexmetrika|yandeximages)" "yandex:search:0";`,
+		`"~*(duckduckbot|duckassistbot)" "duckduckgo:search:1";`,
+		`"~^anthropic:([a-z]+):1\\|anthropic\\|" "$1 verified";`,
+		`"~^commoncrawl:([a-z]+):1\\|" "$1 fake";`,
+		"2600:1f28:365:8000::/56 commoncrawl;",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "yandex:search:1") || strings.Contains(out, `"~^yandex:`) {
+		t.Fatalf("yandex is verified:\n%s", out)
+	}
+}
+
 func TestBotRender(t *testing.T) {
 	r := ShieldRule{ID: "r-bot", Name: "fake crawlers", Action: ActionBlock, Conditions: []ShieldCondition{{Field: "bot", Op: "in", Values: []string{"FAKE", "human", "ai"}}}}
 	if err := validateRule("rules[0]", &r, map[string]bool{}); err != nil {
