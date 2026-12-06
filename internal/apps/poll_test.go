@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -47,6 +48,7 @@ func testGitHubKey(t *testing.T) string {
 }
 
 type fakeGitHub struct {
+	id      int64
 	mu      sync.Mutex
 	full    string
 	aliases map[string]string
@@ -78,16 +80,18 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		path = strings.Replace(path, "/repos/"+old, "/repos/"+now, 1)
 	}
 	repo := "/repos/" + g.full
+	id := cmp.Or(g.id, 7)
 	switch {
 	case path == "/app/installations":
 		reply(http.StatusOK, []map[string]any{{"id": 1, "account": map[string]string{"login": "acme"}}, {"id": 2, "account": map[string]string{"login": "bad"}}})
 	case strings.HasSuffix(path, "/access_tokens"):
 		var in struct {
 			Repositories []string `json:"repositories"`
+			IDs          []int64  `json:"repository_ids"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		_, name, _ := strings.Cut(g.full, "/")
-		if len(in.Repositories) > 0 && in.Repositories[0] != name {
+		if len(in.Repositories) > 0 && in.Repositories[0] != name || len(in.IDs) > 0 && in.IDs[0] != id {
 			reply(http.StatusUnprocessableEntity, map[string]string{"message": "no such repository"})
 			return
 		}
@@ -99,7 +103,7 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	case path == repo+"/installation":
 		reply(http.StatusOK, map[string]any{"id": 1})
 	case path == repo:
-		reply(http.StatusOK, map[string]any{"full_name": g.full, "clone_url": "https://github.com/" + g.full + ".git"})
+		reply(http.StatusOK, map[string]any{"id": id, "full_name": g.full, "clone_url": "https://github.com/" + g.full + ".git"})
 	case strings.HasPrefix(path, repo+"/commits/"):
 		reply(http.StatusOK, map[string]string{"sha": g.head})
 	case path == repo+"/tags":
@@ -476,12 +480,12 @@ func TestSetupStateSurvivesRestart(t *testing.T) {
 
 func TestServicesDoNotShareGitHubCaches(t *testing.T) {
 	a, b := newGitHubState(), newGitHubState()
-	a.installs["x"] = 1
-	if len(b.installs) != 0 {
+	a.repos["x"] = githubRepoRef{install: 1, id: 2}
+	if len(b.repos) != 0 {
 		t.Fatal("shared state")
 	}
 	a.reset()
-	if len(a.installs) != 0 {
+	if len(a.repos) != 0 {
 		t.Fatal("reset left entries")
 	}
 }
@@ -720,8 +724,8 @@ func TestFollowRenameKeepsConcurrentEdits(t *testing.T) {
 	if n, err := r.svc.deps.Store.Q.SetAppSpec(ctx, db.SetAppSpecParams{Spec: string(raw), UpdatedAt: nextStamp(edited.UpdatedAt), ID: r.id, Base: edited.UpdatedAt}); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	if moved, err := r.svc.followRename(ctx, stale, staleSpec); !errors.Is(err, ErrStale) || moved {
-		t.Fatalf("rename from a stale row: moved %v, %v", moved, err)
+	if _, err := r.svc.appToken(ctx, stale, staleSpec); !errors.Is(err, ErrStale) {
+		t.Fatalf("rename from a stale row: %v", err)
 	}
 	if staleSpec.Source.URL != "https://github.com/acme/shop.git" {
 		t.Fatalf("a stale rename changed the caller's spec: %s", staleSpec.Source.URL)
@@ -730,8 +734,8 @@ func TestFollowRenameKeepsConcurrentEdits(t *testing.T) {
 		t.Fatalf("after a stale rename: branch %s url %s", now.Source.Branch, now.Source.URL)
 	}
 	fresh, freshSpec := read()
-	if moved, err := r.svc.followRename(ctx, fresh, freshSpec); err != nil || !moved {
-		t.Fatalf("rename: moved %v, %v", moved, err)
+	if _, err := r.svc.appToken(ctx, fresh, freshSpec); err != nil || freshSpec.Source.URL != "https://github.com/acme/store.git" {
+		t.Fatalf("rename: url %s, %v", freshSpec.Source.URL, err)
 	}
 	after, now := read()
 	if now.Source.Branch != "release" || now.Source.URL != "https://github.com/acme/store.git" {
@@ -772,5 +776,277 @@ func TestAppStampsOnlyMoveForward(t *testing.T) {
 			t.Fatalf("step %d: a write from the old base went through: %d %v", i, n, err)
 		}
 		prev = now
+	}
+}
+
+func TestPollOnlyAppsWithWork(t *testing.T) {
+	r := newPollRig(t, nil)
+	ctx := t.Context()
+	steps := []struct {
+		name   string
+		edit   func(*AppSpec)
+		polled bool
+	}{
+		{"branch", func(*AppSpec) {}, true},
+		{"manual", func(sp *AppSpec) { sp.Source.Trigger = "manual" }, false},
+		{"manual with previews", func(sp *AppSpec) {
+			sp.Preview = &AppPreview{Enabled: true, Domain: "preview.example.com"}
+		}, true},
+		{"manual, previews off", func(sp *AppSpec) { sp.Preview.Enabled = false }, false},
+		{"tag", func(sp *AppSpec) { sp.Source.Trigger, sp.Source.Branch = "tag", "v*" }, true},
+		{"manual again", func(sp *AppSpec) { sp.Source.Trigger, sp.Source.Branch = "manual", "main" }, false},
+		{"branch again", func(sp *AppSpec) { sp.Source.Trigger = "branch" }, true},
+	}
+	for _, st := range steps {
+		row, err := r.svc.row(ctx, r.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp, err := r.svc.spec(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.edit(&sp)
+		if _, err := r.svc.Update(ctx, r.id, AppInput{Name: "shop", Spec: sp}); err != nil {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		for _, manual := range []bool{false, true} {
+			if err := r.svc.deps.Store.Q.DeleteSetting(ctx, pollSettingPrefix+r.id); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.svc.Poll(ctx, manual); err != nil {
+				t.Fatalf("%s: %v", st.name, err)
+			}
+			prev, err := r.svc.loadPoll(ctx, r.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (prev != nil) != st.polled {
+				t.Fatalf("%s (manual run %v): polled=%v, want %v", st.name, manual, prev != nil, st.polled)
+			}
+		}
+		if got := r.releases(t); len(got) != 0 {
+			t.Fatalf("%s: an edit deployed on its own: %+v", st.name, got)
+		}
+	}
+}
+
+func TestPollStateDroppedWhenNothingToPoll(t *testing.T) {
+	r := newPollRig(t, func(sp *AppSpec) {
+		sp.Source.Trigger = "manual"
+		sp.Preview = &AppPreview{Enabled: true, Domain: "preview.example.com"}
+	})
+	ctx := t.Context()
+	board := drift.New()
+	r.svc.deps.Drift = board
+	previews := func(step string, want int) {
+		t.Helper()
+		rows, err := r.svc.deps.Store.Q.ListApps(ctx, "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, row := range rows {
+			if row.ParentID == r.id {
+				got++
+			}
+		}
+		if got != want {
+			t.Fatalf("%s: %d previews, want %d", step, got, want)
+		}
+	}
+	edit := func(f func(*AppSpec)) {
+		t.Helper()
+		row, _ := r.svc.row(ctx, r.id)
+		sp, _ := r.svc.spec(row)
+		f(&sp)
+		if _, err := r.svc.Update(ctx, r.id, AppInput{Name: "shop", Spec: sp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.gh.set(func(g *fakeGitHub) { g.pulls = 1 })
+	r.poll(t)
+	previews("first poll records open pulls", 0)
+	r.gh.set(func(g *fakeGitHub) { g.down = true })
+	for range pollFailLimit {
+		_ = r.svc.Poll(ctx, false)
+	}
+	if a, _ := r.svc.Get(ctx, r.id); a.PollError == "" || len(board.List()) != 1 {
+		t.Fatalf("failures not shown: %q %v", a.PollError, board.List())
+	}
+	r.gh.set(func(g *fakeGitHub) { g.down = false })
+	edit(func(sp *AppSpec) { sp.Preview.Enabled = false })
+	r.poll(t)
+	if a, _ := r.svc.Get(ctx, r.id); a.PollError != "" || len(board.List()) != 0 {
+		t.Fatalf("failures kept after polling stopped: %q %v", a.PollError, board.List())
+	}
+	if st, err := r.svc.loadPoll(ctx, r.id); err != nil || st != nil {
+		t.Fatalf("poll state kept: %+v %v", st, err)
+	}
+	r.gh.set(func(g *fakeGitHub) { g.pulls = 3 })
+	edit(func(sp *AppSpec) { sp.Preview.Enabled = true })
+	r.poll(t)
+	previews("previews back on record pulls opened meanwhile", 0)
+	r.gh.set(func(g *fakeGitHub) { g.pulls = 4 })
+	r.poll(t)
+	previews("a pull opened after that", 1)
+}
+
+func TestGitHubRenameSequence(t *testing.T) {
+	r := newPollRig(t, func(sp *AppSpec) { sp.Source.Trigger = "manual" })
+	ctx := t.Context()
+	const oldURL, newURL, lastURL = "https://github.com/acme/shop.git", "https://github.com/acme/store.git", "https://github.com/acme/outlet.git"
+	load := func() (db.App, AppSpec) {
+		t.Helper()
+		row, err := r.svc.row(ctx, r.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp, err := r.svc.spec(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row, sp
+	}
+	stored := func(step, want string) {
+		t.Helper()
+		if _, sp := load(); sp.Source.URL != want {
+			t.Fatalf("%s: stored url %s, want %s", step, sp.Source.URL, want)
+		}
+	}
+	reads := func(step string, urls ...string) {
+		t.Helper()
+		for _, u := range urls {
+			if _, err := r.svc.GitHubRepoToken(ctx, u); err != nil {
+				t.Fatalf("%s: repo token for %s: %v", step, u, err)
+			}
+			if _, err := r.svc.GitHubCommentToken(ctx, u); err != nil {
+				t.Fatalf("%s: comment token for %s: %v", step, u, err)
+			}
+		}
+		row, _ := load()
+		if cred, err := r.svc.credentials(ctx, row); err != nil || cred.Token == "" {
+			t.Fatalf("%s: credentials %+v %v", step, cred, err)
+		}
+	}
+	rename := func(to string) {
+		r.gh.set(func(g *fakeGitHub) {
+			if g.aliases == nil {
+				g.aliases = map[string]string{}
+			}
+			for old := range g.aliases {
+				g.aliases[old] = to
+			}
+			g.aliases[g.full] = to
+			g.full = to
+		})
+	}
+
+	reads("before the rename", oldURL)
+	rename("acme/store")
+	reads("warm cache", oldURL)
+	stored("warm cache", oldURL)
+	r.svc.gh.reset()
+	reads("cold cache", oldURL, newURL)
+	stored("reads never write", oldURL)
+
+	row, sp := load()
+	d := &deployRun{s: r.svc, app: row, src: row, spec: sp}
+	if cred, err := r.svc.deployCredentials(ctx, d); err != nil || cred.Token == "" {
+		t.Fatalf("deploy credentials: %+v %v", cred, err)
+	}
+	if d.spec.Source.URL != newURL {
+		t.Fatalf("deploy url %s", d.spec.Source.URL)
+	}
+	stored("deploy follows the rename", newURL)
+
+	rename("acme/outlet")
+	r.svc.gh.reset()
+	d = &deployRun{s: r.svc, app: row, src: row, spec: sp}
+	d.spec.Source.URL = newURL
+	if cred, err := r.svc.deployCredentials(ctx, d); err != nil || cred.Token == "" {
+		t.Fatalf("deploy with a stale row: %+v %v", cred, err)
+	}
+	stored("a stale row does not write", newURL)
+	row, sp = load()
+	d = &deployRun{s: r.svc, app: row, src: row, spec: sp}
+	if _, err := r.svc.deployCredentials(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	stored("fresh row", lastURL)
+	reads("warm cache, last name", lastURL)
+	r.gh.set(func(g *fakeGitHub) { g.id = 8 })
+	reads("repository recreated under the same name", lastURL)
+	if len(r.releases(t)) != 0 {
+		t.Fatal("a rename must not deploy on its own")
+	}
+}
+
+func TestWarmCacheSeesRenameAndNewRepo(t *testing.T) {
+	r := newPollRig(t, nil)
+	ctx := t.Context()
+	r.poll(t)
+	url := func() string {
+		t.Helper()
+		row, err := r.svc.row(ctx, r.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp, err := r.svc.spec(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sp.Source.URL
+	}
+	r.gh.set(func(g *fakeGitHub) {
+		g.full = "acme/store"
+		g.aliases = map[string]string{"acme/shop": "acme/store"}
+	})
+	r.poll(t)
+	if got := url(); got != "https://github.com/acme/store.git" {
+		t.Fatalf("warm cache missed the rename: %s", got)
+	}
+
+	other, err := r.svc.Create(ctx, AppInput{Name: "shop2", Spec: AppSpec{Source: AppSource{URL: "https://github.com/acme/shop.git", Auth: AuthGitHubApp, Trigger: "manual"}, Build: AppBuild{Builder: "railpack"}, Run: AppRun{Port: 3000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.gh.set(func(g *fakeGitHub) { g.full, g.id, g.aliases = "acme/shop", 9, nil })
+	row, err := r.svc.row(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := r.svc.spec(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &deployRun{s: r.svc, app: row, src: row, spec: sp}
+	if cred, err := r.svc.deployCredentials(ctx, d); err != nil || cred.Token == "" {
+		t.Fatalf("new repository under the old name: %+v %v", cred, err)
+	}
+	if d.spec.Source.URL != "https://github.com/acme/shop.git" {
+		t.Fatalf("a new repository under the old name was moved to %s", d.spec.Source.URL)
+	}
+}
+
+func TestPollStateDroppedWithGitHubApp(t *testing.T) {
+	r := newPollRig(t, nil)
+	ctx := t.Context()
+	board := drift.New()
+	r.svc.deps.Drift = board
+	r.poll(t)
+	r.gh.set(func(g *fakeGitHub) { g.down = true })
+	for range pollFailLimit {
+		_ = r.svc.Poll(ctx, false)
+	}
+	if len(board.List()) != 1 {
+		t.Fatalf("failures not shown: %v", board.List())
+	}
+	if err := r.svc.DeleteGitHubApp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.poll(t)
+	if a, _ := r.svc.Get(ctx, r.id); a.PollError != "" || len(board.List()) != 0 {
+		t.Fatalf("failures kept after the GitHub App was removed: %q %v", a.PollError, board.List())
 	}
 }

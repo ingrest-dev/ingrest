@@ -111,18 +111,25 @@ type githubCached struct {
 	body []byte
 }
 
+type githubRepoRef struct {
+	install int64
+	id      int64
+	full    string
+	clone   string
+}
+
 type githubState struct {
-	mu       sync.Mutex
-	tokens   map[string]githubToken
-	installs map[string]int64
-	etags    map[string]githubCached
-	client   *http.Client
-	api      string
+	mu     sync.Mutex
+	tokens map[string]githubToken
+	repos  map[string]githubRepoRef
+	etags  map[string]githubCached
+	client *http.Client
+	api    string
 }
 
 func newGitHubState() *githubState {
 	return &githubState{
-		tokens: map[string]githubToken{}, installs: map[string]int64{}, etags: map[string]githubCached{},
+		tokens: map[string]githubToken{}, repos: map[string]githubRepoRef{}, etags: map[string]githubCached{},
 		client: &http.Client{Timeout: 20 * time.Second}, api: githubAPIBase,
 	}
 }
@@ -131,7 +138,7 @@ func (g *githubState) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	clear(g.tokens)
-	clear(g.installs)
+	clear(g.repos)
 	clear(g.etags)
 }
 
@@ -450,14 +457,15 @@ func (g *githubState) do(ctx context.Context, method, endpoint, bearer string, p
 var (
 	githubTokenPerms   = map[string]string{"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "read"}
 	githubCommentPerms = map[string]string{"metadata": "read", "pull_requests": "write"}
+	githubMetaPerms    = map[string]string{"metadata": "read"}
 )
 
-func (s *Service) installationToken(ctx context.Context, g *githubSecrets, installation int64, repo string) (string, error) {
-	return s.scopedToken(ctx, g, installation, repo, githubTokenPerms, "")
+func (s *Service) installationToken(ctx context.Context, g *githubSecrets, installation int64) (string, error) {
+	return s.scopedToken(ctx, g, installation, 0, nil, "")
 }
 
-func (s *Service) scopedToken(ctx context.Context, g *githubSecrets, installation int64, repo string, perms map[string]string, scope string) (string, error) {
-	key := strconv.FormatInt(installation, 10) + "/" + strings.ToLower(repo) + scope
+func (s *Service) scopedToken(ctx context.Context, g *githubSecrets, installation, repoID int64, perms map[string]string, scope string) (string, error) {
+	key := strconv.FormatInt(installation, 10) + "/" + strconv.FormatInt(repoID, 10) + scope
 	s.gh.mu.Lock()
 	t, ok := s.gh.tokens[key]
 	s.gh.mu.Unlock()
@@ -473,11 +481,11 @@ func (s *Service) scopedToken(ctx context.Context, g *githubSecrets, installatio
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	var payload any
-	if _, name, ok := strings.Cut(repo, "/"); ok {
-		payload = map[string]any{
-			"repositories": []string{name},
-			"permissions":  perms,
-		}
+	switch {
+	case repoID != 0:
+		payload = map[string]any{"repository_ids": []int64{repoID}, "permissions": perms}
+	case perms != nil:
+		payload = map[string]any{"permissions": perms}
 	}
 	if err := s.gh.do(ctx, http.MethodPost, fmt.Sprintf("%s/app/installations/%d/access_tokens", s.gh.api, installation), jwt, payload, false, &res); err != nil {
 		return "", err
@@ -497,78 +505,94 @@ func (s *Service) GitHubCommentToken(ctx context.Context, cloneURL string) (stri
 }
 
 func (s *Service) repoToken(ctx context.Context, cloneURL string, perms map[string]string, scope string) (string, error) {
+	tok, _, err := s.repoTokenRef(ctx, cloneURL, perms, scope)
+	return tok, err
+}
+
+func (s *Service) repoTokenRef(ctx context.Context, cloneURL string, perms map[string]string, scope string) (string, githubRepoRef, error) {
 	g, err := s.githubSecrets(ctx)
 	if err != nil {
-		return "", err
+		return "", githubRepoRef{}, err
 	}
 	host, repo := repoPath(cloneURL)
 	if host != "github.com" || strings.Count(repo, "/") != 1 {
-		return "", invalid("spec.source.url", "the GitHub App needs a https://github.com/owner/repo URL")
+		return "", githubRepoRef{}, invalid("spec.source.url", "the GitHub App needs a https://github.com/owner/repo URL")
 	}
+	ref, err := s.githubRepo(ctx, g, repo)
+	if err != nil {
+		return "", ref, err
+	}
+	tok, err := s.scopedToken(ctx, g, ref.install, ref.id, perms, scope)
+	return tok, ref, err
+}
+
+func (s *Service) githubRepo(ctx context.Context, g *githubSecrets, repo string) (githubRepoRef, error) {
 	key := strings.ToLower(repo)
 	s.gh.mu.Lock()
-	inst, ok := s.gh.installs[key]
+	cached, ok := s.gh.repos[key]
 	s.gh.mu.Unlock()
 	if ok {
-		tok, err := s.scopedToken(ctx, g, inst, repo, perms, scope)
-		if !errors.Is(err, ErrGitHubNotFound) {
-			return tok, err
+		if ref, err := s.lookupRepo(ctx, g, repo, cached.install); err == nil {
+			s.cacheRepo(key, ref)
+			return ref, nil
 		}
 		s.gh.mu.Lock()
-		delete(s.gh.installs, key)
+		delete(s.gh.repos, key)
 		s.gh.mu.Unlock()
 	}
 	jwt, err := githubJWT(g, time.Now())
 	if err != nil {
-		return "", err
-	}
-	var res struct {
-		ID int64 `json:"id"`
-	}
-	if err := s.gh.call(ctx, http.MethodGet, s.gh.api+"/repos/"+repo+"/installation", jwt, &res); err != nil {
-		if errors.Is(err, ErrGitHubNotFound) {
-			return "", ErrGitHubNoInstall
-		}
-		return "", err
-	}
-	s.gh.mu.Lock()
-	s.gh.installs[key] = res.ID
-	s.gh.mu.Unlock()
-	return s.scopedToken(ctx, g, res.ID, repo, perms, scope)
-}
-
-func (s *Service) followRename(ctx context.Context, row db.App, sp *AppSpec) (bool, error) {
-	g, err := s.githubSecrets(ctx)
-	if err != nil {
-		return false, err
-	}
-	_, repo := repoPath(sp.Source.URL)
-	jwt, err := githubJWT(g, time.Now())
-	if err != nil {
-		return false, err
+		return githubRepoRef{}, err
 	}
 	var inst struct {
 		ID int64 `json:"id"`
 	}
 	if err := s.gh.call(ctx, http.MethodGet, s.gh.api+"/repos/"+repo+"/installation", jwt, &inst); err != nil {
-		return false, err
+		if errors.Is(err, ErrGitHubNotFound) {
+			return githubRepoRef{}, ErrGitHubNoInstall
+		}
+		return githubRepoRef{}, err
 	}
-	tok, err := s.installationToken(ctx, g, inst.ID, "")
+	ref, err := s.lookupRepo(ctx, g, repo, inst.ID)
 	if err != nil {
-		return false, err
+		return ref, err
+	}
+	s.cacheRepo(key, ref)
+	return ref, nil
+}
+
+func (s *Service) lookupRepo(ctx context.Context, g *githubSecrets, repo string, install int64) (githubRepoRef, error) {
+	tok, err := s.scopedToken(ctx, g, install, 0, githubMetaPerms, "#meta")
+	if err != nil {
+		return githubRepoRef{}, err
 	}
 	var res struct {
+		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 		CloneURL string `json:"clone_url"`
 	}
-	if err := s.gh.call(ctx, http.MethodGet, s.gh.api+"/repos/"+repo, tok, &res); err != nil {
-		return false, err
+	if err := s.gh.get(ctx, s.gh.api+"/repos/"+repo, tok, &res); err != nil {
+		return githubRepoRef{}, err
 	}
-	if res.FullName == "" || res.CloneURL == "" || strings.EqualFold(res.FullName, repo) {
+	if res.ID == 0 || res.FullName == "" {
+		return githubRepoRef{}, fmt.Errorf("GitHub returned no id for %s", repo)
+	}
+	return githubRepoRef{install: install, id: res.ID, full: res.FullName, clone: res.CloneURL}, nil
+}
+
+func (s *Service) cacheRepo(key string, ref githubRepoRef) {
+	s.gh.mu.Lock()
+	s.gh.repos[key] = ref
+	s.gh.mu.Unlock()
+}
+
+func (s *Service) followRename(ctx context.Context, row db.App, sp *AppSpec, ref githubRepoRef) (bool, error) {
+	_, repo := repoPath(sp.Source.URL)
+	if ref.clone == "" || strings.EqualFold(ref.full, repo) {
 		return false, nil
 	}
 	next := *sp
-	next.Source.URL = res.CloneURL
+	next.Source.URL = ref.clone
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return false, err
@@ -581,10 +605,7 @@ func (s *Service) followRename(ctx context.Context, row db.App, sp *AppSpec) (bo
 		return false, ErrStale
 	}
 	*sp = next
-	s.gh.mu.Lock()
-	delete(s.gh.installs, strings.ToLower(repo))
-	s.gh.mu.Unlock()
-	slog.Info("github repository renamed", "app", row.Name, "from", repo, "to", res.FullName)
+	slog.Info("github repository renamed", "app", row.Name, "from", repo, "to", ref.full)
 	s.publish(row.ID, "update")
 	return true, nil
 }
@@ -656,7 +677,7 @@ func (s *Service) GitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
 	}
 	out := []GitHubRepo{}
 	for _, in := range installs {
-		tok, err := s.installationToken(ctx, g, in.ID, "")
+		tok, err := s.installationToken(ctx, g, in.ID)
 		if err != nil {
 			slog.Warn("github installation skipped", "account", in.Account.Login, "err", err)
 			continue
