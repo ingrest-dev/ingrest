@@ -6114,6 +6114,14 @@ export type NodeItem = {
      */
     address?: string;
     /**
+     * API level the node reported; 0 for releases before levels
+     */
+    api_level?: number;
+    /**
+     * How the node's API compares with this controller: behind works through a compatibility layer, unsupported needs a node update, ahead needs a controller update and the node refuses changes
+     */
+    compat?: 'current' | 'behind' | 'unsupported' | 'ahead';
+    /**
      * When the current connection of the agent came up
      */
     connected_at?: string;

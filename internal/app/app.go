@@ -787,7 +787,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.Nodes.SetRemotes(func(id string) (node.RemoteStatus, bool) {
 		st, ok := a.Controller.Status(id)
-		return node.RemoteStatus{Online: st.Online, Version: st.Version, Error: st.Error, ConnectedAt: st.ConnectedAt, Node: st.Node}, ok
+		return node.RemoteStatus{Online: st.Online, Version: st.Version, APILevel: st.APILevel, Compat: string(agent.CompatOf(st.APILevel)), Error: st.Error, ConnectedAt: st.ConnectedAt, Node: st.Node}, ok
 	})
 	agent.Register(a.Server.Registry(), a.Agent, a.Controller)
 	report.Register(a.Server.Registry(), report.New(a.reportSources()))
