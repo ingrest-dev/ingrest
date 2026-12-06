@@ -72,7 +72,7 @@ type PanelPublic struct {
 	Domain      string   `json:"domain,omitempty" maxLength:"253" doc:"Domain for the public address; it is served on the public port with its certificate"`
 	Certificate string   `json:"certificate,omitempty" doc:"Certificate id covering the domain; without it the port uses its own self-signed certificate"`
 	WebServer   *bool    `json:"web_server,omitempty" doc:"Also serve the domain through the web server on ports 80 and 443, proxied over a local socket; public_url then has no port. Omitted keeps the current choice; a new domain starts without it"`
-	Family      string   `json:"family,omitempty" enum:"any,ipv4,ipv6" doc:"IP versions of the public port; omitted keeps them"`
+	Family      string   `json:"family,omitempty" enum:"any,ipv4,ipv6,both" doc:"IP versions of the public port; omitted keeps them. both is the old name of any"`
 	EdgeOnly    *bool    `json:"edge_only,omitempty" doc:"Close the public port: webhooks, MCP and API tokens arrive only through the web server at the domain. Needs web_server and an issued certificate; the port number is kept. Omitted keeps it"`
 	Interfaces  []string `json:"interfaces,omitempty" maxItems:"32" doc:"Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface"`
 	Path        string   `json:"path,omitempty" maxLength:"65" doc:"Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root"`
@@ -457,6 +457,16 @@ func (s *Service) panelDomain(ctx context.Context, in PanelAccess) (domainSettin
 }
 
 func (s *Service) planAccess(ctx context.Context, in PanelAccess, local bool) (*accessChange, error) {
+	if in.Listen != nil {
+		l := *in.Listen
+		l.Family = config.NormFamily(l.Family)
+		in.Listen = &l
+	}
+	if in.Public != nil {
+		p := *in.Public
+		p.Family = config.NormFamily(p.Family)
+		in.Public = &p
+	}
 	ds, err := s.panelDomain(ctx, in)
 	if err != nil {
 		return nil, err
