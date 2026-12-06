@@ -8,6 +8,7 @@ import { Dynamic } from "@/lib/dynamic";
 import {
   BellOff,
   Check,
+  Minus,
   CircleCheck,
   Clock,
   Pencil,
@@ -15,6 +16,7 @@ import {
   Send,
   Settings2,
   Sparkles,
+  Route,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,6 +29,7 @@ import {
   muteAlertIncident,
   resolveAlertIncident,
   setAlertRuleEnabled,
+  setAlertRulesChannels,
   testStoredAlertChannel,
   type AlertChannel,
   type AlertIncident,
@@ -59,8 +62,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
   ActionsTrigger,
 } from "@/components/kit/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
+import { InverseButton } from "@/components/kit/inverse-button";
 import { Spinner } from "@/components/kit/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -120,6 +126,31 @@ export default function AlertsPage(_props: Props) {
   const rules = data.data?.rules ?? [];
   const channels = data.data?.channels ?? [];
   const ruleById = new Map(rules.map((r) => [r.id, r]));
+  const [picked, updatePicked] = useImmer(new Set<string>());
+  const selected = rules.filter((r) => picked.has(r.id));
+  const allState: boolean | "indeterminate" =
+    selected.length === 0 ? false : selected.length === rules.length ? true : "indeterminate";
+  function clearPicked() {
+    updatePicked((d) => {
+      d.clear();
+    });
+  }
+  function togglePicked(id: string, on: boolean) {
+    updatePicked((d) => {
+      if (on) d.add(id);
+      else d.delete(id);
+    });
+  }
+  const addable = channels.filter((c) => !selected.every((r) => r.channels.includes(c.id)));
+  const removable = channels.filter((c) => selected.some((r) => r.channels.includes(c.id)));
+  function bulk(body: { add?: string[]; remove?: string[]; channels_only?: boolean }) {
+    const ids = selected.map((r) => r.id);
+    void act(
+      "bulk",
+      () => setAlertRulesChannels({ body: { ids, ...body } }),
+      t("alerts.rule.bulkDone", { n: ids.length }),
+    );
+  }
   const targetsByRule = new Map(rules.map((r) => [r.id, ruleTargets(r, r.severity, channels)]));
   const refresh = () =>
     qc.invalidateQueries({
@@ -632,130 +663,256 @@ export default function AlertsPage(_props: Props) {
               </EmptyRow>
             </ListCard>
           ) : (
-            <ListCard>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-4">{t("alerts.rule.rule")}</TableHead>
-                    <TableHead>{t("alerts.rule.condition")}</TableHead>
-                    <TableHead>{t("alerts.rule.severity")}</TableHead>
-                    <TableHead>{t("alerts.rule.channels")}</TableHead>
-                    <TableHead className="w-24 pr-4" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rules.map((r) => (
-                    <TableRow key={r.id} className={cn(!r.enabled && "text-muted-foreground")}>
-                      <TableCell className="pl-4">
-                        <TextButton
+            <div className="flex flex-col gap-3">
+              {selected.length > 0 && (
+                <div
+                  data-testid="rules-selection"
+                  className="bg-primary text-primary-foreground flex flex-wrap items-center gap-2 rounded-lg py-2 pr-2 pl-4"
+                >
+                  <span className="mr-auto text-sm font-medium">
+                    {t("alerts.rule.bulkSelected", { n: selected.length })}
+                  </span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <InverseButton
+                          tone="outline"
+                          disabled={busy.has("bulk") || !addable.length}
+                        />
+                      }
+                    >
+                      <Plus />
+                      {t("alerts.rule.bulkAdd")}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {addable.map((c) => (
+                        <DropdownMenuItem
+                          key={c.id}
                           onClick={() => {
-                            openRule(r);
+                            bulk({ add: [c.id] });
                           }}
-                          className="flex-col items-start gap-0 text-inherit"
                         >
-                          <span className="flex items-center gap-1.5 font-medium">
-                            {ruleLabel(tx, r)}
-                            {r.firing ? (
-                              <span
-                                title={t("alerts.rule.firing", { n: r.firing })}
-                                className="bg-destructive size-1.5 rounded-full"
-                              />
-                            ) : null}
-                          </span>
-                          <span className="text-muted-foreground text-xs">{ruleScope(tx, r)}</span>
-                        </TextButton>
-                      </TableCell>
-                      <TableCell>
-                        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs whitespace-nowrap">
-                          {r.expression}
-                        </code>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={r.enabled ? severityVariant[r.severity] : "outline"}
-                          className="capitalize"
+                          <Dynamic is={channelIcon(c.service)} />
+                          {c.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <InverseButton
+                          tone="outline"
+                          disabled={busy.has("bulk") || !removable.length}
+                        />
+                      }
+                    >
+                      <Minus />
+                      {t("alerts.rule.bulkRemove")}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {removable.map((c) => (
+                        <DropdownMenuItem
+                          key={c.id}
+                          onClick={() => {
+                            bulk({ remove: [c.id] });
+                          }}
                         >
-                          {r.severity}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                          {(targetsByRule.get(r.id) ?? []).map(({ channel: c, direct }) =>
-                            direct ? (
-                              <span key={c.id} className="flex items-center gap-1">
-                                <Dynamic is={channelIcon(c.service)} className="size-3.5" />
-                                {c.name}
-                              </span>
-                            ) : (
-                              <Tooltip key={c.id}>
-                                <TooltipTrigger
-                                  render={
-                                    <span className="text-muted-foreground flex items-center gap-1" />
-                                  }
-                                >
+                          <Dynamic is={channelIcon(c.service)} />
+                          {c.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={<InverseButton tone="outline" disabled={busy.has("bulk")} />}
+                    >
+                      <Route />
+                      {t("alerts.rule.bulkRouting")}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          bulk({ channels_only: true });
+                        }}
+                      >
+                        {t("alerts.rule.bulkOnlyOn")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          bulk({ channels_only: false });
+                        }}
+                      >
+                        {t("alerts.rule.bulkOnlyOff")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <InverseButton
+                    tone="ghost"
+                    size="icon"
+                    aria-label={t("common.close")}
+                    onClick={clearPicked}
+                  >
+                    <X />
+                  </InverseButton>
+                </div>
+              )}
+              <ListCard>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-10 pl-3.5">
+                        <Checkbox
+                          checked={allState === true}
+                          indeterminate={allState === "indeterminate"}
+                          aria-label={t("alerts.rule.bulkSelectAll")}
+                          onCheckedChange={(v) => {
+                            updatePicked((d) => {
+                              d.clear();
+                              if (v === true) rules.forEach((r) => d.add(r.id));
+                            });
+                          }}
+                        />
+                      </TableHead>
+                      <TableHead>{t("alerts.rule.rule")}</TableHead>
+                      <TableHead>{t("alerts.rule.condition")}</TableHead>
+                      <TableHead>{t("alerts.rule.severity")}</TableHead>
+                      <TableHead>{t("alerts.rule.channels")}</TableHead>
+                      <TableHead className="w-24 pr-4" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rules.map((r) => (
+                      <TableRow
+                        key={r.id}
+                        data-state={picked.has(r.id) ? "selected" : undefined}
+                        className={cn(!r.enabled && "text-muted-foreground")}
+                      >
+                        <TableCell className="pl-3.5">
+                          <Checkbox
+                            checked={picked.has(r.id)}
+                            aria-label={ruleLabel(tx, r)}
+                            onCheckedChange={(v) => {
+                              togglePicked(r.id, v === true);
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <TextButton
+                            onClick={() => {
+                              openRule(r);
+                            }}
+                            className="flex-col items-start gap-0 text-inherit"
+                          >
+                            <span className="flex items-center gap-1.5 font-medium">
+                              {ruleLabel(tx, r)}
+                              {r.firing ? (
+                                <span
+                                  title={t("alerts.rule.firing", { n: r.firing })}
+                                  className="bg-destructive size-1.5 rounded-full"
+                                />
+                              ) : null}
+                            </span>
+                            <span className="text-muted-foreground text-xs">
+                              {ruleScope(tx, r)}
+                            </span>
+                          </TextButton>
+                        </TableCell>
+                        <TableCell>
+                          <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs whitespace-nowrap">
+                            {r.expression}
+                          </code>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={r.enabled ? severityVariant[r.severity] : "outline"}
+                            className="capitalize"
+                          >
+                            {r.severity}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                            {(targetsByRule.get(r.id) ?? []).map(({ channel: c, direct }) =>
+                              direct ? (
+                                <span key={c.id} className="flex items-center gap-1">
                                   <Dynamic is={channelIcon(c.service)} className="size-3.5" />
                                   {c.name}
-                                </TooltipTrigger>
-                                <TooltipContent>{t("alerts.rule.bySeverityTitle")}</TooltipContent>
-                              </Tooltip>
-                            ),
-                          )}
-                          {!targetsByRule.get(r.id)?.length ? (
-                            <span className="text-muted-foreground text-xs">
-                              {t("alerts.rule.panelOnly")}
-                            </span>
-                          ) : null}
-                        </span>
-                      </TableCell>
-                      <TableCell className="pr-4">
-                        <span className="flex items-center justify-end gap-1">
-                          <Switch
-                            checked={r.enabled}
-                            disabled={busy.has(r.id)}
-                            aria-label={t("alerts.rule.enabled")}
-                            onCheckedChange={(v) =>
-                              void act(r.id, () =>
-                                setAlertRuleEnabled({
-                                  path: {
-                                    id: r.id,
-                                  },
-                                  body: {
-                                    enabled: v,
-                                  },
-                                }),
-                              )
-                            }
-                          />
-                          <DropdownMenu>
-                            <ActionsTrigger label={t("common.more")} />
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  openRule(r);
-                                }}
-                              >
-                                <Pencil />
-                                {t("common.edit")}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => {
-                                  removeRule(r);
-                                }}
-                              >
-                                <Trash2 />
-                                {t("common.delete")}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </ListCard>
+                                </span>
+                              ) : (
+                                <Tooltip key={c.id}>
+                                  <TooltipTrigger
+                                    render={
+                                      <span className="text-muted-foreground flex items-center gap-1" />
+                                    }
+                                  >
+                                    <Dynamic is={channelIcon(c.service)} className="size-3.5" />
+                                    {c.name}
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    {t("alerts.rule.bySeverityTitle")}
+                                  </TooltipContent>
+                                </Tooltip>
+                              ),
+                            )}
+                            {!targetsByRule.get(r.id)?.length ? (
+                              <span className="text-muted-foreground text-xs">
+                                {t("alerts.rule.panelOnly")}
+                              </span>
+                            ) : null}
+                          </span>
+                        </TableCell>
+                        <TableCell className="pr-4">
+                          <span className="flex items-center justify-end gap-1">
+                            <Switch
+                              checked={r.enabled}
+                              disabled={busy.has(r.id)}
+                              aria-label={t("alerts.rule.enabled")}
+                              onCheckedChange={(v) =>
+                                void act(r.id, () =>
+                                  setAlertRuleEnabled({
+                                    path: {
+                                      id: r.id,
+                                    },
+                                    body: {
+                                      enabled: v,
+                                    },
+                                  }),
+                                )
+                              }
+                            />
+                            <DropdownMenu>
+                              <ActionsTrigger label={t("common.more")} />
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    openRule(r);
+                                  }}
+                                >
+                                  <Pencil />
+                                  {t("common.edit")}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => {
+                                    removeRule(r);
+                                  }}
+                                >
+                                  <Trash2 />
+                                  {t("common.delete")}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </span>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ListCard>
+            </div>
           )}
         </TabsContent>
         <TabsContent value="channels">

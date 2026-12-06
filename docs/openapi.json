@@ -1188,6 +1188,59 @@
         },
         "type": "object"
       },
+      "AlertRulesChannelsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "description": "Channel ids to add to every rule",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "channels_only": {
+            "description": "Set channels_only on every rule; omitted keeps each rule's value",
+            "type": "boolean"
+          },
+          "ids": {
+            "description": "Rule ids to change",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "remove": {
+            "description": "Channel ids to remove from every rule",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "AlertRulesOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AlertRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
       "AlertServicesOutBody": {
         "additionalProperties": false,
         "properties": {
@@ -33679,6 +33732,63 @@
         "x-ingrest-destructive": false,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "alerts:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/alerts/rules/channels": {
+      "post": {
+        "description": "Adds and removes the given channel ids on every listed rule and optionally sets channels_only; other rule fields stay as they are. All rules change or none.",
+        "operationId": "setAlertRulesChannels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRulesChannelsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRulesOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Add or remove channels on several rules at once",
+        "tags": [
+          "Alerts"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "alerts:write",
         "x-ingrest-session": false,

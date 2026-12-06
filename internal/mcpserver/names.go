@@ -408,6 +408,7 @@ var toolNames = map[string]string{
 	"separateStack":                    "stacks_separate",
 	"searchLogs":                       "logs_search",
 	"setAlertRuleEnabled":              "alerts_set_rule_enabled",
+	"setAlertRulesChannels":            "alerts_set_rules_channels",
 	"setAppPaused":                     "apps_set_paused",
 	"setBackupSetEnabled":              "backups_set_enabled",
 	"setContainerUpdatePolicy":         "containers_set_update_policy",

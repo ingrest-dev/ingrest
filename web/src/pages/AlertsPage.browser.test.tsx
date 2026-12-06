@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+import { enableMapSet } from "immer";
 import type { AlertChannel, AlertIncident, AlertRule } from "@/api/gen";
 import { render } from "../../test/render";
 import AlertsPage from "./AlertsPage";
+
+enableMapSet();
 
 const rule = (id: string, name: string, enabled: boolean): AlertRule => ({
   id,
@@ -135,4 +138,108 @@ it("shows listed channels, severity subscribers muted, and where an incident wen
     getComputedStyle(row("Listed").getByText("ops").element()).color,
   );
   await expect.element(row("Only own").getByText("panel", { exact: true })).toBeVisible();
+});
+
+it("adds and removes a channel and sets routing on the selected rules only", async () => {
+  await page.viewport(1440, 900);
+  const ops: AlertChannel = {
+    id: "01a16e00-0000-7000-8000-0000000000e1",
+    name: "ops",
+    service: "generic",
+    enabled: true,
+    has_secret: true,
+    min_severity: "none",
+    rules: 0,
+    created_at: "2026-11-12T10:00:00Z",
+    updated_at: "2026-11-12T10:00:00Z",
+  };
+  const rules = [
+    rule("01a16e00-0000-7000-8000-0000000000a1", "Disk A", true),
+    rule("01a16e00-0000-7000-8000-0000000000a2", "Disk B", false),
+    rule("01a16e00-0000-7000-8000-0000000000a3", "Disk C", true),
+  ];
+  const sent: { ids: string[]; add?: string[]; remove?: string[]; channels_only?: boolean }[] = [];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    if (path === "/alerts/rules/channels" && input.method === "POST") {
+      const body = (await input.json()) as (typeof sent)[number];
+      sent.push(body);
+      for (const r of rules.filter((x) => body.ids.includes(x.id))) {
+        r.channels = r.channels.filter((c) => !body.remove?.includes(c));
+        for (const c of body.add ?? []) if (!r.channels.includes(c)) r.channels.push(c);
+        if (body.channels_only !== undefined) r.channels_only = body.channels_only;
+      }
+      return Response.json({ rules: rules.filter((r) => body.ids.includes(r.id)) });
+    }
+    return Response.json(
+      path === "/alerts"
+        ? {
+            channels: [ops],
+            firing: [],
+            resolved: [],
+            rules: structuredClone(rules),
+            settings: { language: "en", quiet: { enabled: false }, repeat: 0, resolved: true },
+            timezone: "UTC",
+          }
+        : path === "/alerts/ai"
+          ? { settings: { explain: false, explain_kinds: [] }, explain_task: { ready: false } }
+          : { items: [] },
+    );
+  });
+  await using screen = await render(<AlertsPage />, { path: "/alerts" });
+  await screen.getByRole("tab", { name: /Rules/ }).click();
+  const box = (name: string) => screen.getByRole("checkbox", { name, exact: true });
+  const bar = () => document.querySelector<HTMLElement>("[data-testid=rules-selection]");
+  const cell = (name: string) =>
+    [...document.querySelectorAll("tbody tr")]
+      .find((tr) => tr.textContent?.includes(name))
+      ?.querySelectorAll("td")[4]?.textContent;
+  const invariants = () => {
+    const picked = [...document.querySelectorAll("tbody tr[data-state=selected]")];
+    expect(bar() === null).toBe(picked.length === 0);
+    for (const r of rules) expect(cell(r.name ?? "")).toBe(r.channels.length ? "ops" : "panel");
+  };
+  await expect.element(box("Disk C")).toBeVisible();
+  invariants();
+
+  await box("Disk A").click();
+  await box("Disk B").click();
+  await expect.poll(() => bar()?.textContent).toContain("2 selected");
+  invariants();
+
+  await screen.getByRole("button", { name: "Add channel" }).click();
+  await screen.getByRole("menuitem", { name: "ops" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toEqual({ ids: [rules[0]!.id, rules[1]!.id], add: [ops.id] });
+  await expect.poll(() => cell("Disk B")).toBe("ops");
+  invariants();
+  await expect.element(screen.getByRole("button", { name: "Add channel" })).toBeDisabled();
+
+  await box("Disk A").click();
+  await screen.getByRole("button", { name: "Routing" }).click();
+  await screen.getByRole("menuitem", { name: "Only the picked channels" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual({ ids: [rules[1]!.id], channels_only: true });
+  expect(rules.map((r) => r.channels_only)).toEqual([false, true, false]);
+  invariants();
+
+  await screen.getByRole("button", { name: "Remove channel" }).click();
+  await screen.getByRole("menuitem", { name: "ops" }).click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2]).toEqual({ ids: [rules[1]!.id], remove: [ops.id] });
+  await expect.poll(() => cell("Disk B")).toBe("panel");
+  invariants();
+  await expect.element(screen.getByRole("button", { name: "Remove channel" })).toBeDisabled();
+
+  await screen.getByRole("checkbox", { name: "Select all rules" }).click();
+  await expect.poll(() => bar()?.textContent).toContain("3 selected");
+  await screen.getByRole("checkbox", { name: "Select all rules" }).click();
+  await expect.poll(() => bar()).toBeNull();
+  invariants();
+
+  await box("Disk C").click();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await expect.poll(() => bar()).toBeNull();
+  invariants();
+  expect(sent).toHaveLength(3);
 });

@@ -447,6 +447,29 @@ export type AlertRuleParams = {
     window?: number;
 };
 
+export type AlertRulesChannelsInput = {
+    /**
+     * Channel ids to add to every rule
+     */
+    add?: Array<string>;
+    /**
+     * Set channels_only on every rule; omitted keeps each rule's value
+     */
+    channels_only?: boolean;
+    /**
+     * Rule ids to change
+     */
+    ids: Array<string>;
+    /**
+     * Channel ids to remove from every rule
+     */
+    remove?: Array<string>;
+};
+
+export type AlertRulesOutBody = {
+    rules: Array<AlertRule>;
+};
+
 export type AlertServicesOutBody = {
     services: Array<ChannelService>;
 };
@@ -13127,6 +13150,10 @@ export type AlertRuleWritable = {
     updated_at: string;
 };
 
+export type AlertRulesOutBodyWritable = {
+    rules: Array<AlertRuleWritable>;
+};
+
 export type AlertsOutBodyWritable = {
     channels: Array<AlertChannel>;
     firing: Array<AlertIncident>;
@@ -14442,6 +14469,31 @@ export type CreateAlertRuleResponses = {
 };
 
 export type CreateAlertRuleResponse = CreateAlertRuleResponses[keyof CreateAlertRuleResponses];
+
+export type SetAlertRulesChannelsData = {
+    body: AlertRulesChannelsInput;
+    path?: never;
+    query?: never;
+    url: '/alerts/rules/channels';
+};
+
+export type SetAlertRulesChannelsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type SetAlertRulesChannelsError = SetAlertRulesChannelsErrors[keyof SetAlertRulesChannelsErrors];
+
+export type SetAlertRulesChannelsResponses = {
+    /**
+     * OK
+     */
+    200: AlertRulesOutBody;
+};
+
+export type SetAlertRulesChannelsResponse = SetAlertRulesChannelsResponses[keyof SetAlertRulesChannelsResponses];
 
 export type PreviewAlertRuleData = {
     body: AlertRuleInput;
