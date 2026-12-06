@@ -4683,6 +4683,31 @@ export type HostAddr = {
     v6: boolean;
 };
 
+export type HostAddress = {
+    address: string;
+    family: 'ipv4' | 'ipv6';
+};
+
+export type HostInterface = {
+    /**
+     * Addresses without link-local ones
+     */
+    addresses: Array<HostAddress>;
+    /**
+     * tailscale, netbird and wireguard are private network interfaces; virtual covers bridges, bonds, VLANs and tunnels
+     */
+    kind: 'loopback' | 'physical' | 'virtual' | 'tailscale' | 'netbird' | 'wireguard';
+    name: string;
+    up: boolean;
+};
+
+export type HostInterfacesOutBody = {
+    /**
+     * Physical interfaces first, then private network, virtual and loopback ones
+     */
+    items: Array<HostInterface>;
+};
+
 export type HostItem = {
     /**
      * Global unicast addresses of physical and private network interfaces
@@ -26514,6 +26539,31 @@ export type SetHostnameResponses = {
 };
 
 export type SetHostnameResponse = SetHostnameResponses[keyof SetHostnameResponses];
+
+export type GetHostInterfacesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/system/interfaces';
+};
+
+export type GetHostInterfacesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetHostInterfacesError = GetHostInterfacesErrors[keyof GetHostInterfacesErrors];
+
+export type GetHostInterfacesResponses = {
+    /**
+     * OK
+     */
+    200: HostInterfacesOutBody;
+};
+
+export type GetHostInterfacesResponse = GetHostInterfacesResponses[keyof GetHostInterfacesResponses];
 
 export type RebootHostData = {
     body?: never;

@@ -33,19 +33,6 @@ func (h *fakeHost) Run(_ context.Context, name string, _ ...string) ([]byte, err
 	return []byte(out), nil
 }
 
-func TestNames(t *testing.T) {
-	for name, want := range map[string]string{"tailscale0": KindTailscale, "wt0": KindNetBird, "wg-home": KindWireGuard} {
-		if !ValidName(name) || KindOf(name) != want {
-			t.Fatal(name)
-		}
-	}
-	for _, name := range []string{"eth0", "wt", "docker0", "wg0;rm"} {
-		if ValidName(name) {
-			t.Fatal(name)
-		}
-	}
-}
-
 func TestClients(t *testing.T) {
 	h := &fakeHost{bins: map[string]string{"tailscale": tailscaleJSON, "netbird": netbirdJSON}}
 	cs, peers := clients(t.Context(), h)

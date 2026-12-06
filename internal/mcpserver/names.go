@@ -188,6 +188,7 @@ var toolNames = map[string]string{
 	"getOSUpdates":                     "os_get_updates",
 	"getHostServices":                  "host_get_services",
 	"getHostSwap":                      "host_get_swap",
+	"getHostInterfaces":                "host_list_interfaces",
 	"setHostname":                      "host_set_name",
 	"controlRuntime":                   "runtimes_control",
 	"restartPanel":                     "panel_restart",

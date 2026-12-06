@@ -11385,6 +11385,79 @@
         ],
         "type": "object"
       },
+      "HostAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "family": {
+            "enum": [
+              "ipv4",
+              "ipv6"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "family"
+        ],
+        "type": "object"
+      },
+      "HostInterface": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Addresses without link-local ones",
+            "items": {
+              "$ref": "#/components/schemas/HostAddress"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "tailscale, netbird and wireguard are private network interfaces; virtual covers bridges, bonds, VLANs and tunnels",
+            "enum": [
+              "loopback",
+              "physical",
+              "virtual",
+              "tailscale",
+              "netbird",
+              "wireguard"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "up",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "HostInterfacesOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Physical interfaces first, then private network, virtual and loopback ones",
+            "items": {
+              "$ref": "#/components/schemas/HostInterface"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "HostItem": {
         "additionalProperties": false,
         "properties": {
@@ -60086,6 +60159,53 @@
         "x-ingrest-scope": "system:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
+      }
+    },
+    "/system/interfaces": {
+      "get": {
+        "description": "Interfaces with their kind, state and addresses, for choosing where the panel, the public port, sshd, sites and firewall rules listen. Container links (docker, br-, veth and similar) and link-local addresses are left out.",
+        "operationId": "getHostInterfaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostInterfacesOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Network interfaces of this node",
+        "tags": [
+          "Host"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "system:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
       }
     },
     "/system/reboot": {

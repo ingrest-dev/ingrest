@@ -7,32 +7,18 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
 
 const (
-	KindTailscale = "tailscale"
-	KindNetBird   = "netbird"
-	KindWireGuard = "wireguard"
+	KindTailscale = netifs.KindTailscale
+	KindNetBird   = netifs.KindNetBird
+	KindWireGuard = netifs.KindWireGuard
 )
-
-var nameRe = regexp.MustCompile(`^(tailscale[0-9]{0,6}|wt[0-9]{1,6}|wg[0-9A-Za-z_.-]{0,13})$`)
-
-func ValidName(name string) bool { return nameRe.MatchString(name) }
-
-func KindOf(name string) string {
-	switch {
-	case strings.HasPrefix(name, "tailscale"):
-		return KindTailscale
-	case strings.HasPrefix(name, "wt"):
-		return KindNetBird
-	default:
-		return KindWireGuard
-	}
-}
 
 type MeshInterface struct {
 	Name      string   `json:"name"`
@@ -76,10 +62,10 @@ func (OSHost) Interfaces() ([]MeshInterface, error) {
 	}
 	var out []MeshInterface
 	for _, ifc := range ifs {
-		if !ValidName(ifc.Name) {
+		if !netifs.MeshName(ifc.Name) {
 			continue
 		}
-		mi := MeshInterface{Name: ifc.Name, Kind: KindOf(ifc.Name), Up: ifc.Flags&net.FlagUp != 0, Addresses: []string{}}
+		mi := MeshInterface{Name: ifc.Name, Kind: netifs.MeshKind(ifc.Name), Up: ifc.Flags&net.FlagUp != 0, Addresses: []string{}}
 		addrs, _ := ifc.Addrs()
 		for _, a := range addrs {
 			p, err := netip.ParsePrefix(a.String())

@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
-	"github.com/ingrest-dev/ingrest/internal/mesh"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
@@ -53,8 +53,8 @@ func HostInterfaces(chosen []string) ([]PanelInterface, error) {
 			continue
 		}
 		p := PanelInterface{Name: i.Name, Addrs: []string{}, Up: i.Flags&net.FlagUp != 0}
-		if mesh.ValidName(i.Name) {
-			p.Kind = mesh.KindOf(i.Name)
+		if netifs.MeshName(i.Name) {
+			p.Kind = netifs.MeshKind(i.Name)
 		}
 		addrs, _ := i.Addrs()
 		for _, a := range addrs {
