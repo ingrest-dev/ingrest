@@ -257,6 +257,15 @@ const (
 	FamilyIPv6 = "ipv6"
 )
 
+var familyAliases = map[string]string{"both": FamilyAny, "inet": FamilyIPv4, "inet6": FamilyIPv6}
+
+func NormFamily(f string) string {
+	if v, ok := familyAliases[f]; ok {
+		return v
+	}
+	return f
+}
+
 var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,15}$`)
 
 func ValidInterface(name string) bool {

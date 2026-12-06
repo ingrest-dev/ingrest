@@ -57,7 +57,7 @@ func invalid(field, format string, args ...any) error {
 type Settings struct {
 	Port            int      `json:"port" minimum:"1" maximum:"65535"`
 	ListenAddresses []string `json:"listen_addresses" maxItems:"16" doc:"Addresses sshd listens on; empty means every address of the address family"`
-	AddressFamily   string   `json:"address_family" enum:"any,ipv4,ipv6" doc:"any listens on IPv4 and IPv6"`
+	AddressFamily   string   `json:"address_family" enum:"any,ipv4,ipv6,inet,inet6" doc:"any listens on IPv4 and IPv6; inet and inet6 are the old names of ipv4 and ipv6"`
 	PasswordAuth    bool     `json:"password_auth" doc:"Password and keyboard-interactive logins"`
 	PermitRootLogin string   `json:"permit_root_login" enum:"yes,prohibit-password,no"`
 }

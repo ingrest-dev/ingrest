@@ -22,7 +22,7 @@ const (
 )
 
 type PanelListen struct {
-	Family     string   `json:"family" enum:"any,ipv4,ipv6" doc:"IP versions the panel port accepts: any, ipv4 or ipv6"`
+	Family     string   `json:"family" enum:"any,ipv4,ipv6,both" doc:"IP versions the panel port accepts: any, ipv4 or ipv6; both is the old name of any"`
 	Interfaces []string `json:"interfaces" maxItems:"32" doc:"Network interfaces the panel port accepts connections on; empty accepts them on every interface"`
 }
 

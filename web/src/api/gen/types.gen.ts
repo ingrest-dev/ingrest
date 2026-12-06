@@ -6766,9 +6766,9 @@ export type PanelLicenses = {
 
 export type PanelListen = {
     /**
-     * IP versions the panel port accepts: any, ipv4 or ipv6
+     * IP versions the panel port accepts: any, ipv4 or ipv6; both is the old name of any
      */
-    family: 'any' | 'ipv4' | 'ipv6';
+    family: 'any' | 'ipv4' | 'ipv6' | 'both';
     /**
      * Network interfaces the panel port accepts connections on; empty accepts them on every interface
      */
@@ -6809,9 +6809,9 @@ export type PanelPublic = {
      */
     enabled: boolean;
     /**
-     * IP versions of the public port; omitted keeps them
+     * IP versions of the public port; omitted keeps them. both is the old name of any
      */
-    family?: 'any' | 'ipv4' | 'ipv6';
+    family?: 'any' | 'ipv4' | 'ipv6' | 'both';
     /**
      * Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface
      */
@@ -10278,9 +10278,9 @@ export type SessionsOutBody = {
 
 export type Settings = {
     /**
-     * any listens on IPv4 and IPv6
+     * any listens on IPv4 and IPv6; inet and inet6 are the old names of ipv4 and ipv6
      */
-    address_family: 'any' | 'ipv4' | 'ipv6';
+    address_family: 'any' | 'ipv4' | 'ipv6' | 'inet' | 'inet6';
     /**
      * Addresses sshd listens on; empty means every address of the address family
      */

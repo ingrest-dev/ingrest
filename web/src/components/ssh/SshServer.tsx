@@ -21,10 +21,10 @@ import {
 } from "@/composables/feedback";
 import { withSudo } from "@/composables/sudo";
 import { TextLink } from "@/components/kit/text-button";
+import { toFamily, type IpFamily } from "@/lib/family";
 import { queries } from "@/queries";
 
 type RootLogin = Settings["permit_root_login"];
-type Family = Settings["address_family"];
 type Props = Record<string, never>;
 export default function SshServer(_props: Props) {
   const { t } = useTranslation();
@@ -34,7 +34,7 @@ export default function SshServer(_props: Props) {
     port: 22,
     passwordAuth: true,
     rootLogin: "prohibit-password" as RootLogin,
-    family: "any" as Family,
+    family: "any" as IpFamily,
     addresses: [] as string[],
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -54,7 +54,7 @@ export default function SshServer(_props: Props) {
         port: s.port,
         passwordAuth: s.password_auth,
         rootLogin: s.permit_root_login,
-        family: s.address_family,
+        family: toFamily(s.address_family),
         addresses: [...s.listen_addresses],
       });
     });
@@ -73,7 +73,7 @@ export default function SshServer(_props: Props) {
     !!current &&
     !pending &&
     (portChanging ||
-      form.family !== current.address_family ||
+      form.family !== toFamily(current.address_family) ||
       !sameListen(form.addresses, current.listen_addresses));
   const dirty = (() => {
     const s = status.data?.settings;
@@ -82,7 +82,7 @@ export default function SshServer(_props: Props) {
       (s.port !== Number(form.port) ||
         s.password_auth !== form.passwordAuth ||
         s.permit_root_login !== form.rootLogin ||
-        s.address_family !== form.family ||
+        toFamily(s.address_family) !== form.family ||
         !sameListen(s.listen_addresses, form.addresses))
     );
   })();
