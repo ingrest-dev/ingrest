@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,7 +109,15 @@ func (s *Service) publicView(ctx context.Context) (*PanelPublic, string) {
 	host := ds.Domain
 	if host == "" {
 		host, _, _ = net.SplitHostPort(addr)
-		if ip := net.ParseIP(host); (host == "" || ip != nil && ip.IsUnspecified()) && s.d.HostIP != nil {
+		wild := host == ""
+		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+			wild = true
+		}
+		switch ifaces := s.d.Config.PublicInterfaces; {
+		case wild && len(ifaces) > 0:
+			v4, v6 := firstAddrs(s.interfacesWith(ifaces), ifaces, pub.Family)
+			host = cmp.Or(v4, v6)
+		case wild && s.d.HostIP != nil:
 			host = s.d.HostIP()
 		}
 	}
