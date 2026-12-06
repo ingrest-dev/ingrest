@@ -11,12 +11,18 @@ const baselinePath = join(root, "scripts/ui-lint.baseline.json");
 const stock = join(src, "components/ui") + "/";
 const kit = join(src, "components/kit");
 const datetime = join(src, "composables/datetime.ts");
+const familyFile = join(src, "lib/family.ts");
+const ifaceInput = join(src, "components/InterfaceInput.tsx");
 const nodeFiles = new Set([
   join(src, "composables/node.ts"),
   join(src, "composables/nodeSwitch.ts"),
 ]);
 
 const messages = {
+  "family-label":
+    "IP version label typed by hand (`IPv4`, `IPv4 · IPv6`, `IPv4 and IPv6`). Every place used to word both versions its own way. Choose versions with FamilyControl and print them with familyLabel or familyName from @/lib/family.",
+  "iface-input":
+    "Free text input for a network interface. The host list is one request away and a typo there silently matches nothing. Use InterfaceInput (suggests the node's interfaces, keeps a typed name) for one interface, ListenPicker for several.",
   "primitive-override":
     "className on a primitive sets its height, padding, radius, font size or weight, background, border or tone. Stock primitives own their look and the next `shadcn add` keeps it, so a call-site override drifts from every other use of the same control. Pick a `variant`/`size`; if none fits and the look repeats, build it once in components/kit and show it on /ui. Layout classes (flex, grid, gap, w-*, min-w-*, max-w-*, margins, self-*, col-span-*), `font-mono` and min-h/max-h on Textarea are fine.",
   "raw-text-size":
@@ -301,6 +307,12 @@ function check(file, text) {
     parserOpts: { plugins: tsx ? ["typescript", "jsx"] : ["typescript"] },
   });
 
+  const family = (value, line) => {
+    const v = value.trim();
+    if (file !== familyFile && /^IPv4(\s*(\+|·|,|\/|and)\s*IPv6)?$/.test(v))
+      add("family-label", line, v);
+  };
+
   const scan = (value, line) => {
     for (const t of tokens(value)) {
       if (rawTextSize.test(t)) add("raw-text-size", line, t);
@@ -338,11 +350,14 @@ function check(file, text) {
     },
     StringLiteral(p) {
       scan(p.node.value, p.node.loc.start.line);
+      family(p.node.value, p.node.loc.start.line);
     },
     TemplateElement(p) {
       scan(p.node.value.cooked ?? p.node.value.raw, p.node.loc.start.line);
+      family(p.node.value.cooked ?? p.node.value.raw, p.node.loc.start.line);
     },
     JSXText(p) {
+      family(p.node.value, p.node.loc.start.line);
       p.skip();
     },
     JSXOpeningElement(p) {
@@ -384,6 +399,11 @@ function check(file, text) {
       if (tag === "button" && !file.startsWith(kit + "/") && !renderElement(p))
         add("raw-button", line, "<button>");
       if (tag === "datalist") add("native-datalist", line, "<datalist>");
+      if (tag === "Input" && file !== ifaceInput) {
+        const id = attr(p.node, "id")?.value ?? attr(p.node, "name")?.value;
+        if (id?.type === "StringLiteral" && /iface|interface/i.test(id.value))
+          add("iface-input", line, `<Input id="${id.value}">`);
+      }
       if (tag === "TableRow" && !file.startsWith(kit + "/") && attr(p.node, "onClick"))
         add("row-click", line, "<TableRow onClick>");
       if (tag === "Alert" && !file.startsWith(kit + "/")) {

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/hostname"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -65,14 +67,15 @@ func (ds domainSetting) sameEdge(o domainSetting) bool {
 }
 
 type PanelPublic struct {
-	Enabled     bool   `json:"enabled" doc:"Serve webhooks, MCP OAuth and API tokens on a separate port; the panel port then serves only the web UI"`
-	Port        int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Public port; 0 picks a free random port"`
-	Domain      string `json:"domain,omitempty" maxLength:"253" doc:"Domain for the public address; it is served on the public port with its certificate"`
-	Certificate string `json:"certificate,omitempty" doc:"Certificate id covering the domain; without it the port uses its own self-signed certificate"`
-	WebServer   *bool  `json:"web_server,omitempty" doc:"Also serve the domain through the web server on ports 80 and 443, proxied over a local socket; public_url then has no port. Omitted keeps the current choice; a new domain starts without it"`
-	Family      string `json:"family,omitempty" enum:"both,ipv4,ipv6" doc:"IP versions of the public port; omitted keeps them"`
-	EdgeOnly    *bool  `json:"edge_only,omitempty" doc:"Close the public port: webhooks, MCP and API tokens arrive only through the web server at the domain. Needs web_server and an issued certificate; the port number is kept. Omitted keeps it"`
-	Path        string `json:"path,omitempty" maxLength:"65" doc:"Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root"`
+	Enabled     bool     `json:"enabled" doc:"Serve webhooks, MCP OAuth and API tokens on a separate port; the panel port then serves only the web UI"`
+	Port        int      `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Public port; 0 picks a free random port"`
+	Domain      string   `json:"domain,omitempty" maxLength:"253" doc:"Domain for the public address; it is served on the public port with its certificate"`
+	Certificate string   `json:"certificate,omitempty" doc:"Certificate id covering the domain; without it the port uses its own self-signed certificate"`
+	WebServer   *bool    `json:"web_server,omitempty" doc:"Also serve the domain through the web server on ports 80 and 443, proxied over a local socket; public_url then has no port. Omitted keeps the current choice; a new domain starts without it"`
+	Family      string   `json:"family,omitempty" enum:"any,ipv4,ipv6" doc:"IP versions of the public port; omitted keeps them"`
+	EdgeOnly    *bool    `json:"edge_only,omitempty" doc:"Close the public port: webhooks, MCP and API tokens arrive only through the web server at the domain. Needs web_server and an issued certificate; the port number is kept. Omitted keeps it"`
+	Interfaces  []string `json:"interfaces,omitempty" maxItems:"32" doc:"Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface"`
+	Path        string   `json:"path,omitempty" maxLength:"65" doc:"Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root"`
 }
 
 type PanelAccess struct {
@@ -88,14 +91,14 @@ type PanelAccess struct {
 
 type PanelAccessView struct {
 	PanelAccess
-	ClientIP       string           `json:"client_ip" doc:"Address of the current request as the panel sees it"`
-	URLs           []string         `json:"urls" doc:"Panel URLs, entry path included"`
-	Restart        bool             `json:"restart" doc:"The panel restarts to apply the new port"`
-	Pending        *PanelPending    `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
-	PublicURL      string           `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
-	HostInterfaces []PanelInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from"`
-	Restricted     bool             `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
-	Warnings       []string         `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
+	ClientIP       string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
+	URLs           []string               `json:"urls" doc:"Panel URLs, entry path included"`
+	Restart        bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
+	Pending        *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
+	PublicURL      string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
+	HostInterfaces []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
+	Restricted     bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
+	Warnings       []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
 }
 
 type PanelSystem struct {
@@ -116,7 +119,7 @@ type Sites interface {
 
 type Server interface {
 	Restricted() bool
-	SetPublic(addr string, closed bool) error
+	SetPublic(addr string, ifaces []string, closed bool) error
 	SetPublicCert(cert, key string) error
 	SetPublicOwn(cert, key string) error
 	SetPanelCert(domain, cert, key string) error
@@ -141,7 +144,7 @@ type Deps struct {
 	Stop       func() error
 	SetBinds   func(binds []string)
 	Listening  func() []string
-	Interfaces Interfaces
+	Interfaces netifs.Source
 	EdgeUp     func(ctx context.Context) error
 
 	ConfirmWindow time.Duration
@@ -327,7 +330,7 @@ func (s *Service) Access(ctx context.Context, client netip.Addr) (*PanelAccessVi
 	v := &PanelAccessView{
 		PanelAccess:    PanelAccess{Domain: ds.Domain, Certificate: ds.Certificate, WebServer: new(ds.viaEdge()), Port: s.port(), EntryPath: s.d.Config.EntryPath, Listen: new(s.listenView()), EdgeOnly: new(s.d.Config.ListenEdgeOnly)},
 		URLs:           []string{},
-		HostInterfaces: s.interfaces(),
+		HostInterfaces: s.interfacesWith(slices.Concat(s.d.Config.ListenInterfaces, s.d.Config.PublicInterfaces)),
 	}
 	if client.IsValid() {
 		v.ClientIP = client.String()

@@ -170,7 +170,7 @@ func TestBootFollowsEntries(t *testing.T) {
 	if _, err := s.AddEntry(t.Context(), SetBlock, EntryInput{CIDR: "203.0.113.10"}, netip.Addr{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(t.Context(), Caller{}); err != nil {
+	if err := s.Confirm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(boot(), "203.0.113.10") {

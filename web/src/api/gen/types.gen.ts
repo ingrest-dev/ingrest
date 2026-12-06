@@ -2128,6 +2128,10 @@ export type Change = {
      */
     diff: string;
     dry_run: boolean;
+    /**
+     * Settings in this change that block your own address; the change is applied anyway
+     */
+    lockouts?: Array<FirewallLockout>;
 };
 
 export type ChangeBody = {
@@ -4321,6 +4325,22 @@ export type FilesOutBody = {
     symlinks: 'owner' | 'strict' | 'off';
 };
 
+export type FirewallLockout = {
+    /**
+     * Your own address as the firewall sees it
+     */
+    address: string;
+    /**
+     * Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel
+     */
+    field: string;
+    message: string;
+    /**
+     * Port that would drop it; omitted for the panel sources
+     */
+    port?: number;
+};
+
 export type FirewallSystemRule = {
     action: 'accept' | 'drop';
     /**
@@ -4681,6 +4701,31 @@ export type HostAddr = {
     addr: string;
     iface: string;
     v6: boolean;
+};
+
+export type HostAddress = {
+    address: string;
+    family: 'ipv4' | 'ipv6';
+};
+
+export type HostInterface = {
+    /**
+     * Addresses without link-local ones
+     */
+    addresses: Array<HostAddress>;
+    /**
+     * tailscale, netbird and wireguard are private network interfaces; virtual covers bridges, bonds, VLANs and tunnels
+     */
+    kind: 'loopback' | 'physical' | 'virtual' | 'tailscale' | 'netbird' | 'wireguard';
+    name: string;
+    up: boolean;
+};
+
+export type HostInterfacesOutBody = {
+    /**
+     * Physical interfaces first, then private network, virtual and loopback ones
+     */
+    items: Array<HostInterface>;
 };
 
 export type HostItem = {
@@ -5839,16 +5884,6 @@ export type MeshClient = {
     version?: string;
 };
 
-export type MeshInterface = {
-    /**
-     * Interface addresses without link-local ones
-     */
-    addresses: Array<string>;
-    kind: 'tailscale' | 'netbird' | 'wireguard';
-    name: string;
-    up: boolean;
-};
-
 export type MeshPeer = {
     addresses: Array<string>;
     dns_name?: string;
@@ -5868,7 +5903,10 @@ export type MeshPeersOutBody = {
 
 export type MeshStatus = {
     clients: Array<MeshClient>;
-    interfaces: Array<MeshInterface>;
+    /**
+     * Interfaces named tailscale*, wt* (NetBird) and wg*
+     */
+    interfaces: Array<HostInterface>;
 };
 
 export type MetricsMount = {
@@ -6671,9 +6709,9 @@ export type PanelAccessView = {
      */
     entry_path?: string;
     /**
-     * Network interfaces of the server to choose from
+     * Network interfaces of the server to choose from; a chosen interface that is gone is missing here
      */
-    host_interfaces: Array<PanelInterface>;
+    host_interfaces: Array<HostInterface>;
     /**
      * Interfaces and IP versions of the panel port, applied at once; it must keep the interface and IP version of the current connection. Omitted keeps it as is
      */
@@ -6716,19 +6754,6 @@ export type PanelAccessView = {
     web_server?: boolean;
 };
 
-export type PanelInterface = {
-    /**
-     * Addresses of the interface
-     */
-    addrs: Array<string>;
-    /**
-     * Set for a private network interface
-     */
-    kind?: 'tailscale' | 'netbird' | 'wireguard';
-    name: string;
-    up: boolean;
-};
-
 export type PanelLicenses = {
     go: NoticeSet;
     license: string;
@@ -6741,9 +6766,9 @@ export type PanelLicenses = {
 
 export type PanelListen = {
     /**
-     * IP versions the panel port accepts: both, ipv4 or ipv6
+     * IP versions the panel port accepts: any, ipv4 or ipv6
      */
-    family: 'both' | 'ipv4' | 'ipv6';
+    family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Network interfaces the panel port accepts connections on; empty accepts them on every interface
      */
@@ -6786,7 +6811,11 @@ export type PanelPublic = {
     /**
      * IP versions of the public port; omitted keeps them
      */
-    family?: 'both' | 'ipv4' | 'ipv6';
+    family?: 'any' | 'ipv4' | 'ipv6';
+    /**
+     * Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface
+     */
+    interfaces?: Array<string>;
     /**
      * Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root
      */
@@ -10056,22 +10085,13 @@ export type RuntimesStatus = {
     os: string;
 };
 
-export type SshAddress = {
-    address: string;
-    /**
-     * Set for sshd but no longer an address of this server
-     */
-    gone?: boolean;
-    interface: string;
-};
-
 export type SshCount = {
     count: number;
     name: string;
 };
 
 export type SshPending = {
-    address_family: 'any' | 'inet' | 'inet6';
+    address_family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Unless the change is confirmed before this time, sshd goes back to the previous addresses and port only
      */
@@ -10086,7 +10106,7 @@ export type SshPending = {
      */
     previous: number;
     previous_addresses: Array<string>;
-    previous_family: 'any' | 'inet' | 'inet6';
+    previous_family: 'any' | 'ipv4' | 'ipv6';
 };
 
 export type SafetyOverview = {
@@ -10260,7 +10280,7 @@ export type Settings = {
     /**
      * any listens on IPv4 and IPv6
      */
-    address_family: 'any' | 'inet' | 'inet6';
+    address_family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Addresses sshd listens on; empty means every address of the address family
      */
@@ -11491,15 +11511,15 @@ export type Static = {
 };
 
 export type Status = {
-    /**
-     * Addresses of this server sshd can listen on
-     */
-    addresses: Array<SshAddress>;
     available: boolean;
     /**
      * Why the effective settings could not be read
      */
     error?: string;
+    /**
+     * Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server
+     */
+    interfaces: Array<HostInterface>;
     /**
      * Whether the ingrest drop-in exists
      */
@@ -26514,6 +26534,31 @@ export type SetHostnameResponses = {
 };
 
 export type SetHostnameResponse = SetHostnameResponses[keyof SetHostnameResponses];
+
+export type GetHostInterfacesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/system/interfaces';
+};
+
+export type GetHostInterfacesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetHostInterfacesError = GetHostInterfacesErrors[keyof GetHostInterfacesErrors];
+
+export type GetHostInterfacesResponses = {
+    /**
+     * OK
+     */
+    200: HostInterfacesOutBody;
+};
+
+export type GetHostInterfacesResponse = GetHostInterfacesResponses[keyof GetHostInterfacesResponses];
 
 export type RebootHostData = {
     body?: never;

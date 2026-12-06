@@ -7,6 +7,8 @@ import { tx } from "@/i18n";
 import { countryName } from "@/components/shield/shield";
 import { TriangleAlert } from "lucide-react";
 import SegmentedControl from "@/components/SegmentedControl";
+import FamilyControl from "@/components/FamilyControl";
+import InterfaceInput from "@/components/InterfaceInput";
 import { Alert, AlertDescription } from "@/components/kit/alert";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import {
@@ -18,7 +20,6 @@ import {
   SheetTitle,
 } from "@/components/kit/sheet";
 import { SheetBody, SheetSection } from "@/components/kit/sheet-layout";
-import { Input } from "@/components/ui/input";
 import SourceTags from "@/components/SourceTags";
 import {
   newKey,
@@ -116,11 +117,6 @@ export default function RuleSheet({
       label: t("firewall.any"),
     },
   ];
-  const families = [
-    { value: "any" as RuleFamily, label: t("firewall.bothFamilies") },
-    { value: "ipv4" as RuleFamily, label: "IPv4" },
-    { value: "ipv6" as RuleFamily, label: "IPv6" },
-  ];
   const errors = ruleErrors(
     form,
     tx,
@@ -214,14 +210,13 @@ export default function RuleSheet({
               <Field data-invalid={!!errors.family || undefined}>
                 <FieldLabel>{t("firewall.rule.family")}</FieldLabel>
                 <div>
-                  <SegmentedControl
+                  <FamilyControl
                     value={form.family}
                     onValueChange={(v) =>
                       edit((d) => {
                         d.family = v;
                       })
                     }
-                    options={families}
                   />
                 </div>
                 <FieldDescription>{t("firewall.rule.familyHint")}</FieldDescription>
@@ -247,16 +242,14 @@ export default function RuleSheet({
               </Field>
               <Field data-invalid={!!errors.interface || undefined}>
                 <FieldLabel htmlFor="fw-iface">{t("firewall.rule.iface")}</FieldLabel>
-                <Input
-                  className="font-mono"
+                <InterfaceInput
                   id="fw-iface"
                   value={form.iface}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     edit((d) => {
-                      d.iface = e.target.value;
+                      d.iface = v;
                     })
                   }
-                  maxLength={15}
                   placeholder={t("firewall.rule.ifaceAny")}
                 />
                 <FieldDescription>{t("firewall.rule.ifaceHint")}</FieldDescription>

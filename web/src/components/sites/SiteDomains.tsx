@@ -4,6 +4,7 @@ import type { Spec } from "@/api/gen";
 import { tx } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import FormSection from "@/components/FormSection";
+import ListenPicker from "@/components/ListenPicker";
 import SegmentedControl from "@/components/SegmentedControl";
 import { useSiteEditor } from "@/components/sites/editor";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -48,15 +49,14 @@ export default function SiteDomains(_props: Props) {
   function err(path: string) {
     return errors[path] ?? Object.entries(errors).find(([k]) => k.startsWith(`${path}[`))?.[1];
   }
-  const mesh = useQuery({
-    ...queries.mesh(),
-    staleTime: 30_000,
-  });
+  const host = useQuery(queries.hostInterfaces());
   const meshIfaces = (() => {
-    const list = (mesh.data?.interfaces ?? []).map((i) => ({
-      name: i.name,
-      addresses: i.addresses,
-    }));
+    const list = (host.data ?? [])
+      .filter((i) => ["tailscale", "netbird", "wireguard"].includes(i.kind))
+      .map((i) => ({
+        name: i.name,
+        addresses: i.addresses.map((a) => a.address),
+      }));
     if (spec.private && !list.some((i) => i.name === spec.private))
       list.push({
         name: spec.private,
@@ -68,7 +68,7 @@ export default function SiteDomains(_props: Props) {
     const name = t("sites.accessMesh", {
       name: i.name,
     });
-    if (!mesh.data) return name;
+    if (!host.data) return name;
     return `${name} (${i.addresses[0] ?? t("sites.noAddresses")})`;
   }
   const exposure = spec.private || (spec.listen ? "listen" : "public");
@@ -191,23 +191,14 @@ export default function SiteDomains(_props: Props) {
             {exposure === "listen" && (
               <Field data-invalid={!!err("spec.listen") || undefined}>
                 <FieldLabel>{t("sites.network.listen")}</FieldLabel>
-                <TagsInput
+                <ListenPicker
+                  mode="address"
+                  interfaces={host.data ?? []}
                   value={listen}
                   onValueChange={setListen}
-                  aria-label={t("sites.network.listen")}
-                  addOnBlur={true}
-                  addOnPaste={true}
-                  delimiter={/[\s,]+/}
-                  className="font-mono text-xs"
-                >
-                  {listen.map((a) => (
-                    <TagsInputItem key={a} value={a}>
-                      <TagsInputItemText />
-                      <TagsInputItemDelete />
-                    </TagsInputItem>
-                  ))}
-                  <TagsInputInput placeholder="192.0.2.10, 2001:db8::10" />
-                </TagsInput>
+                  custom
+                  noAll
+                />
                 {err("spec.listen") && <FieldError>{err("spec.listen")}</FieldError>}
               </Field>
             )}

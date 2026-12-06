@@ -51,6 +51,27 @@ export default {
     refresh: "Refresh",
     loadMore: "Load more",
   },
+  listen: {
+    familyAny: "IPv4 + IPv6",
+    allInterfaces: "All interfaces",
+    allAddresses: "All addresses",
+    addresses: "Addresses",
+    change: "Change",
+    gone: "not on this server",
+    goneGroup: "Not on this server",
+    down: "down",
+    noAddresses: "no addresses",
+    addAddress: "Add address",
+    add: "Add",
+    kind: {
+      loopback: "loopback",
+      physical: "physical",
+      virtual: "virtual",
+      tailscale: "Tailscale",
+      netbird: "NetBird",
+      wireguard: "WireGuard",
+    },
+  },
   nav: {
     updates: "Updates",
     dns: "DNS",
@@ -1274,6 +1295,8 @@ export default {
     essentials: "Always open after rules",
     essentialHint: "System port, open to everyone. Click to limit its sources",
     essentialIfaceHint: "Panel port: open only on the interfaces chosen in the Panel tab",
+    essentialPublicIfaceHint:
+      "Public port: open only on the interfaces it listens on, chosen under Public address",
     systemHint: "Added by the panel, checked before your rules",
     containersOnly: "containers only",
     systemNote:
@@ -1282,7 +1305,7 @@ export default {
     essentialLimitedHint: "Open only to the sources shown; everyone else is dropped",
     viaInterface: "interface {{name}}",
     essentialsNote:
-      "Panel, SSH and web server ports open after your rules. Click a locked port to limit who reaches it. Changes that would block your own address are refused.",
+      "Panel, SSH and web server ports open after your rules. Click a locked port to limit who reaches it. A change that would block your own address is flagged before you apply it.",
     access: {
       title: "Access: {{name}}",
       hint: "Ports {{ports}}. Goes to the draft. Applied with auto-rollback.",
@@ -1290,7 +1313,7 @@ export default {
       sourcesHint:
         "Empty: open to everyone. Otherwise only these sources get in, everyone else is dropped. Addresses with a panel session pass too, so you keep a way in. Start typing a country or a list, or enter an IP, CIDR or AS number such as AS64496.",
       panelHint:
-        "Empty: open to everyone (with the password and 2FA). Otherwise only these sources get in: on the panel port and on every panel request, the domain included, even with the firewall off. Your own address must stay in. Rescue from the server console: ingrest firewall reset.",
+        "Empty: open to everyone (with the password and 2FA). Otherwise only these sources get in: on the panel port and on every panel request, the domain included, even with the firewall off. Leaving your own address out is flagged before you apply it. Rescue from the server console: ingrest firewall reset.",
       panelIfaces: "Interfaces and IP versions of the panel port are chosen in",
       panelSettings: "Settings → Panel",
       openAll: "Open to everyone",
@@ -1451,6 +1474,18 @@ export default {
       confirmTitle: "Applied. Confirm access — {{n}} s",
       confirmSub: "Otherwise the rules roll back on their own",
     },
+    lockout: {
+      title: "This change blocks your own address",
+      hint: "It is applied anyway. If you lose access, the old rules come back unless you confirm within 60 seconds.",
+      port: "{{address}} on port {{port}}: {{place}}",
+      panel: "{{address}} on every panel request: {{place}}",
+      rule: "rule {{n}}",
+      access: "the sources of a locked port",
+      lists: "a blocked list",
+      geo: "country blocking",
+      policy: "the default policy",
+      ifaces: "the interfaces of the port",
+    },
     review: {
       title: "Review rules",
       hint: "nft -c accepted the ruleset. After applying you have 60 seconds to confirm access.",
@@ -1462,7 +1497,6 @@ export default {
     action: "Action",
     comment: "Comment",
     any: "Any",
-    bothFamilies: "Both",
     allPorts: "all",
     anySource: "any",
     actions: {
@@ -1619,13 +1653,6 @@ export default {
     listenHint: "Addresses and address families sshd accepts connections on.",
     listenChange:
       "sshd adds the new addresses next to the current ones. Log in through them and confirm within 3 minutes, otherwise sshd keeps the current ones only.",
-    family: {
-      any: "IPv4 and IPv6",
-      inet: "IPv4",
-      inet6: "IPv6",
-    },
-    allAddresses: "All addresses",
-    addressGone: "not on this server",
     port: "Port",
     portHint: "sshd listens on: {{ports}}",
     rootLogin: "Root login",
@@ -3170,11 +3197,6 @@ export default {
       listenSome: "The panel port accepts connections only on {{list}}.",
       listenWarning:
         "Applied at once when this browser keeps its connection. Otherwise nothing changes until you confirm from a new address within 3 minutes. If you lose access, run ingrest panel listen-reset over SSH.",
-      family: {
-        both: "IPv4 + IPv6",
-        ipv4: "IPv4",
-        ipv6: "IPv6",
-      },
       entryWarning:
         "The panel restarts and the old path stops working: update bookmarks, and reconnect MCP clients that signed in with OAuth. Webhooks and API tokens keep working.",
       allow: "Who reaches the panel",
@@ -3240,9 +3262,14 @@ export default {
         "Git providers and MCP clients check the certificate: issue one for the domain.",
       webServerHint:
         "nginx serves https://{{domain}} on 443 and proxies it to the public routes over a local socket; the public URL then has no port. It stops working while the web server is down; the public port keeps working.",
-      family: "IP versions",
+      family: "Interfaces and IP versions",
+      ifaces: "Interfaces",
       familyHint:
-        "IP versions the public port accepts. The web server address follows the web server.",
+        "Where the public port listens: one socket on each chosen interface. The web server address follows the web server.",
+      ifacesWarning:
+        "Webhooks from GitHub and GitLab, MCP clients and API tokens reach the panel only through these interfaces.",
+      ifacesWithWeb:
+        "The web server serves the domain on 443 on every interface, so interfaces would not limit it. Clear the interfaces or turn the web server off.",
       url: "Public URL",
       urlHint: "Use it for webhooks, MCP and the API.",
       path: "Secret path for MCP and OAuth",

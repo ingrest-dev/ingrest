@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ShieldPlus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { type MeshClient, type MeshInterface } from "@/api/gen";
+import { type HostInterface, type MeshClient } from "@/api/gen";
 import EmptyRow from "@/components/EmptyRow";
 import ListCard from "@/components/ListCard";
 import KpiStrip from "@/components/KpiStrip";
@@ -77,7 +77,7 @@ export default function MeshPage(_props: Props) {
       .filter(Boolean)
       .join(" · ");
   }
-  function ifaceTone(i: MeshInterface) {
+  function ifaceTone(i: HostInterface) {
     return i.up && i.addresses.length ? "ok" : "off";
   }
   return (
@@ -144,7 +144,7 @@ export default function MeshPage(_props: Props) {
                   {!i.addresses.length ? (
                     <span className="font-sans">{t("mesh.noAddresses")}</span>
                   ) : null}
-                  {i.addresses.join(", ")}
+                  {i.addresses.map((a) => a.address).join(", ")}
                 </span>
                 <LinkButton
                   variant="outline"

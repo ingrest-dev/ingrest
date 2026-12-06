@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from "@/components/kit/dialog";
 import { Spinner } from "@/components/kit/spinner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kit/alert";
+import { TriangleAlert } from "lucide-react";
 
 type Props = {
   open: boolean;
@@ -20,6 +22,7 @@ type Props = {
   file?: string;
   empty?: string;
   notes?: string[];
+  warnings?: { title: string; hint?: string; items: string[] };
   action?: string;
   busy?: boolean;
   requireDiff?: boolean;
@@ -34,6 +37,7 @@ export default function DiffReviewDialog({
   file,
   empty,
   notes,
+  warnings,
   action,
   busy,
   requireDiff,
@@ -59,6 +63,20 @@ export default function DiffReviewDialog({
             ))}
           </ul>
         )}
+        {warnings?.items.length ? (
+          <Alert variant="warning" data-slot="review-warnings">
+            <TriangleAlert />
+            <AlertTitle>{warnings.title}</AlertTitle>
+            <AlertDescription>
+              {warnings.hint ? <p>{warnings.hint}</p> : null}
+              <ul className="list-disc pl-4">
+                {warnings.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <CodeView
           text={diff}
           diff

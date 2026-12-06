@@ -46,9 +46,9 @@ func TestForeignListenAddressExplained(t *testing.T) {
 		name string
 		in   Settings
 	}{
-		{"IPv4 on every address", Settings{Port: 22, AddressFamily: FamilyInet, PermitRootLogin: "prohibit-password"}},
+		{"IPv4 on every address", Settings{Port: 22, AddressFamily: FamilyIPv4, PermitRootLogin: "prohibit-password"}},
 		{"every family and address", Settings{Port: 22, AddressFamily: FamilyAny, PermitRootLogin: "prohibit-password"}},
-		{"IPv4 again after a refusal", Settings{Port: 22, AddressFamily: FamilyInet, PermitRootLogin: "prohibit-password"}},
+		{"IPv4 again after a refusal", Settings{Port: 22, AddressFamily: FamilyIPv4, PermitRootLogin: "prohibit-password"}},
 	} {
 		_, err := s.Update(ctx, step.in)
 		if !errors.Is(err, ErrOverridden) {
@@ -85,14 +85,14 @@ func TestForeignListenAddressExplained(t *testing.T) {
 	if err := os.WriteFile(s.paths.Config, []byte("Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication no\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := s.Update(ctx, Settings{Port: 22, AddressFamily: FamilyInet, PermitRootLogin: "prohibit-password"})
-	if err != nil || st.Settings.AddressFamily != FamilyInet || st.Settings.PermitRootLogin != "prohibit-password" {
+	st, err := s.Update(ctx, Settings{Port: 22, AddressFamily: FamilyIPv4, PermitRootLogin: "prohibit-password"})
+	if err != nil || st.Settings.AddressFamily != FamilyIPv4 || st.Settings.PermitRootLogin != "prohibit-password" {
 		t.Fatalf("after the foreign line is gone: %+v %v", st, err)
 	}
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := s.Status(ctx); err != nil || st.Pending != nil || st.Settings.AddressFamily != FamilyInet || len(st.Settings.ListenAddresses) != 0 {
+	if st, err := s.Status(ctx); err != nil || st.Pending != nil || st.Settings.AddressFamily != FamilyIPv4 || len(st.Settings.ListenAddresses) != 0 {
 		t.Fatalf("confirmed %+v %v", st, err)
 	}
 }
@@ -199,7 +199,7 @@ func TestWildcardToAddressesSequence(t *testing.T) {
 	state("start", start, false)
 	wild4 := settings(FamilyAny, "0.0.0.0")
 	apply("explicit IPv4 wildcard", wild4)
-	two := settings(FamilyInet, "10.8.0.1", "192.0.2.10")
+	two := settings(FamilyIPv4, "10.8.0.1", "192.0.2.10")
 	apply("wildcard to two addresses", two)
 	apply("addresses back to the wildcard", wild4)
 	apply("wildcard to every address", start)

@@ -139,7 +139,7 @@ func TestTrustedBotsListSequence(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := update(); err == nil || !strings.Contains(err.Error(), "more than 14 days old") {
@@ -305,7 +305,7 @@ func TestTrustedBotsSitePortsOnly(t *testing.T) {
 		if _, err := s.Apply(ctx, cfg, false); err != nil {
 			t.Fatalf("%s: %v", st.name, err)
 		}
-		if err := s.Confirm(ctx, Caller{}); err != nil {
+		if err := s.Confirm(ctx); err != nil {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		state, err := s.State(ctx)
@@ -372,7 +372,7 @@ func TestTrustedBotsSkipAutomaticBans(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	res, err := s.Ban(ctx, BanInput{IP: "66.249.64.5", TTL: time.Hour, Source: "shield"})
@@ -383,7 +383,7 @@ func TestTrustedBotsSkipAutomaticBans(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := s.Ban(ctx, BanInput{IP: "66.249.64.5", TTL: time.Hour, Source: "shield"}); err != nil || res.Excepted {

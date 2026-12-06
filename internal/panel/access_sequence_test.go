@@ -131,7 +131,7 @@ func TestAccessEditSequence(t *testing.T) {
 		{name: "listen ipv4", edit: func(in *PanelAccess) { in.Listen = &PanelListen{Family: FamilyIPv4} }},
 		{name: "listen wg0 waits", edit: func(in *PanelAccess) { in.Listen = &PanelListen{Family: FamilyIPv4, Interfaces: []string{"wg0"}} }},
 		{name: "cancel", act: func(ctx context.Context) (*PanelAccessView, error) { return r.svc.Cancel(ctx, client) }},
-		{name: "listen back", edit: func(in *PanelAccess) { in.Listen = &PanelListen{Family: FamilyBoth} }, after: func() { form.Listen = nil }},
+		{name: "listen back", edit: func(in *PanelAccess) { in.Listen = &PanelListen{Family: FamilyAny} }, after: func() { form.Listen = nil }},
 		{name: "close the panel port waits", edit: func(in *PanelAccess) { in.EdgeOnly = new(true) }},
 		{name: "confirm over the domain", ctx: edge, act: func(ctx context.Context) (*PanelAccessView, error) {
 			return r.svc.Confirm(ctx, server.LocalAddr(ctx), client)

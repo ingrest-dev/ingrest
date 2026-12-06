@@ -60,9 +60,9 @@ func TestPanelPendingSocketsOpenNextToCurrent(t *testing.T) {
 		binds []string
 	}{
 		{"ipv4 only", FamilyIPv4, nil, nil},
-		{"both on wg0 from eth0", FamilyBoth, []string{"wg0"}, []string{"0.0.0.0:24817", "[::]:24817@wg0"}},
+		{"both on wg0 from eth0", FamilyAny, []string{"wg0"}, []string{"0.0.0.0:24817", "[::]:24817@wg0"}},
 		{"ipv4 on eth0", FamilyIPv4, []string{"eth0"}, nil},
-		{"both on wg0 from eth0", FamilyBoth, []string{"wg0"}, []string{"0.0.0.0:24817@eth0", ":24817@wg0"}},
+		{"both on wg0 from eth0", FamilyAny, []string{"wg0"}, []string{"0.0.0.0:24817@eth0", ":24817@wg0"}},
 		{"ipv6 everywhere from eth0 ipv4", FamilyIPv6, nil, []string{"0.0.0.0:24817@eth0", "[::]:24817"}},
 	}
 	for _, st := range steps {
@@ -89,7 +89,7 @@ func TestPanelPendingSocketsOpenNextToCurrent(t *testing.T) {
 func TestPanelPendingKeepsTheCallerSocket(t *testing.T) {
 	r := newListenRig(t)
 	eth := via("192.0.2.10:24817")
-	if err := r.set(eth, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(eth, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("eth0", "", "eth0")
@@ -106,7 +106,7 @@ func TestPanelPendingKeepsTheCallerSocket(t *testing.T) {
 	delete(r.refuse, "0.0.0.0:24817@eth0")
 
 	r.refuse[":24817@wg0"] = true
-	if err := r.set(eth, FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(eth, FamilyAny, false, "wg0"); err != nil {
 		t.Fatalf("a new socket that does not open yet: %v", err)
 	}
 	if r.svc.pending == nil {
@@ -124,7 +124,7 @@ func TestPanelPendingKeepsTheCallerSocket(t *testing.T) {
 	}
 	r.svc.expire(r.svc.seq)
 
-	if err := r.set(eth, FamilyBoth, false, "eth0", "wg0"); err != nil {
+	if err := r.set(eth, FamilyAny, false, "eth0", "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("eth0 and wg0", "", "eth0", "wg0")

@@ -20,7 +20,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/nginxconf"
 
 	"github.com/ingrest-dev/ingrest/internal/hostname"
-	"github.com/ingrest-dev/ingrest/internal/mesh"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
 
 type Type string
@@ -393,7 +393,7 @@ func (v validator) site(s *Site) error {
 		return invalid("spec.tls.http3", "HTTP/3 is off in the web server settings; turn QUIC on there first")
 	}
 	if sp.Private != "" {
-		if !mesh.ValidName(sp.Private) {
+		if !netifs.MeshName(sp.Private) {
 			return invalid("spec.private", "must be a private network interface name: tailscale*, wt* or wg*")
 		}
 		if sp.TLS != nil && sp.TLS.HTTP3 {

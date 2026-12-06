@@ -17,7 +17,12 @@ type Access = { service: string; sources: string[] };
 type Body = { rules: { ports?: string; action: string }[]; access?: Access[] };
 
 function lockedFirewall(start: Access[]) {
-  const api = { access: start, refuse: "", puts: [] as { dryRun: boolean; body: Body }[] };
+  const api = {
+    access: start,
+    refuse: "",
+    lockouts: [] as { field: string; address: string; port?: number; message: string }[],
+    puts: [] as { dryRun: boolean; body: Body }[],
+  };
   const rules = [{ id: "r1", action: "accept", protocol: "tcp", ports: "8080" }];
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = new URL(input.url);
@@ -36,7 +41,7 @@ function lockedFirewall(start: Access[]) {
           422,
         );
       if (!dryRun) api.access = body.access ?? [];
-      return json({ changed: true, diff: "+x\n", dry_run: dryRun });
+      return json({ changed: true, diff: "+x\n", dry_run: dryRun, lockouts: api.lockouts });
     }
     if (path === "/firewall") {
       return json({
@@ -131,6 +136,68 @@ it("a refused check keeps the locked row draft for the next apply", async () => 
   await expect.poll(() => row("22/tcp").textContent).toContain(tx("firewall.anySource"));
   await apply();
   expect(api.puts.at(-1)!.body.access).toEqual([{ service: "web", sources: ["198.51.100.0/24"] }]);
+});
+
+it("a check that blocks my own address warns in the review and still applies, after each edit", async () => {
+  const api = lockedFirewall([]);
+  await using _screen = await render(<FirewallPage />, { path: "/firewall#inbound" });
+  const { row, checkApply, openRow } = lockedRows();
+  const warnings = () => document.querySelector("[data-slot=review-warnings]");
+  const applyButton = () => page.getByRole("button", { name: tx("firewall.review.apply") });
+  const mine = {
+    field: "access[0]",
+    address: "198.51.100.9",
+    port: 22,
+    message: "this would block your own address 198.51.100.9 on port 22",
+  };
+  const steps: [string, () => Promise<unknown>, typeof api.lockouts, string[]][] = [
+    [
+      "ssh only from elsewhere",
+      async () => {
+        await openRow("22/tcp");
+        await clickStill(page.getByLabelText(tx("firewall.access.sources")));
+        await userEvent.keyboard("192.0.2.7{Enter}");
+        await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
+      },
+      [mine],
+      [
+        tx("firewall.lockout.port", {
+          address: mine.address,
+          port: 22,
+          place: tx("firewall.lockout.access"),
+        }),
+      ],
+    ],
+    [
+      "ssh open again",
+      async () => {
+        await openRow("22/tcp");
+        await clickStill(page.getByRole("button", { name: tx("firewall.access.openAll") }));
+      },
+      [],
+      [],
+    ],
+  ];
+  for (const [name, edit, lockouts, lines] of steps) {
+    await edit();
+    await expect.poll(() => document.querySelector("[data-slot=sheet-content]")).toBeNull();
+    api.lockouts = lockouts;
+    const before = api.puts.length;
+    await clickStill(checkApply());
+    await expect.element(applyButton()).toBeEnabled();
+    expect(api.puts.at(-1)!.dryRun, name).toBe(true);
+    if (lines.length) {
+      await expect.poll(() => warnings()?.textContent).toContain(tx("firewall.lockout.title"));
+      for (const line of lines) expect(warnings()!.textContent, name).toContain(line);
+    } else {
+      expect(warnings(), `${name}: no warning`).toBeNull();
+    }
+    await clickStill(applyButton());
+    await expect.poll(() => document.querySelector("[role=dialog]")).toBeNull();
+    expect(api.puts.length, name).toBe(before + 2);
+    expect(api.puts.at(-1)!.dryRun, `${name}: applied`).toBe(false);
+    await expect.poll(() => row("22/tcp").textContent).not.toContain(tx("firewall.states.changed"));
+  }
 });
 
 it("an only rule on an essential port points to its locked row", async () => {

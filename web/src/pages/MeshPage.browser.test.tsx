@@ -25,7 +25,10 @@ const status: MeshStatus = {
       name: "tailscale0",
       kind: "tailscale",
       up: true,
-      addresses: ["100.64.0.12", "fd7a:115c:a1e0::c"],
+      addresses: [
+        { address: "100.64.0.12", family: "ipv4" },
+        { address: "fd7a:115c:a1e0::c", family: "ipv6" },
+      ],
     },
     { name: "wg0", kind: "wireguard", up: false, addresses: [] },
   ],

@@ -228,7 +228,7 @@ func (s *Service) pendingView() *PanelPending {
 	lp := p.plan
 	fam := lp.family
 	if fam == "" {
-		fam = FamilyBoth
+		fam = FamilyAny
 	}
 	v := &PanelPending{Listen: PanelListen{Family: fam, Interfaces: append([]string{}, lp.interfaces...)}, EdgeOnly: lp.edgeOnly, Expires: p.expires, URLs: []string{}}
 	to := "?to=" + url.QueryEscape(ConfirmPage)

@@ -45,11 +45,22 @@ beforeEach(() => {
           permit_root_login: "prohibit-password",
         },
         ports: [22],
-        addresses: [
-          { address: "192.0.2.10", interface: "eth0" },
-          { address: "2001:db8::10", interface: "eth0" },
-          { address: "10.8.0.1", interface: "wg0" },
-          ...gone,
+        interfaces: [
+          {
+            name: "eth0",
+            kind: "physical",
+            up: true,
+            addresses: [
+              { address: "192.0.2.10", family: "ipv4" },
+              { address: "2001:db8::10", family: "ipv6" },
+            ],
+          },
+          {
+            name: "wg0",
+            kind: "wireguard",
+            up: true,
+            addresses: [{ address: "10.8.0.1", family: "ipv4" }],
+          },
         ],
         pending,
       });
@@ -84,7 +95,7 @@ describe("ssh settings errors", () => {
 
 describe("ssh listen settings", () => {
   const boxes = () =>
-    [...document.querySelectorAll<HTMLElement>("[data-slot=ssh-addresses] label")].map((l) => [
+    [...document.querySelectorAll<HTMLElement>("[data-slot=listen-list] label")].map((l) => [
       l.textContent,
       l.querySelector("[data-slot=checkbox]")?.getAttribute("aria-checked"),
     ]);
@@ -93,20 +104,24 @@ describe("ssh listen settings", () => {
     gone = [{ address: "198.51.100.3", interface: "", gone: true }];
     await using screen = await render(<SshServer />);
     await expect.element(screen.getByText("All addresses")).toBeVisible();
-    expect(boxes().at(-1)).toEqual(["198.51.100.3not on this server", "true"]);
+    await expect.element(screen.getByText("Not on this server")).toBeVisible();
+    expect(boxes().at(-1)).toEqual(["198.51.100.3", "true"]);
     await screen.getByText("198.51.100.3").click();
     expect(boxes()[0]).toEqual(["All addresses", "true"]);
+    expect(boxes().map((b) => b[0])).not.toContain("198.51.100.3");
   });
 
   it("keeps the address list consistent with the family through edits", async () => {
     await page.viewport(1440, 900);
     await using screen = await render(<SshServer />);
     await expect.element(screen.getByText("All addresses")).toBeVisible();
+    expect(boxes()).toEqual([]);
+    await screen.getByRole("button", { name: "Change" }).click();
     expect(boxes()).toEqual([
       ["All addresses", "true"],
-      ["192.0.2.10eth0", "false"],
-      ["2001:db8::10eth0", "false"],
-      ["10.8.0.1wg0", "false"],
+      ["192.0.2.10", "false"],
+      ["2001:db8::10", "false"],
+      ["10.8.0.1", "false"],
     ]);
 
     await screen.getByText("192.0.2.10").click();
@@ -117,7 +132,7 @@ describe("ssh listen settings", () => {
     await screen.getByRole("tab", { name: "IPv6", exact: true }).click();
     expect(boxes()).toEqual([
       ["All addresses", "true"],
-      ["2001:db8::10eth0", "false"],
+      ["2001:db8::10", "false"],
     ]);
 
     await screen.getByRole("tab", { name: "IPv4", exact: true }).click();
@@ -135,7 +150,7 @@ describe("ssh listen settings", () => {
     expect(puts[0]).toEqual({
       port: 22,
       listen_addresses: ["10.8.0.1"],
-      address_family: "inet",
+      address_family: "ipv4",
       password_auth: true,
       permit_root_login: "prohibit-password",
     });
@@ -145,7 +160,7 @@ describe("ssh listen settings", () => {
     pending = {
       port: 22,
       listen_addresses: ["10.8.0.1"],
-      address_family: "inet",
+      address_family: "ipv4",
       previous: 22,
       previous_addresses: [],
       previous_family: "any",

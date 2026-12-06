@@ -5,13 +5,15 @@ import { queries } from "@/queries";
 
 type Where = { origin: string; hostname: string };
 
-function publicOrigin(
+export function publicOrigin(
   access?: Pick<PanelAccessView, "public" | "public_url">,
   where: Where = location,
 ): string {
   const p = access?.public;
   if (!p?.enabled) return where.origin;
-  const url = access?.public_url || `https://${where.hostname}:${p.port}`;
+  const url =
+    access?.public_url ||
+    (p.interfaces?.length ? where.origin : `https://${where.hostname}:${p.port}`);
   return url.replace(/\/+$/, "");
 }
 

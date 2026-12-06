@@ -4914,6 +4914,13 @@
           },
           "dry_run": {
             "type": "boolean"
+          },
+          "lockouts": {
+            "description": "Settings in this change that block your own address; the change is applied anyway",
+            "items": {
+              "$ref": "#/components/schemas/FirewallLockout"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -10458,6 +10465,33 @@
         ],
         "type": "object"
       },
+      "FirewallLockout": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Your own address as the firewall sees it",
+            "type": "string"
+          },
+          "field": {
+            "description": "Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "port": {
+            "description": "Port that would drop it; omitted for the panel sources",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field",
+          "address",
+          "message"
+        ],
+        "type": "object"
+      },
       "FirewallSystemRule": {
         "additionalProperties": false,
         "properties": {
@@ -11382,6 +11416,79 @@
           "iface",
           "addr",
           "v6"
+        ],
+        "type": "object"
+      },
+      "HostAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "family": {
+            "enum": [
+              "ipv4",
+              "ipv6"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "family"
+        ],
+        "type": "object"
+      },
+      "HostInterface": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Addresses without link-local ones",
+            "items": {
+              "$ref": "#/components/schemas/HostAddress"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "tailscale, netbird and wireguard are private network interfaces; virtual covers bridges, bonds, VLANs and tunnels",
+            "enum": [
+              "loopback",
+              "physical",
+              "virtual",
+              "tailscale",
+              "netbird",
+              "wireguard"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "up",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "HostInterfacesOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Physical interfaces first, then private network, virtual and loopback ones",
+            "items": {
+              "$ref": "#/components/schemas/HostInterface"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -14191,39 +14298,6 @@
         ],
         "type": "object"
       },
-      "MeshInterface": {
-        "additionalProperties": false,
-        "properties": {
-          "addresses": {
-            "description": "Interface addresses without link-local ones",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "enum": [
-              "tailscale",
-              "netbird",
-              "wireguard"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "up": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "up",
-          "addresses"
-        ],
-        "type": "object"
-      },
       "MeshPeer": {
         "additionalProperties": false,
         "properties": {
@@ -14291,8 +14365,9 @@
             "type": "array"
           },
           "interfaces": {
+            "description": "Interfaces named tailscale*, wt* (NetBird) and wg*",
             "items": {
-              "$ref": "#/components/schemas/MeshInterface"
+              "$ref": "#/components/schemas/HostInterface"
             },
             "type": "array"
           }
@@ -16240,9 +16315,9 @@
             "type": "string"
           },
           "host_interfaces": {
-            "description": "Network interfaces of the server to choose from",
+            "description": "Network interfaces of the server to choose from; a chosen interface that is gone is missing here",
             "items": {
-              "$ref": "#/components/schemas/PanelInterface"
+              "$ref": "#/components/schemas/HostInterface"
             },
             "type": "array"
           },
@@ -16306,39 +16381,6 @@
         ],
         "type": "object"
       },
-      "PanelInterface": {
-        "additionalProperties": false,
-        "properties": {
-          "addrs": {
-            "description": "Addresses of the interface",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "description": "Set for a private network interface",
-            "enum": [
-              "tailscale",
-              "netbird",
-              "wireguard"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "up": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "addrs",
-          "up"
-        ],
-        "type": "object"
-      },
       "PanelLicenses": {
         "additionalProperties": false,
         "properties": {
@@ -16371,9 +16413,9 @@
         "additionalProperties": false,
         "properties": {
           "family": {
-            "description": "IP versions the panel port accepts: both, ipv4 or ipv6",
+            "description": "IP versions the panel port accepts: any, ipv4 or ipv6",
             "enum": [
-              "both",
+              "any",
               "ipv4",
               "ipv6"
             ],
@@ -16447,11 +16489,19 @@
           "family": {
             "description": "IP versions of the public port; omitted keeps them",
             "enum": [
-              "both",
+              "any",
               "ipv4",
               "ipv6"
             ],
             "type": "string"
+          },
+          "interfaces": {
+            "description": "Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
           },
           "path": {
             "description": "Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root",
@@ -23848,26 +23898,6 @@
         ],
         "type": "object"
       },
-      "SSHAddress": {
-        "additionalProperties": false,
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "gone": {
-            "description": "Set for sshd but no longer an address of this server",
-            "type": "boolean"
-          },
-          "interface": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "address",
-          "interface"
-        ],
-        "type": "object"
-      },
       "SSHCount": {
         "additionalProperties": false,
         "properties": {
@@ -23891,8 +23921,8 @@
           "address_family": {
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           },
@@ -23926,8 +23956,8 @@
           "previous_family": {
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           }
@@ -24375,8 +24405,8 @@
             "description": "any listens on IPv4 and IPv6",
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           },
@@ -27326,19 +27356,19 @@
       "Status": {
         "additionalProperties": false,
         "properties": {
-          "addresses": {
-            "description": "Addresses of this server sshd can listen on",
-            "items": {
-              "$ref": "#/components/schemas/SSHAddress"
-            },
-            "type": "array"
-          },
           "available": {
             "type": "boolean"
           },
           "error": {
             "description": "Why the effective settings could not be read",
             "type": "string"
+          },
+          "interfaces": {
+            "description": "Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server",
+            "items": {
+              "$ref": "#/components/schemas/HostInterface"
+            },
+            "type": "array"
           },
           "managed": {
             "description": "Whether the ingrest drop-in exists",
@@ -27364,7 +27394,7 @@
           "managed",
           "settings",
           "ports",
-          "addresses"
+          "interfaces"
         ],
         "type": "object"
       },
@@ -43056,7 +43086,7 @@
         "x-ingrest-sudo": false
       },
       "put": {
-        "description": "Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored.",
+        "description": "Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored. A change that blocks your own address is applied too and listed in lockouts; run it with dry_run first to see them.",
         "operationId": "applyFirewall",
         "parameters": [
           {
@@ -60086,6 +60116,53 @@
         "x-ingrest-scope": "system:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
+      }
+    },
+    "/system/interfaces": {
+      "get": {
+        "description": "Interfaces with their kind, state and addresses, for choosing where the panel, the public port, sshd, sites and firewall rules listen. Container links (docker, br-, veth and similar) and link-local addresses are left out.",
+        "operationId": "getHostInterfaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostInterfacesOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Network interfaces of this node",
+        "tags": [
+          "Host"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "system:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
       }
     },
     "/system/reboot": {

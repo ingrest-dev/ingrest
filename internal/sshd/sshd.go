@@ -22,6 +22,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
@@ -56,7 +57,7 @@ func invalid(field, format string, args ...any) error {
 type Settings struct {
 	Port            int      `json:"port" minimum:"1" maximum:"65535"`
 	ListenAddresses []string `json:"listen_addresses" maxItems:"16" doc:"Addresses sshd listens on; empty means every address of the address family"`
-	AddressFamily   string   `json:"address_family" enum:"any,inet,inet6" doc:"any listens on IPv4 and IPv6"`
+	AddressFamily   string   `json:"address_family" enum:"any,ipv4,ipv6" doc:"any listens on IPv4 and IPv6"`
 	PasswordAuth    bool     `json:"password_auth" doc:"Password and keyboard-interactive logins"`
 	PermitRootLogin string   `json:"permit_root_login" enum:"yes,prohibit-password,no"`
 }
@@ -64,21 +65,21 @@ type Settings struct {
 type SSHPending struct {
 	Port              int       `json:"port" doc:"New port; sshd listens on the old and the new addresses and ports until the change is confirmed"`
 	ListenAddresses   []string  `json:"listen_addresses"`
-	AddressFamily     string    `json:"address_family" enum:"any,inet,inet6"`
+	AddressFamily     string    `json:"address_family" enum:"any,ipv4,ipv6"`
 	Previous          int       `json:"previous" doc:"Port before the change"`
 	PreviousAddresses []string  `json:"previous_addresses"`
-	PreviousFamily    string    `json:"previous_family" enum:"any,inet,inet6"`
+	PreviousFamily    string    `json:"previous_family" enum:"any,ipv4,ipv6"`
 	Deadline          time.Time `json:"deadline" doc:"Unless the change is confirmed before this time, sshd goes back to the previous addresses and port only"`
 }
 
 type Status struct {
-	Available bool         `json:"available"`
-	Managed   bool         `json:"managed" doc:"Whether the ingrest drop-in exists"`
-	Settings  Settings     `json:"settings" doc:"Effective values reported by sshd -T"`
-	Ports     []int        `json:"ports"`
-	Addresses []SSHAddress `json:"addresses" doc:"Addresses of this server sshd can listen on"`
-	Pending   *SSHPending  `json:"pending,omitempty"`
-	Error     string       `json:"error,omitempty" doc:"Why the effective settings could not be read"`
+	Available  bool                   `json:"available"`
+	Managed    bool                   `json:"managed" doc:"Whether the ingrest drop-in exists"`
+	Settings   Settings               `json:"settings" doc:"Effective values reported by sshd -T"`
+	Ports      []int                  `json:"ports"`
+	Interfaces []netifs.HostInterface `json:"interfaces" doc:"Interfaces of this server with the addresses sshd can listen on; a listen address missing here is gone from the server"`
+	Pending    *SSHPending            `json:"pending,omitempty"`
+	Error      string                 `json:"error,omitempty" doc:"Why the effective settings could not be read"`
 }
 
 type Paths struct {
@@ -145,7 +146,7 @@ type Service struct {
 	expected      map[string]bool
 	keyFilesMu    sync.Mutex
 	keyFiles      []string
-	hostAddrs     func() []SSHAddress
+	ifaces        netifs.Source
 	listeners     func() ([]Listener, error)
 	v6onlyDefault func() bool
 	settle        time.Duration
@@ -155,7 +156,7 @@ func NewService(paths Paths, run Runner) *Service {
 	if run == nil {
 		run = execRunner
 	}
-	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, hostAddrs: hostAddresses, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
+	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, ifaces: netifs.List, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
 }
 
 func (s *Service) OnChange(fn func(ctx context.Context) error) { s.onChange = fn }
@@ -209,8 +210,8 @@ func (s *Service) config(ctx context.Context) (sshdConfig, error) {
 				c.Listen = append(c.Listen, a.Unmap())
 			}
 		case "addressfamily":
-			if slices.Contains(addressFamilies, val) {
-				c.AddressFamily = val
+			if f, ok := familyOf(val); ok {
+				c.AddressFamily = f
 			}
 		case "passwordauthentication":
 			c.PasswordAuth = val == "yes"
@@ -254,7 +255,7 @@ func (s *Service) Status(ctx context.Context) (*Status, error) {
 	switch {
 	case err == nil:
 		_, statErr := os.Stat(s.paths.DropIn)
-		out = &Status{Available: true, Managed: statErr == nil, Settings: st, Ports: ports, Addresses: withCurrent(s.hostAddrs(), st.ListenAddresses)}
+		out = &Status{Available: true, Managed: statErr == nil, Settings: st, Ports: ports, Interfaces: s.ifaces()}
 		s.mu.Lock()
 		if s.pending != nil {
 			p := *s.pending
@@ -267,8 +268,8 @@ func (s *Service) Status(ctx context.Context) (*Status, error) {
 	case !errors.Is(err, ErrUnavailable):
 		out.Error = err.Error()
 	}
-	if out.Addresses == nil {
-		out.Addresses = []SSHAddress{}
+	if out.Interfaces == nil {
+		out.Interfaces = []netifs.HostInterface{}
 	}
 	return out, nil
 }
@@ -309,7 +310,7 @@ func (s *Service) update(ctx context.Context, st Settings) error {
 	if err != nil {
 		return err
 	}
-	host := s.hostAddrs()
+	host := s.ifaces()
 	if err := cleanListen(host, &st, cur.Settings); err != nil {
 		return err
 	}

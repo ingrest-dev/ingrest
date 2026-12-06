@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 )
 
 type listenSet struct {
+	name  string
 	mu    sync.Mutex
 	ctx   context.Context
 	srv   *http.Server
@@ -282,20 +282,29 @@ func (s *Server) SetListen(addrs []string) {
 
 func (s *Server) Reconcile() {
 	s.ls.mu.Lock()
-	defer s.ls.mu.Unlock()
 	s.ls.reconcile()
+	s.ls.mu.Unlock()
+	s.pub.reconcile()
 }
 
 func (s *Server) Listening() []string {
 	s.ls.mu.Lock()
 	defer s.ls.mu.Unlock()
-	out := make([]string, 0, len(s.ls.open))
-	for addr := range s.ls.open {
+	return s.ls.listening()
+}
+
+func (l *listenSet) listening() []string {
+	out := make([]string, 0, len(l.open))
+	for addr := range l.open {
 		out = append(out, addr)
 	}
 	slices.Sort(out)
 	return out
 }
+
+type ifaceMissing string
+
+func (e ifaceMissing) Error() string { return "interface " + string(e) + " not found" }
 
 func (l *listenSet) reconcile() []error {
 	if l.srv == nil {
@@ -312,7 +321,7 @@ func (l *listenSet) reconcile() []error {
 			kept = append(kept, drop(ln, keep)...)
 			delete(l.open, addr)
 			delete(l.index, addr)
-			slog.Info("panel stopped listening", "addr", addr)
+			slog.Info(l.name+" stopped listening", "addr", addr)
 		}
 	}
 	defer l.adopt(kept)
@@ -324,7 +333,7 @@ func (l *listenSet) reconcile() []error {
 		b := parseBind(addr)
 		index := ifaceIndex(b.dev)
 		var ln net.Listener
-		err := fmt.Errorf("interface %s not found", b.dev)
+		var err error = ifaceMissing(b.dev)
 		if index >= 0 {
 			ln, err = b.listen(l.ctx)
 		}
@@ -333,7 +342,7 @@ func (l *listenSet) reconcile() []error {
 		}
 		if err != nil {
 			if !l.warn[addr] {
-				slog.Warn("panel listen", "addr", addr, "err", err)
+				slog.Warn(l.name+" listen", "addr", addr, "err", err)
 			}
 			l.warned(addr, true)
 			errs = append(errs, err)
@@ -342,7 +351,7 @@ func (l *listenSet) reconcile() []error {
 		l.warned(addr, false)
 		l.open[addr] = ln
 		l.index[addr] = index
-		slog.Info("panel listening", "addr", addr)
+		slog.Info(l.name+" listening", "addr", addr)
 		srv, cfg := l.srv, l.tls
 		go func() {
 			err := srv.Serve(newTLSListener(ln, cfg))
@@ -352,6 +361,7 @@ func (l *listenSet) reconcile() []error {
 			select {
 			case l.errc <- err:
 			default:
+				slog.Warn(l.name, "err", err)
 			}
 		}()
 	}

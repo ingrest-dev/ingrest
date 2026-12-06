@@ -4,47 +4,39 @@ import { useState } from "react";
 import { ExternalLink, Lock, Timer, TriangleAlert } from "lucide-react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { cancelPanelAccess, confirmPanelAccess, type PanelAccessView } from "@/api/gen";
-import SegmentedControl from "@/components/SegmentedControl";
+import ListenPicker, { sameListen } from "@/components/ListenPicker";
+import type { IpFamily } from "@/lib/family";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/kit/alert";
 import { Spinner } from "@/components/kit/spinner";
 import { TextLink } from "@/components/kit/text-button";
 import { accessSources, sourceLabel } from "@/components/firewall/fw";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/kit/chip";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
-type Family = "both" | "ipv4" | "ipv6";
-
 export type AccessForm = {
-  family: Family;
+  family: IpFamily;
   ifaces: string[];
 };
 
 export function accessForm(a?: PanelAccessView): AccessForm {
   return {
-    family: a?.listen?.family ?? "both",
+    family: a?.listen?.family ?? "any",
     ifaces: [...(a?.listen?.interfaces ?? [])].sort(),
   };
 }
 
 export function listenChanged(f: AccessForm, a: PanelAccessView) {
   return (
-    f.family !== (a.listen?.family ?? "both") || !sameList(f.ifaces, a.listen?.interfaces ?? [])
+    f.family !== (a.listen?.family ?? "any") || !sameListen(f.ifaces, a.listen?.interfaces ?? [])
   );
 }
 
 export function sameAccess(f: AccessForm, a: PanelAccessView) {
   return !listenChanged(f, a);
-}
-
-function sameList(a: string[], b: string[]) {
-  const x = [...a].sort();
-  const y = [...b].sort();
-  return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
 function countdown(s: number) {
@@ -163,17 +155,6 @@ export function PanelListenFields({ access, form, onChange, errors, edgeDomain }
   const sources = fwConfig ? accessSources(fwConfig, "panel") : [];
   const publicOff = !access.public?.enabled && (access.restricted || form.ifaces.length > 0);
   const edgeBlocks = form.ifaces.length > 0 && !!edgeDomain;
-  const familyOptions = (["both", "ipv4", "ipv6"] as const).map((v) => ({
-    value: v,
-    label: t(`settings.panel.family.${v}`),
-  }));
-  function toggleIface(name: string) {
-    onChange({
-      ifaces: form.ifaces.includes(name)
-        ? form.ifaces.filter((x) => x !== name)
-        : [...form.ifaces, name].sort(),
-    });
-  }
   return (
     <>
       {access.edge_only ? (
@@ -187,27 +168,14 @@ export function PanelListenFields({ access, form, onChange, errors, edgeDomain }
       ) : (
         <Field data-invalid={!!errors.listen || undefined}>
           <FieldLabel>{t("settings.panel.listen")}</FieldLabel>
-          <SegmentedControl
-            value={form.family}
-            options={familyOptions}
-            onValueChange={(v) => onChange({ family: v })}
+          <ListenPicker
+            mode="interface"
+            interfaces={access.host_interfaces}
+            value={form.ifaces}
+            onValueChange={(ifaces) => onChange({ ifaces })}
+            family={form.family}
+            onFamilyChange={(family) => onChange({ family })}
           />
-          <div className="flex flex-wrap gap-1.5">
-            {access.host_interfaces.map((i) => {
-              const on = form.ifaces.includes(i.name);
-              return (
-                <Chip
-                  key={i.name}
-                  selected={on}
-                  title={i.addrs.join(", ")}
-                  className="font-mono"
-                  onClick={() => toggleIface(i.name)}
-                >
-                  {i.name}
-                </Chip>
-              );
-            })}
-          </div>
           {errors.listen ? (
             <FieldError>{errors.listen}</FieldError>
           ) : (

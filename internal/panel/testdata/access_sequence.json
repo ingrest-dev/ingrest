@@ -11,7 +11,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -56,7 +56,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -104,11 +104,11 @@
         "enabled": true,
         "port": 24900,
         "web_server": false,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -164,11 +164,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -226,11 +226,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": true
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -291,11 +291,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -354,11 +354,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -417,11 +417,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -479,7 +479,7 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
@@ -544,7 +544,7 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
@@ -608,7 +608,7 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
@@ -672,11 +672,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -734,11 +734,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -751,7 +751,7 @@
       "restart": false,
       "pending": {
         "listen": {
-          "family": "both",
+          "family": "any",
           "interfaces": []
         },
         "edge_only": true,
@@ -807,11 +807,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": true,
@@ -868,11 +868,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -931,11 +931,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -994,11 +994,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1057,11 +1057,11 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1120,12 +1120,12 @@
         "domain": "hooks.example.com",
         "certificate": "cert-1",
         "web_server": true,
-        "family": "both",
+        "family": "any",
         "edge_only": false,
         "path": "/Hook_Path_42"
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1183,7 +1183,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1234,7 +1234,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1280,7 +1280,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1324,7 +1324,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,
@@ -1376,7 +1376,7 @@
         "enabled": false
       },
       "listen": {
-        "family": "both",
+        "family": "any",
         "interfaces": []
       },
       "edge_only": false,

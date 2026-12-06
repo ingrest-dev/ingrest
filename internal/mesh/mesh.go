@@ -4,42 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/netip"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
 
 const (
-	KindTailscale = "tailscale"
-	KindNetBird   = "netbird"
-	KindWireGuard = "wireguard"
+	KindTailscale = netifs.KindTailscale
+	KindNetBird   = netifs.KindNetBird
+	KindWireGuard = netifs.KindWireGuard
 )
-
-var nameRe = regexp.MustCompile(`^(tailscale[0-9]{0,6}|wt[0-9]{1,6}|wg[0-9A-Za-z_.-]{0,13})$`)
-
-func ValidName(name string) bool { return nameRe.MatchString(name) }
-
-func KindOf(name string) string {
-	switch {
-	case strings.HasPrefix(name, "tailscale"):
-		return KindTailscale
-	case strings.HasPrefix(name, "wt"):
-		return KindNetBird
-	default:
-		return KindWireGuard
-	}
-}
-
-type MeshInterface struct {
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind" enum:"tailscale,netbird,wireguard"`
-	Up        bool     `json:"up"`
-	Addresses []string `json:"addresses" doc:"Interface addresses without link-local ones"`
-}
 
 type MeshPeer struct {
 	Kind      string     `json:"kind" enum:"tailscale,netbird"`
@@ -62,35 +39,15 @@ type MeshClient struct {
 }
 
 type Host interface {
-	Interfaces() ([]MeshInterface, error)
+	Interfaces() []netifs.HostInterface
 	LookPath(name string) bool
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
 type OSHost struct{}
 
-func (OSHost) Interfaces() ([]MeshInterface, error) {
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	var out []MeshInterface
-	for _, ifc := range ifs {
-		if !ValidName(ifc.Name) {
-			continue
-		}
-		mi := MeshInterface{Name: ifc.Name, Kind: KindOf(ifc.Name), Up: ifc.Flags&net.FlagUp != 0, Addresses: []string{}}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			p, err := netip.ParsePrefix(a.String())
-			if err != nil || p.Addr().IsLinkLocalUnicast() {
-				continue
-			}
-			mi.Addresses = append(mi.Addresses, p.Addr().String())
-		}
-		out = append(out, mi)
-	}
-	return out, nil
+func (OSHost) Interfaces() []netifs.HostInterface {
+	return slices.DeleteFunc(netifs.List(), func(h netifs.HostInterface) bool { return !h.Mesh() })
 }
 
 func (OSHost) LookPath(name string) bool {

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { tx } from "@/i18n";
 import { cn } from "@/lib/utils";
 import SegmentedControl from "@/components/SegmentedControl";
+import InterfaceInput from "@/components/InterfaceInput";
 import {
   Sheet,
   SheetContent,
@@ -220,16 +221,14 @@ export default function ForwardSheet({
               ) : null}
               <Field data-invalid={!!errors.interface || undefined}>
                 <FieldLabel htmlFor="fwd-iface">{t("firewall.rule.iface")}</FieldLabel>
-                <Input
-                  className="font-mono"
+                <InterfaceInput
                   id="fwd-iface"
                   value={form.iface}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     edit((d) => {
-                      d.iface = e.target.value;
+                      d.iface = v;
                     })
                   }
-                  maxLength={15}
                   placeholder={t("firewall.rule.ifaceAny")}
                 />
                 {errors.interface ? <FieldError>{errors.interface}</FieldError> : null}

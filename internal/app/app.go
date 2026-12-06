@@ -64,6 +64,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mcpserver"
 	"github.com/ingrest-dev/ingrest/internal/mesh"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/node"
 	"github.com/ingrest-dev/ingrest/internal/notices"
 	"github.com/ingrest-dev/ingrest/internal/oauth"
@@ -291,11 +292,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return a.Controller.EndpointPort()
 		},
-		PanelAudience: a.panelAudience,
-		SSHPorts:      a.SSH.Ports,
-		SitePorts:     a.sitePorts,
-		SiteNames:     a.siteNames,
-		PanelKept:     func() (*httpx.PrefixSet, []string) { return a.keptAllow, a.keptIPs },
+		PanelAudience:    a.panelAudience,
+		PublicInterfaces: a.Server.PublicInterfaces,
+		SSHPorts:         a.SSH.Ports,
+		SitePorts:        a.sitePorts,
+		SiteNames:        a.siteNames,
+		PanelKept:        func() (*httpx.PrefixSet, []string) { return a.keptAllow, a.keptIPs },
 		Runtimes: func(ctx context.Context) []engine.Runtime {
 			rts, _ := a.Engines.All(ctx)
 			return rts
@@ -698,6 +700,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		hub.Publish(api.Change{Op: op, Tag: "Host", Scope: "system:read"})
 	}})
 	hostsys.Register(a.Server.Registry(), a.Host, a.Jobs)
+	netifs.Register(a.Server.Registry(), netifs.List)
 	a.Updates = updates.New(updates.Deps{
 		History: a.History, Jobs: a.Jobs, Panel: a.Panel, Edge: a.Edge, Postgres: a.PG, Runtimes: a.Runtimes, OS: a.OS,
 		Store: st, Runner: a.Jobs, Containers: a.Ctrs, PanelSettings: a.Panel, Components: a.Components, OnChange: func() {

@@ -10,6 +10,7 @@ import {
   type NodeItem,
 } from "@/api/gen";
 import { render } from "../../../test/render";
+import { LOCAL_NODE, setCurrentNode } from "@/composables/node";
 import AddNodeSheet from "./AddNodeSheet";
 import AgentSheet from "./AgentSheet";
 import EndpointSheet from "./EndpointSheet";
@@ -56,17 +57,48 @@ function json(body: unknown, status = 200) {
   });
 }
 
+let ifaceNodes: (string | null)[] = [];
+
 beforeEach(() => {
   sent = [];
   nodes = [];
   endpoint = { enabled: false, port: 42010, listening: false, fingerprint: "cd".repeat(32) };
   agent = { fingerprint: "ab".repeat(32), controllers: [] };
+  ifaceNodes = [];
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
     if (input.method === "GET") {
       if (path === "/nodes/endpoint") return json(endpoint);
       if (path === "/nodes") return json({ items: nodes });
       if (path === "/agent") return json(agent);
+      if (path === "/system/interfaces") {
+        ifaceNodes.push(input.headers.get("X-Ingrest-Node"));
+        return json({
+          items: [
+            {
+              name: "eth0",
+              kind: "physical",
+              up: true,
+              addresses: [
+                { address: "203.0.113.7", family: "ipv4" },
+                { address: "2001:db8::7", family: "ipv6" },
+              ],
+            },
+            {
+              name: "lo",
+              kind: "loopback",
+              up: true,
+              addresses: [{ address: "127.0.0.1", family: "ipv4" }],
+            },
+            {
+              name: "wg0",
+              kind: "wireguard",
+              up: false,
+              addresses: [{ address: "10.8.0.1", family: "ipv4" }],
+            },
+          ],
+        });
+      }
       return json({});
     }
     const body = await input.json().catch(() => ({}));
@@ -297,6 +329,31 @@ describe("reconnect an online node", () => {
 });
 
 describe("endpoint sheet", () => {
+  it("suggests the controller's own addresses for the host, even with another node chosen", async () => {
+    await page.viewport(1440, 900);
+    setCurrentNode("n2");
+    try {
+      await using screen = await render(<EndpointSheet open status={endpoint} nodes={0} />);
+      const host = screen.getByLabelText("Host");
+      await userEvent.click(host);
+      await expect
+        .poll(() =>
+          page
+            .getByRole("option")
+            .elements()
+            .map((o) => o.textContent),
+        )
+        .toEqual(["203.0.113.7eth0", "2001:db8::7eth0"]);
+      expect(ifaceNodes).toEqual(["local"]);
+      await userEvent.click(page.getByRole("option", { name: /2001:db8::7/ }));
+      await expect.element(host).toHaveValue("2001:db8::7");
+      await userEvent.fill(host, "panel.example.com");
+      await expect.element(host).toHaveValue("panel.example.com");
+    } finally {
+      setCurrentNode(LOCAL_NODE);
+    }
+  });
+
   it("shows field errors under the field and saves host and port", async () => {
     await page.viewport(1440, 900);
     endpoint = { ...endpoint, enabled: true, listening: true, address: "203.0.113.7:42010" };

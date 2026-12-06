@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 )
 
 func TestListenEditSequence(t *testing.T) {
@@ -76,15 +78,13 @@ func TestListenEditSequence(t *testing.T) {
 	}
 	check("addresses confirmed", one, false)
 
-	hosted := s.hostAddrs
+	hosted := s.ifaces
 	gone := func() {
-		s.hostAddrs = func() []SSHAddress {
-			return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-		}
+		s.ifaces = testHost("2001:db8::10")
 	}
 	gone()
-	if st, _ := s.Status(ctx); !slices.ContainsFunc(st.Addresses, func(a SSHAddress) bool { return a.Address == "192.0.2.10" && a.Gone }) {
-		t.Fatalf("configured address missing from the choice: %+v", st.Addresses)
+	if st, _ := s.Status(ctx); netifs.Owner(st.Interfaces, netip.MustParseAddr("192.0.2.10")) != "" || !slices.Contains(st.Settings.ListenAddresses, "192.0.2.10") {
+		t.Fatalf("a gone address: interfaces %+v, listen %v", st.Interfaces, st.Settings.ListenAddresses)
 	}
 	if _, err := s.Update(ctx, with(func(st *Settings) {
 		st.ListenAddresses = []string{"192.0.2.10"}
@@ -93,7 +93,7 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatal("a reload with no bindable address accepted")
 	}
 	check("only gone address refused", one, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	pair := with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} })
 	update("pair", pair)
 	if _, err := s.Confirm(ctx); err != nil {
@@ -117,7 +117,7 @@ func TestListenEditSequence(t *testing.T) {
 	check("listen change with a gone address refused", noPassword, false)
 	update("root login back", pair)
 	check("root login back", pair, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	update("back to one", one)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -126,11 +126,11 @@ func TestListenEditSequence(t *testing.T) {
 
 	gone()
 	v6only := with(func(st *Settings) {
-		st.AddressFamily = FamilyInet6
+		st.AddressFamily = FamilyIPv6
 		st.ListenAddresses = []string{"2001:db8::10"}
 	})
 	update("family switch away from a gone address", v6only)
-	if st, _ := s.Status(ctx); st.Pending == nil || st.Pending.PreviousFamily != FamilyInet6 {
+	if st, _ := s.Status(ctx); st.Pending == nil || st.Pending.PreviousFamily != FamilyIPv6 {
 		t.Fatalf("bridge family: %+v", st.Pending)
 	}
 	if _, err := s.Revert(ctx); err != nil {
@@ -139,7 +139,7 @@ func TestListenEditSequence(t *testing.T) {
 	if data, _ := os.ReadFile(s.paths.DropIn); !strings.Contains(string(data), "AddressFamily inet6\n") {
 		t.Fatalf("revert target mixes the old family with the new addresses:\n%s", data)
 	}
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	update("one again", one)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -155,9 +155,7 @@ func TestListenEditSequence(t *testing.T) {
 		check(step, st, false)
 	}
 	confirmed("two addresses", with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} }))
-	s.hostAddrs = func() []SSHAddress {
-		return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-	}
+	s.ifaces = testHost("2001:db8::10")
 	only := with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1"} })
 	update("drop the gone address", only)
 	if data, _ := os.ReadFile(s.paths.DropIn); strings.Contains(string(data), "ListenAddress 192.0.2.10") {
@@ -170,20 +168,18 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatalf("revert restored the gone address:\n%s", data)
 	}
 	check("revert keeps the gone address out", only, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	confirmed("two addresses again", with(func(st *Settings) { st.ListenAddresses = []string{"10.8.0.1", "192.0.2.10"} }))
-	s.hostAddrs = func() []SSHAddress {
-		return slices.DeleteFunc(hosted(), func(a SSHAddress) bool { return a.Address == "192.0.2.10" })
-	}
+	s.ifaces = testHost("2001:db8::10")
 	update("drop the gone address again", only)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	check("gone address dropped", only, false)
-	s.hostAddrs = hosted
+	s.ifaces = hosted
 	confirmed("back to one address", one)
 
-	v6 := with(func(st *Settings) { st.AddressFamily = FamilyInet6 })
+	v6 := with(func(st *Settings) { st.AddressFamily = FamilyIPv6 })
 	update("family", v6)
 	check("family pending", v6, true)
 	if _, err := s.Revert(ctx); err != nil {
@@ -204,8 +200,8 @@ func TestListenEditSequence(t *testing.T) {
 	var fe *fielderr.Error
 	for _, bad := range []Settings{
 		with(func(st *Settings) { st.ListenAddresses = []string{"203.0.113.9"} }),
-		with(func(st *Settings) { st.AddressFamily = FamilyInet6; st.ListenAddresses = []string{"192.0.2.10"} }),
-		with(func(st *Settings) { st.AddressFamily = FamilyInet; st.ListenAddresses = []string{"2001:db8::10"} }),
+		with(func(st *Settings) { st.AddressFamily = FamilyIPv6; st.ListenAddresses = []string{"192.0.2.10"} }),
+		with(func(st *Settings) { st.AddressFamily = FamilyIPv4; st.ListenAddresses = []string{"2001:db8::10"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"127.0.0.1", "::1"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"fe80::1%eth0"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"192.0.2.10:22"} }),
@@ -237,7 +233,7 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatalf("dual-stack socket passed an IPv6-only check: %v", err)
 	}
 
-	v4 := with(func(st *Settings) { st.AddressFamily = FamilyInet })
+	v4 := with(func(st *Settings) { st.AddressFamily = FamilyIPv4 })
 	update("socket inet", v4)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -251,7 +247,7 @@ func TestListenEditSequence(t *testing.T) {
 	h.mu.Lock()
 	h.brokenListen = true
 	h.mu.Unlock()
-	update("address the sockets ignore", with(func(st *Settings) { st.AddressFamily = FamilyInet; st.ListenAddresses = []string{"192.0.2.10"} }))
+	update("address the sockets ignore", with(func(st *Settings) { st.AddressFamily = FamilyIPv4; st.ListenAddresses = []string{"192.0.2.10"} }))
 	before, _ = os.ReadFile(s.paths.DropIn)
 	if _, err := s.Confirm(ctx); err == nil || !strings.Contains(err.Error(), "check sshd listeners") {
 		t.Fatalf("listeners that ignore the address confirmed: %v", err)
@@ -283,9 +279,9 @@ func TestListenCheck(t *testing.T) {
 		{"every address, two sockets", listen{[]int{22}, FamilyAny, nil}, []Listener{v4, v6}, ""},
 		{"every address, dual socket", listen{[]int{22}, FamilyAny, nil}, []Listener{dual}, ""},
 		{"every address, IPv6 missing", listen{[]int{22}, FamilyAny, nil}, []Listener{v4}, "every address"},
-		{"IPv4 only", listen{[]int{22}, FamilyInet, nil}, []Listener{v4}, ""},
-		{"IPv4 only, IPv6 still open", listen{[]int{22}, FamilyInet, nil}, []Listener{v4, v6}, "IPv6"},
-		{"IPv6 only on a dual socket", listen{[]int{22}, FamilyInet6, []string{"::"}}, []Listener{dual}, "IPv4"},
+		{"IPv4 only", listen{[]int{22}, FamilyIPv4, nil}, []Listener{v4}, ""},
+		{"IPv4 only, IPv6 still open", listen{[]int{22}, FamilyIPv4, nil}, []Listener{v4, v6}, "IPv6"},
+		{"IPv6 only on a dual socket", listen{[]int{22}, FamilyIPv6, []string{"::"}}, []Listener{dual}, "IPv4"},
 		{"one address", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{one}, ""},
 		{"one address and a wildcard", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{one, v4}, "every address"},
 		{"address missing", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{v4}, "192.0.2.10:22"},
@@ -304,7 +300,7 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 	h.socket = true
 	st := Settings{Port: 22, PasswordAuth: true, PermitRootLogin: "yes", AddressFamily: FamilyAny, ListenAddresses: []string{}}
 	for i := range 8 {
-		st.AddressFamily = []string{FamilyInet, FamilyAny}[i%2]
+		st.AddressFamily = []string{FamilyIPv4, FamilyAny}[i%2]
 		if _, err := s.Update(ctx, st); err != nil {
 			t.Fatalf("change %d: %v", i, err)
 		}
@@ -313,7 +309,7 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 		}
 	}
 
-	st.AddressFamily = FamilyInet
+	st.AddressFamily = FamilyIPv4
 	if _, err := s.Update(ctx, st); err != nil {
 		t.Fatal(err)
 	}
@@ -328,16 +324,8 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 	}
 }
 
-func TestContainerLinksHidden(t *testing.T) {
-	for name, hidden := range map[string]bool{"docker0": true, "docker_gwbridge": true, "br-2eb3f7bfd4dd": true, "veth5834c90": true, "podman0": true, "cni0": true, "eth0": false, "tailscale0": false, "lo": false, "wg0": false} {
-		if containerLink(name) != hidden {
-			t.Fatalf("%s hidden %v", name, !hidden)
-		}
-	}
-}
-
 func TestGoneAddressKeptInAnyOrder(t *testing.T) {
-	host := []SSHAddress{{Address: "192.0.2.10", Interface: "eth0"}}
+	host := []netifs.HostInterface{netifstest.Iface("eth0", true, "192.0.2.10")}
 	cur := Settings{Port: 22, AddressFamily: FamilyAny, ListenAddresses: []string{"198.51.100.3", "192.0.2.10"}, PermitRootLogin: "yes"}
 	st := cur
 	st.ListenAddresses = []string{"192.0.2.10", "198.51.100.3"}
@@ -351,8 +339,8 @@ func TestGoneAddressKeptInAnyOrder(t *testing.T) {
 	if err := cleanListen(host, &moved, cur); err == nil {
 		t.Fatal("port change with a gone address accepted")
 	}
-	if got := withCurrent(host, cur.ListenAddresses); len(got) != 2 || !got[1].Gone || got[0].Gone {
-		t.Fatalf("gone flag: %+v", got)
+	if !absent(host, "198.51.100.3") || absent(host, "192.0.2.10") || absent(host, "::") {
+		t.Fatal("gone address detection")
 	}
 }
 
@@ -376,7 +364,7 @@ func TestDebianSocketEditSequence(t *testing.T) {
 	}
 	base := Settings{Port: 22, PasswordAuth: true, PermitRootLogin: "yes", AddressFamily: FamilyAny, ListenAddresses: []string{}}
 	one := base
-	one.AddressFamily, one.ListenAddresses = FamilyInet, []string{"192.0.2.10"}
+	one.AddressFamily, one.ListenAddresses = FamilyIPv4, []string{"192.0.2.10"}
 	two := one
 	two.Port, two.ListenAddresses = 2222, []string{"10.8.0.1", "192.0.2.10"}
 	alive := func(step string, want Settings) {
@@ -496,4 +484,27 @@ func TestDebianSocketEditSequence(t *testing.T) {
 	alive("panel start restores the sysctl file", one)
 	change("every address at the end", base, true)
 	alive("every address at the end", base)
+}
+
+func TestFamilyWireNames(t *testing.T) {
+	for api, wire := range map[string]string{FamilyAny: "any", FamilyIPv4: "inet", FamilyIPv6: "inet6"} {
+		l := listen{Ports: []int{22}, Family: api, Addrs: []string{}}
+		if !strings.Contains(string(l.lines()), "AddressFamily "+wire+"\n") {
+			t.Errorf("%s renders %q", api, l.lines())
+		}
+		for _, in := range []string{api, wire} {
+			if f, ok := familyOf(in); !ok || f != api {
+				t.Errorf("familyOf(%s) = %s %v", in, f, ok)
+			}
+		}
+		old, ok := parseMarker(pendingMarker + `{"ports":[2200],"family":"` + wire + `","addrs":[]}`)
+		if !ok || old.Family != api {
+			t.Errorf("marker with %s = %+v %v", wire, old, ok)
+		}
+	}
+	for _, bad := range []string{"", "both", "INET"} {
+		if _, ok := familyOf(bad); ok {
+			t.Errorf("familyOf(%q) accepted", bad)
+		}
+	}
 }

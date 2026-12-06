@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -170,7 +171,7 @@ func TestMainHandlerFollowsThePublicPort(t *testing.T) {
 		}},
 	}
 	for _, st := range steps {
-		if err := s.SetPublic(st.addr, false); err != nil {
+		if err := s.SetPublic(st.addr, nil, false); err != nil {
 			t.Fatal(err)
 		}
 		if s.PublicOn() != (st.addr != "") {
@@ -191,7 +192,7 @@ func TestPublicPortRebindsAndSwapsCertificates(t *testing.T) {
 	servedTo := func(name string) []byte {
 		t.Helper()
 		d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, ServerName: name}} //nolint:gosec
-		c, err := d.DialContext(t.Context(), "tcp", s.pub.ln.Addr().String())
+		c, err := d.DialContext(t.Context(), "tcp", pubAddr(t, s))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,17 +200,17 @@ func TestPublicPortRebindsAndSwapsCertificates(t *testing.T) {
 		return c.(*tls.Conn).ConnectionState().PeerCertificates[0].Raw
 	}
 	served := func() []byte { return servedTo("hooks.example.com") }
-	if err := s.SetPublic("127.0.0.1:0", false); err != nil {
+	if err := s.SetPublic("127.0.0.1:0", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	first := s.pub.ln.Addr().String()
+	first := pubAddr(t, s)
 	own := served()
 	kept, err := dial(t, first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = kept.Close() }()
-	if err := s.SetPublic("localhost:0", false); err != nil {
+	if err := s.SetPublic("localhost:0", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	_ = kept.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -241,10 +242,10 @@ func TestPublicPortRebindsAndSwapsCertificates(t *testing.T) {
 	if !bytes.Equal(served(), own) {
 		t.Fatal("the own certificate is not back")
 	}
-	if err := s.SetPublic("", false); err != nil {
+	if err := s.SetPublic("", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if s.PublicOn() || s.pub.ln != nil {
+	if s.PublicOn() || len(s.pub.ls.open) > 0 {
 		t.Fatal("the public port is still on")
 	}
 }
@@ -297,7 +298,7 @@ func TestRateLimitIsSilentBeforeTheGate(t *testing.T) {
 			{method: http.MethodPost, path: "/hooks/git/app1", want: 0},
 		}},
 	} {
-		if err := s.SetPublic(step.public, false); err != nil {
+		if err := s.SetPublic(step.public, nil, false); err != nil {
 			t.Fatal(err)
 		}
 		run(t, s, main, step.name, step.calls)
@@ -311,7 +312,7 @@ func TestPublicPortThatCannotBindLeavesRoutesOnTheMainPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer taken.Close()
-	if err := s.SetPublic(taken.Addr().String(), false); err != nil {
+	if err := s.SetPublic(taken.Addr().String(), nil, false); err != nil {
 		t.Fatal(err)
 	}
 	defer s.runPublic(t.Context())()
@@ -332,10 +333,10 @@ func TestPublicPortFamilyOnTheSamePort(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.runPublic(t.Context())()
-	if err := s.SetPublic(":0", false); err != nil {
+	if err := s.SetPublic(":0", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	port := portOf(s.pub.ln.Addr().String())
+	port := portOf(pubAddr(t, s))
 	reach := func(host string) bool {
 		conn, err := dial(t, net.JoinHostPort(host, port))
 		if err == nil {
@@ -352,11 +353,11 @@ func TestPublicPortFamilyOnTheSamePort(t *testing.T) {
 		{"[::]:" + port, false, v6},
 		{":" + port, true, v6},
 	} {
-		if err := s.SetPublic(step.addr, false); err != nil {
+		if err := s.SetPublic(step.addr, nil, false); err != nil {
 			t.Fatalf("%s: %v", step.addr, err)
 		}
-		if !s.PublicOn() || portOf(s.pub.ln.Addr().String()) != port {
-			t.Fatalf("%s: listening on %v", step.addr, s.pub.ln.Addr())
+		if !s.PublicOn() || portOf(pubAddr(t, s)) != port {
+			t.Fatalf("%s: listening on %v", step.addr, pubAddr(t, s))
 		}
 		if got := reach("127.0.0.1"); got != step.v4 {
 			t.Fatalf("%s: IPv4 reachable %v", step.addr, got)
@@ -440,12 +441,12 @@ func TestPublicEdgeOnlySequence(t *testing.T) {
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hooks/git/app1", nil)
 		return !httpxtest.Aborted(pub, httptest.NewRecorder(), req)
 	}
-	if err := s.SetPublic("127.0.0.1:0", false); err != nil {
+	if err := s.SetPublic("127.0.0.1:0", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	addr := s.pub.ln.Addr().String()
+	addr := pubAddr(t, s)
 	port := portOf(addr)
-	if err := s.SetPublic(addr, false); err != nil {
+	if err := s.SetPublic(addr, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	steps := []struct {
@@ -465,7 +466,7 @@ func TestPublicEdgeOnlySequence(t *testing.T) {
 		{"off", "", false, false, false, http.StatusNotFound, http.StatusAccepted, http.StatusNoContent},
 	}
 	for _, st := range steps {
-		if err := s.SetPublic(st.addr, st.closed); err != nil {
+		if err := s.SetPublic(st.addr, nil, st.closed); err != nil {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		if s.PublicOn() != st.on || s.PublicClosed() != st.closed || s.PublicAddr() != st.addr {
@@ -511,7 +512,7 @@ func TestPrefixedRoutesFollowTheAddress(t *testing.T) {
 		return map[string]http.Handler{"/.well-known/as" + p: ok, p + "/oauth/token": ok}
 	})
 	main, public := s.Handler(), s.PublicHandler()
-	if err := s.SetPublic(":1", false); err != nil {
+	if err := s.SetPublic(":1", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	s.pub.port.Store(0)
@@ -530,7 +531,7 @@ func TestPrefixedRoutesFollowTheAddress(t *testing.T) {
 		{method: http.MethodGet, path: "/.well-known/as" + pub, want: 0},
 		{method: http.MethodPost, path: pub + "/mcp", want: 0},
 	})
-	if err := s.SetPublic("", false); err != nil {
+	if err := s.SetPublic("", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	run(t, s, main, "public off, main port", []call{
@@ -574,6 +575,177 @@ func TestPublicEdgeOnlyStartsClosed(t *testing.T) {
 		}
 		if s.PublicClosed() != c.closed {
 			t.Errorf("listen %q edge only %v: closed %v", c.listen, c.edgeOnly, s.PublicClosed())
+		}
+	}
+}
+
+func pubAddr(t *testing.T, s *Server) string {
+	t.Helper()
+	s.pub.mu.Lock()
+	defer s.pub.mu.Unlock()
+	for _, ln := range s.pub.ls.open {
+		return ln.Addr().String()
+	}
+	t.Fatal("the public port listens nowhere")
+	return ""
+}
+
+func TestPublicPortListensOnInterfaces(t *testing.T) {
+	s, _ := publicRig(t)
+	dir := t.TempDir()
+	s.cfg.PublicTLS.Cert, s.cfg.PublicTLS.Key = filepath.Join(dir, "own.pem"), filepath.Join(dir, "own.key")
+	if err := tlsutil.GenerateNeutral(s.cfg.PublicTLS.Cert, s.cfg.PublicTLS.Key); err != nil {
+		t.Fatal(err)
+	}
+	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	free, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
+	_ = free.Close()
+	defer s.runPublic(t.Context())()
+	addr := "0.0.0.0:" + port
+	steps := []struct {
+		name      string
+		addr      string
+		ifaces    []string
+		closed    bool
+		listening []string
+		on, fails bool
+	}{
+		{name: "every interface", addr: addr, listening: []string{addr}, on: true},
+		{name: "interface not up yet", addr: addr, ifaces: []string{"nope0"}, listening: []string{}},
+		{name: "loopback only", addr: addr, ifaces: []string{"lo"}, listening: []string{addr + "@lo"}, on: true},
+		{name: "loopback and a missing one", addr: addr, ifaces: []string{"lo", "nope0"}, listening: []string{addr + "@lo"}, on: true},
+		{name: "taken port keeps the old binds", addr: taken.Addr().String(), listening: []string{addr + "@lo"}, on: true, fails: true},
+		{name: "closed to the web server", addr: addr, ifaces: []string{"lo"}, closed: true, listening: []string{}, on: true},
+		{name: "every interface again", addr: addr, listening: []string{addr}, on: true},
+		{name: "off", listening: []string{}},
+	}
+	var bound []string
+	var live *tls.Conn
+	for _, step := range steps {
+		if step.fails {
+			c, derr := dial(t, "127.0.0.1:"+port)
+			if derr != nil {
+				t.Fatalf("%s: %v", step.name, derr)
+			}
+			defer func() { _ = c.Close() }()
+			live = c
+		}
+		err := s.SetPublic(step.addr, step.ifaces, step.closed)
+		if errors.Is(err, syscall.EPERM) {
+			t.Skip("SO_BINDTODEVICE needs CAP_NET_RAW here")
+		}
+		if (err != nil) != step.fails {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := s.PublicListening(); !slices.Equal(got, step.listening) {
+			t.Fatalf("%s: listening %v, want %v", step.name, got, step.listening)
+		}
+		if s.PublicOn() != step.on {
+			t.Fatalf("%s: on %v", step.name, s.PublicOn())
+		}
+		switch {
+		case step.fails:
+		case step.closed || step.addr == "":
+			bound = nil
+		default:
+			bound = step.ifaces
+		}
+		if got := s.PublicInterfaces(); !slices.Equal(got, bound) {
+			t.Fatalf("%s: interfaces %v, want %v", step.name, got, bound)
+		}
+		if live != nil {
+			_ = live.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+			var ne net.Error
+			if _, rerr := live.Read(make([]byte, 1)); !errors.As(rerr, &ne) || !ne.Timeout() {
+				t.Fatalf("%s: a connection on the old port was closed: %v", step.name, rerr)
+			}
+			_ = live.Close()
+			live = nil
+		}
+	}
+}
+
+func TestPublicBindErrorsBesideOpenOnes(t *testing.T) {
+	inUse := &net.OpError{Op: "listen", Err: syscall.EADDRINUSE}
+	for _, c := range []struct {
+		errs []error
+		bad  bool
+	}{
+		{nil, false},
+		{[]error{ifaceMissing("wg0")}, false},
+		{[]error{ifaceMissing("wg0"), inUse}, true},
+		{[]error{inUse}, true},
+	} {
+		if err := failed(c.errs); (err != nil) != c.bad {
+			t.Fatalf("%v: %v", c.errs, err)
+		}
+	}
+}
+
+func TestPublicPortMovesAwayFromABindThatNeverOpened(t *testing.T) {
+	s, _ := publicRig(t)
+	dir := t.TempDir()
+	s.cfg.PublicTLS.Cert, s.cfg.PublicTLS.Key = filepath.Join(dir, "own.pem"), filepath.Join(dir, "own.key")
+	if err := tlsutil.GenerateNeutral(s.cfg.PublicTLS.Cert, s.cfg.PublicTLS.Key); err != nil {
+		t.Fatal(err)
+	}
+	listen := func() net.Listener {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ln
+	}
+	taken := listen()
+	defer taken.Close()
+	free, next := listen(), listen()
+	freeAddr, nextAddr := free.Addr().String(), next.Addr().String()
+	_ = free.Close()
+	_ = next.Close()
+	defer s.runPublic(t.Context())()
+	s.pub.mu.Lock()
+	s.pub.addr = freeAddr
+	s.pub.ls.want = []string{taken.Addr().String(), freeAddr}
+	s.pub.ls.reconcile()
+	s.pub.settle()
+	s.pub.mu.Unlock()
+	if got := s.PublicListening(); !slices.Equal(got, []string{freeAddr}) {
+		t.Fatalf("start: listening %v", got)
+	}
+	steps := []struct {
+		name      string
+		addr      string
+		ifaces    []string
+		fails     bool
+		listening []string
+	}{
+		{name: "away from the dead bind", addr: nextAddr, listening: []string{nextAddr}},
+		{name: "onto the taken port", addr: taken.Addr().String(), fails: true, listening: []string{nextAddr}},
+		{name: "back to the freed port", addr: freeAddr, listening: []string{freeAddr}},
+		{name: "loopback interface on the same port", addr: "0.0.0.0:" + portOf(freeAddr), ifaces: []string{"lo"}, listening: []string{"0.0.0.0:" + portOf(freeAddr) + "@lo"}},
+		{name: "away again", addr: nextAddr, listening: []string{nextAddr}},
+	}
+	for _, step := range steps {
+		err := s.SetPublic(step.addr, step.ifaces, false)
+		if errors.Is(err, syscall.EPERM) {
+			t.Skip("SO_BINDTODEVICE needs CAP_NET_RAW here")
+		}
+		if (err != nil) != step.fails {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		s.pub.mu.Lock()
+		want := slices.Clone(s.pub.ls.want)
+		s.pub.mu.Unlock()
+		if got := s.PublicListening(); !slices.Equal(got, step.listening) || !slices.Equal(want, step.listening) || !s.PublicOn() {
+			t.Fatalf("%s: listening %v, want set %v, on %v", step.name, got, want, s.PublicOn())
 		}
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -75,7 +77,7 @@ func (h *fakeHost) run(_ context.Context, name string, args ...string) ([]byte, 
 		for _, p := range ports {
 			out = fmt.Appendf(out, "port %d\n", p)
 		}
-		out = fmt.Appendf(out, "addressfamily %s\n", st.AddressFamily)
+		out = fmt.Appendf(out, "addressfamily %s\n", sshdFamilies[st.AddressFamily])
 		for _, a := range addrs {
 			for _, p := range ports {
 				out = fmt.Appendf(out, "listenaddress %s\n", netip.AddrPortFrom(netip.MustParseAddr(a), uint16(p)))
@@ -166,7 +168,7 @@ func (h *fakeHost) parse() (Settings, []int, []string) {
 				_, _ = fmt.Sscanf(v, "%d", &p)
 				ports = append(ports, p)
 			case "AddressFamily":
-				st.AddressFamily = v
+				st.AddressFamily, _ = familyOf(v)
 			case "ListenAddress":
 				addrs = append(addrs, v)
 			case "PasswordAuthentication":
@@ -250,6 +252,14 @@ func (h *fakeHost) log() string {
 	return strings.Join(h.calls, "\n")
 }
 
+func testHost(eth0 ...string) netifs.Source {
+	return netifstest.Source(
+		netifstest.Iface("eth0", true, eth0...),
+		netifstest.Iface("wg0", true, "10.8.0.1"),
+		netifstest.Iface("lo", true, "127.0.0.1", "::1"),
+	)
+}
+
 func setup(t *testing.T) (*Service, *fakeHost, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -287,9 +297,7 @@ func setup(t *testing.T) (*Service, *fakeHost, string) {
 	}
 	h := &fakeHost{dropIn: paths.DropIn, config: paths.Config}
 	s := NewService(paths, h.run)
-	s.hostAddrs = func() []SSHAddress {
-		return []SSHAddress{{Address: "127.0.0.1", Interface: "lo"}, {Address: "::1", Interface: "lo"}, {Address: "192.0.2.10", Interface: "eth0"}, {Address: "2001:db8::10", Interface: "eth0"}, {Address: "10.8.0.1", Interface: "wg0"}}
-	}
+	s.ifaces = testHost("192.0.2.10", "2001:db8::10")
 	s.SetListeners(h.sockets)
 	s.settle = 50 * time.Millisecond
 	s.v6onlyDefault = func() bool { return false }

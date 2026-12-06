@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { updatePanelAccess, type PanelAccessView, type PanelPublic } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormSection from "@/components/FormSection";
-import SegmentedControl from "@/components/SegmentedControl";
+import ListenPicker, { sameListen } from "@/components/ListenPicker";
+import type { IpFamily } from "@/lib/family";
 import PanelCertField from "@/components/settings/PanelCertField";
 import { SECRET_PATH_RE, randomSecretPath } from "@/components/settings/secretPath";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
@@ -27,15 +28,14 @@ import { useServerForm } from "@/composables/serverForm";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
-type Family = "both" | "ipv4" | "ipv6";
-
 type Form = {
   port: string;
   domain: string;
   certificate: string;
   webServer: boolean;
   edgeOnly: boolean;
-  family: Family;
+  family: IpFamily;
+  ifaces: string[];
   path: string;
 };
 type Props = Record<string, never>;
@@ -66,7 +66,8 @@ export default function SettingsPublic(_props: Props) {
     return (
       movedFrom(f, a) ||
       (norm(f.domain) ? f.certificate : "") !== (p.certificate ?? "") ||
-      f.family !== (p.family ?? "both") ||
+      f.family !== (p.family ?? "any") ||
+      !sameListen(f.ifaces, p.interfaces ?? []) ||
       f.path.trim() !== (p.path ?? "") ||
       (!!norm(f.domain) && f.webServer && f.edgeOnly) !== !!p.edge_only
     );
@@ -84,19 +85,17 @@ export default function SettingsPublic(_props: Props) {
       certificate: a?.public?.certificate ?? "",
       webServer: !!a?.public?.web_server,
       edgeOnly: !!a?.public?.edge_only,
-      family: a?.public?.family ?? "both",
+      family: a?.public?.family ?? "any",
+      ifaces: [...(a?.public?.interfaces ?? [])],
       path: a?.public?.path ?? "",
     }),
     (f, a) => !changedFrom(f, a),
   );
   const domain = norm(form.domain);
-  const familyOptions = (["both", "ipv4", "ipv6"] as const).map((v) => ({
-    value: v,
-    label: t(`settings.panel.family.${v}`),
-  }));
   const moved = movedFrom(form, access.data);
   const edgeOnly = !!domain && form.webServer && form.edgeOnly;
   const closing = edgeOnly && !access.data?.public?.edge_only;
+  const ifacesWithWeb = !!domain && form.webServer && form.ifaces.length > 0;
   const pathChanged = !!access.data?.public && form.path.trim() !== (access.data.public.path ?? "");
   function reset() {
     resetForm();
@@ -159,6 +158,7 @@ export default function SettingsPublic(_props: Props) {
         web_server: domain ? form.webServer : undefined,
         edge_only: edgeOnly,
         family: form.family,
+        interfaces: form.ifaces,
         path: pathChanged ? path : undefined,
       });
       if (data.restart) {
@@ -174,6 +174,7 @@ export default function SettingsPublic(_props: Props) {
         "public.web_server",
         "public.edge_only",
         "public.family",
+        "public.interfaces",
         "public.path",
       ]);
       setErrors(fe.fields);
@@ -240,7 +241,11 @@ export default function SettingsPublic(_props: Props) {
                     {t("common.cancel")}
                   </Button>
                 ) : null}
-                <Button type="submit" form="settings-public" disabled={!dirty || !!busy}>
+                <Button
+                  type="submit"
+                  form="settings-public"
+                  disabled={!dirty || ifacesWithWeb || !!busy}
+                >
                   {busy === "save" ? <Spinner /> : null}
                   {t("common.save")}
                 </Button>
@@ -366,21 +371,41 @@ export default function SettingsPublic(_props: Props) {
                   <AlertDescription>{t("settings.public.edgeOnlyWarning")}</AlertDescription>
                 </Alert>
               ) : null}
-              {edgeOnly ? null : (
-                <Field data-invalid={!!errors["public.family"] || undefined}>
-                  <FieldLabel>{t("settings.public.family")}</FieldLabel>
-                  <SegmentedControl
-                    value={form.family}
-                    options={familyOptions}
-                    onValueChange={(v) => setForm((f) => ({ ...f, family: v }))}
-                  />
-                  {errors["public.family"] ? (
-                    <FieldError>{errors["public.family"]}</FieldError>
-                  ) : (
-                    <FieldDescription>{t("settings.public.familyHint")}</FieldDescription>
-                  )}
-                </Field>
-              )}
+              <Field
+                data-invalid={
+                  !!(ifacesWithWeb || errors["public.family"] || errors["public.interfaces"]) ||
+                  undefined
+                }
+              >
+                <FieldLabel>
+                  {t(edgeOnly ? "settings.public.ifaces" : "settings.public.family")}
+                </FieldLabel>
+                <ListenPicker
+                  mode="interface"
+                  interfaces={access.data?.host_interfaces ?? []}
+                  value={form.ifaces}
+                  onValueChange={(ifaces) => setForm((f) => ({ ...f, ifaces }))}
+                  family={form.family}
+                  onFamilyChange={
+                    edgeOnly ? undefined : (family) => setForm((f) => ({ ...f, family }))
+                  }
+                />
+                {ifacesWithWeb ? (
+                  <FieldError>{t("settings.public.ifacesWithWeb")}</FieldError>
+                ) : errors["public.family"] || errors["public.interfaces"] ? (
+                  <FieldError>{errors["public.family"] || errors["public.interfaces"]}</FieldError>
+                ) : (
+                  <FieldDescription>{t("settings.public.familyHint")}</FieldDescription>
+                )}
+              </Field>
+              {form.ifaces.length && !ifacesWithWeb ? (
+                <Alert variant="warning" data-slot="public-ifaces-warning">
+                  <TriangleAlert />
+                  <AlertDescription className="text-pretty">
+                    {t("settings.public.ifacesWarning")}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <Field data-invalid={!!errors["public.path"] || undefined}>
                 <FieldLabel htmlFor="pub-path">{t("settings.public.path")}</FieldLabel>
                 <div className="flex gap-2">

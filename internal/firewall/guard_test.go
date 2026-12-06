@@ -24,7 +24,7 @@ func TestGuardRestores(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.guard(ctx, 1)
@@ -133,7 +133,7 @@ func applyEnabled(t *testing.T, s *Service) {
 	if _, err := s.Apply(t.Context(), cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(t.Context(), Caller{}); err != nil {
+	if err := s.Confirm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }

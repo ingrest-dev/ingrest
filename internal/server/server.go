@@ -84,11 +84,11 @@ func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit
 		mainPrefixed: map[string]http.Handler{},
 		pubPrefixed:  map[string]http.Handler{},
 		open:         map[string]bool{},
-		ls:           listenSet{want: cfg.Binds(), open: map[string]net.Listener{}, index: map[string]int{}, errc: make(chan error, 1)},
+		ls:           listenSet{name: "panel", want: cfg.Binds(), open: map[string]net.Listener{}, index: map[string]int{}, errc: make(chan error, 1)},
 	}
 	s.pub.limiter = newIPLimiter(30, 120)
-	s.pub.addr, s.pub.closed = cfg.PublicListen, cfg.PublicEdgeOnly && cfg.PublicListen != ""
-	s.pub.on.Store(cfg.PublicListen != "")
+	s.pub.ls = listenSet{name: "public port", open: map[string]net.Listener{}, index: map[string]int{}}
+	_ = s.pub.bind(cfg.PublicListen, cfg.PublicInterfaces, cfg.PublicEdgeOnly && cfg.PublicListen != "")
 	s.apiMux = chi.NewRouter()
 	hc := huma.DefaultConfig("Ingrest API", version.Version)
 	hc.OpenAPIPath = ""

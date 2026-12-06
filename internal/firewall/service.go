@@ -75,34 +75,35 @@ func (OSNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte, err
 }
 
 type Env struct {
-	PanelPort     int
-	PublicPort    func() int
-	NodePort      func() int
-	PanelAudience func() Audience
-	SSHPorts      func(ctx context.Context) ([]int, error)
-	SitePorts     func(ctx context.Context) ([]Port, error)
-	SiteNames     func(ctx context.Context) ([]string, error)
-	PanelKept     func() (*httpx.PrefixSet, []string)
-	Runtimes      func(ctx context.Context) []engine.Runtime
-	Countries     func(codes []string) (map[string][]netip.Prefix, error)
-	Country       func(ip netip.Addr) string
-	ASNs          func(numbers []uint32) (map[uint32][]netip.Prefix, error)
-	ASN           func(ip netip.Addr) uint32
-	Fail2banJail  func(ctx context.Context, ip netip.Addr) string
-	ListsDir      string
-	Workloads     func(ctx context.Context) (Workloads, error)
-	HostNeeds     func(ctx context.Context) []HostNeed
-	Cmd           CmdFunc
-	ForwardDir    string
-	BootDir       string
-	DaemonFile    func(ctx context.Context) string
-	Root          string
-	Drift         *drift.Board
-	Protected     func(ctx context.Context) []netip.Addr
-	Resolver      func(ctx context.Context) string
-	Bridges       func(ctx context.Context) ([]string, error)
-	PeerPorts     func(ctx context.Context) []PeerPort
-	Uplinks       func(ctx context.Context) ([]string, error)
+	PanelPort        int
+	PublicPort       func() int
+	NodePort         func() int
+	PanelAudience    func() Audience
+	PublicInterfaces func() []string
+	SSHPorts         func(ctx context.Context) ([]int, error)
+	SitePorts        func(ctx context.Context) ([]Port, error)
+	SiteNames        func(ctx context.Context) ([]string, error)
+	PanelKept        func() (*httpx.PrefixSet, []string)
+	Runtimes         func(ctx context.Context) []engine.Runtime
+	Countries        func(codes []string) (map[string][]netip.Prefix, error)
+	Country          func(ip netip.Addr) string
+	ASNs             func(numbers []uint32) (map[uint32][]netip.Prefix, error)
+	ASN              func(ip netip.Addr) uint32
+	Fail2banJail     func(ctx context.Context, ip netip.Addr) string
+	ListsDir         string
+	Workloads        func(ctx context.Context) (Workloads, error)
+	HostNeeds        func(ctx context.Context) []HostNeed
+	Cmd              CmdFunc
+	ForwardDir       string
+	BootDir          string
+	DaemonFile       func(ctx context.Context) string
+	Root             string
+	Drift            *drift.Board
+	Protected        func(ctx context.Context) []netip.Addr
+	Resolver         func(ctx context.Context) string
+	Bridges          func(ctx context.Context) ([]string, error)
+	PeerPorts        func(ctx context.Context) []PeerPort
+	Uplinks          func(ctx context.Context) ([]string, error)
 
 	RepairNetwork   func(ctx context.Context, kind string) error
 	NetworkExpected func(ctx context.Context, kind string) bool
@@ -135,10 +136,11 @@ type State struct {
 }
 
 type Change struct {
-	DryRun   bool       `json:"dry_run"`
-	Changed  bool       `json:"changed"`
-	Diff     string     `json:"diff" doc:"Unified diff of the nftables script"`
-	Deadline *time.Time `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
+	DryRun   bool              `json:"dry_run"`
+	Changed  bool              `json:"changed"`
+	Diff     string            `json:"diff" doc:"Unified diff of the nftables script"`
+	Deadline *time.Time        `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
+	Lockouts []FirewallLockout `json:"lockouts,omitempty" doc:"Settings in this change that block your own address; the change is applied anyway"`
 }
 
 type TestError struct {
@@ -361,7 +363,10 @@ func (s *Service) essentialsFor(ctx context.Context, ssh []int) ([]Port, error) 
 	}
 	if s.env.PublicPort != nil {
 		if p := s.env.PublicPort(); p > 0 {
-			add("tcp", p, "panel public", "public")
+			add("tcp", p, "panel public", ServicePublic)
+			if s.env.PublicInterfaces != nil {
+				out[len(out)-1].Interfaces = s.env.PublicInterfaces()
+			}
 		}
 	}
 	if s.env.NodePort != nil {
@@ -1028,8 +1033,8 @@ func (s *Service) revert(ctx context.Context, confirmed Config) error {
 	return errors.Join(rerr, serr)
 }
 
-func (s *Service) Confirm(ctx context.Context, caller Caller) error {
-	cfg, err := s.confirm(ctx, caller)
+func (s *Service) Confirm(ctx context.Context) error {
+	cfg, err := s.confirm(ctx)
 	if cfg == nil {
 		return err
 	}
@@ -1039,7 +1044,7 @@ func (s *Service) Confirm(ctx context.Context, caller Caller) error {
 	return errors.Join(err, s.liftExcepted(ctx, *cfg))
 }
 
-func (s *Service) confirm(ctx context.Context, caller Caller) (*Config, error) {
+func (s *Service) confirm(ctx context.Context) (*Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	confirmed, pending, err := s.load(ctx)
@@ -1051,9 +1056,6 @@ func (s *Service) confirm(ctx context.Context, caller Caller) (*Config, error) {
 	}
 	if !s.now().Before(pending.Deadline) {
 		return nil, errors.Join(ErrExpired, s.revertExpired(ctx, confirmed))
-	}
-	if err := s.CheckAccess(ctx, pending.Config, caller); err != nil {
-		return nil, err
 	}
 	if err := s.save(ctx, pending.Config, nil); err != nil {
 		return nil, err

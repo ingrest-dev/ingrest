@@ -15,6 +15,8 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
@@ -35,13 +37,11 @@ func newListenRig(t *testing.T) *listenRig {
 		t.Fatal(err)
 	}
 	r := &listenRig{t: t, svc: svc, cfg: cfg, binds: cfg.Binds(), refuse: map[string]bool{}, sites: fs}
-	svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{
-			{Name: "lo", Addrs: []string{"127.0.0.1", "::1"}, Up: true},
-			{Name: "eth0", Addrs: []string{"192.0.2.10", "2001:db8::10"}, Up: true},
-			{Name: "wg0", Addrs: []string{"10.8.0.1"}, Up: true},
-		}, nil
-	}
+	svc.d.Interfaces = netifstest.Source(
+		netifstest.Iface("lo", true, "127.0.0.1", "::1"),
+		netifstest.Iface("eth0", true, "192.0.2.10", "2001:db8::10"),
+		netifstest.Iface("wg0", true, "10.8.0.1"),
+	)
 	svc.d.SetBinds = func(b []string) { r.binds = slices.Clone(b) }
 	svc.d.Listening = func() []string {
 		var out []string
@@ -92,7 +92,7 @@ func (r *listenRig) check(step, wantFamily string, wantIfaces ...string) {
 	}
 	fam := wantFamily
 	if fam == "" {
-		fam = FamilyBoth
+		fam = FamilyAny
 	}
 	if v.Listen.Family != fam || !slices.Equal(v.Listen.Interfaces, append([]string{}, wantIfaces...)) || len(v.HostInterfaces) != 3 {
 		r.t.Fatalf("%s: view %+v", step, v.Listen)
@@ -176,7 +176,7 @@ func TestPanelListenSequence(t *testing.T) {
 	}
 	r.check("omitted listen keeps it", FamilyIPv6, "wg0")
 
-	if err := r.set(v6, FamilyBoth, false); err != nil {
+	if err := r.set(v6, FamilyAny, false); err != nil {
 		t.Fatal(err)
 	}
 	r.check("back to every interface", "")
@@ -201,9 +201,9 @@ func TestPanelListenURLs(t *testing.T) {
 		ifaces []string
 		want   []string
 	}{
-		{FamilyBoth, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
+		{FamilyAny, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
 		{FamilyIPv6, []string{"eth0"}, []string{"https://[2001:db8::10]:24817/entry-path-123"}},
-		{FamilyBoth, []string{"eth0", "wg0"}, []string{"https://192.0.2.10:24817/entry-path-123", "https://[2001:db8::10]:24817/entry-path-123"}},
+		{FamilyAny, []string{"eth0", "wg0"}, []string{"https://192.0.2.10:24817/entry-path-123", "https://[2001:db8::10]:24817/entry-path-123"}},
 		{FamilyIPv4, []string{"wg0"}, []string{"https://10.8.0.1:24817/entry-path-123"}},
 		{FamilyIPv4, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
 		{FamilyIPv6, nil, []string{"https://[2001:db8::10]:24817/entry-path-123"}},
@@ -224,19 +224,17 @@ func TestPanelListenURLs(t *testing.T) {
 func TestPanelListenInterfaceGone(t *testing.T) {
 	r := newListenRig(t)
 	ctx := via("192.0.2.10:24817")
-	if err := r.set(ctx, FamilyBoth, false, "wg0", "eth0"); err != nil {
+	if err := r.set(ctx, FamilyAny, false, "wg0", "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("both interfaces", "", "eth0", "wg0")
-	r.svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{{Name: "eth0", Addrs: []string{"192.0.2.10", "2001:db8::10"}, Up: true}}, nil
-	}
+	r.svc.d.Interfaces = netifstest.Source(netifstest.Iface("eth0", true, "192.0.2.10", "2001:db8::10"))
 	v, err := r.svc.Access(ctx, netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(v.HostInterfaces, func(i PanelInterface) bool { return i.Name == "wg0" && !i.Up }) {
-		t.Fatalf("a chosen interface that is gone is not offered, so it cannot be removed: %+v", v.HostInterfaces)
+	if hasIface(v.HostInterfaces, "wg0") || !slices.Contains(v.Listen.Interfaces, "wg0") {
+		t.Fatalf("a chosen interface that is gone: host %+v, chosen %v", v.HostInterfaces, v.Listen.Interfaces)
 	}
 	if err := r.set(ctx, FamilyIPv4, false, "eth0", "wg0"); err != nil {
 		t.Fatalf("keeping a chosen interface that is gone: %v", err)
@@ -287,7 +285,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 		return "https://" + net.JoinHostPort(host, "24817") + "/entry-path-123?to=%2Fsettings%23panel"
 	}
 
-	if err := r.set(eth, FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(eth, FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	pending("wg0 from eth0", []string{":24817"}, nil, confirmURL("10.8.0.1"))
@@ -319,7 +317,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 		t.Fatalf("firewall audience %v", got)
 	}
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	pending("eth0 from wg0", []string{":24817@wg0", ":24817@eth0"}, []string{"eth0", "wg0"}, confirmURL("192.0.2.10"), confirmURL("2001:db8::10"))
@@ -342,7 +340,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	in = PanelAccess{Port: 24817, Listen: &PanelListen{Family: FamilyBoth, Interfaces: []string{"eth0"}}}
+	in = PanelAccess{Port: 24817, Listen: &PanelListen{Family: FamilyAny, Interfaces: []string{"eth0"}}}
 	_, err := r.svc.Update(wg, in, netip.MustParseAddr("10.8.0.5"), true, "admin")
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -355,29 +353,29 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	}
 	r.check("a failed request leaves nothing pending", "", "wg0")
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.set(wg, FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("saving the current listen drops the pending one", "", "wg0")
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.set(wg, FamilyBoth, false, "eth0", "wg0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0", "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("a change that keeps the caller replaces the pending one", "", "eth0", "wg0")
 
-	in = PanelAccess{Port: 24900, Listen: &PanelListen{Family: FamilyBoth, Interfaces: []string{"eth0"}}}
+	in = PanelAccess{Port: 24900, Listen: &PanelListen{Family: FamilyAny, Interfaces: []string{"eth0"}}}
 	if _, err := r.svc.Update(wg, in, netip.MustParseAddr("10.8.0.5"), false, "admin"); !refused(err, "listen") {
 		t.Fatalf("port and a cutting listen at once: %v", err)
 	}
 	r.check("port refused", "", "eth0", "wg0")
 
-	if err := r.set(eth, FamilyBoth, true, "eth0"); err != nil {
+	if err := r.set(eth, FamilyAny, true, "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("local socket applies at once", "", "eth0")
@@ -394,7 +392,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	}
 	r.check("confirmed ipv6", FamilyIPv6, "eth0")
 
-	if err := r.set(via("[2001:db8::10]:24817"), FamilyBoth, false); err != nil {
+	if err := r.set(via("[2001:db8::10]:24817"), FamilyAny, false); err != nil {
 		t.Fatal(err)
 	}
 	r.check("every interface", "")
@@ -406,7 +404,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 func TestPanelListenPendingExpires(t *testing.T) {
 	r := newListenRig(t)
 	r.svc.d.ConfirmWindow = 20 * time.Millisecond
-	if err := r.set(via("192.0.2.10:24817"), FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(via("192.0.2.10:24817"), FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -431,12 +429,10 @@ func TestPanelListenPendingExpires(t *testing.T) {
 
 func TestReachesThroughAVRFMaster(t *testing.T) {
 	svc, _, _, _ := newTest(t)
-	svc.d.Interfaces = func([]string) ([]PanelInterface, error) {
-		return []PanelInterface{
-			{Name: "eth1", Addrs: []string{"192.0.2.10"}, Up: true},
-			{Name: "eth2", Addrs: []string{"198.51.100.10"}, Up: true},
-		}, nil
-	}
+	svc.d.Interfaces = netifstest.Source(
+		netifstest.Iface("eth1", true, "192.0.2.10"),
+		netifstest.Iface("eth2", true, "198.51.100.10"),
+	)
 	root := t.TempDir()
 	old := sysNet
 	sysNet = root
@@ -463,10 +459,10 @@ func TestReachesThroughAVRFMaster(t *testing.T) {
 }
 
 func TestFirstAddrs(t *testing.T) {
-	ifaces := []PanelInterface{
-		{Name: "lo", Addrs: []string{"127.0.0.1", "::1"}},
-		{Name: "eth0", Addrs: []string{"fe80::1", "192.0.2.10", "2001:db8::10", "192.0.2.11"}},
-		{Name: "wg0", Addrs: []string{"10.8.0.1", "fd00::1"}},
+	ifaces := []netifs.HostInterface{
+		netifstest.Iface("lo", false, "127.0.0.1", "::1"),
+		netifstest.Iface("eth0", false, "fe80::1", "192.0.2.10", "2001:db8::10", "192.0.2.11"),
+		netifstest.Iface("wg0", false, "10.8.0.1", "fd00::1"),
 	}
 	for _, c := range []struct {
 		names  []string
