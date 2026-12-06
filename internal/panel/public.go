@@ -14,6 +14,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/randutil"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -115,7 +116,8 @@ func (s *Service) publicView(ctx context.Context) (*PanelPublic, string) {
 		}
 		switch ifaces := s.d.Config.PublicInterfaces; {
 		case wild && len(ifaces) > 0:
-			v4, v6 := firstAddrs(s.interfacesWith(ifaces), ifaces, pub.Family)
+			up := slices.DeleteFunc(s.interfacesWith(ifaces), func(i netifs.HostInterface) bool { return !i.Up })
+			v4, v6 := firstAddrs(up, ifaces, pub.Family)
 			host = cmp.Or(v4, v6)
 		case wild && s.d.HostIP != nil:
 			host = s.d.HostIP()

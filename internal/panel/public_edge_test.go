@@ -16,6 +16,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/netifs/netifstest"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 )
@@ -317,6 +318,38 @@ func TestPublicInterfacesNeedAnUnpinnedHost(t *testing.T) {
 		disk, err := config.Load(cfg.Path())
 		if err != nil || len(disk.PublicInterfaces) > 0 || len(srv.publicIfaces) > 0 {
 			t.Fatalf("config after a refusal: %v %v, bound %v", disk, err, srv.publicIfaces)
+		}
+	}
+}
+
+func TestPublicURLSkipsInterfacesThatAreDown(t *testing.T) {
+	svc, _, _, cfg := newTest(t)
+	cfg.Listen = ":24817"
+	eth0, wg0 := true, true
+	svc.d.Interfaces = func(...string) []netifs.HostInterface {
+		return []netifs.HostInterface{netifstest.Iface("eth0", eth0, "198.51.100.10"), netifstest.Iface("wg0", wg0, "10.8.0.1")}
+	}
+	client := netip.MustParseAddr("203.0.113.7")
+	if _, err := svc.Update(t.Context(), PanelAccess{Port: 24817, Public: &PanelPublic{Enabled: true, Interfaces: []string{"eth0", "wg0"}}}, client, true, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name      string
+		eth0, wg0 bool
+		host      string
+	}{
+		{"both up", true, true, "198.51.100.10"},
+		{"eth0 down", false, true, "10.8.0.1"},
+		{"both down: no URL, routes stay on the main port", false, false, ""},
+		{"eth0 back", true, false, "198.51.100.10"},
+	} {
+		eth0, wg0 = step.eth0, step.wg0
+		v, err := svc.Access(t.Context(), client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := url.Parse(v.PublicURL); u.Hostname() != step.host {
+			t.Fatalf("%s: public URL %q, want host %q", step.name, v.PublicURL, step.host)
 		}
 	}
 }
