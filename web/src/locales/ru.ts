@@ -55,6 +55,7 @@ export default {
     familyAny: "IPv4 + IPv6",
     allInterfaces: "Все интерфейсы",
     allAddresses: "Все адреса",
+    addresses: "Адреса",
     change: "Изменить",
     gone: "нет на сервере",
     goneGroup: "Нет на сервере",

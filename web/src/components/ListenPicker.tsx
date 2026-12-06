@@ -18,6 +18,7 @@ type Props = {
   family?: IpFamily;
   onFamilyChange?: (family: IpFamily) => void;
   custom?: boolean;
+  noAll?: boolean;
   disabled?: boolean;
   className?: string;
 };
@@ -61,6 +62,7 @@ export default function ListenPicker({
   family = "any",
   onFamilyChange,
   custom,
+  noAll,
   disabled,
   className,
 }: Props) {
@@ -111,7 +113,7 @@ export default function ListenPicker({
       {onFamilyChange ? (
         <FamilyControl value={family} onValueChange={setFamily} disabled={disabled} />
       ) : null}
-      {!open && !value.length ? (
+      {!noAll && !open && !value.length ? (
         <div data-slot="listen-all" className="flex items-baseline gap-1.5 text-sm">
           <span>{allLabel}</span>
           <span className="text-muted-foreground">·</span>
@@ -122,18 +124,20 @@ export default function ListenPicker({
       ) : (
         <fieldset
           data-slot="listen-list"
-          aria-label={allLabel}
+          aria-label={noAll ? t("listen.addresses") : allLabel}
           className="flex min-w-0 flex-col gap-2"
         >
-          <Row
-            checked={!value.length}
-            disabled={disabled || !value.length}
-            onCheckedChange={(on) => {
-              if (on) onValueChange([]);
-            }}
-          >
-            {allLabel}
-          </Row>
+          {noAll ? null : (
+            <Row
+              checked={!value.length}
+              disabled={disabled || !value.length}
+              onCheckedChange={(on) => {
+                if (on) onValueChange([]);
+              }}
+            >
+              {allLabel}
+            </Row>
+          )}
           {mode === "interface"
             ? groups.map((i) => (
                 <Row

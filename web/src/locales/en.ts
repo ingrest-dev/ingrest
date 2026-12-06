@@ -55,6 +55,7 @@ export default {
     familyAny: "IPv4 + IPv6",
     allInterfaces: "All interfaces",
     allAddresses: "All addresses",
+    addresses: "Addresses",
     change: "Change",
     gone: "not on this server",
     goneGroup: "Not on this server",
