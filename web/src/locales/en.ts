@@ -3270,6 +3270,7 @@ export default {
         "Webhooks from GitHub and GitLab, MCP clients and API tokens reach the panel only through these interfaces.",
       ifacesWithWeb:
         "The web server serves the domain on 443 on every interface, so interfaces would not limit it. Clear the interfaces or turn the web server off.",
+      ifacesNeedUpdate: "Choosing interfaces needs a newer Ingrest on this server.",
       url: "Public URL",
       urlHint: "Use it for webhooks, MCP and the API.",
       path: "Secret path for MCP and OAuth",
@@ -7043,6 +7044,17 @@ export default {
     current: "open",
     online: "Online",
     offline: "Offline",
+    compat: {
+      behind: "older",
+      unsupported: "too old",
+      ahead: "newer than the controller",
+      behindHint:
+        "This server runs an older Ingrest ({{version}}). Its pages work through a compatibility layer; update it to use every feature.",
+      unsupportedHint:
+        "This server runs Ingrest {{version}}, too old for this controller: pages may fail. Update it.",
+      aheadHint:
+        "This server runs a newer Ingrest ({{version}}) than the controller and refuses changes from it. Update the controller.",
+    },
     openNode: "Open",
     rename: "Rename",
     name: {

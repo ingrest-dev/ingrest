@@ -199,3 +199,38 @@ it("renames the panel in settings and a remote node here; every step shows the s
   expect(nodes.map((n) => n.name)).toEqual(["local", "edge-west"]);
   expect(hostCount("web1", "web1")).toBe(2);
 });
+
+it("marks a node whose API level differs from the controller", async () => {
+  const badge = () =>
+    [...document.querySelectorAll("tbody tr")]
+      .find((r) => r.textContent?.includes("edge-2"))
+      ?.querySelector("[data-slot=node-compat]");
+  const steps: [string, Partial<NodeItem>, string | null][] = [
+    ["same level", { version: "0.3.0", compat: "current", api_level: 1 }, null],
+    ["release before levels", { version: "0.2.0", compat: "behind", api_level: 0 }, "older"],
+    ["far behind", { version: "0.1.0", compat: "unsupported", api_level: -1 }, "too old"],
+    [
+      "newer node",
+      { version: "0.4.0", compat: "ahead", api_level: 2 },
+      "newer than the controller",
+    ],
+    [
+      "offline, level unknown",
+      { online: false, version: undefined, compat: undefined, api_level: undefined },
+      null,
+    ],
+  ];
+  for (const [name, patch, want] of steps) {
+    Object.assign(item(REMOTE), { online: true }, patch);
+    await using screen = await render(<NodesPage />);
+    await vi.waitFor(() => expect(screen.container.textContent, name).toContain("edge-2"));
+    expect(badge()?.textContent ?? null, name).toBe(want);
+    if (want) expect(badge()?.getAttribute("title"), name).toContain(item(REMOTE).version!);
+    expect(
+      [...document.querySelectorAll("tbody tr")]
+        .find((r) => r.textContent?.includes("web1"))
+        ?.querySelector("[data-slot=node-compat]"),
+      `${name}: local row`,
+    ).toBeNull();
+  }
+});
