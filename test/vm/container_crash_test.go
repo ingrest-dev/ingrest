@@ -71,6 +71,8 @@ func TestKillPanelBeforeImageScan(t *testing.T) {
 	delete(gate, "checks")
 	t.Cleanup(func() { h.API(t, "PUT", "/vulns/images", gate, nil) })
 	h.API(t, "PUT", "/vulns/images", map[string]any{"scan_unused": false, "gate": map[string]any{"mode": "warn", "min_severity": "critical", "fix_available": false, "kev": false}}, nil)
+	h.API(t, "PUT", "/vulns/sources", trivySources(false), nil)
+	t.Cleanup(func() { h.API(t, "PUT", "/vulns/sources", trivySources(true), nil) })
 
 	h.Job(t, "POST", "/containers/updates/check", nil)
 	id := h.ctrUpdates(t)["scan"].ID
