@@ -223,8 +223,9 @@ func (h *Host) afterUpgrade(t *testing.T) {
 			Current string `json:"current"`
 		}
 		h.API(t, "GET", "/webserver/image", nil, &img)
-		if img.Current != ref {
-			t.Fatalf("web server after the image update runs %q, want the pinned %s", img.Current, ref)
+		running := strings.TrimSpace(h.Run(t, "docker inspect -f '{{.Config.Image}}' ingrest-edge"))
+		if img.Current != ref || running != ref {
+			t.Fatalf("web server after the image update: state %q, container %q, want the pinned %s", img.Current, running, ref)
 		}
 	}
 	h.Job(t, "POST", "/webserver/deploy", nil)
