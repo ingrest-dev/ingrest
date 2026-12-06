@@ -160,9 +160,11 @@ func TestMultiNodeVersions(t *testing.T) {
 	old := buildAt(t, release)
 	b := secondBare(t)
 	b.InstallBinary(t, old)
+	b.devSetup(t)
 	b.Job(t, "POST", "/webserver/deploy", nil)
 	a := Ready(t)
 	a.InstallBinary(t, old)
+	a.devSetup(t)
 	nodeID := joinNode(t, a, b, "newer", false)
 	remote := a.asNode(t, nodeID)
 
@@ -176,6 +178,8 @@ func TestMultiNodeVersions(t *testing.T) {
 
 	t.Run("node updated before its controller", func(t *testing.T) {
 		b.swapBinary(t, env(t, "VM_BINARY"))
+		b.pinLocalEdge(t)
+		b.Job(t, "POST", "/webserver/deploy", nil)
 		if c := b.controllerSeen(t, true); *c.APILevel != 0 {
 			t.Fatalf("controller of %s as the node sees it: %+v", release, c)
 		}
