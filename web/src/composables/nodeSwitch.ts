@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { rememberNodes, type NodeCompat } from "@/api/compat";
 import { listNodes } from "@/api/gen";
 import {
   currentNode,
@@ -15,7 +16,11 @@ import { useRoute, useRouter } from "@/lib/nav";
 export function useNodes(refetchInterval = 30_000) {
   return useQuery({
     queryKey: ["nodes"],
-    queryFn: async () => (await listNodes()).data.items,
+    queryFn: async () => {
+      const items = (await listNodes()).data.items;
+      rememberNodes(items);
+      return items;
+    },
     refetchInterval,
   });
 }
@@ -53,4 +58,11 @@ export function usePanelTitle() {
       document.title = DEFAULT_TITLE;
     };
   }, [name]);
+}
+
+export function useNodeCompat(): { compat: NodeCompat; version: string } {
+  const id = useNode();
+  const nodes = useNodes();
+  const n = id === LOCAL_NODE ? undefined : nodes.data?.find((x) => x.id === id);
+  return { compat: n?.compat ?? "", version: n?.version ?? "" };
 }

@@ -5,7 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { updatePanelAccess, type PanelAccessView, type PanelPublic } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormSection from "@/components/FormSection";
+import FamilyControl from "@/components/FamilyControl";
 import ListenPicker, { sameListen } from "@/components/ListenPicker";
+import { useNodeCompat } from "@/composables/nodeSwitch";
 import { toFamily, type IpFamily } from "@/lib/family";
 import PanelCertField from "@/components/settings/PanelCertField";
 import { SECRET_PATH_RE, randomSecretPath } from "@/components/settings/secretPath";
@@ -95,6 +97,7 @@ export default function SettingsPublic(_props: Props) {
   const moved = movedFrom(form, access.data);
   const edgeOnly = !!domain && form.webServer && form.edgeOnly;
   const closing = edgeOnly && !access.data?.public?.edge_only;
+  const { compat } = useNodeCompat();
   const ifacesWithWeb = !!domain && form.webServer && form.ifaces.length > 0;
   const pathChanged = !!access.data?.public && form.path.trim() !== (access.data.public.path ?? "");
   function reset() {
@@ -380,17 +383,28 @@ export default function SettingsPublic(_props: Props) {
                 <FieldLabel>
                   {t(edgeOnly ? "settings.public.ifaces" : "settings.public.family")}
                 </FieldLabel>
-                <ListenPicker
-                  mode="interface"
-                  interfaces={access.data?.host_interfaces ?? []}
-                  value={form.ifaces}
-                  onValueChange={(ifaces) => setForm((f) => ({ ...f, ifaces }))}
-                  family={form.family}
-                  onFamilyChange={
-                    edgeOnly ? undefined : (family) => setForm((f) => ({ ...f, family }))
-                  }
-                />
-                {ifacesWithWeb ? (
+                {compat === "behind" ? (
+                  edgeOnly ? null : (
+                    <FamilyControl
+                      value={form.family}
+                      onValueChange={(family) => setForm((f) => ({ ...f, family }))}
+                    />
+                  )
+                ) : (
+                  <ListenPicker
+                    mode="interface"
+                    interfaces={access.data?.host_interfaces ?? []}
+                    value={form.ifaces}
+                    onValueChange={(ifaces) => setForm((f) => ({ ...f, ifaces }))}
+                    family={form.family}
+                    onFamilyChange={
+                      edgeOnly ? undefined : (family) => setForm((f) => ({ ...f, family }))
+                    }
+                  />
+                )}
+                {compat === "behind" ? (
+                  <FieldDescription>{t("settings.public.ifacesNeedUpdate")}</FieldDescription>
+                ) : ifacesWithWeb ? (
                   <FieldError>{t("settings.public.ifacesWithWeb")}</FieldError>
                 ) : errors["public.family"] || errors["public.interfaces"] ? (
                   <FieldError>{errors["public.family"] || errors["public.interfaces"]}</FieldError>

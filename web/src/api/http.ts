@@ -1,4 +1,5 @@
 import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
+import { adaptRequest, adaptResponse } from "./compat";
 import { client } from "./gen/client.gen";
 import { requestSudo } from "@/composables/sudo";
 
@@ -39,12 +40,13 @@ const unsafe = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 client.setConfig({ baseUrl: "/api/v1", credentials: "same-origin", throwOnError: true });
 
-client.interceptors.request.use((request) => {
-  if (csrfToken && unsafe.has(request.method)) {
-    request.headers.set("X-CSRF-Token", csrfToken);
+client.interceptors.request.use(async (req) => {
+  if (csrfToken && unsafe.has(req.method)) {
+    req.headers.set("X-CSRF-Token", csrfToken);
   }
-  if (currentNode.get() !== LOCAL_NODE && !request.headers.has(NODE_HEADER))
-    request.headers.set(NODE_HEADER, currentNode.get());
+  if (currentNode.get() !== LOCAL_NODE && !req.headers.has(NODE_HEADER))
+    req.headers.set(NODE_HEADER, currentNode.get());
+  const request = await adaptRequest(req, req.headers.get(NODE_HEADER));
   if (unsafe.has(request.method)) retries.set(request, request.clone());
   return request;
 });
@@ -93,6 +95,8 @@ client.interceptors.response.use((response, request) => {
   }
   return response;
 });
+
+client.interceptors.response.use(adaptResponse);
 
 client.interceptors.error.use((error, response, request) => {
   if (error instanceof Error) return error;

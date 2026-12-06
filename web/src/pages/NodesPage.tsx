@@ -244,6 +244,17 @@ export default function NodesPage(_props: Props) {
                               {n.version}
                             </span>
                           ) : null}
+                          {n.compat && n.compat !== "current" ? (
+                            <Badge
+                              variant="warning"
+                              data-slot="node-compat"
+                              title={t(`nodes.compat.${n.compat}Hint`, {
+                                version: n.version || "?",
+                              })}
+                            >
+                              {t(`nodes.compat.${n.compat}`)}
+                            </Badge>
+                          ) : null}
                         </span>
                         {n.error ? (
                           <span title={n.error} className="text-destructive-fg truncate text-xs">
