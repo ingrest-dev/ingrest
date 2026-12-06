@@ -17,3 +17,10 @@ export function familyLabel(t: TFunction, family: IpFamily) {
 export function fitsFamily(address: string, family: IpFamily) {
   return family === "any" || (family === "ipv6") === address.includes(":");
 }
+
+const OLD_NAMES: Record<string, IpFamily> = { both: "any", inet: "ipv4", inet6: "ipv6" };
+
+export function toFamily(family?: string): IpFamily {
+  const f = family ? (OLD_NAMES[family] ?? family) : "any";
+  return FAMILIES.includes(f as IpFamily) ? (f as IpFamily) : "any";
+}

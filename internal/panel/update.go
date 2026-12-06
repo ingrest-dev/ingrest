@@ -134,6 +134,12 @@ type PanelUpdate struct {
 	Error      string           `json:"error,omitempty"`
 	Previous   *PreviousRelease `json:"previous,omitempty"`
 	Platform   string           `json:"platform"`
+	HeldBy     *PanelUpdateHold `json:"held_by,omitempty" doc:"A controller of this server runs an older version than the latest release: automatic updates wait until it is updated. A manual update still installs"`
+}
+
+type PanelUpdateHold struct {
+	Controller string `json:"controller"`
+	Version    string `json:"version,omitempty" doc:"Empty for releases that do not report their version"`
 }
 
 func Platform() string { return runtime.GOOS + "_" + runtime.GOARCH }
@@ -243,6 +249,13 @@ func (s *Service) UpdateStatus(ctx context.Context) (*PanelUpdate, error) {
 		Error: st.Error, Previous: s.previous(), Platform: Platform(),
 	}
 	out.Available = st.Latest != nil && relchan.Newer(st.Latest.Version, version.Version) && st.Latest.Assets[Platform()].URL != ""
+	if out.Available && s.d.ControllerHold != nil {
+		hold, err := s.d.ControllerHold(ctx, st.Latest.Version)
+		if err != nil {
+			return nil, err
+		}
+		out.HeldBy = hold
+	}
 	return out, nil
 }
 
@@ -946,7 +959,7 @@ func (s *Service) autoUpdate(ctx context.Context) {
 }
 
 func (s *Service) Installable(st *PanelUpdate, k updpolicy.KindPolicy) bool {
-	if s.installed.Load() != nil || !st.Available || st.Error != "" || relchan.Same(st.Latest.Version, s.skipped()) || s.failedRecently(st.Latest.Version, time.Now()) {
+	if s.installed.Load() != nil || !st.Available || st.HeldBy != nil || st.Error != "" || relchan.Same(st.Latest.Version, s.skipped()) || s.failedRecently(st.Latest.Version, time.Now()) {
 		return false
 	}
 	return relchan.Published(version.Version) && k.Takes(st.Current, st.Latest.Version, st.Latest.SecurityFor(st.Current))

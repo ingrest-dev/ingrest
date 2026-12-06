@@ -351,6 +351,31 @@ describe("UpdatesPage", () => {
     }
   });
 
+  it("names the controller that holds the panel update back", async () => {
+    const panel = items[0]!;
+    const steps: [string, UpdateItem["held_by"], string | null][] = [
+      ["controller on 0.1.0", { controller: "main", version: "0.1.0" }, "controller main (0.1.0)"],
+      ["release before levels", { controller: "main" }, "controller main (an older release)"],
+      ["controller updated", undefined, null],
+    ];
+    try {
+      for (const [name, held, want] of steps) {
+        panel.held_by = held;
+        await using screen = await render(<UpdatesPage />, { path: "/updates" });
+        const root = screen.container;
+        await vi.waitFor(() => expect(root.querySelector("tr[data-key=panel]")).not.toBeNull());
+        const text = root.querySelector("tr[data-key=panel]")!.textContent;
+        if (want) expect(text, name).toContain(want);
+        else expect(text, name).not.toContain("automatic updates wait");
+        expect(root.querySelector("tr[data-key=edge]")!.textContent, name).not.toContain(
+          "controller",
+        );
+      }
+    } finally {
+      delete panel.held_by;
+    }
+  });
+
   it("pages history by time and id, so entries of the same second are not skipped", async () => {
     paged = true;
     await using screen = await render(<UpdatesPage />, { path: "/updates#history" });

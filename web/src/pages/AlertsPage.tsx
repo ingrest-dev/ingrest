@@ -206,7 +206,7 @@ export default function AlertsPage(_props: Props) {
     if (k.startsWith("container") && k !== "container_updates")
       return t("alerts.incident.links.container");
     return tx(
-      `alerts.incident.links.${["backup", "cert", "cron", "deploy", "login", "autoban", "metric", "disk", "process", "mesh_peer", "node_offline", "os_updates", "library_updates", "mcp_approval", "vuln", "vuln_action", "reboot", "panel_crash", "console_reset", "passkey_fallback", "container_updates", "drift", "egress_new", "egress_no_dns", "egress_block", "runtime", "dns_nxdomain", "dns_entropy", "time_sync", "host_units", "account_change", "ssh_login", "edge_denied"].includes(k) ? k : "site"}`,
+      `alerts.incident.links.${["backup", "cert", "cron", "deploy", "login", "autoban", "metric", "disk", "process", "mesh_peer", "node_offline", "controller_outdated", "os_updates", "library_updates", "mcp_approval", "vuln", "vuln_action", "reboot", "panel_crash", "console_reset", "passkey_fallback", "container_updates", "drift", "egress_new", "egress_no_dns", "egress_block", "runtime", "dns_nxdomain", "dns_entropy", "time_sync", "host_units", "account_change", "ssh_login", "edge_denied"].includes(k) ? k : "site"}`,
     );
   }
   const muted = (i: AlertIncident) => !!i.muted_until && Date.parse(i.muted_until) > Date.now();

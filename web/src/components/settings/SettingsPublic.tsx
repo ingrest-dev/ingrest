@@ -5,9 +5,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { updatePanelAccess, type PanelAccessView, type PanelPublic } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormSection from "@/components/FormSection";
+import FamilyControl from "@/components/FamilyControl";
 import ListenPicker, { sameListen } from "@/components/ListenPicker";
-import type { IpFamily } from "@/lib/family";
+import { useNodeCompat } from "@/composables/nodeSwitch";
+import { toFamily, type IpFamily } from "@/lib/family";
+import { publicOrigin } from "@/composables/publicOrigin";
 import PanelCertField from "@/components/settings/PanelCertField";
+import PublicUnreachable from "@/components/settings/PublicUnreachable";
 import { SECRET_PATH_RE, randomSecretPath } from "@/components/settings/secretPath";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import { Button } from "@/components/ui/button";
@@ -85,7 +89,7 @@ export default function SettingsPublic(_props: Props) {
       certificate: a?.public?.certificate ?? "",
       webServer: !!a?.public?.web_server,
       edgeOnly: !!a?.public?.edge_only,
-      family: a?.public?.family ?? "any",
+      family: toFamily(a?.public?.family),
       ifaces: [...(a?.public?.interfaces ?? [])],
       path: a?.public?.path ?? "",
     }),
@@ -95,6 +99,7 @@ export default function SettingsPublic(_props: Props) {
   const moved = movedFrom(form, access.data);
   const edgeOnly = !!domain && form.webServer && form.edgeOnly;
   const closing = edgeOnly && !access.data?.public?.edge_only;
+  const { compat } = useNodeCompat();
   const ifacesWithWeb = !!domain && form.webServer && form.ifaces.length > 0;
   const pathChanged = !!access.data?.public && form.path.trim() !== (access.data.public.path ?? "");
   function reset() {
@@ -339,7 +344,11 @@ export default function SettingsPublic(_props: Props) {
                     id="pub-web"
                     checked={form.webServer}
                     onCheckedChange={(v) =>
-                      setForm((f) => ({ ...f, webServer: v, edgeOnly: v && f.edgeOnly }))
+                      setForm((f) => ({
+                        ...f,
+                        webServer: v,
+                        edgeOnly: v && f.edgeOnly,
+                      }))
                     }
                   />
                 </Field>
@@ -352,7 +361,10 @@ export default function SettingsPublic(_props: Props) {
                   <FieldContent>
                     <FieldLabel htmlFor="pub-edge-only">{t("settings.panel.edgeOnly")}</FieldLabel>
                     <FieldDescription>
-                      {t("settings.public.edgeOnlyHint", { domain, port: form.port.trim() })}
+                      {t("settings.public.edgeOnlyHint", {
+                        domain,
+                        port: form.port.trim(),
+                      })}
                     </FieldDescription>
                     {errors["public.edge_only"] ? (
                       <FieldError>{errors["public.edge_only"]}</FieldError>
@@ -380,17 +392,28 @@ export default function SettingsPublic(_props: Props) {
                 <FieldLabel>
                   {t(edgeOnly ? "settings.public.ifaces" : "settings.public.family")}
                 </FieldLabel>
-                <ListenPicker
-                  mode="interface"
-                  interfaces={access.data?.host_interfaces ?? []}
-                  value={form.ifaces}
-                  onValueChange={(ifaces) => setForm((f) => ({ ...f, ifaces }))}
-                  family={form.family}
-                  onFamilyChange={
-                    edgeOnly ? undefined : (family) => setForm((f) => ({ ...f, family }))
-                  }
-                />
-                {ifacesWithWeb ? (
+                {compat === "behind" ? (
+                  edgeOnly ? null : (
+                    <FamilyControl
+                      value={form.family}
+                      onValueChange={(family) => setForm((f) => ({ ...f, family }))}
+                    />
+                  )
+                ) : (
+                  <ListenPicker
+                    mode="interface"
+                    interfaces={access.data?.host_interfaces ?? []}
+                    value={form.ifaces}
+                    onValueChange={(ifaces) => setForm((f) => ({ ...f, ifaces }))}
+                    family={form.family}
+                    onFamilyChange={
+                      edgeOnly ? undefined : (family) => setForm((f) => ({ ...f, family }))
+                    }
+                  />
+                )}
+                {compat === "behind" ? (
+                  <FieldDescription>{t("settings.public.ifacesNeedUpdate")}</FieldDescription>
+                ) : ifacesWithWeb ? (
                   <FieldError>{t("settings.public.ifacesWithWeb")}</FieldError>
                 ) : errors["public.family"] || errors["public.interfaces"] ? (
                   <FieldError>{errors["public.family"] || errors["public.interfaces"]}</FieldError>
@@ -461,6 +484,8 @@ export default function SettingsPublic(_props: Props) {
                     {t("settings.public.urlHint")}
                   </span>
                 </div>
+              ) : publicOrigin(access.data) === null ? (
+                <PublicUnreachable link={false} />
               ) : null}
             </FieldGroup>
           </form>

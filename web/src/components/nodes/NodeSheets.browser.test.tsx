@@ -152,6 +152,7 @@ beforeEach(() => {
         fingerprint: "cd".repeat(32),
         created_at: "2026-11-11T11:00:00Z",
         connected: false,
+        outdated: false,
       };
       agent = { ...agent, controllers: [c] };
       return json(c);
@@ -421,6 +422,25 @@ describe("agent sheet", () => {
     };
     await screen.client.refetchQueries({ queryKey: ["agent"] });
     await expect.element(screen.getByText("dial tcp: connection refused")).toBeVisible();
+
+    const outdated = () =>
+      document.querySelector("[data-slot=controller-outdated]")?.textContent ?? null;
+    expect(outdated()).toBeNull();
+    for (const [name, patch, want] of [
+      [
+        "release before levels",
+        { outdated: true, api_level: 0, version: undefined },
+        "Runs an older release",
+      ],
+      ["older release", { outdated: true, api_level: 0, version: "0.2.0" }, "Runs 0.2.0"],
+      ["updated", { outdated: false, api_level: 1, version: "0.3.0" }, null],
+    ] as const) {
+      agent = { ...agent, controllers: [{ ...agent.controllers[0]!, ...patch }] };
+      await screen.client.refetchQueries({ queryKey: ["agent"] });
+      await vi.waitFor(() =>
+        expect(outdated(), name).toEqual(want ? expect.stringContaining(want) : null),
+      );
+    }
 
     await click(screen.getByRole("button", { name: "Revoke" }));
     await click(screen.getByRole("alertdialog").getByRole("button", { name: "Revoke" }));

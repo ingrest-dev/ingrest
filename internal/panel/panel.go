@@ -72,7 +72,7 @@ type PanelPublic struct {
 	Domain      string   `json:"domain,omitempty" maxLength:"253" doc:"Domain for the public address; it is served on the public port with its certificate"`
 	Certificate string   `json:"certificate,omitempty" doc:"Certificate id covering the domain; without it the port uses its own self-signed certificate"`
 	WebServer   *bool    `json:"web_server,omitempty" doc:"Also serve the domain through the web server on ports 80 and 443, proxied over a local socket; public_url then has no port. Omitted keeps the current choice; a new domain starts without it"`
-	Family      string   `json:"family,omitempty" enum:"any,ipv4,ipv6" doc:"IP versions of the public port; omitted keeps them"`
+	Family      string   `json:"family,omitempty" enum:"any,ipv4,ipv6,both" doc:"IP versions of the public port; omitted keeps them. both is the old name of any"`
 	EdgeOnly    *bool    `json:"edge_only,omitempty" doc:"Close the public port: webhooks, MCP and API tokens arrive only through the web server at the domain. Needs web_server and an issued certificate; the port number is kept. Omitted keeps it"`
 	Interfaces  []string `json:"interfaces,omitempty" maxItems:"32" doc:"Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface"`
 	Path        string   `json:"path,omitempty" maxLength:"65" doc:"Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root"`
@@ -91,14 +91,15 @@ type PanelAccess struct {
 
 type PanelAccessView struct {
 	PanelAccess
-	ClientIP       string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
-	URLs           []string               `json:"urls" doc:"Panel URLs, entry path included"`
-	Restart        bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
-	Pending        *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
-	PublicURL      string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off"`
-	HostInterfaces []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
-	Restricted     bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
-	Warnings       []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
+	ClientIP        string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
+	URLs            []string               `json:"urls" doc:"Panel URLs, entry path included"`
+	Restart         bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
+	Pending         *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
+	PublicURL       string                 `json:"public_url,omitempty" doc:"Base URL of the public address for webhooks, MCP and API tokens; empty while it is off or has no address to name"`
+	PublicListening bool                   `json:"public_listening,omitempty" doc:"The public port listens, so webhooks, MCP and API tokens answer only there; false while it is off or none of its interfaces is on the host, and they stay on the panel port"`
+	HostInterfaces  []netifs.HostInterface `json:"host_interfaces" doc:"Network interfaces of the server to choose from; a chosen interface that is gone is missing here"`
+	Restricted      bool                   `json:"restricted" doc:"The firewall access of the panel lets only some sources in"`
+	Warnings        []string               `json:"warnings,omitempty" doc:"public_off: the panel is limited to some sources or interfaces while the public address is off, so webhooks, MCP OAuth and API tokens from elsewhere do not reach it"`
 }
 
 type PanelSystem struct {
@@ -124,28 +125,30 @@ type Server interface {
 	SetPublicOwn(cert, key string) error
 	SetPanelCert(domain, cert, key string) error
 	PublicAddr() string
+	PublicOn() bool
 }
 
 type Deps struct {
-	Store      *store.Store
-	Config     *config.Config
-	Sites      Sites
-	Server     Server
-	CertOK     func(ctx context.Context, id string) (bool, error)
-	CertFor    func(ctx context.Context, id, domain string) (chain, key string, err error)
-	OnAccess   func(ctx context.Context)
-	Jobs       *jobs.Runner
-	Binary     string
-	Sockets    string
-	HostIP     func() string
-	Restart    func() error
-	CanRestart func() error
-	History    updlog.Recorder
-	Stop       func() error
-	SetBinds   func(binds []string)
-	Listening  func() []string
-	Interfaces netifs.Source
-	EdgeUp     func(ctx context.Context) error
+	Store          *store.Store
+	Config         *config.Config
+	Sites          Sites
+	Server         Server
+	CertOK         func(ctx context.Context, id string) (bool, error)
+	CertFor        func(ctx context.Context, id, domain string) (chain, key string, err error)
+	OnAccess       func(ctx context.Context)
+	Jobs           *jobs.Runner
+	Binary         string
+	Sockets        string
+	HostIP         func() string
+	ControllerHold func(ctx context.Context, candidate string) (*PanelUpdateHold, error)
+	Restart        func() error
+	CanRestart     func() error
+	History        updlog.Recorder
+	Stop           func() error
+	SetBinds       func(binds []string)
+	Listening      func() []string
+	Interfaces     netifs.Source
+	EdgeUp         func(ctx context.Context) error
 
 	ConfirmWindow time.Duration
 }
@@ -347,6 +350,7 @@ func (s *Service) Access(ctx context.Context, client netip.Addr) (*PanelAccessVi
 		}
 	}
 	v.Public, v.PublicURL = s.publicView(ctx)
+	v.PublicListening = s.d.Server.PublicOn()
 	v.Pending = s.pendingView()
 	v.Restricted = s.d.Server.Restricted()
 	if v.Restricted || s.narrowed() {
@@ -457,6 +461,16 @@ func (s *Service) panelDomain(ctx context.Context, in PanelAccess) (domainSettin
 }
 
 func (s *Service) planAccess(ctx context.Context, in PanelAccess, local bool) (*accessChange, error) {
+	if in.Listen != nil {
+		l := *in.Listen
+		l.Family = config.NormFamily(l.Family)
+		in.Listen = &l
+	}
+	if in.Public != nil {
+		p := *in.Public
+		p.Family = config.NormFamily(p.Family)
+		in.Public = &p
+	}
 	ds, err := s.panelDomain(ctx, in)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package sshd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/netifs"
 )
@@ -176,9 +178,7 @@ func effectiveAddrs(hosts []netip.Addr, family string) []string {
 }
 
 func cleanListen(host []netifs.HostInterface, st *Settings, cur Settings) error {
-	if st.AddressFamily == "" {
-		st.AddressFamily = FamilyAny
-	}
+	st.AddressFamily = cmp.Or(config.NormFamily(st.AddressFamily), FamilyAny)
 	if !slices.Contains(addressFamilies, st.AddressFamily) {
 		return invalid("address_family", "must be any, ipv4 or ipv6")
 	}

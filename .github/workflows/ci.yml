@@ -42,6 +42,7 @@ jobs:
           printf '%s\n' "$code" | grep -qvE '^web/|^$' && go=true
           printf '%s\n' "$code" | grep -qE '^web/|^docs/openapi\.json$|^\.github/workflows/ci\.yml$' && web=true
           printf '%s\n' "$code" | grep -qE '^\.github/workflows/ci\.yml$|^web/[^/]*\.go$' && go=true
+          printf '%s\n' "$files" | grep -qE '^docs/api-compat\.md$' && go=true
           echo "go=$go" >>"$GITHUB_OUTPUT"
           echo "web=$web" >>"$GITHUB_OUTPUT"
 
@@ -54,6 +55,8 @@ jobs:
       GOLANGCI_LINT_SHA256: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
       SQLC_VERSION: 1.31.1
       SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
+      OASDIFF_VERSION: 1.42.0
+      OASDIFF_SHA256: 38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -73,13 +76,16 @@ jobs:
           cd "$RUNNER_TEMP"
           curl -fsSL -o lint.tgz "https://github.com/golangci/golangci-lint/releases/download/v$GOLANGCI_LINT_VERSION/golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64.tar.gz"
           curl -fsSL -o sqlc.tgz "https://github.com/sqlc-dev/sqlc/releases/download/v$SQLC_VERSION/sqlc_${SQLC_VERSION}_linux_amd64.tar.gz"
-          printf '%s  lint.tgz\n%s  sqlc.tgz\n' "$GOLANGCI_LINT_SHA256" "$SQLC_SHA256" | sha256sum -c -
+          curl -fsSL -o oasdiff.tgz "https://github.com/oasdiff/oasdiff/releases/download/v$OASDIFF_VERSION/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          printf '%s  lint.tgz\n%s  sqlc.tgz\n%s  oasdiff.tgz\n' "$GOLANGCI_LINT_SHA256" "$SQLC_SHA256" "$OASDIFF_SHA256" | sha256sum -c -
           mkdir -p bin
           tar -xzf lint.tgz --strip-components=1 -C bin "golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64/golangci-lint"
           tar -xzf sqlc.tgz -C bin sqlc
+          tar -xzf oasdiff.tgz -C bin oasdiff
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - run: cd web && bun install --frozen-lockfile
       - run: make check-gen
+      - run: make apicheck
       - run: golangci-lint run ./cmd/... ./internal/... ./web
       - run: golangci-lint run --build-tags vm ./test/...
       - run: CGO_ENABLED=1 go test -race ./cmd/... ./internal/... ./web

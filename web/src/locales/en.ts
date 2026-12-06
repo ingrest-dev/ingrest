@@ -3266,10 +3266,15 @@ export default {
       ifaces: "Interfaces",
       familyHint:
         "Where the public port listens: one socket on each chosen interface. The web server address follows the web server.",
+      noAddress: "No reachable address",
+      noAddressHint:
+        "The public port listens only on interfaces that are down or have no address of its IP version, so webhooks, MCP clients and API tokens have no URL to reach the panel. Pick other interfaces or another IP version.",
+      openSettings: "Public address settings",
       ifacesWarning:
         "Webhooks from GitHub and GitLab, MCP clients and API tokens reach the panel only through these interfaces.",
       ifacesWithWeb:
         "The web server serves the domain on 443 on every interface, so interfaces would not limit it. Clear the interfaces or turn the web server off.",
+      ifacesNeedUpdate: "Choosing interfaces needs a newer Ingrest on this server.",
       url: "Public URL",
       urlHint: "Use it for webhooks, MCP and the API.",
       path: "Secret path for MCP and OAuth",
@@ -7043,6 +7048,17 @@ export default {
     current: "open",
     online: "Online",
     offline: "Offline",
+    compat: {
+      behind: "older",
+      unsupported: "too old",
+      ahead: "newer than the controller",
+      behindHint:
+        "This server runs an older Ingrest ({{version}}). Its pages work through a compatibility layer; update it to use every feature.",
+      unsupportedHint:
+        "This server runs Ingrest {{version}}, too old for this controller: pages may fail. Update it.",
+      aheadHint:
+        "This server runs a newer Ingrest ({{version}}) than the controller and refuses changes from it. Update the controller.",
+    },
     openNode: "Open",
     rename: "Rename",
     name: {
@@ -7127,6 +7143,9 @@ export default {
     },
     agent: {
       open: "Connect to a controller",
+      outdated:
+        "Runs {{version}}, older than this server: its changes are refused until it is updated",
+      olderRelease: "an older release",
       title: "This server as a node",
       hint: "Controllers this server connects to. Each one manages this server over a connection that this server opens; no port is open here.",
       controllers: "Controllers",
@@ -8795,6 +8814,9 @@ export default {
     },
     rebuilt: "rebuilt image",
     held: "automatic updates skip this version: it failed or was rolled back here",
+    heldByController:
+      "automatic updates wait until controller {{controller}} ({{version}}) is updated; a manual update installs now",
+    olderRelease: "an older release",
     dockerRestart: "restarts every container",
     reboot: "reboot required",
     packages_one: "{{count}} package",
@@ -8971,6 +8993,7 @@ export default {
       process: "Process failed",
       mesh_peer: "Private network peer offline",
       node_offline: "Node offline",
+      controller_outdated: "Controller older than this server",
       upstream_health: "Upstream server unhealthy",
       pg_pool_wait: "PostgreSQL pooler clients wait",
       pg_repl_lag: "PostgreSQL replica behind",
@@ -9063,6 +9086,8 @@ export default {
       vuln: "A scan finds vulnerabilities above a policy level",
       vuln_action: "A policy quarantines or stops a workload",
       node_offline: "A node loses its tunnel to the controller",
+      controller_outdated:
+        "The controller runs an older Ingrest than this server and its changes are refused",
       mesh_peer: "A private network peer goes offline",
       panel_crash: "The panel recovered from a crash",
       mcp_approval: "An AI agent waits for approval of a tool call",
@@ -9086,6 +9111,7 @@ export default {
       process: "all processes",
       mesh_peer: "peers used by sites",
       node_offline: "all nodes",
+      controller_outdated: "controllers of this server",
       upstream_health: "servers with health checks",
       pg_pool_wait: "all poolers",
       pg_repl_lag: "all replicas",
@@ -9144,6 +9170,7 @@ export default {
         process: "Processes",
         mesh_peer: "Private network",
         node_offline: "Nodes",
+        controller_outdated: "Nodes",
         os_updates: "Updates",
         library_updates: "Library",
         container_updates: "Containers",

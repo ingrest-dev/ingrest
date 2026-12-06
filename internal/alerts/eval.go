@@ -30,7 +30,7 @@ import (
 
 const (
 	seededKey    = "alerts.seeded"
-	seedVersion  = "25"
+	seedVersion  = "26"
 	probeTimeout = 10 * time.Second
 	probeReuse   = 55 * time.Second
 	meshReuse    = 2 * time.Minute
@@ -210,6 +210,7 @@ func defaultRules() []AlertRuleInput {
 		{Kind: KindProcess, Params: AlertRuleParams{Window: 60}, Severity: SeverityWarning},
 		{Kind: KindMeshPeer, Params: AlertRuleParams{Window: 300}, Severity: SeverityWarning},
 		{Kind: KindNodeOffline, Params: AlertRuleParams{Window: 300}, Severity: SeverityWarning},
+		{Kind: KindCtlOutdated, Severity: SeverityWarning},
 		{Kind: KindUpstream, Params: AlertRuleParams{Window: 60}, Severity: SeverityWarning},
 		{Kind: KindOSUpdates, Severity: SeverityInfo},
 		{Kind: KindLibrary, Severity: SeverityInfo},
@@ -263,6 +264,7 @@ var seedAdded = map[string][]string{
 	"23": {KindAccount},
 	"24": {KindSSHLogin},
 	"25": {KindEdgeDenied},
+	"26": {KindCtlOutdated},
 }
 
 func seedKey(kind, metric string) string {
@@ -777,6 +779,8 @@ func (s *Service) evalRule(ctx context.Context, r AlertRule, ec evalCtx) ([]find
 		return s.evalVuln(ctx, r, ec)
 	case KindPasskeyOff:
 		return s.evalPasskeyOff(ctx, ec)
+	case KindCtlOutdated:
+		return s.evalCtlOutdated(ctx, ec)
 	case KindOSUpdates:
 		return s.evalOSUpdates(ctx, r, ec)
 	case KindLibrary:
@@ -1306,6 +1310,25 @@ func (s *Service) evalPasskeyOff(ctx context.Context, ec evalCtx) ([]finding, er
 		return []finding{}, nil
 	}
 	return []finding{{Key: "passkey", Title: tr(ec.lang, "passkey.fallback"), Detail: tr(ec.lang, "passkey.fallback_detail"), Link: "/settings#security", Value: val(1)}}, nil
+}
+
+func (s *Service) evalCtlOutdated(ctx context.Context, ec evalCtx) ([]finding, error) {
+	if s.deps.Controllers == nil {
+		return nil, errNotReady
+	}
+	list, err := s.deps.Controllers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []finding{}
+	for _, c := range list {
+		runs := c.Version
+		if runs == "" {
+			runs = tr(ec.lang, "controller_outdated.unknown")
+		}
+		out = append(out, finding{Key: c.ID, Title: tr(ec.lang, "controller_outdated.title", c.Name), Detail: tr(ec.lang, "controller_outdated.detail", runs, c.Node), Link: "/nodes"})
+	}
+	return out, nil
 }
 
 func (s *Service) evalOSUpdates(ctx context.Context, r AlertRule, ec evalCtx) ([]finding, error) {

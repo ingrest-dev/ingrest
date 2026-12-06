@@ -393,7 +393,7 @@ export type AlertRule = {
     readonly expression: string;
     readonly firing: number;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     /**
      * Empty uses the default name of the kind
      */
@@ -410,7 +410,7 @@ export type AlertRuleInput = {
      */
     channels_only?: boolean;
     enabled?: boolean;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     name?: string;
     params: AlertRuleParams;
     severity: 'info' | 'warning' | 'critical';
@@ -2693,6 +2693,10 @@ export type ControllerItem = {
      * host:port of the controller endpoint this server connects to
      */
     address: string;
+    /**
+     * API level of the controller, from its last request; 0 for releases before levels
+     */
+    api_level?: number;
     connected: boolean;
     created_at: string;
     /**
@@ -2704,9 +2708,17 @@ export type ControllerItem = {
     last_seen?: string;
     name: string;
     /**
+     * The controller is older than this server: changes it forwards are refused until it is updated
+     */
+    outdated: boolean;
+    /**
      * When the connection came up or went down
      */
     since?: string;
+    /**
+     * Ingrest version of the controller, from its last request
+     */
+    version?: string;
 };
 
 export type Counter = {
@@ -6102,6 +6114,14 @@ export type NodeItem = {
      */
     address?: string;
     /**
+     * API level the node reported; 0 for releases before levels
+     */
+    api_level?: number;
+    /**
+     * How the node's API compares with this controller: behind works through a compatibility layer, unsupported needs a node update, ahead needs a controller update and the node refuses changes
+     */
+    compat?: 'current' | 'behind' | 'unsupported' | 'ahead';
+    /**
      * When the current connection of the agent came up
      */
     connected_at?: string;
@@ -6729,7 +6749,11 @@ export type PanelAccessView = {
      */
     public?: PanelPublic;
     /**
-     * Base URL of the public address for webhooks, MCP and API tokens; empty while it is off
+     * The public port listens, so webhooks, MCP and API tokens answer only there; false while it is off or none of its interfaces is on the host, and they stay on the panel port
+     */
+    public_listening?: boolean;
+    /**
+     * Base URL of the public address for webhooks, MCP and API tokens; empty while it is off or has no address to name
      */
     public_url?: string;
     /**
@@ -6766,9 +6790,9 @@ export type PanelLicenses = {
 
 export type PanelListen = {
     /**
-     * IP versions the panel port accepts: any, ipv4 or ipv6
+     * IP versions the panel port accepts: any, ipv4 or ipv6; both is the old name of any
      */
-    family: 'any' | 'ipv4' | 'ipv6';
+    family: 'any' | 'ipv4' | 'ipv6' | 'both';
     /**
      * Network interfaces the panel port accepts connections on; empty accepts them on every interface
      */
@@ -6809,9 +6833,9 @@ export type PanelPublic = {
      */
     enabled: boolean;
     /**
-     * IP versions of the public port; omitted keeps them
+     * IP versions of the public port; omitted keeps them. both is the old name of any
      */
-    family?: 'any' | 'ipv4' | 'ipv6';
+    family?: 'any' | 'ipv4' | 'ipv6' | 'both';
     /**
      * Interfaces the public port listens on, one socket each; an interface that is not up yet is opened once it appears. Not with web_server: the web server serves the domain on every interface. Omitted keeps them, an empty list listens on every interface
      */
@@ -6859,9 +6883,21 @@ export type PanelUpdate = {
     configured: boolean;
     current: string;
     error?: string;
+    /**
+     * A controller of this server runs an older version than the latest release: automatic updates wait until it is updated. A manual update still installs
+     */
+    held_by?: PanelUpdateHold;
     latest?: Release;
     platform: string;
     previous?: PreviousRelease;
+};
+
+export type PanelUpdateHold = {
+    controller: string;
+    /**
+     * Empty for releases that do not report their version
+     */
+    version?: string;
 };
 
 export type PasskeyBeginOutBody = {
@@ -10278,9 +10314,9 @@ export type SessionsOutBody = {
 
 export type Settings = {
     /**
-     * any listens on IPv4 and IPv6
+     * any listens on IPv4 and IPv6; inet and inet6 are the old names of ipv4 and ipv6
      */
-    address_family: 'any' | 'ipv4' | 'ipv6';
+    address_family: 'any' | 'ipv4' | 'ipv6' | 'inet' | 'inet6';
     /**
      * Addresses sshd listens on; empty means every address of the address family
      */
@@ -12038,6 +12074,10 @@ export type UpdateItem = {
      */
     held?: boolean;
     /**
+     * Panel row: automatic updates wait until this controller of the server is updated; installing by hand still works
+     */
+    held_by?: PanelUpdateHold;
+    /**
      * Instance id of postgres and pooler rows
      */
     id?: string;
@@ -13160,7 +13200,7 @@ export type AlertRuleWritable = {
     created_at: string;
     enabled: boolean;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
     /**
      * Empty uses the default name of the kind
      */

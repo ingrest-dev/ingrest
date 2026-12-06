@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, useMatches } from "@tanstack/react-router";
+import NodeCompatAlert from "@/components/nodes/NodeCompatAlert";
 import AppHeader from "@/components/shell/AppHeader";
 import AppSidebar from "@/components/shell/AppSidebar";
 import BottomNav from "@/components/shell/BottomNav";
@@ -90,6 +91,7 @@ export default function AppLayout() {
                 page.dim && "opacity-60",
               )}
             >
+              <NodeCompatAlert />
               <Outlet />
             </div>
           )}

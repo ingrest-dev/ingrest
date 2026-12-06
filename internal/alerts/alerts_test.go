@@ -481,7 +481,7 @@ func TestSeedUpgrade(t *testing.T) {
 	for _, r := range rules {
 		kinds[r.Kind]++
 	}
-	if len(rules) != 33 || kinds[KindEdgeDenied] != 1 || kinds[KindSSHLogin] != 1 || kinds[KindAccount] != 1 || kinds[KindTimeSync] != 1 || kinds[KindHostUnits] != 1 || kinds[KindNodeOffline] != 1 || kinds[KindCtrUpdates] != 1 || kinds[KindPasskeyOff] != 1 || kinds[KindConsole] != 1 || kinds[KindPanelCrash] != 1 || kinds[KindRuntime] != 1 || kinds[KindMetric] != 1 || kinds[KindPgPool] != 1 || kinds[KindPgReplLag] != 1 || kinds[KindReboot] != 1 || kinds[KindDeploy] != 1 || kinds[KindLibrary] != 1 || kinds[KindEgressNew] != 1 || kinds[KindDNSEntropy] != 1 || kinds[KindUpstream] != 1 || kinds[KindDrift] != 1 || kinds[KindVuln] != 1 || kinds[KindVulnAction] != 1 || kinds[KindSiteP95] != 1 || kinds[KindNewCountry] != 1 || kinds[KindMCPApproval] != 1 || kinds[KindProcess] != 1 || kinds[KindMeshPeer] != 1 || kinds[KindOSUpdates] != 1 {
+	if len(rules) != 34 || kinds[KindCtlOutdated] != 1 || kinds[KindEdgeDenied] != 1 || kinds[KindSSHLogin] != 1 || kinds[KindAccount] != 1 || kinds[KindTimeSync] != 1 || kinds[KindHostUnits] != 1 || kinds[KindNodeOffline] != 1 || kinds[KindCtrUpdates] != 1 || kinds[KindPasskeyOff] != 1 || kinds[KindConsole] != 1 || kinds[KindPanelCrash] != 1 || kinds[KindRuntime] != 1 || kinds[KindMetric] != 1 || kinds[KindPgPool] != 1 || kinds[KindPgReplLag] != 1 || kinds[KindReboot] != 1 || kinds[KindDeploy] != 1 || kinds[KindLibrary] != 1 || kinds[KindEgressNew] != 1 || kinds[KindDNSEntropy] != 1 || kinds[KindUpstream] != 1 || kinds[KindDrift] != 1 || kinds[KindVuln] != 1 || kinds[KindVulnAction] != 1 || kinds[KindSiteP95] != 1 || kinds[KindNewCountry] != 1 || kinds[KindMCPApproval] != 1 || kinds[KindProcess] != 1 || kinds[KindMeshPeer] != 1 || kinds[KindOSUpdates] != 1 {
 		t.Fatalf("rules %v", kinds)
 	}
 }
@@ -969,8 +969,8 @@ func TestSeedAddsConntrackRuleOnce(t *testing.T) {
 	if n := conntrack(); n != 0 {
 		t.Fatal("a deleted default rule came back")
 	}
-	if n := len(rules); n != 14 || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindEdgeDenied }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindNodeOffline }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindCtrUpdates }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPasskeyOff }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPgReplLag }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindRuntime }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPanelCrash }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindConsole }) {
-		t.Fatalf("upgrade from 13 left %d rules, want cpu, conntrack, pg_repl_lag, runtime, panel_crash, console_reset, passkey_fallback, container_updates, node_offline, time_sync, host_units, account_change, ssh_login and edge_denied only", n)
+	if n := len(rules); n != 15 || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindCtlOutdated }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindEdgeDenied }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindNodeOffline }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindCtrUpdates }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPasskeyOff }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPgReplLag }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindRuntime }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindPanelCrash }) || !slices.ContainsFunc(rules, func(r AlertRule) bool { return r.Kind == KindConsole }) {
+		t.Fatalf("upgrade from 13 left %d rules, want cpu, conntrack, pg_repl_lag, runtime, panel_crash, console_reset, passkey_fallback, container_updates, node_offline, time_sync, host_units, account_change, ssh_login, edge_denied and controller_outdated only", n)
 	}
 }
 
@@ -1246,6 +1246,46 @@ func TestBackupFailureTitles(t *testing.T) {
 			if _, ok := catalog[lang]["backup."+kind]; !ok {
 				t.Errorf("%s: no title for backup failure %s", lang, kind)
 			}
+		}
+	}
+}
+
+func TestSeedAddsEachKindOnceFromEveryVersion(t *testing.T) {
+	last, _ := strconv.Atoi(seedVersion)
+	for ver := range seedAdded {
+		if n, _ := strconv.Atoi(ver); n > last {
+			t.Fatalf("seedAdded has version %s above seedVersion %s: panels on %s never get it", ver, seedVersion, seedVersion)
+		}
+	}
+	for v := 1; v <= last; v++ {
+		s := newTestService(t, Deps{})
+		ctx := t.Context()
+		if _, err := s.CreateRule(ctx, AlertRuleInput{Kind: KindCron, Severity: SeverityWarning}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: seededKey, Value: strconv.Itoa(v), UpdatedAt: store.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := s.seed(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rules, _ := s.Rules(ctx)
+		kinds := map[string]int{}
+		for _, r := range rules {
+			kinds[seedKey(r.Kind, r.Params.Metric)]++
+		}
+		for ver, added := range seedAdded {
+			n, _ := strconv.Atoi(ver)
+			for _, key := range added {
+				if want := map[bool]int{true: 1}[n > v]; kinds[key] != want {
+					t.Fatalf("from version %d: %s (added in %s) present %d times, want %d", v, key, ver, kinds[key], want)
+				}
+			}
+		}
+		if got, _ := s.deps.Store.Q.GetSetting(ctx, seededKey); got != seedVersion {
+			t.Fatalf("from version %d: seed version %q", v, got)
 		}
 	}
 }

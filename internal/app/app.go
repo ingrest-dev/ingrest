@@ -516,7 +516,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Server.SetPublicEdgeSocket(filepath.Join(ap.Panel, sites.PublicSocket))
 	a.Panel = panel.NewService(panel.Deps{
 		History: a.History,
-		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: primaryIP,
+		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: primaryIP, ControllerHold: a.controllerHold,
 		OnAccess:  a.refreshPanelFirewall,
 		SetBinds:  a.Server.SetListen,
 		Listening: a.Server.Listening,
@@ -712,7 +712,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Alerts = alerts.NewService(alerts.Deps{
 		Store: st, Box: box, Metrics: a.Metrics, Sites: a.alertSites, Certs: a.alertCerts, Containers: a.alertContainers,
 		Backups: a.Backups.Health, Cron: a.Cron.Failing, Autobans: a.autobans, Timezone: cron.Timezone, Hostname: hostsys.LiveHostname,
-		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
+		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Controllers: a.alertControllers, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
 		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName,
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Alerts", Target: target, Scope: "alerts:read"})
@@ -787,7 +787,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.Nodes.SetRemotes(func(id string) (node.RemoteStatus, bool) {
 		st, ok := a.Controller.Status(id)
-		return node.RemoteStatus{Online: st.Online, Version: st.Version, Error: st.Error, ConnectedAt: st.ConnectedAt, Node: st.Node}, ok
+		return node.RemoteStatus{Online: st.Online, Version: st.Version, APILevel: st.APILevel, Compat: string(agent.CompatOf(st.APILevel)), Error: st.Error, ConnectedAt: st.ConnectedAt, Node: st.Node}, ok
 	})
 	agent.Register(a.Server.Registry(), a.Agent, a.Controller)
 	report.Register(a.Server.Registry(), report.New(a.reportSources()))

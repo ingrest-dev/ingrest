@@ -6,15 +6,14 @@ import { queries } from "@/queries";
 type Where = { origin: string; hostname: string };
 
 export function publicOrigin(
-  access?: Pick<PanelAccessView, "public" | "public_url">,
+  access?: Pick<PanelAccessView, "public" | "public_url" | "public_listening">,
   where: Where = location,
-): string {
+): string | null {
   const p = access?.public;
   if (!p?.enabled) return where.origin;
-  const url =
-    access?.public_url ||
-    (p.interfaces?.length ? where.origin : `https://${where.hostname}:${p.port}`);
-  return url.replace(/\/+$/, "");
+  if (access?.public_url) return access.public_url.replace(/\/+$/, "");
+  if (!access?.public_listening) return where.origin;
+  return p.interfaces?.length ? null : `https://${where.hostname}:${p.port}`;
 }
 
 function hookPrefix(node: string): string {
@@ -29,5 +28,5 @@ export function usePublicOrigin() {
 export function useHookBase() {
   const origin = usePublicOrigin();
   const node = useNode();
-  return origin + hookPrefix(node);
+  return origin === null ? null : origin + hookPrefix(node);
 }

@@ -68,7 +68,7 @@ func TestDiscoverReadsTheRealSuite(t *testing.T) {
 	for _, v := range got {
 		kinds[v.Name] = v.Kind
 	}
-	for name, k := range map[string]kind{"TestMultiNode": twoHost, "TestBrowserFlows": twoHost, "TestTinyVPS": tiny, "TestBackupRestore": single} {
+	for name, k := range map[string]kind{"TestMultiNode": twoHost, "TestMultiNodeVersions": twoHost, "TestBrowserFlows": twoHost, "TestTinyVPS": tiny, "TestBackupRestore": single} {
 		if kinds[name] != k {
 			t.Fatalf("%s: kind %d, want %d (%d tests found)", name, kinds[name], k, len(got))
 		}

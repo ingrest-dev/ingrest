@@ -16,6 +16,7 @@ import WebhookFields from "@/components/deploy/WebhookFields";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/kit/alert";
 import { Spinner } from "@/components/kit/spinner";
 import { Button } from "@/components/ui/button";
+import PublicUnreachable from "@/components/settings/PublicUnreachable";
 import { useHookBase } from "@/composables/publicOrigin";
 
 type Props = {
@@ -28,7 +29,7 @@ export default function AppTriggers({ app, pausing, onResume }: Props) {
   const { f, prebuilt } = useAppFormState();
   const viaApp = f.auth === "github_app";
   const hooks = useHookBase();
-  const url = `${hooks}${app.webhook_url}`;
+  const url = hooks === null ? "" : `${hooks}${app.webhook_url}`;
   const trigger = prebuilt ? (f.imageTrigger === "manual" ? "manual" : "webhook") : f.trigger;
   const hint =
     trigger === "tag"
@@ -96,29 +97,33 @@ export default function AppTriggers({ app, pausing, onResume }: Props) {
           title={t("deploy.hook.connection")}
           description={t("deploy.hook.connectionHint")}
         >
-          <WebhookFields
-            url={url}
-            setup={setup}
-            ciHint={ciHint}
-            load={async () => (await getAppWebhook({ path: { id: app.id } })).data.secret}
-            rotate={async () => (await rotateAppWebhook({ path: { id: app.id } })).data.secret}
-            note={
-              app.self_signed && (
-                <Alert variant="warning">
-                  <TriangleAlert />
-                  <AlertTitle>{t("deploy.hook.selfSigned")}</AlertTitle>
-                  <AlertDescription>{t("deploy.hook.selfSignedHint")}</AlertDescription>
-                </Alert>
-              )
-            }
-          />
+          {hooks === null ? (
+            <PublicUnreachable />
+          ) : (
+            <WebhookFields
+              url={url}
+              setup={setup}
+              ciHint={ciHint}
+              load={async () => (await getAppWebhook({ path: { id: app.id } })).data.secret}
+              rotate={async () => (await rotateAppWebhook({ path: { id: app.id } })).data.secret}
+              note={
+                app.self_signed && (
+                  <Alert variant="warning">
+                    <TriangleAlert />
+                    <AlertTitle>{t("deploy.hook.selfSigned")}</AlertTitle>
+                    <AlertDescription>{t("deploy.hook.selfSignedHint")}</AlertDescription>
+                  </Alert>
+                )
+              }
+            />
+          )}
         </FormSection>
       )}
       <HookDeliveries
         queryKey={["apps", app.id, "deliveries"]}
         load={async () => (await listAppWebhookDeliveries({ path: { id: app.id } })).data.items}
         test={
-          viaApp || app.parent_id
+          viaApp || app.parent_id || hooks === null
             ? undefined
             : async () => (await testAppWebhook({ path: { id: app.id }, body: { url } })).data
         }

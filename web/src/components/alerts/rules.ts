@@ -31,6 +31,7 @@ export type Choice =
   | "process"
   | "mesh_peer"
   | "node_offline"
+  | "controller_outdated"
   | "upstream_health"
   | "pg_pool_wait"
   | "pg_repl_lag"
@@ -138,7 +139,7 @@ export const kindGroups: [KindGroup, Choice[]][] = [
   ],
   ["outbound", ["egress_new", "egress_no_dns", "egress_block", "dns_nxdomain", "dns_entropy"]],
   ["updates", ["os_updates", "library_updates", "container_updates", "vuln", "vuln_action"]],
-  ["nodes", ["node_offline", "mesh_peer"]],
+  ["nodes", ["node_offline", "controller_outdated", "mesh_peer"]],
   ["panel", ["panel_crash", "mcp_approval"]],
 ];
 
@@ -196,6 +197,7 @@ export const kindDefaults: Record<Choice, Defaults> = {
   process: { window: 60, severity: "warning" },
   mesh_peer: { window: 300, severity: "warning" },
   node_offline: { window: 300, severity: "warning" },
+  controller_outdated: { severity: "warning" },
   upstream_health: { window: 60, severity: "warning" },
   pg_pool_wait: { threshold: 5, window: 120, severity: "warning" },
   pg_repl_lag: { threshold: 30, window: 120, severity: "warning" },

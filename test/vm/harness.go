@@ -204,17 +204,45 @@ func (h *Host) WriteFile(t *testing.T, path, content string) {
 func (h *Host) Install(t *testing.T) {
 	t.Helper()
 	h.InstallBinary(t, env(t, "VM_BINARY"))
-	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)
-	h.Run(t, "c=/opt/ingrest/etc/config.yaml; grep -q '^dev:' $c || printf 'dev:\\n  firewall_confirm: 5s\\n  outbound_flush: 5s\\n' >> $c; systemctl restart ingrest")
-	h.waitAPI(t, time.Minute)
+	h.devSetup(t)
 	h.pinLocalEdge(t)
 }
 
-func (h *Host) pinLocalEdge(t *testing.T) {
+func (h *Host) swapBinary(t *testing.T, binary string) {
+	t.Helper()
+	h.Put(t, binary, "/root/ingrest")
+	h.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
+	h.waitAPI(t, 2*time.Minute)
+}
+
+func (h *Host) afterUpgrade(t *testing.T) {
+	t.Helper()
+	if ref := h.pinLocalEdge(t); ref != "" {
+		h.Job(t, "POST", "/webserver/image/update", nil)
+		var img struct {
+			Current string `json:"current"`
+		}
+		h.API(t, "GET", "/webserver/image", nil, &img)
+		running := strings.TrimSpace(h.Run(t, "docker inspect -f '{{.Config.Image}}' ingrest-edge"))
+		if img.Current != ref || running != ref {
+			t.Fatalf("web server after the image update: state %q, container %q, want the pinned %s", img.Current, running, ref)
+		}
+	}
+	h.Job(t, "POST", "/webserver/deploy", nil)
+}
+
+func (h *Host) devSetup(t *testing.T) {
+	t.Helper()
+	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)
+	h.Run(t, "c=/opt/ingrest/etc/config.yaml; grep -q '^dev:' $c || printf 'dev:\\n  firewall_confirm: 5s\\n  outbound_flush: 5s\\n' >> $c; systemctl restart ingrest")
+	h.waitAPI(t, time.Minute)
+}
+
+func (h *Host) pinLocalEdge(t *testing.T) string {
 	t.Helper()
 	archive := os.Getenv("VM_EDGE")
 	if archive == "" {
-		return
+		return ""
 	}
 	h.Put(t, archive, "/root/edge-local.tar")
 	ref := strings.TrimSpace(h.Run(t, `name=$(docker load -q -i /root/edge-local.tar | sed -n 's/^Loaded image: //p' | head -n 1); rm -f /root/edge-local.tar; test -n "$name" && docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$name" | grep '^ghcr.io/ingrest-dev/edge@sha256:' | head -n 1 || true`))
@@ -222,6 +250,7 @@ func (h *Host) pinLocalEdge(t *testing.T) {
 		t.Fatalf("VM_EDGE must hold an image tagged ghcr.io/ingrest-dev/edge:<tag>, got %q", ref)
 	}
 	h.API(t, "PUT", "/webserver/image/pin", map[string]string{"image": ref}, nil)
+	return ref
 }
 
 func (h *Host) InstallBinary(t *testing.T, binary string) {
