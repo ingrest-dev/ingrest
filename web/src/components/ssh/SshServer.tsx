@@ -7,9 +7,9 @@ import { updateSsh, type Settings } from "@/api/gen";
 import FormFooter from "@/components/FormFooter";
 import FormSection from "@/components/FormSection";
 import { useSshFinishing } from "@/components/ssh/SshPendingBar";
+import ListenPicker from "@/components/ListenPicker";
 import SegmentedControl from "@/components/SegmentedControl";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
-import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,8 +29,6 @@ const sameList = (a: string[], b: string[]) => {
   const sorted = [...b].sort();
   return a.length === b.length && [...a].sort().every((x, i) => x === sorted[i]);
 };
-const fitsFamily = (address: string, family: Family) =>
-  family === "any" || (family === "ipv4") === !address.includes(":");
 type Props = Record<string, never>;
 export default function SshServer(_props: Props) {
   const { t } = useTranslation();
@@ -81,31 +79,6 @@ export default function SshServer(_props: Props) {
     (portChanging ||
       form.family !== current.address_family ||
       !sameList(form.addresses, current.listen_addresses));
-  const familyOptions = (["any", "ipv4", "ipv6"] as Family[]).map((v) => ({
-    value: v,
-    label: t(`ssh.family.${v}`),
-  }));
-  const onHost = (status.data?.interfaces ?? []).flatMap((i) =>
-    i.addresses.map((a) => ({ address: a.address, interface: i.name, gone: false })),
-  );
-  const hostAddresses = [
-    ...onHost,
-    ...(current?.listen_addresses ?? [])
-      .filter((a) => !onHost.some((h) => h.address === a))
-      .map((address) => ({ address, interface: "", gone: true })),
-  ].filter((a) => fitsFamily(a.address, form.family));
-  function setFamily(family: Family) {
-    updateForm((d) => {
-      d.family = family;
-      d.addresses = d.addresses.filter((a) => fitsFamily(a, family));
-    });
-  }
-  function toggleAddress(address: string, on: boolean) {
-    updateForm((d) => {
-      d.addresses = d.addresses.filter((a) => a !== address);
-      if (on) d.addresses.push(address);
-    });
-  }
   const dirty = (() => {
     const s = status.data?.settings;
     return (
@@ -228,45 +201,27 @@ export default function SshServer(_props: Props) {
                       <span className="text-sm font-medium">{t("ssh.listen")}</span>
                       <span className="text-muted-foreground text-sm">{t("ssh.listenHint")}</span>
                     </div>
-                    <SegmentedControl
-                      value={form.family}
-                      onValueChange={setFamily}
-                      options={familyOptions}
-                      disabled={!available}
-                    />
                   </div>
                   {formErrors.address_family ? (
                     <FieldError>{formErrors.address_family}</FieldError>
                   ) : null}
-                  <div className="flex flex-col gap-2" data-slot="ssh-addresses">
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={!form.addresses.length}
-                        disabled={!form.addresses.length}
-                        onCheckedChange={(v) => {
-                          if (v)
-                            updateForm((d) => {
-                              d.addresses = [];
-                            });
-                        }}
-                      />
-                      {t("ssh.allAddresses")}
-                    </label>
-                    {hostAddresses.map((a) => (
-                      <label key={a.address} className="flex min-w-0 items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={form.addresses.includes(a.address)}
-                          onCheckedChange={(v) => {
-                            toggleAddress(a.address, v);
-                          }}
-                        />
-                        <span className="truncate font-mono">{a.address}</span>
-                        <span className="text-muted-foreground">
-                          {a.gone ? t("ssh.addressGone") : a.interface}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
+                  <ListenPicker
+                    mode="address"
+                    interfaces={status.data?.interfaces ?? []}
+                    value={form.addresses}
+                    onValueChange={(v) =>
+                      updateForm((d) => {
+                        d.addresses = v;
+                      })
+                    }
+                    family={form.family}
+                    onFamilyChange={(f) =>
+                      updateForm((d) => {
+                        d.family = f;
+                      })
+                    }
+                    disabled={!available}
+                  />
                   {formErrors.listen_addresses ? (
                     <FieldError>{formErrors.listen_addresses}</FieldError>
                   ) : null}

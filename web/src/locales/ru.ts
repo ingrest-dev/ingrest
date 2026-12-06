@@ -1684,13 +1684,6 @@ export default {
     listenHint: "Адреса и семейства адресов, на которых sshd принимает подключения.",
     listenChange:
       "sshd добавит новые адреса рядом с текущими. Войдите через них и подтвердите в течение 3 минут, иначе sshd останется только на текущих.",
-    family: {
-      any: "IPv4 и IPv6",
-      ipv4: "IPv4",
-      ipv6: "IPv6",
-    },
-    allAddresses: "Все адреса",
-    addressGone: "нет на этом сервере",
     port: "Порт",
     portHint: "Сейчас sshd слушает: {{ports}}",
     rootLogin: "Вход root",

@@ -1643,13 +1643,6 @@ export default {
     listenHint: "Addresses and address families sshd accepts connections on.",
     listenChange:
       "sshd adds the new addresses next to the current ones. Log in through them and confirm within 3 minutes, otherwise sshd keeps the current ones only.",
-    family: {
-      any: "IPv4 and IPv6",
-      ipv4: "IPv4",
-      ipv6: "IPv6",
-    },
-    allAddresses: "All addresses",
-    addressGone: "not on this server",
     port: "Port",
     portHint: "sshd listens on: {{ports}}",
     rootLogin: "Root login",
