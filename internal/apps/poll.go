@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"path"
 	"slices"
@@ -59,7 +58,10 @@ func pollable(sp AppSpec) bool {
 	if sp.Prebuilt() || sp.Source.URL == "" {
 		return false
 	}
-	return sp.Source.Trigger == "branch" || sp.Source.Trigger == "tag"
+	if sp.Source.Trigger == "branch" || sp.Source.Trigger == "tag" {
+		return true
+	}
+	return sp.Source.Auth == AuthGitHubApp && sp.Preview != nil && sp.Preview.Enabled
 }
 
 func (s *Service) Poll(ctx context.Context, manual bool) error {
@@ -68,8 +70,8 @@ func (s *Service) Poll(ctx context.Context, manual bool) error {
 	}
 	var errs []error
 	_, err := s.githubSecrets(ctx)
-	github := err == nil
-	if err != nil && !errors.Is(err, ErrGitHubNotConfigured) {
+	github, noGitHub := err == nil, errors.Is(err, ErrGitHubNotConfigured)
+	if err != nil && !noGitHub {
 		errs = append(errs, err)
 	}
 	rows, err := s.deps.Store.Q.ListApps(ctx, store.LocalNode)
@@ -85,7 +87,14 @@ func (s *Service) Poll(ctx context.Context, manual bool) error {
 			continue
 		}
 		app := sp.Source.Auth == AuthGitHubApp
-		if app && !github || !app && !pollable(sp) {
+		if app && !github {
+			if noGitHub {
+				s.dropPoll(ctx, row.ID)
+			}
+			continue
+		}
+		if !pollable(sp) {
+			s.dropPoll(ctx, row.ID)
 			continue
 		}
 		prev, err := s.loadPoll(ctx, row.ID)
@@ -107,6 +116,15 @@ func (s *Service) Poll(ctx context.Context, manual bool) error {
 }
 
 func pollKey(id string) string { return "app_poll." + id }
+
+func (s *Service) dropPoll(ctx context.Context, id string) {
+	if st, err := s.loadPoll(ctx, id); err != nil || st == nil {
+		return
+	}
+	store.LogErr("drop app poll state", s.deps.Store.Q.DeleteSetting(ctx, pollSettingPrefix+id))
+	s.deps.Drift.Clear(pollKey(id))
+	s.publish(id, "update")
+}
 
 func (s *Service) pollRecent(ctx context.Context, id string, st *pollState, src AppSource, app bool) bool {
 	if st == nil || st.Failed > 0 || st.Source != pollSource(src) {
@@ -198,23 +216,19 @@ func refPath(ref string) string {
 	return strings.ReplaceAll(url.PathEscape(ref), "%2F", "/")
 }
 
-func (s *Service) pollToken(ctx context.Context, row db.App, sp *AppSpec) (string, error) {
-	tok, err := s.GitHubRepoToken(ctx, sp.Source.URL)
-	var se *githubStatusError
-	if !errors.As(err, &se) || se.Code != http.StatusUnprocessableEntity {
-		return tok, err
-	}
-	moved, ferr := s.followRename(ctx, row, sp)
-	if errors.Is(ferr, ErrStale) {
-		return "", ferr
-	}
-	if ferr != nil {
-		slog.Warn("follow a renamed repository", "app", row.Name, "err", ferr)
-	}
-	if ferr != nil || !moved {
+func (s *Service) appToken(ctx context.Context, row db.App, sp *AppSpec) (string, error) {
+	tok, ref, err := s.repoTokenRef(ctx, sp.Source.URL, githubTokenPerms, "")
+	if err != nil {
 		return "", err
 	}
-	return s.GitHubRepoToken(ctx, sp.Source.URL)
+	_, err = s.followRename(ctx, row, sp, ref)
+	if errors.Is(err, ErrStale) {
+		return tok, err
+	}
+	if err != nil {
+		slog.Warn("follow a renamed repository", "app", row.Name, "err", err)
+	}
+	return tok, nil
 }
 
 func (s *Service) pollHead(ctx context.Context, row db.App, sp AppSpec, repo, tok string, st *pollState, first bool) (*HookResult, error) {
@@ -329,7 +343,7 @@ func (s *Service) pollApp(ctx context.Context, row db.App, sp AppSpec, prev *pol
 	if sp.Source.Auth != AuthGitHubApp {
 		return s.pollGeneric(ctx, row, sp, prev)
 	}
-	tok, err := s.pollToken(ctx, row, &sp)
+	tok, err := s.appToken(ctx, row, &sp)
 	if err != nil {
 		return err
 	}

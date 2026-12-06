@@ -588,7 +588,7 @@ func (d *deployRun) execute(ctx context.Context) error {
 			secrets = append(secrets, e.Value)
 		}
 	}
-	if d.cred, err = s.credentials(ctx, d.src); err != nil {
+	if d.cred, err = s.deployCredentials(ctx, d); err != nil {
 		return err
 	}
 	if d.cred.Token != "" {
@@ -743,6 +743,17 @@ func (d *deployRun) commentPreview(ctx context.Context, ok bool) {
 		d.preview.Comment = id
 		store.LogErr("save preview comment", s.setPreviewComment(ctx, d.app.ID, id))
 	}
+}
+
+func (s *Service) deployCredentials(ctx context.Context, d *deployRun) (*Credentials, error) {
+	if d.app.ParentID != "" || d.spec.Source.Auth != AuthGitHubApp {
+		return s.credentials(ctx, d.src)
+	}
+	tok, err := s.appToken(ctx, d.src, &d.spec)
+	if err != nil && (tok == "" || !errors.Is(err, ErrStale)) {
+		return nil, err
+	}
+	return &Credentials{HostKey: d.src.HostKey, Token: tok}, nil
 }
 
 func (d *deployRun) refreshStatusToken(ctx context.Context) {
