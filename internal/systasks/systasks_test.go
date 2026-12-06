@@ -2,6 +2,7 @@ package systasks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -215,9 +216,25 @@ func TestRestartResumesSchedule(t *testing.T) {
 		t.Fatalf("no task %s", key)
 		return 0, SystemTask{}
 	}
+	saved := func(keys ...string) func() bool {
+		return func() bool {
+			raw, err := st.Q.GetSetting(t.Context(), runsKey)
+			var got map[string]storedRun
+			if err != nil || json.Unmarshal([]byte(raw), &got) != nil {
+				return false
+			}
+			for _, k := range keys {
+				if _, ok := got[k]; !ok {
+					return false
+				}
+			}
+			return true
+		}
+	}
 
 	_, stop := boot("fresh install", now, task("lists", 0, run), task("scan", 0, run), task("bots", 0, run))
 	waitFor(t, func() bool { return runs.Load() == 3 })
+	waitFor(t, saved("lists", "scan", "bots"))
 	stop()
 
 	s, stop := boot("never ran", now, task("never", 2*time.Minute, run))
@@ -258,6 +275,7 @@ func TestRestartResumesSchedule(t *testing.T) {
 
 	_, stop = boot("failing task", now, task("err", 0, fail))
 	waitFor(t, func() bool { return runs.Load() == 5 })
+	waitFor(t, saved("err"))
 	stop()
 	s, stop = boot("error survives restart", now.Add(time.Minute), task("err", time.Minute, fail))
 	if d, v := next(s, "err"); d != 24*time.Hour || v.LastError != "down" {
