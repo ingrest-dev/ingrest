@@ -30,7 +30,7 @@ import (
 
 const (
 	seededKey    = "alerts.seeded"
-	seedVersion  = "25"
+	seedVersion  = "26"
 	probeTimeout = 10 * time.Second
 	probeReuse   = 55 * time.Second
 	meshReuse    = 2 * time.Minute
