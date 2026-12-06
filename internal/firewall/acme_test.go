@@ -31,7 +31,7 @@ func TestACMEWindowSequence(t *testing.T) {
 		if _, err := s.Apply(ctx, cfg, false); err != nil {
 			t.Fatalf("%s: apply: %v", step, err)
 		}
-		if err := s.Confirm(ctx, Caller{}); err != nil {
+		if err := s.Confirm(ctx); err != nil {
 			t.Fatalf("%s: confirm: %v", step, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestApplyWithTimeoutsShowsOnlyRealChanges(t *testing.T) {
 	if _, err := s.Apply(ctx, geo, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "198.51.100.7", TTL: time.Hour}, netip.Addr{}); err != nil {

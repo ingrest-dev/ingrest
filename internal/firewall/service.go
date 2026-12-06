@@ -136,10 +136,11 @@ type State struct {
 }
 
 type Change struct {
-	DryRun   bool       `json:"dry_run"`
-	Changed  bool       `json:"changed"`
-	Diff     string     `json:"diff" doc:"Unified diff of the nftables script"`
-	Deadline *time.Time `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
+	DryRun   bool              `json:"dry_run"`
+	Changed  bool              `json:"changed"`
+	Diff     string            `json:"diff" doc:"Unified diff of the nftables script"`
+	Deadline *time.Time        `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
+	Lockouts []FirewallLockout `json:"lockouts,omitempty" doc:"Settings in this change that block your own address; the change is applied anyway"`
 }
 
 type TestError struct {
@@ -1032,8 +1033,8 @@ func (s *Service) revert(ctx context.Context, confirmed Config) error {
 	return errors.Join(rerr, serr)
 }
 
-func (s *Service) Confirm(ctx context.Context, caller Caller) error {
-	cfg, err := s.confirm(ctx, caller)
+func (s *Service) Confirm(ctx context.Context) error {
+	cfg, err := s.confirm(ctx)
 	if cfg == nil {
 		return err
 	}
@@ -1043,7 +1044,7 @@ func (s *Service) Confirm(ctx context.Context, caller Caller) error {
 	return errors.Join(err, s.liftExcepted(ctx, *cfg))
 }
 
-func (s *Service) confirm(ctx context.Context, caller Caller) (*Config, error) {
+func (s *Service) confirm(ctx context.Context) (*Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	confirmed, pending, err := s.load(ctx)
@@ -1055,9 +1056,6 @@ func (s *Service) confirm(ctx context.Context, caller Caller) (*Config, error) {
 	}
 	if !s.now().Before(pending.Deadline) {
 		return nil, errors.Join(ErrExpired, s.revertExpired(ctx, confirmed))
-	}
-	if err := s.CheckAccess(ctx, pending.Config, caller); err != nil {
-		return nil, err
 	}
 	if err := s.save(ctx, pending.Config, nil); err != nil {
 		return nil, err

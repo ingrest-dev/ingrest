@@ -25,6 +25,7 @@ import {
   listFirewallEntries,
   revertFirewall,
   type Config,
+  type FirewallLockout,
 } from "@/api/gen";
 import { ApiError } from "@/api/http";
 import KpiStrip from "@/components/KpiStrip";
@@ -702,6 +703,21 @@ export default function FirewallPage() {
       queryKey: ["firewall-lists"],
     });
   }
+  function lockoutPlace(field: string) {
+    const rule = /^rules\[(\d+)\]$/.exec(field);
+    if (rule) return t("firewall.lockout.rule", { n: Number(rule[1]) + 1 });
+    if (/^access(\[\d+\])?$/.test(field)) return t("firewall.lockout.access");
+    if (/^lists\[\d+\]$/.test(field)) return t("firewall.lockout.lists");
+    if (field === "geo_block") return t("firewall.lockout.geo");
+    if (field === "policy") return t("firewall.lockout.policy");
+    return t("firewall.lockout.ifaces");
+  }
+  function lockoutText(l: FirewallLockout) {
+    const place = lockoutPlace(l.field);
+    return l.port
+      ? t("firewall.lockout.port", { address: l.address, port: l.port, place })
+      : t("firewall.lockout.panel", { address: l.address, place });
+  }
   const finishing = useRef(false);
   const flow = useDiffReview({
     check: async () => {
@@ -721,7 +737,7 @@ export default function FirewallPage() {
       updateIntelErrors({
         lists: {},
       });
-      return { diff: data.diff, body };
+      return { diff: data.diff, body, lockouts: (data.lockouts ?? []).map(lockoutText) };
     },
     matches: (review) => JSON.stringify(review.body) === JSON.stringify(build()),
     apply: (review) => withSudo(() => applyFirewall({ body: review.body })),
@@ -1070,6 +1086,11 @@ export default function FirewallPage() {
         title={t("firewall.review.title")}
         hint={t("firewall.review.hint")}
         file="ingrest.nft"
+        warnings={{
+          title: t("firewall.lockout.title"),
+          hint: t("firewall.lockout.hint"),
+          items: flow.review?.lockouts ?? [],
+        }}
         empty={t("firewall.noChanges")}
         action={t("firewall.review.apply")}
       />

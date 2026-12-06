@@ -144,20 +144,23 @@ func Register(r *api.Registry, s *Service) {
 
 	api.Register(r, api.Op{
 		ID: "applyFirewall", Method: http.MethodPut, Path: "/firewall", Tag: tag, Scope: "firewall:write", Sudo: true, External: true,
-		Summary:     "Apply firewall configuration",
-		Description: "Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored.",
+		Summary: "Apply firewall configuration",
+		Description: "Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored. " +
+			"A change that blocks your own address is applied too and listed in lockouts; run it with dry_run first to see them.",
 	}, func(ctx context.Context, in *fwApplyIn) (*fwChangeOut, error) {
 		cfg := in.Body
 		if err := normalize(&cfg); err != nil {
 			return nil, apiErr(err)
 		}
-		if err := s.CheckAccess(ctx, cfg, s.caller(ctx)); err != nil {
+		locks, err := s.Lockouts(ctx, cfg, s.caller(ctx))
+		if err != nil {
 			return nil, apiErr(err)
 		}
 		ch, err := s.Apply(ctx, cfg, in.DryRun)
 		if err != nil {
 			return nil, apiErr(err)
 		}
+		ch.Lockouts = locks
 		return &fwChangeOut{Body: *ch}, nil
 	})
 
@@ -165,7 +168,7 @@ func Register(r *api.Registry, s *Service) {
 		ID: "confirmFirewall", Method: http.MethodPost, Path: "/firewall/confirm", Tag: tag, Scope: "firewall:write", Sudo: true, Idempotent: true, Destructive: true,
 		Summary: "Confirm the pending firewall change",
 	}, func(ctx context.Context, _ *fwEmpty) (*fwStateOut, error) {
-		if err := s.Confirm(ctx, s.caller(ctx)); err != nil {
+		if err := s.Confirm(ctx); err != nil {
 			return nil, apiErr(err)
 		}
 		st, err := s.State(ctx)

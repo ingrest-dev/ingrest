@@ -86,7 +86,7 @@ func newFwMachine(t *testing.T) *fwMachine {
 	if _, err := m.s.Apply(m.ctx, cloneJSON(t, m.draft), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.s.Confirm(m.ctx, Caller{}); err != nil {
+	if err := m.s.Confirm(m.ctx); err != nil {
 		t.Fatal(err)
 	}
 	m.confirmed = m.state(t).Config
@@ -619,7 +619,7 @@ func (m *fwMachine) actions() map[string]func(*rapid.T) {
 			m.draft = cloneJSON(t, p.Config)
 		},
 		"confirm": func(t *rapid.T) {
-			err := m.s.Confirm(m.ctx, Caller{})
+			err := m.s.Confirm(m.ctx)
 			switch {
 			case m.pending == nil:
 				if !errors.Is(err, ErrNoChange) {

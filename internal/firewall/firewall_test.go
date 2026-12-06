@@ -414,10 +414,10 @@ func TestApplyConfirmRevert(t *testing.T) {
 	if st.Pending == nil || st.Config.Enabled || !st.Active || len(st.Essentials) != 5 {
 		t.Fatalf("state after apply %+v", st)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); !errors.Is(err, ErrNoChange) {
+	if err := s.Confirm(ctx); !errors.Is(err, ErrNoChange) {
 		t.Fatalf("second confirm: %v", err)
 	}
 	st, _ = s.State(ctx)

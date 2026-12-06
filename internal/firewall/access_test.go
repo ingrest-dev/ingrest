@@ -91,23 +91,62 @@ func TestApplyRefusesLockout(t *testing.T) {
 	}
 }
 
-func TestConfirmChecksAccess(t *testing.T) {
-	nft := &fakeNFT{}
-	s := newService(t, nft)
+func TestOwnLockoutWarnsAndApplies(t *testing.T) {
+	s := newService(t, &fakeNFT{})
 	ctx := t.Context()
 	me := Caller{IP: netip.MustParseAddr("198.51.100.20"), Ports: []int{24817}}
 	cfg := DefaultConfig()
-	cfg.Enabled = true
-	cfg.Policy = "drop"
-	cfg.Rules = []Rule{{Action: "drop", Protocol: "tcp", Ports: "24817", Sources: []string{"198.51.100.0/24"}}}
-	if _, err := s.Apply(ctx, cfg, false); err != nil {
-		t.Fatal(err)
+	type lock struct {
+		field string
+		port  int
 	}
-	if err := s.Confirm(ctx, me); err == nil {
-		t.Fatal("confirm from a blocked address accepted")
+	steps := []struct {
+		name string
+		edit func(*Config)
+		want []lock
+	}{
+		{"enable", func(c *Config) { c.Enabled = true }, nil},
+		{"drop my network on the panel port", func(c *Config) {
+			c.Rules = []Rule{{Action: "drop", Protocol: "tcp", Ports: "24817", Sources: []string{"198.51.100.0/24"}}}
+		}, []lock{{"rules[0]", 24817}}},
+		{"panel sources elsewhere too", func(c *Config) {
+			c.Access = []PortAccess{{Service: ServicePanel, Sources: []string{"203.0.113.0/24"}}}
+		}, []lock{{"access[0]", 0}, {"rules[0]", 24817}}},
+		{"panel sources back", func(c *Config) { c.Access = nil }, []lock{{"rules[0]", 24817}}},
+		{"rule only for another port", func(c *Config) { c.Rules[0].Ports = "8080" }, nil},
+		{"firewall off", func(c *Config) { c.Enabled = false }, nil},
 	}
-	if err := s.Confirm(ctx, Caller{IP: netip.MustParseAddr("203.0.113.5"), Ports: []int{24817}}); err != nil {
-		t.Fatal(err)
+	for _, step := range steps {
+		step.edit(&cfg)
+		next := cfg
+		if err := normalize(&next); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		locks, err := s.Lockouts(ctx, next, me)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		var got []lock
+		for _, l := range locks {
+			if l.Address != "198.51.100.20" || l.Message == "" {
+				t.Fatalf("%s: lockout %+v", step.name, l)
+			}
+			got = append(got, lock{l.Field, l.Port})
+		}
+		if !slices.Equal(got, step.want) {
+			t.Fatalf("%s: lockouts %v, want %v", step.name, got, step.want)
+		}
+		if err := s.CheckAccess(ctx, next, me); (err != nil) != (len(step.want) > 0) {
+			t.Fatalf("%s: CheckAccess %v", step.name, err)
+		}
+		if _, err := s.Apply(ctx, next, false); err != nil && !errors.Is(err, ErrNoChange) {
+			t.Fatalf("%s: apply refused: %v", step.name, err)
+		}
+		if st, _ := s.State(ctx); st.Pending != nil {
+			if err := s.Confirm(ctx); err != nil {
+				t.Fatalf("%s: confirm refused: %v", step.name, err)
+			}
+		}
 	}
 }
 
@@ -125,7 +164,7 @@ func TestConfirmAfterDeadline(t *testing.T) {
 	s.disarm()
 	s.mu.Unlock()
 	s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
-	if err := s.Confirm(ctx, Caller{}); !errors.Is(err, ErrExpired) {
+	if err := s.Confirm(ctx); !errors.Is(err, ErrExpired) {
 		t.Fatalf("got %v", err)
 	}
 	if strings.Contains(nft.script(), "9000") {
@@ -284,7 +323,7 @@ func TestFailedConfirmKeepsTheTimer(t *testing.T) {
 	if _, err := s.st.DB.ExecContext(ctx, `CREATE TRIGGER no_save BEFORE UPDATE ON firewall_state BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{IP: netip.MustParseAddr("203.0.113.5"), Ports: []int{24817}}); err == nil {
+	if err := s.Confirm(ctx); err == nil {
 		t.Fatal("confirm succeeded without saving")
 	}
 	s.mu.Lock()
@@ -358,7 +397,7 @@ func TestListFileSurvivesARevertedRemoval(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	update("subscribed")
@@ -382,7 +421,7 @@ func TestListFileSurvivesARevertedRemoval(t *testing.T) {
 	if _, err := s.Apply(ctx, without, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	update("removal confirmed")
@@ -403,7 +442,7 @@ func TestDryRunKeepsTheRenderedWorkloads(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(nft.script(), "172.17.0.2") {
@@ -494,7 +533,7 @@ func TestFailedRefreshKeepsTheRenderedWorkloads(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	w.Bridges = map[string]string{"web": "br-bbb"}
@@ -562,7 +601,7 @@ func TestListsRefreshOnEveryLoopRun(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -608,7 +647,7 @@ func TestHostSyncFailureKeepsTheLoadedState(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.env.Cmd = func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -645,7 +684,7 @@ func TestHostSyncFailureNeverWipesTheTable(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.env.Cmd = func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -740,7 +779,7 @@ func TestWorkloadsLookupErrorKeepsTheDenies(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	want := func(step string) {

@@ -37,7 +37,7 @@ func TestPanelPortAudienceSequence(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx, Caller{}); err != nil {
+	if err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 

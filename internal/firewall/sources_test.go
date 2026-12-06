@@ -317,7 +317,7 @@ func TestExceptionsAndBansAcrossEdits(t *testing.T) {
 		if _, err := s.Apply(ctx, c, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Confirm(ctx, Caller{}); err != nil {
+		if err := s.Confirm(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -442,7 +442,7 @@ func (r *onlyRig) apply(t *testing.T) {
 	if _, err := r.s.Apply(t.Context(), r.cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.Confirm(t.Context(), Caller{}); err != nil {
+	if err := r.s.Confirm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -517,7 +517,7 @@ func TestOnlyKeepsDataThroughAShrinkingUpdate(t *testing.T) {
 	if _, err := r.s.AcceptData(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.Confirm(ctx, Caller{}); err != nil {
+	if err := r.s.Confirm(ctx); err != nil {
 		t.Fatal(err)
 	}
 	r.wantLoaded(t, false, "198.51.100.0/24")
@@ -558,7 +558,7 @@ func TestExceptionNetworksAreAddressesOnly(t *testing.T) {
 	if got, _ := r.s.ExceptionNetworks(t.Context()); len(got) != 0 || calls != 0 {
 		t.Fatalf("pending change reached fail2ban: %v, %d", got, calls)
 	}
-	if err := r.s.Confirm(t.Context(), Caller{}); err != nil {
+	if err := r.s.Confirm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.s.ExceptionNetworks(t.Context())

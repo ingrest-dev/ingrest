@@ -109,7 +109,7 @@ func applied(t *testing.T, s *Service, c Config) {
 func confirmed(t *testing.T, s *Service, c Config) {
 	t.Helper()
 	applied(t, s, c)
-	if err := s.Confirm(t.Context(), Caller{}); err != nil {
+	if err := s.Confirm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -636,7 +636,7 @@ func TestForwardUnitEnableIsRetried(t *testing.T) {
 	c.Forwards = []Forward{remoteForward()}
 	applied(t, s, c)
 	h.failOn = "systemctl enable"
-	if err := s.Confirm(t.Context(), Caller{}); err == nil {
+	if err := s.Confirm(t.Context()); err == nil {
 		t.Fatal("a failed enable went unnoticed")
 	}
 	h.failOn = ""

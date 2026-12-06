@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -162,22 +163,43 @@ func sourceMatches(sources []string, in accessInput) bool {
 	return false
 }
 
+type FirewallLockout struct {
+	Field   string `json:"field" doc:"Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel"`
+	Address string `json:"address" doc:"Your own address as the firewall sees it"`
+	Port    int    `json:"port,omitempty" doc:"Port that would drop it; omitted for the panel sources"`
+	Message string `json:"message"`
+}
+
+func (s *Service) Lockouts(ctx context.Context, cfg Config, caller Caller) ([]FirewallLockout, error) {
+	return s.lockouts(ctx, cfg, caller, netip.Prefix{})
+}
+
 func (s *Service) CheckAccess(ctx context.Context, cfg Config, caller Caller) error {
 	return s.checkAccess(ctx, cfg, caller, netip.Prefix{})
 }
 
 func (s *Service) checkAccess(ctx context.Context, cfg Config, caller Caller, without netip.Prefix) error {
-	if ip := caller.panelAddr(); ip.IsValid() {
-		if err := s.checkPanel(ctx, cfg, ip); err != nil {
-			return err
-		}
+	locks, err := s.lockouts(ctx, cfg, caller, without)
+	if err != nil || len(locks) == 0 {
+		return err
+	}
+	return invalid(locks[0].Field, "%s", locks[0].Message)
+}
+
+func (s *Service) lockouts(ctx context.Context, cfg Config, caller Caller, without netip.Prefix) ([]FirewallLockout, error) {
+	var out []FirewallLockout
+	if ip := caller.panelAddr(); ip.IsValid() && !s.panelAllows(ctx, cfg, ip) {
+		out = append(out, FirewallLockout{
+			Field: accessFieldOf(cfg, ServicePanel), Address: ip.String(),
+			Message: fmt.Sprintf("this would block your own address %s from the panel; add it to the panel sources", ip),
+		})
 	}
 	if !caller.IP.IsValid() || len(caller.Ports) == 0 || !cfg.Enabled {
-		return nil
+		return out, nil
 	}
 	in, err := s.accessFor(ctx, cfg, caller)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if i := slices.Index(in.allow, without); without.IsValid() && i >= 0 {
 		in.allow = slices.Delete(in.allow, i, i+1)
@@ -194,10 +216,13 @@ func (s *Service) checkAccess(ctx context.Context, cfg Config, caller Caller, wi
 			if field == "blocklist" {
 				field = "rules"
 			}
-			return invalid(field, "this would block your own address %s on port %d; add it to the allowlist or change the setting", caller.IP, port)
+			out = append(out, FirewallLockout{
+				Field: field, Address: caller.IP.String(), Port: port,
+				Message: fmt.Sprintf("this would block your own address %s on port %d; add it to the allowlist or change the setting", caller.IP, port),
+			})
 		}
 	}
-	return nil
+	return out, nil
 }
 
 func (s *Service) removalAllowed(ctx context.Context, r db.FirewallEntry, caller Caller) error {

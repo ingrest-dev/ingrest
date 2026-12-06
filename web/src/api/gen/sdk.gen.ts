@@ -3216,7 +3216,7 @@ export const getFirewall = <ThrowOnError extends boolean = true>(options?: Optio
 /**
  * Apply firewall configuration
  *
- * Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored.
+ * Applies the rules immediately. Confirm the change with confirmFirewall within 60 seconds, otherwise the previous rules are restored. A change that blocks your own address is applied too and listed in lockouts; run it with dry_run first to see them.
  */
 export const applyFirewall = <ThrowOnError extends boolean = true>(options: Options<ApplyFirewallData, ThrowOnError>): RequestResult<ApplyFirewallResponses, ApplyFirewallErrors, ThrowOnError> => (options.client ?? client).put<ApplyFirewallResponses, ApplyFirewallErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

@@ -157,8 +157,12 @@ func TestFirewallAPISequence(t *testing.T) {
 	f.check("after dry run", m)
 
 	f.call("bad policy", 422, "body.policy", "PUT", "/firewall", fwConfig(t, func(c *Config) { c.Policy = "deny" }))
-	f.call("self lockout", 422, "your own address", "PUT", "/firewall", fwConfig(t, nil, fwRule("drop", "20000-30000")))
 	f.check("after refusals", m)
+	lock := f.call("self lockout warns", 200, `"field":"rules[0]"`, "PUT", "/firewall?dry_run=true", fwConfig(t, nil, fwRule("drop", "20000-30000")))
+	if locks, _ := lock["lockouts"].([]any); len(locks) != 1 || lock["dry_run"] != true {
+		t.Fatalf("self lockout: %v", lock)
+	}
+	f.check("after a dry run with a lockout", m)
 	f.call("confirm without a change", 409, "no_pending_change", "POST", "/firewall/confirm", nil)
 	f.call("revert without a change", 409, "no_pending_change", "POST", "/firewall/revert", nil)
 

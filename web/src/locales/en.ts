@@ -1305,7 +1305,7 @@ export default {
     essentialLimitedHint: "Open only to the sources shown; everyone else is dropped",
     viaInterface: "interface {{name}}",
     essentialsNote:
-      "Panel, SSH and web server ports open after your rules. Click a locked port to limit who reaches it. Changes that would block your own address are refused.",
+      "Panel, SSH and web server ports open after your rules. Click a locked port to limit who reaches it. A change that would block your own address is flagged before you apply it.",
     access: {
       title: "Access: {{name}}",
       hint: "Ports {{ports}}. Goes to the draft. Applied with auto-rollback.",
@@ -1313,7 +1313,7 @@ export default {
       sourcesHint:
         "Empty: open to everyone. Otherwise only these sources get in, everyone else is dropped. Addresses with a panel session pass too, so you keep a way in. Start typing a country or a list, or enter an IP, CIDR or AS number such as AS64496.",
       panelHint:
-        "Empty: open to everyone (with the password and 2FA). Otherwise only these sources get in: on the panel port and on every panel request, the domain included, even with the firewall off. Your own address must stay in. Rescue from the server console: ingrest firewall reset.",
+        "Empty: open to everyone (with the password and 2FA). Otherwise only these sources get in: on the panel port and on every panel request, the domain included, even with the firewall off. Leaving your own address out is flagged before you apply it. Rescue from the server console: ingrest firewall reset.",
       panelIfaces: "Interfaces and IP versions of the panel port are chosen in",
       panelSettings: "Settings → Panel",
       openAll: "Open to everyone",
@@ -1473,6 +1473,18 @@ export default {
       reset: "Reset",
       confirmTitle: "Applied. Confirm access — {{n}} s",
       confirmSub: "Otherwise the rules roll back on their own",
+    },
+    lockout: {
+      title: "This change blocks your own address",
+      hint: "It is applied anyway. If you lose access, the old rules come back unless you confirm within 60 seconds.",
+      port: "{{address}} on port {{port}}: {{place}}",
+      panel: "{{address}} on every panel request: {{place}}",
+      rule: "rule {{n}}",
+      access: "the sources of a locked port",
+      lists: "a blocked list",
+      geo: "country blocking",
+      policy: "the default policy",
+      ifaces: "the interfaces of the port",
     },
     review: {
       title: "Review rules",

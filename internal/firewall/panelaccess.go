@@ -73,15 +73,12 @@ func (s *Service) PanelAccess(ctx context.Context) (*httpx.PrefixSet, error) {
 	return s.panelView(ctx, effective(confirmed, pending)), nil
 }
 
-func (s *Service) checkPanel(ctx context.Context, cfg Config, ip netip.Addr) error {
+func (s *Service) panelAllows(ctx context.Context, cfg Config, ip netip.Addr) bool {
 	set := s.panelSet(ctx, cfg)
 	if set == nil && s.env.PanelKept != nil {
 		set, _ = s.env.PanelKept()
 	}
-	if !set.Contains(ip) {
-		return invalid(accessFieldOf(cfg, ServicePanel), "this would block your own address %s from the panel; add it to the panel sources", ip)
-	}
-	return nil
+	return set.Contains(ip)
 }
 
 func (s *Service) AdoptPanelSources(ctx context.Context, sources []string) (bool, error) {

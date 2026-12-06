@@ -2128,6 +2128,10 @@ export type Change = {
      */
     diff: string;
     dry_run: boolean;
+    /**
+     * Settings in this change that block your own address; the change is applied anyway
+     */
+    lockouts?: Array<FirewallLockout>;
 };
 
 export type ChangeBody = {
@@ -4319,6 +4323,22 @@ export type FilesOutBody = {
      * owner: a symbolic link below the site root works only when it and its target have the same owner; strict: no symbolic links below the site root; off: links are followed
      */
     symlinks: 'owner' | 'strict' | 'off';
+};
+
+export type FirewallLockout = {
+    /**
+     * Your own address as the firewall sees it
+     */
+    address: string;
+    /**
+     * Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel
+     */
+    field: string;
+    message: string;
+    /**
+     * Port that would drop it; omitted for the panel sources
+     */
+    port?: number;
 };
 
 export type FirewallSystemRule = {
