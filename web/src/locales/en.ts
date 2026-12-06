@@ -7778,7 +7778,7 @@ export default {
           "New digests and tags of container images once a day, by each container's update policy",
         runtimes_check: "Latest docker-ce release for the Docker upgrade offer, twice a day",
         shield_bots:
-          "Published networks of Google, Bing, Apple, OpenAI and Perplexity for bot verification",
+          "Published networks of search and AI crawlers (Google, Bing, OpenAI, Anthropic and others) for bot verification",
         firewall_lists: "Downloads bad address list subscriptions",
         geoip_update: "Country and ASN databases: weekly, MaxMind every 3 days",
         os_updates: "List of packages with updates, once a day",

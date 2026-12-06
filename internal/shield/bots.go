@@ -48,14 +48,16 @@ var botSigs = []botSig{
 	{"apple", "search", `applebot`, true},
 	{"openai", "ai", `gptbot|oai-searchbot|chatgpt-user`, true},
 	{"perplexity", "ai", `perplexitybot|perplexity-user`, true},
-	{"anthropic", "ai", `claudebot|claude-user|claude-searchbot|anthropic-ai`, false},
-	{"commoncrawl", "ai", `ccbot`, false},
+	{"anthropic", "ai", `claudebot|claude-searchbot`, true},
+	{"anthropicuser", "ai", `claude-user|anthropic-ai`, false},
+	{"commoncrawl", "ai", `ccbot`, true},
 	{"bytedance", "ai", `bytespider`, false},
 	{"amazon", "ai", `amazonbot`, false},
 	{"meta", "ai", `meta-externalagent|meta-externalfetcher|facebookbot`, false},
 	{"otherai", "ai", `cohere-ai|diffbot|youbot|timpibot|img2dataset|omgili|ai2bot|imagesiftbot|petalbot`, false},
 	{"yandex", "search", `yandex[a-z]*bot|yandexmetrika|yandeximages`, false},
-	{"othersearch", "search", `baiduspider|duckduckbot|duckassistbot|seznambot|sogou|qwantbot|mojeekbot|yeti/`, false},
+	{"duckduckgo", "search", `duckduckbot|duckassistbot`, true},
+	{"othersearch", "search", `baiduspider|seznambot|sogou|qwantbot|mojeekbot|yeti/`, false},
 	{"seo", "seo", `ahrefsbot|ahrefssiteaudit|semrushbot|siteauditbot|mj12bot|dotbot|blexbot|dataforseobot|serpstatbot|barkrowler|megaindex|screaming frog`, false},
 	{"social", "social", `facebookexternalhit|facebookcatalog|twitterbot|linkedinbot|slackbot|telegrambot|whatsapp|discordbot|pinterestbot|redditbot|skypeuripreview|vkshare|mastodon|bluesky|embedly`, false},
 	{"monitor", "monitor", `uptimerobot|pingdom|statuscake|betteruptime|better stack|site24x7|uptime-kuma|uptime kuma|hetrixtools|freshping|updown\.io|newrelicpinger|checkly|gatus`, false},
@@ -71,11 +73,14 @@ var botRegexps = func() []*regexp.Regexp {
 }()
 
 var BotProviders = map[string][]string{
-	"google":     {"google-crawler", "google-inspection-tool", "google-adsbot", "google-adsense", "google-crawler-safety"},
-	"bing":       {"bing-crawler", "bing-preview"},
-	"apple":      {"apple-crawler"},
-	"openai":     {"openai-crawler", "openai-crawler-search", "openai-crawler-user"},
-	"perplexity": {"perplexity-crawler", "perplexity-user"},
+	"google":      {"google-crawler", "google-inspection-tool", "google-adsbot", "google-adsense", "google-crawler-safety"},
+	"bing":        {"bing-crawler", "bing-preview"},
+	"apple":       {"apple-crawler"},
+	"openai":      {"openai-crawler", "openai-crawler-search", "openai-crawler-user"},
+	"perplexity":  {"perplexity-crawler", "perplexity-user"},
+	"anthropic":   {"anthropic-crawler", "anthropic-crawler-search"},
+	"commoncrawl": {"commoncrawl-crawler"},
+	"duckduckgo":  {"duckduckgo-crawler", "duckassist-bot"},
 }
 
 var (
