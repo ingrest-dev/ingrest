@@ -369,14 +369,14 @@ func familyOfHost(addr string) string {
 	case "::":
 		return FamilyIPv6
 	}
-	return FamilyBoth
+	return FamilyAny
 }
 
 func familyHost(host, family string) (string, error) {
-	want := map[string]string{FamilyBoth: "", FamilyIPv4: "0.0.0.0", FamilyIPv6: "::"}
+	want := map[string]string{FamilyAny: "", FamilyIPv4: "0.0.0.0", FamilyIPv6: "::"}
 	h, ok := want[family]
 	if !ok {
-		return "", invalid("public.family", "must be both, ipv4 or ipv6")
+		return "", invalid("public.family", "must be any, ipv4 or ipv6")
 	}
 	switch host {
 	case "", "0.0.0.0", "::":

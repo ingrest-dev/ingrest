@@ -30,7 +30,7 @@ const sameList = (a: string[], b: string[]) => {
   return a.length === b.length && [...a].sort().every((x, i) => x === sorted[i]);
 };
 const fitsFamily = (address: string, family: Family) =>
-  family === "any" || (family === "inet") === !address.includes(":");
+  family === "any" || (family === "ipv4") === !address.includes(":");
 type Props = Record<string, never>;
 export default function SshServer(_props: Props) {
   const { t } = useTranslation();
@@ -81,7 +81,7 @@ export default function SshServer(_props: Props) {
     (portChanging ||
       form.family !== current.address_family ||
       !sameList(form.addresses, current.listen_addresses));
-  const familyOptions = (["any", "inet", "inet6"] as Family[]).map((v) => ({
+  const familyOptions = (["any", "ipv4", "ipv6"] as Family[]).map((v) => ({
     value: v,
     label: t(`ssh.family.${v}`),
   }));

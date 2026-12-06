@@ -92,7 +92,7 @@ func (r *listenRig) check(step, wantFamily string, wantIfaces ...string) {
 	}
 	fam := wantFamily
 	if fam == "" {
-		fam = FamilyBoth
+		fam = FamilyAny
 	}
 	if v.Listen.Family != fam || !slices.Equal(v.Listen.Interfaces, append([]string{}, wantIfaces...)) || len(v.HostInterfaces) != 3 {
 		r.t.Fatalf("%s: view %+v", step, v.Listen)
@@ -176,7 +176,7 @@ func TestPanelListenSequence(t *testing.T) {
 	}
 	r.check("omitted listen keeps it", FamilyIPv6, "wg0")
 
-	if err := r.set(v6, FamilyBoth, false); err != nil {
+	if err := r.set(v6, FamilyAny, false); err != nil {
 		t.Fatal(err)
 	}
 	r.check("back to every interface", "")
@@ -201,9 +201,9 @@ func TestPanelListenURLs(t *testing.T) {
 		ifaces []string
 		want   []string
 	}{
-		{FamilyBoth, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
+		{FamilyAny, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
 		{FamilyIPv6, []string{"eth0"}, []string{"https://[2001:db8::10]:24817/entry-path-123"}},
-		{FamilyBoth, []string{"eth0", "wg0"}, []string{"https://192.0.2.10:24817/entry-path-123", "https://[2001:db8::10]:24817/entry-path-123"}},
+		{FamilyAny, []string{"eth0", "wg0"}, []string{"https://192.0.2.10:24817/entry-path-123", "https://[2001:db8::10]:24817/entry-path-123"}},
 		{FamilyIPv4, []string{"wg0"}, []string{"https://10.8.0.1:24817/entry-path-123"}},
 		{FamilyIPv4, nil, []string{"https://192.0.2.10:24817/entry-path-123"}},
 		{FamilyIPv6, nil, []string{"https://[2001:db8::10]:24817/entry-path-123"}},
@@ -224,7 +224,7 @@ func TestPanelListenURLs(t *testing.T) {
 func TestPanelListenInterfaceGone(t *testing.T) {
 	r := newListenRig(t)
 	ctx := via("192.0.2.10:24817")
-	if err := r.set(ctx, FamilyBoth, false, "wg0", "eth0"); err != nil {
+	if err := r.set(ctx, FamilyAny, false, "wg0", "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("both interfaces", "", "eth0", "wg0")
@@ -287,7 +287,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 		return "https://" + net.JoinHostPort(host, "24817") + "/entry-path-123?to=%2Fsettings%23panel"
 	}
 
-	if err := r.set(eth, FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(eth, FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	pending("wg0 from eth0", []string{":24817"}, nil, confirmURL("10.8.0.1"))
@@ -319,7 +319,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 		t.Fatalf("firewall audience %v", got)
 	}
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	pending("eth0 from wg0", []string{":24817@wg0", ":24817@eth0"}, []string{"eth0", "wg0"}, confirmURL("192.0.2.10"), confirmURL("2001:db8::10"))
@@ -342,7 +342,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	in = PanelAccess{Port: 24817, Listen: &PanelListen{Family: FamilyBoth, Interfaces: []string{"eth0"}}}
+	in = PanelAccess{Port: 24817, Listen: &PanelListen{Family: FamilyAny, Interfaces: []string{"eth0"}}}
 	_, err := r.svc.Update(wg, in, netip.MustParseAddr("10.8.0.5"), true, "admin")
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -355,29 +355,29 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	}
 	r.check("a failed request leaves nothing pending", "", "wg0")
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.set(wg, FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("saving the current listen drops the pending one", "", "wg0")
 
-	if err := r.set(wg, FamilyBoth, false, "eth0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.set(wg, FamilyBoth, false, "eth0", "wg0"); err != nil {
+	if err := r.set(wg, FamilyAny, false, "eth0", "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("a change that keeps the caller replaces the pending one", "", "eth0", "wg0")
 
-	in = PanelAccess{Port: 24900, Listen: &PanelListen{Family: FamilyBoth, Interfaces: []string{"eth0"}}}
+	in = PanelAccess{Port: 24900, Listen: &PanelListen{Family: FamilyAny, Interfaces: []string{"eth0"}}}
 	if _, err := r.svc.Update(wg, in, netip.MustParseAddr("10.8.0.5"), false, "admin"); !refused(err, "listen") {
 		t.Fatalf("port and a cutting listen at once: %v", err)
 	}
 	r.check("port refused", "", "eth0", "wg0")
 
-	if err := r.set(eth, FamilyBoth, true, "eth0"); err != nil {
+	if err := r.set(eth, FamilyAny, true, "eth0"); err != nil {
 		t.Fatal(err)
 	}
 	r.check("local socket applies at once", "", "eth0")
@@ -394,7 +394,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 	}
 	r.check("confirmed ipv6", FamilyIPv6, "eth0")
 
-	if err := r.set(via("[2001:db8::10]:24817"), FamilyBoth, false); err != nil {
+	if err := r.set(via("[2001:db8::10]:24817"), FamilyAny, false); err != nil {
 		t.Fatal(err)
 	}
 	r.check("every interface", "")
@@ -406,7 +406,7 @@ func TestPanelListenPendingSequence(t *testing.T) {
 func TestPanelListenPendingExpires(t *testing.T) {
 	r := newListenRig(t)
 	r.svc.d.ConfirmWindow = 20 * time.Millisecond
-	if err := r.set(via("192.0.2.10:24817"), FamilyBoth, false, "wg0"); err != nil {
+	if err := r.set(via("192.0.2.10:24817"), FamilyAny, false, "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)

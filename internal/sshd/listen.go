@@ -20,14 +20,25 @@ import (
 )
 
 const (
-	FamilyAny   = "any"
-	FamilyInet  = "inet"
-	FamilyInet6 = "inet6"
+	FamilyAny  = "any"
+	FamilyIPv4 = "ipv4"
+	FamilyIPv6 = "ipv6"
 
 	maxListen = 16
 )
 
-var addressFamilies = []string{FamilyAny, FamilyInet, FamilyInet6}
+var addressFamilies = []string{FamilyAny, FamilyIPv4, FamilyIPv6}
+
+var sshdFamilies = map[string]string{FamilyAny: "any", FamilyIPv4: "inet", FamilyIPv6: "inet6"}
+
+func familyOf(sshd string) (string, bool) {
+	for f, v := range sshdFamilies {
+		if v == sshd || f == sshd {
+			return f, true
+		}
+	}
+	return "", false
+}
 
 type Listener struct {
 	Addr netip.Addr
@@ -104,9 +115,9 @@ func present(host []SSHAddress, prev, next listen) listen {
 
 func wildcards(family string) []string {
 	switch family {
-	case FamilyInet:
+	case FamilyIPv4:
 		return []string{"0.0.0.0"}
-	case FamilyInet6:
+	case FamilyIPv6:
 		return []string{"::"}
 	}
 	return []string{"0.0.0.0", "::"}
@@ -124,7 +135,7 @@ func (l listen) lines() []byte {
 	for _, p := range l.Ports {
 		b = fmt.Appendf(b, "Port %d\n", p)
 	}
-	b = fmt.Appendf(b, "AddressFamily %s\n", l.Family)
+	b = fmt.Appendf(b, "AddressFamily %s\n", sshdFamilies[l.Family])
 	for _, a := range l.Addrs {
 		b = fmt.Appendf(b, "ListenAddress %s\n", a)
 	}
@@ -146,10 +157,11 @@ func parseMarker(line string) (listen, bool) {
 	}
 	var l listen
 	rest, ok := strings.CutPrefix(line, pendingMarker)
-	if !ok || json.Unmarshal([]byte(rest), &l) != nil || len(l.Ports) == 0 || !slices.Contains(addressFamilies, l.Family) {
+	if !ok || json.Unmarshal([]byte(rest), &l) != nil || len(l.Ports) == 0 {
 		return listen{}, false
 	}
-	return l, true
+	l.Family, ok = familyOf(l.Family)
+	return l, ok
 }
 
 func effectiveAddrs(hosts []netip.Addr, family string) []string {
@@ -182,7 +194,7 @@ func cleanListen(host []SSHAddress, st *Settings, cur Settings) error {
 		st.AddressFamily = FamilyAny
 	}
 	if !slices.Contains(addressFamilies, st.AddressFamily) {
-		return invalid("address_family", "must be any, inet or inet6")
+		return invalid("address_family", "must be any, ipv4 or ipv6")
 	}
 	if len(st.ListenAddresses) > maxListen {
 		return invalid("listen_addresses", "at most %d addresses", maxListen)
@@ -197,9 +209,9 @@ func cleanListen(host []SSHAddress, st *Settings, cur Settings) error {
 		}
 		a = a.Unmap()
 		switch {
-		case a.Is4() && st.AddressFamily == FamilyInet6:
+		case a.Is4() && st.AddressFamily == FamilyIPv6:
 			return invalid("listen_addresses", "%s is IPv4 but the address family is IPv6 only", a)
-		case a.Is6() && st.AddressFamily == FamilyInet:
+		case a.Is6() && st.AddressFamily == FamilyIPv4:
 			return invalid("listen_addresses", "%s is IPv6 but the address family is IPv4 only", a)
 		case absent(host, a.String()):
 			if !slices.Contains(cur.ListenAddresses, a.String()) {
@@ -239,7 +251,7 @@ func cleanListen(host []SSHAddress, st *Settings, cur Settings) error {
 }
 
 func (s *Service) socketTakesIPv4(ctx context.Context, st Settings) bool {
-	if st.AddressFamily != FamilyInet6 || len(st.ListenAddresses) > 0 && !slices.Contains(st.ListenAddresses, "::") {
+	if st.AddressFamily != FamilyIPv6 || len(st.ListenAddresses) > 0 && !slices.Contains(st.ListenAddresses, "::") {
 		return false
 	}
 	out, err := s.run(ctx, "systemctl", "show", "ssh.socket", "--property=BindIPv6Only", "--value")
@@ -306,7 +318,7 @@ func (l listen) check(socks []Listener) error {
 				return sk.Addr.IsUnspecified() && (v4 && sk.IPv4 || !v4 && sk.IPv6)
 			})
 		}
-		need4, need6 := l.Family != FamilyInet6, l.Family != FamilyInet
+		need4, need6 := l.Family != FamilyIPv6, l.Family != FamilyIPv4
 		if len(l.Addrs) == 0 {
 			if need4 && !wild(true) || need6 && !wild(false) {
 				return fmt.Errorf("sshd does not listen on every address on port %d", p)

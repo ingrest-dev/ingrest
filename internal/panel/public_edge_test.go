@@ -63,13 +63,13 @@ func TestPublicWebServerAndFamilySequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("on with a domain", v, FamilyBoth, false, "https://hooks.example.com:")
+	check("on with a domain", v, FamilyAny, false, "https://hooks.example.com:")
 	applies := fs.applies
 
 	if v, err = put(pub(PanelPublic{Port: v.Public.Port, Domain: "hooks.example.com", Certificate: "cert-1", WebServer: new(true)})); err != nil {
 		t.Fatal(err)
 	}
-	check("through the web server", v, FamilyBoth, true, "https://hooks.example.com")
+	check("through the web server", v, FamilyAny, true, "https://hooks.example.com")
 	if v.PublicURL != "https://hooks.example.com" || fs.applies != applies+1 {
 		t.Fatalf("edge url %q, applies %d", v.PublicURL, fs.applies-applies)
 	}
@@ -78,7 +78,7 @@ func TestPublicWebServerAndFamilySequence(t *testing.T) {
 	if v, err = put(pub(PanelPublic{Port: port, Domain: "hooks.example.com", Certificate: "cert-1"})); err != nil {
 		t.Fatal(err)
 	}
-	check("omitted web_server keeps it", v, FamilyBoth, true, "https://hooks.example.com")
+	check("omitted web_server keeps it", v, FamilyAny, true, "https://hooks.example.com")
 	if fs.applies != applies+1 {
 		t.Fatal("an unchanged public site was applied again")
 	}

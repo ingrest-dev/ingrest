@@ -1621,8 +1621,8 @@ export default {
       "sshd adds the new addresses next to the current ones. Log in through them and confirm within 3 minutes, otherwise sshd keeps the current ones only.",
     family: {
       any: "IPv4 and IPv6",
-      inet: "IPv4",
-      inet6: "IPv6",
+      ipv4: "IPv4",
+      ipv6: "IPv6",
     },
     allAddresses: "All addresses",
     addressGone: "not on this server",
@@ -3171,7 +3171,7 @@ export default {
       listenWarning:
         "Applied at once when this browser keeps its connection. Otherwise nothing changes until you confirm from a new address within 3 minutes. If you lose access, run ingrest panel listen-reset over SSH.",
       family: {
-        both: "IPv4 + IPv6",
+        any: "IPv4 + IPv6",
         ipv4: "IPv4",
         ipv6: "IPv6",
       },

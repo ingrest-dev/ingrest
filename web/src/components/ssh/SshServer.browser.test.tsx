@@ -135,7 +135,7 @@ describe("ssh listen settings", () => {
     expect(puts[0]).toEqual({
       port: 22,
       listen_addresses: ["10.8.0.1"],
-      address_family: "inet",
+      address_family: "ipv4",
       password_auth: true,
       permit_root_login: "prohibit-password",
     });
@@ -145,7 +145,7 @@ describe("ssh listen settings", () => {
     pending = {
       port: 22,
       listen_addresses: ["10.8.0.1"],
-      address_family: "inet",
+      address_family: "ipv4",
       previous: 22,
       previous_addresses: [],
       previous_family: "any",

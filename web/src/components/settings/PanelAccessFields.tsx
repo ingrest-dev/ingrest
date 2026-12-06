@@ -17,7 +17,7 @@ import { describeError, notifyError, notifySuccess } from "@/composables/feedbac
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
-type Family = "both" | "ipv4" | "ipv6";
+type Family = "any" | "ipv4" | "ipv6";
 
 export type AccessForm = {
   family: Family;
@@ -26,14 +26,14 @@ export type AccessForm = {
 
 export function accessForm(a?: PanelAccessView): AccessForm {
   return {
-    family: a?.listen?.family ?? "both",
+    family: a?.listen?.family ?? "any",
     ifaces: [...(a?.listen?.interfaces ?? [])].sort(),
   };
 }
 
 export function listenChanged(f: AccessForm, a: PanelAccessView) {
   return (
-    f.family !== (a.listen?.family ?? "both") || !sameList(f.ifaces, a.listen?.interfaces ?? [])
+    f.family !== (a.listen?.family ?? "any") || !sameList(f.ifaces, a.listen?.interfaces ?? [])
   );
 }
 
@@ -163,7 +163,7 @@ export function PanelListenFields({ access, form, onChange, errors, edgeDomain }
   const sources = fwConfig ? accessSources(fwConfig, "panel") : [];
   const publicOff = !access.public?.enabled && (access.restricted || form.ifaces.length > 0);
   const edgeBlocks = form.ifaces.length > 0 && !!edgeDomain;
-  const familyOptions = (["both", "ipv4", "ipv6"] as const).map((v) => ({
+  const familyOptions = (["any", "ipv4", "ipv6"] as const).map((v) => ({
     value: v,
     label: t(`settings.panel.family.${v}`),
   }));

@@ -251,6 +251,7 @@ func validPort(s string) bool {
 }
 
 const (
+	FamilyAny  = "any"
 	FamilyIPv4 = "ipv4"
 	FamilyIPv6 = "ipv6"
 )

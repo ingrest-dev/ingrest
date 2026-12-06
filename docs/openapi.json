@@ -16444,9 +16444,9 @@
         "additionalProperties": false,
         "properties": {
           "family": {
-            "description": "IP versions the panel port accepts: both, ipv4 or ipv6",
+            "description": "IP versions the panel port accepts: any, ipv4 or ipv6",
             "enum": [
-              "both",
+              "any",
               "ipv4",
               "ipv6"
             ],
@@ -16520,7 +16520,7 @@
           "family": {
             "description": "IP versions of the public port; omitted keeps them",
             "enum": [
-              "both",
+              "any",
               "ipv4",
               "ipv6"
             ],
@@ -23964,8 +23964,8 @@
           "address_family": {
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           },
@@ -23999,8 +23999,8 @@
           "previous_family": {
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           }
@@ -24448,8 +24448,8 @@
             "description": "any listens on IPv4 and IPv6",
             "enum": [
               "any",
-              "inet",
-              "inet6"
+              "ipv4",
+              "ipv6"
             ],
             "type": "string"
           },

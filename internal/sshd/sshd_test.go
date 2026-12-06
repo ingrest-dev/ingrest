@@ -75,7 +75,7 @@ func (h *fakeHost) run(_ context.Context, name string, args ...string) ([]byte, 
 		for _, p := range ports {
 			out = fmt.Appendf(out, "port %d\n", p)
 		}
-		out = fmt.Appendf(out, "addressfamily %s\n", st.AddressFamily)
+		out = fmt.Appendf(out, "addressfamily %s\n", sshdFamilies[st.AddressFamily])
 		for _, a := range addrs {
 			for _, p := range ports {
 				out = fmt.Appendf(out, "listenaddress %s\n", netip.AddrPortFrom(netip.MustParseAddr(a), uint16(p)))
@@ -166,7 +166,7 @@ func (h *fakeHost) parse() (Settings, []int, []string) {
 				_, _ = fmt.Sscanf(v, "%d", &p)
 				ports = append(ports, p)
 			case "AddressFamily":
-				st.AddressFamily = v
+				st.AddressFamily, _ = familyOf(v)
 			case "ListenAddress":
 				addrs = append(addrs, v)
 			case "PasswordAuthentication":

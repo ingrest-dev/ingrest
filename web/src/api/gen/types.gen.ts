@@ -6766,9 +6766,9 @@ export type PanelLicenses = {
 
 export type PanelListen = {
     /**
-     * IP versions the panel port accepts: both, ipv4 or ipv6
+     * IP versions the panel port accepts: any, ipv4 or ipv6
      */
-    family: 'both' | 'ipv4' | 'ipv6';
+    family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Network interfaces the panel port accepts connections on; empty accepts them on every interface
      */
@@ -6811,7 +6811,7 @@ export type PanelPublic = {
     /**
      * IP versions of the public port; omitted keeps them
      */
-    family?: 'both' | 'ipv4' | 'ipv6';
+    family?: 'any' | 'ipv4' | 'ipv6';
     /**
      * Secret path of MCP and OAuth on the public address, / followed by 8-64 letters, digits, - or _; omitted keeps it. A change restarts the panel, and MCP clients connected over OAuth must connect again. Webhooks and API tokens stay at the root
      */
@@ -10096,7 +10096,7 @@ export type SshCount = {
 };
 
 export type SshPending = {
-    address_family: 'any' | 'inet' | 'inet6';
+    address_family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Unless the change is confirmed before this time, sshd goes back to the previous addresses and port only
      */
@@ -10111,7 +10111,7 @@ export type SshPending = {
      */
     previous: number;
     previous_addresses: Array<string>;
-    previous_family: 'any' | 'inet' | 'inet6';
+    previous_family: 'any' | 'ipv4' | 'ipv6';
 };
 
 export type SafetyOverview = {
@@ -10285,7 +10285,7 @@ export type Settings = {
     /**
      * any listens on IPv4 and IPv6
      */
-    address_family: 'any' | 'inet' | 'inet6';
+    address_family: 'any' | 'ipv4' | 'ipv6';
     /**
      * Addresses sshd listens on; empty means every address of the address family
      */

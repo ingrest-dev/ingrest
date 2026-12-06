@@ -27,7 +27,7 @@ import { useServerForm } from "@/composables/serverForm";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
-type Family = "both" | "ipv4" | "ipv6";
+type Family = "any" | "ipv4" | "ipv6";
 
 type Form = {
   port: string;
@@ -66,7 +66,7 @@ export default function SettingsPublic(_props: Props) {
     return (
       movedFrom(f, a) ||
       (norm(f.domain) ? f.certificate : "") !== (p.certificate ?? "") ||
-      f.family !== (p.family ?? "both") ||
+      f.family !== (p.family ?? "any") ||
       f.path.trim() !== (p.path ?? "") ||
       (!!norm(f.domain) && f.webServer && f.edgeOnly) !== !!p.edge_only
     );
@@ -84,13 +84,13 @@ export default function SettingsPublic(_props: Props) {
       certificate: a?.public?.certificate ?? "",
       webServer: !!a?.public?.web_server,
       edgeOnly: !!a?.public?.edge_only,
-      family: a?.public?.family ?? "both",
+      family: a?.public?.family ?? "any",
       path: a?.public?.path ?? "",
     }),
     (f, a) => !changedFrom(f, a),
   );
   const domain = norm(form.domain);
-  const familyOptions = (["both", "ipv4", "ipv6"] as const).map((v) => ({
+  const familyOptions = (["any", "ipv4", "ipv6"] as const).map((v) => ({
     value: v,
     label: t(`settings.panel.family.${v}`),
   }));

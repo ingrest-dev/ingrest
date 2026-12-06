@@ -16,13 +16,13 @@ import (
 )
 
 const (
-	FamilyBoth = "both"
+	FamilyAny  = config.FamilyAny
 	FamilyIPv4 = config.FamilyIPv4
 	FamilyIPv6 = config.FamilyIPv6
 )
 
 type PanelListen struct {
-	Family     string   `json:"family" enum:"both,ipv4,ipv6" doc:"IP versions the panel port accepts: both, ipv4 or ipv6"`
+	Family     string   `json:"family" enum:"any,ipv4,ipv6" doc:"IP versions the panel port accepts: any, ipv4 or ipv6"`
 	Interfaces []string `json:"interfaces" maxItems:"32" doc:"Network interfaces the panel port accepts connections on; empty accepts them on every interface"`
 }
 
@@ -92,7 +92,7 @@ func (s *Service) interfacesWith(chosen []string) []PanelInterface {
 func (s *Service) listenView() PanelListen {
 	fam := s.d.Config.ListenFamily
 	if fam == "" {
-		fam = FamilyBoth
+		fam = FamilyAny
 	}
 	return PanelListen{Family: fam, Interfaces: append([]string{}, s.d.Config.ListenInterfaces...)}
 }
@@ -135,11 +135,11 @@ func (s *Service) planListen(ctx context.Context, in *PanelListen, edgeOnly, loc
 	}
 	fam := in.Family
 	switch fam {
-	case FamilyBoth, "":
+	case FamilyAny, "":
 		fam = ""
 	case FamilyIPv4, FamilyIPv6:
 	default:
-		return p, invalid("listen.family", "must be both, ipv4 or ipv6")
+		return p, invalid("listen.family", "must be any, ipv4 or ipv6")
 	}
 	names := slices.Clone(in.Interfaces)
 	slices.Sort(names)

@@ -46,7 +46,7 @@ beforeEach(() => {
     client_ip: "203.0.113.7",
     urls: [],
     restart: false,
-    listen: { family: "both", interfaces: [] },
+    listen: { family: "any", interfaces: [] },
     host_interfaces: [
       { name: "eth0", addrs: ["203.0.113.2"], up: true },
       { name: "wg0", addrs: ["10.8.0.1"], up: true },
@@ -291,7 +291,7 @@ describe("panel domain through the web server", () => {
           pressed: [],
           family: "IPv4 + IPv6",
           dirty: false,
-          sent: { family: "both", interfaces: [] },
+          sent: { family: "any", interfaces: [] },
         },
       ],
     ];
@@ -317,7 +317,7 @@ describe("panel domain through the web server", () => {
     const elsewhere = "https://10.8.0.1:22797/OldEntryPath123?to=%2Fsettings%23panel";
     next = {
       pending: {
-        listen: { family: "both", interfaces: ["wg0"] },
+        listen: { family: "any", interfaces: ["wg0"] },
         expires: new Date(Date.now() + 180_000).toISOString(),
         urls: [elsewhere],
       },
@@ -340,7 +340,7 @@ describe("panel domain through the web server", () => {
     await userEvent.click(chip("wg0"));
     await userEvent.click(save());
     await vi.waitFor(() => expect(text()).toContain("Waiting for confirmation: wg0"));
-    expect(sent.at(-1)!.listen).toEqual({ family: "both", interfaces: ["wg0"] });
+    expect(sent.at(-1)!.listen).toEqual({ family: "any", interfaces: ["wg0"] });
     expect(screen.container.querySelector(`a[href="${elsewhere}"]`)).toBeTruthy();
     expect(button("Confirm"), "confirm offered on an address that is cut off").toBeUndefined();
     expect(chip("wg0").getAttribute("aria-pressed"), "the form shows the saved state").toBe(
@@ -410,7 +410,7 @@ describe("panel domain through the web server", () => {
     view.certificate = "c1";
     const pendingAt = (host: string) => ({
       pending: {
-        listen: { family: "both" as const, interfaces: [] },
+        listen: { family: "any" as const, interfaces: [] },
         edge_only: true,
         expires: new Date(Date.now() + 180_000).toISOString(),
         urls: [`https://${host}/OldEntryPath123?to=%2Fsettings%23panel`],
@@ -552,7 +552,7 @@ describe("panel domain through the web server", () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       domain: "panel.example.com",
-      listen: { family: "both", interfaces: ["eth0"] },
+      listen: { family: "any", interfaces: ["eth0"] },
     });
     await settled(save);
     expect(chip("eth0").getAttribute("aria-pressed")).toBe("true");

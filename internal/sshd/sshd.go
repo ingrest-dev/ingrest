@@ -56,7 +56,7 @@ func invalid(field, format string, args ...any) error {
 type Settings struct {
 	Port            int      `json:"port" minimum:"1" maximum:"65535"`
 	ListenAddresses []string `json:"listen_addresses" maxItems:"16" doc:"Addresses sshd listens on; empty means every address of the address family"`
-	AddressFamily   string   `json:"address_family" enum:"any,inet,inet6" doc:"any listens on IPv4 and IPv6"`
+	AddressFamily   string   `json:"address_family" enum:"any,ipv4,ipv6" doc:"any listens on IPv4 and IPv6"`
 	PasswordAuth    bool     `json:"password_auth" doc:"Password and keyboard-interactive logins"`
 	PermitRootLogin string   `json:"permit_root_login" enum:"yes,prohibit-password,no"`
 }
@@ -64,10 +64,10 @@ type Settings struct {
 type SSHPending struct {
 	Port              int       `json:"port" doc:"New port; sshd listens on the old and the new addresses and ports until the change is confirmed"`
 	ListenAddresses   []string  `json:"listen_addresses"`
-	AddressFamily     string    `json:"address_family" enum:"any,inet,inet6"`
+	AddressFamily     string    `json:"address_family" enum:"any,ipv4,ipv6"`
 	Previous          int       `json:"previous" doc:"Port before the change"`
 	PreviousAddresses []string  `json:"previous_addresses"`
-	PreviousFamily    string    `json:"previous_family" enum:"any,inet,inet6"`
+	PreviousFamily    string    `json:"previous_family" enum:"any,ipv4,ipv6"`
 	Deadline          time.Time `json:"deadline" doc:"Unless the change is confirmed before this time, sshd goes back to the previous addresses and port only"`
 }
 
@@ -209,8 +209,8 @@ func (s *Service) config(ctx context.Context) (sshdConfig, error) {
 				c.Listen = append(c.Listen, a.Unmap())
 			}
 		case "addressfamily":
-			if slices.Contains(addressFamilies, val) {
-				c.AddressFamily = val
+			if f, ok := familyOf(val); ok {
+				c.AddressFamily = f
 			}
 		case "passwordauthentication":
 			c.PasswordAuth = val == "yes"

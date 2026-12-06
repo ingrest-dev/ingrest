@@ -126,11 +126,11 @@ func TestListenEditSequence(t *testing.T) {
 
 	gone()
 	v6only := with(func(st *Settings) {
-		st.AddressFamily = FamilyInet6
+		st.AddressFamily = FamilyIPv6
 		st.ListenAddresses = []string{"2001:db8::10"}
 	})
 	update("family switch away from a gone address", v6only)
-	if st, _ := s.Status(ctx); st.Pending == nil || st.Pending.PreviousFamily != FamilyInet6 {
+	if st, _ := s.Status(ctx); st.Pending == nil || st.Pending.PreviousFamily != FamilyIPv6 {
 		t.Fatalf("bridge family: %+v", st.Pending)
 	}
 	if _, err := s.Revert(ctx); err != nil {
@@ -183,7 +183,7 @@ func TestListenEditSequence(t *testing.T) {
 	s.hostAddrs = hosted
 	confirmed("back to one address", one)
 
-	v6 := with(func(st *Settings) { st.AddressFamily = FamilyInet6 })
+	v6 := with(func(st *Settings) { st.AddressFamily = FamilyIPv6 })
 	update("family", v6)
 	check("family pending", v6, true)
 	if _, err := s.Revert(ctx); err != nil {
@@ -204,8 +204,8 @@ func TestListenEditSequence(t *testing.T) {
 	var fe *fielderr.Error
 	for _, bad := range []Settings{
 		with(func(st *Settings) { st.ListenAddresses = []string{"203.0.113.9"} }),
-		with(func(st *Settings) { st.AddressFamily = FamilyInet6; st.ListenAddresses = []string{"192.0.2.10"} }),
-		with(func(st *Settings) { st.AddressFamily = FamilyInet; st.ListenAddresses = []string{"2001:db8::10"} }),
+		with(func(st *Settings) { st.AddressFamily = FamilyIPv6; st.ListenAddresses = []string{"192.0.2.10"} }),
+		with(func(st *Settings) { st.AddressFamily = FamilyIPv4; st.ListenAddresses = []string{"2001:db8::10"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"127.0.0.1", "::1"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"fe80::1%eth0"} }),
 		with(func(st *Settings) { st.ListenAddresses = []string{"192.0.2.10:22"} }),
@@ -237,7 +237,7 @@ func TestListenEditSequence(t *testing.T) {
 		t.Fatalf("dual-stack socket passed an IPv6-only check: %v", err)
 	}
 
-	v4 := with(func(st *Settings) { st.AddressFamily = FamilyInet })
+	v4 := with(func(st *Settings) { st.AddressFamily = FamilyIPv4 })
 	update("socket inet", v4)
 	if _, err := s.Confirm(ctx); err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestListenEditSequence(t *testing.T) {
 	h.mu.Lock()
 	h.brokenListen = true
 	h.mu.Unlock()
-	update("address the sockets ignore", with(func(st *Settings) { st.AddressFamily = FamilyInet; st.ListenAddresses = []string{"192.0.2.10"} }))
+	update("address the sockets ignore", with(func(st *Settings) { st.AddressFamily = FamilyIPv4; st.ListenAddresses = []string{"192.0.2.10"} }))
 	before, _ = os.ReadFile(s.paths.DropIn)
 	if _, err := s.Confirm(ctx); err == nil || !strings.Contains(err.Error(), "check sshd listeners") {
 		t.Fatalf("listeners that ignore the address confirmed: %v", err)
@@ -283,9 +283,9 @@ func TestListenCheck(t *testing.T) {
 		{"every address, two sockets", listen{[]int{22}, FamilyAny, nil}, []Listener{v4, v6}, ""},
 		{"every address, dual socket", listen{[]int{22}, FamilyAny, nil}, []Listener{dual}, ""},
 		{"every address, IPv6 missing", listen{[]int{22}, FamilyAny, nil}, []Listener{v4}, "every address"},
-		{"IPv4 only", listen{[]int{22}, FamilyInet, nil}, []Listener{v4}, ""},
-		{"IPv4 only, IPv6 still open", listen{[]int{22}, FamilyInet, nil}, []Listener{v4, v6}, "IPv6"},
-		{"IPv6 only on a dual socket", listen{[]int{22}, FamilyInet6, []string{"::"}}, []Listener{dual}, "IPv4"},
+		{"IPv4 only", listen{[]int{22}, FamilyIPv4, nil}, []Listener{v4}, ""},
+		{"IPv4 only, IPv6 still open", listen{[]int{22}, FamilyIPv4, nil}, []Listener{v4, v6}, "IPv6"},
+		{"IPv6 only on a dual socket", listen{[]int{22}, FamilyIPv6, []string{"::"}}, []Listener{dual}, "IPv4"},
 		{"one address", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{one}, ""},
 		{"one address and a wildcard", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{one, v4}, "every address"},
 		{"address missing", listen{[]int{22}, FamilyAny, []string{"192.0.2.10"}}, []Listener{v4}, "192.0.2.10:22"},
@@ -304,7 +304,7 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 	h.socket = true
 	st := Settings{Port: 22, PasswordAuth: true, PermitRootLogin: "yes", AddressFamily: FamilyAny, ListenAddresses: []string{}}
 	for i := range 8 {
-		st.AddressFamily = []string{FamilyInet, FamilyAny}[i%2]
+		st.AddressFamily = []string{FamilyIPv4, FamilyAny}[i%2]
 		if _, err := s.Update(ctx, st); err != nil {
 			t.Fatalf("change %d: %v", i, err)
 		}
@@ -313,7 +313,7 @@ func TestSocketRestartsAndBootRecover(t *testing.T) {
 		}
 	}
 
-	st.AddressFamily = FamilyInet
+	st.AddressFamily = FamilyIPv4
 	if _, err := s.Update(ctx, st); err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestDebianSocketEditSequence(t *testing.T) {
 	}
 	base := Settings{Port: 22, PasswordAuth: true, PermitRootLogin: "yes", AddressFamily: FamilyAny, ListenAddresses: []string{}}
 	one := base
-	one.AddressFamily, one.ListenAddresses = FamilyInet, []string{"192.0.2.10"}
+	one.AddressFamily, one.ListenAddresses = FamilyIPv4, []string{"192.0.2.10"}
 	two := one
 	two.Port, two.ListenAddresses = 2222, []string{"10.8.0.1", "192.0.2.10"}
 	alive := func(step string, want Settings) {
@@ -496,4 +496,27 @@ func TestDebianSocketEditSequence(t *testing.T) {
 	alive("panel start restores the sysctl file", one)
 	change("every address at the end", base, true)
 	alive("every address at the end", base)
+}
+
+func TestFamilyWireNames(t *testing.T) {
+	for api, wire := range map[string]string{FamilyAny: "any", FamilyIPv4: "inet", FamilyIPv6: "inet6"} {
+		l := listen{Ports: []int{22}, Family: api, Addrs: []string{}}
+		if !strings.Contains(string(l.lines()), "AddressFamily "+wire+"\n") {
+			t.Errorf("%s renders %q", api, l.lines())
+		}
+		for _, in := range []string{api, wire} {
+			if f, ok := familyOf(in); !ok || f != api {
+				t.Errorf("familyOf(%s) = %s %v", in, f, ok)
+			}
+		}
+		old, ok := parseMarker(pendingMarker + `{"ports":[2200],"family":"` + wire + `","addrs":[]}`)
+		if !ok || old.Family != api {
+			t.Errorf("marker with %s = %+v %v", wire, old, ok)
+		}
+	}
+	for _, bad := range []string{"", "both", "INET"} {
+		if _, ok := familyOf(bad); ok {
+			t.Errorf("familyOf(%q) accepted", bad)
+		}
+	}
 }
