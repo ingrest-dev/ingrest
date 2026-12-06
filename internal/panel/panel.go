@@ -127,25 +127,26 @@ type Server interface {
 }
 
 type Deps struct {
-	Store      *store.Store
-	Config     *config.Config
-	Sites      Sites
-	Server     Server
-	CertOK     func(ctx context.Context, id string) (bool, error)
-	CertFor    func(ctx context.Context, id, domain string) (chain, key string, err error)
-	OnAccess   func(ctx context.Context)
-	Jobs       *jobs.Runner
-	Binary     string
-	Sockets    string
-	HostIP     func() string
-	Restart    func() error
-	CanRestart func() error
-	History    updlog.Recorder
-	Stop       func() error
-	SetBinds   func(binds []string)
-	Listening  func() []string
-	Interfaces netifs.Source
-	EdgeUp     func(ctx context.Context) error
+	Store          *store.Store
+	Config         *config.Config
+	Sites          Sites
+	Server         Server
+	CertOK         func(ctx context.Context, id string) (bool, error)
+	CertFor        func(ctx context.Context, id, domain string) (chain, key string, err error)
+	OnAccess       func(ctx context.Context)
+	Jobs           *jobs.Runner
+	Binary         string
+	Sockets        string
+	HostIP         func() string
+	ControllerHold func(ctx context.Context, candidate string) (*PanelUpdateHold, error)
+	Restart        func() error
+	CanRestart     func() error
+	History        updlog.Recorder
+	Stop           func() error
+	SetBinds       func(binds []string)
+	Listening      func() []string
+	Interfaces     netifs.Source
+	EdgeUp         func(ctx context.Context) error
 
 	ConfirmWindow time.Duration
 }

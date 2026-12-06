@@ -16627,6 +16627,10 @@
           "error": {
             "type": "string"
           },
+          "held_by": {
+            "$ref": "#/components/schemas/PanelUpdateHold",
+            "description": "A controller of this server runs an older version than the latest release: automatic updates wait until it is updated. A manual update still installs"
+          },
           "latest": {
             "$ref": "#/components/schemas/Release"
           },
@@ -16644,6 +16648,22 @@
           "platform",
           "channel",
           "auto"
+        ],
+        "type": "object"
+      },
+      "PanelUpdateHold": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Empty for releases that do not report their version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller"
         ],
         "type": "object"
       },
@@ -28664,6 +28684,10 @@
           "held": {
             "description": "Automatic updates skip this version: it failed or was rolled back here; installing it by hand still works",
             "type": "boolean"
+          },
+          "held_by": {
+            "$ref": "#/components/schemas/PanelUpdateHold",
+            "description": "Panel row: automatic updates wait until this controller of the server is updated; installing by hand still works"
           },
           "id": {
             "description": "Instance id of postgres and pooler rows",

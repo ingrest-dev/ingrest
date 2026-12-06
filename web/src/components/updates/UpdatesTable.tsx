@@ -153,11 +153,16 @@ export default function UpdatesTable({ items, filtered }: Props) {
           ? it.error
           : it.held
             ? t("updatesPage.held")
-            : it.kind === "docker" && it.available
-              ? t("updatesPage.dockerRestart")
-              : it.os?.reboot_required
-                ? t("updatesPage.reboot")
-                : "";
+            : it.held_by
+              ? t("updatesPage.heldByController", {
+                  controller: it.held_by.controller,
+                  version: it.held_by.version || t("updatesPage.olderRelease"),
+                })
+              : it.kind === "docker" && it.available
+                ? t("updatesPage.dockerRestart")
+                : it.os?.reboot_required
+                  ? t("updatesPage.reboot")
+                  : "";
     return (
       <div className="flex min-w-0 flex-col items-start gap-1">
         <StatusBadge tone={stateTone(it)}>{label}</StatusBadge>
