@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
@@ -97,9 +96,7 @@ func TestUpgrade(t *testing.T) {
 	check()
 	stub := h.Outside(t, site+"zz-missing").Body
 
-	h.Put(t, env(t, "VM_BINARY"), "/root/ingrest")
-	h.Run(t, "install -m755 /root/ingrest /opt/ingrest/bin/ingrest && systemctl restart ingrest")
-	h.waitAPI(t, 2*time.Minute)
+	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()
 
 	want := "0"
@@ -110,8 +107,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("goose versions after the upgrade: %q, want %q", out, want)
 	}
 
-	h.pinLocalEdge(t)
-	h.Job(t, "POST", "/webserver/deploy", nil)
+	h.afterUpgrade(t)
 	check()
 	after := h.Outside(t, site+"zz-missing")
 	if after.Body == "" || (stub != "" && !strings.Contains(after.Body, "404")) {
