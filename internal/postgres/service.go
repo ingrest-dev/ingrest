@@ -106,6 +106,7 @@ type Service struct {
 	copyBase   func(ctx context.Context, cli *client.Client, r db.PgInstance, sb *db.PgStandby, log Logger) error
 	poolerCmd  func(ctx context.Context, r db.PgInstance, timeout time.Duration, command string) (bool, error)
 	streamed   func(ctx context.Context, r db.PgInstance) error
+	setLogin   func(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error
 
 	promoteTick  time.Duration
 	stall        time.Duration
@@ -128,6 +129,7 @@ func NewService(deps Deps) *Service {
 	s.copyBase = s.runBasebackup
 	s.poolerCmd = s.poolerCommand
 	s.streamed = s.waitStreaming
+	s.setLogin = loginStatement
 	s.promoteTick, s.stall, s.fetchBackoff = promoteTick, promoteStall, 2*time.Second
 	s.rpcWait = rpcTimeout * time.Second
 	return s

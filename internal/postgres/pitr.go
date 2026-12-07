@@ -1823,7 +1823,7 @@ func (s *Service) finishRecovery(ctx context.Context, cli *client.Client, r db.P
 	conn, err := s.connect(ctx, r, "")
 	if authFailed(err) {
 		log.Logf("The restored server has an older password for %s, setting the stored one", r.Username)
-		if err := restoreLogin(ctx, cli, r, s); err != nil {
+		if err := s.relogin(ctx, cli, r.ID); err != nil {
 			return err
 		}
 	} else if err == nil {
