@@ -330,13 +330,13 @@ func TestGoneAddressKeptInAnyOrder(t *testing.T) {
 	st := cur
 	st.ListenAddresses = []string{"192.0.2.10", "198.51.100.3"}
 	st.PermitRootLogin = "no"
-	if err := cleanListen(host, &st, cur); err != nil {
+	if err := cleanListen(host, &st, cur, func(string) string { return "" }); err != nil {
 		t.Fatalf("unchanged listen set refused: %v", err)
 	}
 	moved := st
 	moved.ListenAddresses = slices.Clone(cur.ListenAddresses)
 	moved.Port = 2200
-	if err := cleanListen(host, &moved, cur); err == nil {
+	if err := cleanListen(host, &moved, cur, func(string) string { return "" }); err == nil {
 		t.Fatal("port change with a gone address accepted")
 	}
 	if !absent(host, "198.51.100.3") || absent(host, "192.0.2.10") || absent(host, "::") {

@@ -177,7 +177,7 @@ func effectiveAddrs(hosts []netip.Addr, family string) []string {
 	return out
 }
 
-func cleanListen(host []netifs.HostInterface, st *Settings, cur Settings) error {
+func cleanListen(host []netifs.HostInterface, st *Settings, cur Settings, source func(wild string) string) error {
 	st.AddressFamily = cmp.Or(config.NormFamily(st.AddressFamily), FamilyAny)
 	if !slices.Contains(addressFamilies, st.AddressFamily) {
 		return invalid("address_family", "must be any, ipv4 or ipv6")
@@ -214,6 +214,10 @@ func cleanListen(host []netifs.HostInterface, st *Settings, cur Settings) error 
 	}
 	for _, x := range out {
 		if underWildcard(out, x) {
+			wild := wildcards(map[bool]string{true: FamilyIPv4, false: FamilyIPv6}[netip.MustParseAddr(x).Is4()])[0]
+			if at := source(wild); at != "" {
+				return invalid("listen_addresses", "%s is already covered by the wildcard %s set in %s: comment that line out to choose addresses", x, wild, at)
+			}
 			return invalid("listen_addresses", "%s is already covered by the wildcard address of its family: sshd cannot listen on both", x)
 		}
 	}

@@ -311,7 +311,7 @@ func (s *Service) update(ctx context.Context, st Settings) error {
 		return err
 	}
 	host := s.ifaces()
-	if err := cleanListen(host, &st, cur.Settings); err != nil {
+	if err := cleanListen(host, &st, cur.Settings, s.wildcardSource); err != nil {
 		return err
 	}
 	main, err := os.ReadFile(s.paths.Config)
@@ -406,6 +406,39 @@ var (
 	managedKeys    = []string{"port", "listenaddress", "addressfamily", "passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitrootlogin"}
 	cumulativeKeys = []string{"port", "listenaddress"}
 )
+
+func listenHost(v string) string {
+	if ap, err := netip.ParseAddrPort(v); err == nil {
+		return ap.Addr().Unmap().String()
+	}
+	if a, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil {
+		return a.Unmap().String()
+	}
+	return ""
+}
+
+func (s *Service) wildcardSource(wild string) string {
+	files := []string{s.paths.Config}
+	others, _ := filepath.Glob(filepath.Join(filepath.Dir(s.paths.DropIn), "*.conf"))
+	for _, f := range others {
+		if f != s.paths.DropIn {
+			files = append(files, f)
+		}
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			fields := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '=' })
+			if len(fields) >= 2 && strings.EqualFold(fields[0], "ListenAddress") && listenHost(fields[1]) == wild {
+				return fmt.Sprintf("%s:%d (%s)", file, i+1, strings.Join(fields, " "))
+			}
+		}
+	}
+	return ""
+}
 
 func (s *Service) overriders() string {
 	var found []string
