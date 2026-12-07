@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -123,6 +124,8 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 	if err != nil {
 		return nil, err
 	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
 	creds := &PgCredentials{Database: in.Name, Role: in.Owner}
 	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (failed error) {
 		var exists bool
