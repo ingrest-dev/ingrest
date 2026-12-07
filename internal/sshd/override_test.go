@@ -225,8 +225,9 @@ func TestWildcardToAddressesSequence(t *testing.T) {
 		t.Fatal("a refused change left a pending one")
 	}
 	var fe *fielderr.Error
-	if _, err := s.Update(ctx, settings(FamilyAny, "0.0.0.0", "10.8.0.1")); !errors.As(err, &fe) || fe.Field != "listen_addresses" {
-		t.Fatalf("a wildcard next to an address of its family: %v", err)
+	if _, err := s.Update(ctx, settings(FamilyAny, "0.0.0.0", "10.8.0.1")); !errors.As(err, &fe) || fe.Field != "listen_addresses" ||
+		!strings.Contains(fe.Msg, s.paths.Config+":3 (ListenAddress 0.0.0.0)") {
+		t.Fatalf("a wildcard next to an address of its family must name the foreign line: %v", err)
 	}
 	if err := os.WriteFile(s.paths.Config, []byte("Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication yes\n"), 0o600); err != nil {
 		t.Fatal(err)
