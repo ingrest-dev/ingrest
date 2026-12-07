@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/backups/rclone"
@@ -20,72 +21,108 @@ func serialTestProvider(t *testing.T) string {
 	return "test-serial"
 }
 
-func TestStorageHold(t *testing.T) {
-	s := newTestService(t)
-	serial := storageView{id: "st1", name: "box", kind: KindRclone, cfg: storageConfig{Provider: serialTestProvider(t)}}
-	plain := storageView{id: "st2", name: "dav", kind: KindRclone, cfg: storageConfig{Provider: "webdav"}}
-	bg := t.Context()
-
-	held, release, err := s.hold(bg, serial, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !heldIn(held, serial.id) || heldIn(bg, serial.id) {
-		t.Fatal("the hold must mark only the returned context")
-	}
-	inner, innerRelease, err := s.hold(held, serial, 10*time.Millisecond, nil)
-	if err != nil || inner != held {
-		t.Fatalf("reentrant hold: %v", err)
-	}
-	innerRelease()
-	if _, _, err := s.hold(bg, serial, 30*time.Millisecond, nil); !errors.Is(err, ErrStorageBusy) {
-		t.Fatalf("second operation on a serial storage: %v", err)
-	}
-	if err := apiErr(ErrStorageBusy); err == nil || !strings.Contains(err.Error(), "used by another backup operation") {
-		t.Fatalf("busy maps to %v", err)
-	}
-	cctx, cancel := context.WithCancel(bg)
-	got := make(chan error, 1)
-	go func() {
-		_, _, err := s.hold(cctx, serial, 0, nil)
-		got <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	if err := <-got; !errors.Is(err, context.Canceled) {
-		t.Fatalf("waiting hold after cancel: %v", err)
-	}
-	for range 3 {
-		if _, rel, err := s.hold(bg, plain, time.Millisecond, nil); err != nil {
-			t.Fatalf("plain storages never wait: %v", err)
-		} else {
-			defer rel()
+func eventually(ok func() bool) bool {
+	deadline := time.Now().Add(time.Second)
+	for {
+		synctest.Wait()
+		if ok() {
+			return true
 		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
 	}
-	waited := make(chan struct{})
-	go func() {
-		_, rel, err := s.hold(bg, serial, 0, nil)
-		if err == nil {
+}
+
+func TestStorageHold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newTestService(t)
+		serial := storageView{id: "st1", name: "box", kind: KindRclone, cfg: storageConfig{Provider: serialTestProvider(t)}}
+		plain := storageView{id: "st2", name: "dav", kind: KindRclone, cfg: storageConfig{Provider: "webdav"}}
+		bg := t.Context()
+
+		held, release, err := s.hold(bg, serial, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !heldIn(held, serial.id) || heldIn(bg, serial.id) {
+			t.Fatal("the hold must mark only the returned context")
+		}
+		inner, innerRelease, err := s.hold(held, serial, 10*time.Millisecond, nil)
+		if err != nil || inner != held {
+			t.Fatalf("reentrant hold: %v", err)
+		}
+		innerRelease()
+		start := time.Now()
+		if _, _, err := s.hold(bg, serial, 30*time.Millisecond, nil); !errors.Is(err, ErrStorageBusy) {
+			t.Fatalf("second operation on a serial storage: %v", err)
+		}
+		if waited := time.Since(start); waited != 30*time.Millisecond {
+			t.Fatalf("a busy storage gave up after %v, want 30ms", waited)
+		}
+		if err := apiErr(ErrStorageBusy); err == nil || !strings.Contains(err.Error(), "used by another backup operation") {
+			t.Fatalf("busy maps to %v", err)
+		}
+		cctx, cancel := context.WithCancel(bg)
+		got := make(chan error, 1)
+		go func() {
+			_, _, err := s.hold(cctx, serial, 0, nil)
+			got <- err
+		}()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if len(got) != 0 {
+			t.Fatalf("a hold without a wait limit gave up: %v", <-got)
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-got:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("waiting hold after cancel: %v", err)
+			}
+		default:
+			t.Fatal("a cancelled hold keeps waiting")
+		}
+		for range 3 {
+			if _, rel, err := s.hold(bg, plain, time.Millisecond, nil); err != nil {
+				t.Fatalf("plain storages never wait: %v", err)
+			} else {
+				defer rel()
+			}
+		}
+		waited := make(chan struct{})
+		go func() {
+			_, rel, err := s.hold(bg, serial, 0, nil)
+			if err == nil {
+				rel()
+			}
+			close(waited)
+		}()
+		synctest.Wait()
+		select {
+		case <-waited:
+			t.Fatal("a waiting job got the storage while it was held")
+		default:
+		}
+		release()
+		if !eventually(func() bool {
+			select {
+			case <-waited:
+				return true
+			default:
+				return false
+			}
+		}) {
+			t.Fatal("release did not hand the storage to the waiting job")
+		}
+		if _, rel, err := s.hold(bg, serial, time.Millisecond, nil); err != nil {
+			t.Fatalf("free again: %v", err)
+		} else {
 			rel()
 		}
-		close(waited)
-	}()
-	select {
-	case <-waited:
-		t.Fatal("a waiting job got the storage while it was held")
-	case <-time.After(30 * time.Millisecond):
-	}
-	release()
-	select {
-	case <-waited:
-	case <-time.After(time.Second):
-		t.Fatal("release did not hand the storage to the waiting job")
-	}
-	if _, rel, err := s.hold(bg, serial, time.Millisecond, nil); err != nil {
-		t.Fatalf("free again: %v", err)
-	} else {
-		rel()
-	}
+	})
 }
 
 func TestStorageHoldMarksUse(t *testing.T) {
