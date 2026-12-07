@@ -187,3 +187,28 @@ func TestJobFramesAcrossChunks(t *testing.T) {
 		}
 	}
 }
+
+type endless struct{ sent int }
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.sent > 8*maxFrame {
+		return 0, io.EOF
+	}
+	for i := range p {
+		p[i] = 'x'
+	}
+	e.sent += len(p)
+	return len(p), nil
+}
+
+func TestEventsWithoutFrameEndStayBounded(t *testing.T) {
+	src := &endless{}
+	body := &nodeIDRewriter{src: io.NopCloser(src), with: []byte(`"node_id":"n"`), frames: true}
+	buf := make([]byte, 64<<10)
+	if _, err := io.ReadFull(body, buf); err != nil {
+		t.Fatal(err)
+	}
+	if src.sent > 2*maxFrame || len(body.raw) > maxFrame+len(body.buf) {
+		t.Fatalf("read %d bytes and holds %d before passing anything on", src.sent, len(body.raw))
+	}
+}

@@ -17,6 +17,8 @@ var localNodeID = []byte(`"node_id":"` + store.LocalNode + `"`)
 
 var nodeIDRoots = []string{"apps", "certificates", "config", "jobs", "registries", "sites"}
 
+const maxFrame = 1 << 20
+
 var (
 	frameEnd  = []byte("\n\n")
 	jobFrames = [][]byte{[]byte(`data: {"topic":"` + jobs.TopicJobs + `",`), []byte(`data: {"topic":"` + jobs.Topic(""))}
@@ -77,10 +79,14 @@ func (r *nodeIDRewriter) jobFrames(b []byte) []byte {
 	return out
 }
 
-func (r *nodeIDRewriter) settled() int {
+func (r *nodeIDRewriter) settled(fresh int) int {
 	if r.frames {
-		if i := bytes.LastIndex(r.raw, frameEnd); i >= 0 {
-			return i + len(frameEnd)
+		from := max(fresh-len(frameEnd)+1, 0)
+		if i := bytes.LastIndex(r.raw[from:], frameEnd); i >= 0 {
+			return from + i + len(frameEnd)
+		}
+		if len(r.raw) > maxFrame {
+			return len(r.raw)
 		}
 		return 0
 	}
@@ -116,6 +122,7 @@ func (r *nodeIDRewriter) Read(p []byte) (int, error) {
 			r.buf = make([]byte, 32<<10)
 		}
 		n, err := r.src.Read(r.buf)
+		fresh := len(r.raw)
 		r.raw = append(r.raw, r.buf[:n]...)
 		if err != nil {
 			r.eof, r.err = true, err
@@ -123,7 +130,7 @@ func (r *nodeIDRewriter) Read(p []byte) (int, error) {
 			r.raw = nil
 			continue
 		}
-		cut := r.settled()
+		cut := r.settled(fresh)
 		r.out = r.rewrite(r.raw[:cut])
 		r.raw = r.raw[:copy(r.raw, r.raw[cut:])]
 	}
