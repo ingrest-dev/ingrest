@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -575,5 +576,17 @@ func TestUpdatesPageThroughTheLog(t *testing.T) {
 	oldest := now.Add(-999 * 10 * time.Minute)
 	if u.Applied+u.Failed != 1000 || !u.Partial || !u.From.Equal(oldest) {
 		t.Fatalf("trimmed log: %d entries, partial %v from %v, want from %v", u.Applied+u.Failed, u.Partial, u.From, oldest)
+	}
+}
+
+func TestReportNamesTheServerNotLocal(t *testing.T) {
+	w := &world{q: storetest.Open(t).Q}
+	rep := build(t, t.Context(), w.sources(), "1d")
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
+	if rep.Node != host {
+		t.Fatalf("report node %q, want the host name %q", rep.Node, host)
 	}
 }

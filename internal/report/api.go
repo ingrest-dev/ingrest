@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 type Service struct{ src Sources }
@@ -28,6 +30,9 @@ func (s *Service) Build(ctx context.Context, since string) (*ServerReport, error
 	if s.src.Q != nil {
 		if n, err := s.src.Q.GetNode(ctx, store.LocalNode); err == nil {
 			out.Node = n.Name
+		}
+		if h, err := os.Hostname(); out.Node == store.LocalNode && err == nil && h != "" {
+			out.Node = textx.Clip(h, 64)
 		}
 	}
 	out.Highlights = run(ctx, s.src.jobs(w, &out.Sections))
