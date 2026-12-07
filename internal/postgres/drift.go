@@ -392,23 +392,6 @@ func (s *Service) RestoreAccess(ctx context.Context, id string) (string, error) 
 	return r.Name, nil
 }
 
-func (s *Service) relogin(ctx context.Context, cli *client.Client, id string) (db.PgInstance, error) {
-	unlock, err := s.lockRoles(ctx, id)
-	if err != nil {
-		return db.PgInstance{}, err
-	}
-	defer unlock()
-	r, err := s.row(ctx, id)
-	if err != nil {
-		return db.PgInstance{}, err
-	}
-	pw, err := s.password(r)
-	if err != nil {
-		return db.PgInstance{}, err
-	}
-	return r, s.setLogin(ctx, cli, r, pw)
-}
-
 func loginStatement(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error {
 	secret, err := passwordClause(pw)
 	if err != nil {

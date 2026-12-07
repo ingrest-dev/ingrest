@@ -1820,14 +1820,22 @@ func (s *Service) finishRecovery(ctx context.Context, cli *client.Client, r db.P
 	if err := s.waitPromoted(ctx, cli, r, log); err != nil {
 		return err
 	}
-	r, err := s.row(ctx, r.ID)
+	unlock, err := s.lockRoles(ctx, r.ID)
 	if err != nil {
+		return err
+	}
+	defer unlock()
+	if r, err = s.row(ctx, r.ID); err != nil {
 		return err
 	}
 	conn, err := s.connect(ctx, r, "")
 	if authFailed(err) {
 		log.Logf("The restored server has an older password for %s, setting the stored one", r.Username)
-		if r, err = s.relogin(ctx, cli, r.ID); err != nil {
+		pw, err := s.password(r)
+		if err != nil {
+			return err
+		}
+		if err := s.setLogin(ctx, cli, r, pw); err != nil {
 			return err
 		}
 	} else if err == nil {

@@ -216,7 +216,6 @@ func TestPitrFinishSetsTheStoredAdminPasswordLive(t *testing.T) {
 	d := newDockerFake(t)
 	d.boxes[ContainerName("live")] = &fakeBox{name: ContainerName("live"), running: true}
 	l.svc.promoteTick = time.Millisecond
-	l.svc.probe = func(context.Context, *client.Client, db.PgInstance) (bool, string, error) { return false, "", nil }
 	l.svc.setLogin = func(ctx context.Context, _ *client.Client, r db.PgInstance, pw string) error {
 		secret, err := passwordClause(pw)
 		if err != nil {
@@ -225,20 +224,46 @@ func TestPitrFinishSetsTheStoredAdminPasswordLive(t *testing.T) {
 		_, err = l.conn.Exec(ctx, fmt.Sprintf("ALTER ROLE %s PASSWORD %s", ident(r.Username), secret))
 		return err
 	}
-	atStart, err := l.svc.row(ctx, l.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.svc.RotatePassword(ctx, l.id, "postgres"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.conn.Exec(ctx, "ALTER ROLE postgres PASSWORD 'postgres'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.svc.finishRecovery(ctx, d.cli, atStart, nopLog{}, []string{"archive_timeout"}); err != nil {
-		t.Fatalf("finish after a rotation during the restore: %v", err)
-	}
-	if err := storedLogsIn(t, l, "postgres"); err != nil {
-		t.Fatalf("stored admin password does not log in after the restore: %v", err)
+	l.svc.probe = func(context.Context, *client.Client, db.PgInstance) (bool, string, error) { return false, "", nil }
+	for round := range 6 {
+		atStart, err := l.svc.row(ctx, l.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := l.svc.password(atStart)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.svc.RotatePassword(ctx, l.id, "postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.conn.Exec(ctx, "ALTER ROLE postgres PASSWORD "+literal(old)); err != nil {
+			t.Fatal(err)
+		}
+		var held func()
+		if round%2 == 1 {
+			held = l.svc.confLock(l.id)
+		}
+		finished := make(chan error, 1)
+		go func() { finished <- l.svc.finishRecovery(ctx, d.cli, atStart, nopLog{}, []string{"archive_timeout"}) }()
+		rotated := make(chan struct{})
+		if held != nil {
+			time.Sleep(100 * time.Millisecond)
+			go func() {
+				_, _ = l.svc.RotatePassword(ctx, l.id, "postgres")
+				close(rotated)
+			}()
+			time.Sleep(100 * time.Millisecond)
+			held()
+		} else {
+			close(rotated)
+		}
+		if err := <-finished; err != nil {
+			t.Fatalf("round %d: finish after a rotation during the restore: %v", round, err)
+		}
+		<-rotated
+		if err := storedLogsIn(t, l, "postgres"); err != nil {
+			t.Fatalf("round %d: stored admin password does not log in after the restore: %v", round, err)
+		}
 	}
 }
