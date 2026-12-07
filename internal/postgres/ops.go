@@ -476,8 +476,13 @@ func (s *Service) RotatePassword(ctx context.Context, id, role string) (string, 
 	if err := s.writable(ctx, id); err != nil {
 		return "", err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	pw := generatePassword()
-	err := s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
+	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
 		if err := validRole(ctx, conn, "role", role); err != nil {
 			return err
 		}
@@ -547,6 +552,11 @@ func (s *Service) DropRole(ctx context.Context, id, role string) error {
 	if err := s.writable(ctx, id); err != nil {
 		return err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
 		if role == r.Username {
 			return invalid("role", "the panel's own role cannot be dropped")

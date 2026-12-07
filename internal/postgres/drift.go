@@ -358,6 +358,11 @@ func (s *Service) RestoreAccess(ctx context.Context, id string) (string, error) 
 	if err := s.writable(ctx, id); err != nil {
 		return "", err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	r, err := s.managedRow(ctx, id)
 	if err != nil {
 		return "", err

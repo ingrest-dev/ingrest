@@ -73,6 +73,7 @@ type Service struct {
 	stoppedMu    sync.Mutex
 	tempMu       sync.Mutex
 	readerLocks  sync.Map
+	roleLocks    sync.Map
 	admins       sync.Map
 	dialAdmin    func(ctx context.Context, r db.PgInstance, p db.PgPooler, pw string) (*pgx.Conn, error)
 	now          func() time.Time
@@ -539,6 +540,7 @@ func (s *Service) Forget(ctx context.Context, id string) (string, error) {
 		}
 	}
 	s.readerLocks.Delete(id)
+	s.roleLocks.Delete(id)
 	s.markStopped(ctx, id, false)
 	_ = os.RemoveAll(filepath.Join(s.deps.Data, "postgres", id))
 	return r.Name, nil
