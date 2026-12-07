@@ -15,6 +15,7 @@ shield;^TestShieldConcurrentEdits\$;$((1500 * scale));1
 egress;^TestEgressConcurrentEdits\$;$((2000 * scale));1
 backups;^TestBackupSetConcurrentEdits\$;$((1500 * scale));1
 sites;^TestSitesConcurrentEdits\$;$((500 * scale));1
+apps;^TestDeployKeyNeverSharedUnderRace\$;-;$((100 * scale))
 shield;^(TestEditDuringTrustedSwitchLeavesFreshRender|TestEditRacingSiteDeleteMatchesSerialOrder)\$;100;$((50 * scale))
 jobs;.;100;$((10 * scale))
 firewall;.;100;$((3 * scale))
@@ -29,7 +30,7 @@ backups;.;100;$((2 * scale))"
 	echo
 } >"$report"
 
-for pkg in jobs firewall shield egress backups sites; do
+for pkg in jobs firewall shield egress backups sites apps; do
 	echo "build $pkg" >>"$out/progress"
 	if ! CGO_ENABLED=1 go test -race -c -o "$out/$pkg.test" "./internal/$pkg" >"$out/build-$pkg.log" 2>&1; then
 		echo "- BUILD FAILED \`$pkg\`: see \`build-$pkg.log\`" >>"$report"
@@ -44,7 +45,9 @@ echo "$plan" | while IFS=';' read -r pkg run checks count; do
 	log="$out/$n-$pkg.log"
 	echo "$(date +%T) start $n $pkg $run" >>"$out/progress"
 	start=$(date +%s)
-	(cd "internal/$pkg" && "$out/$pkg.test" -test.run "$run" -test.count "$count" -test.timeout 3h -rapid.checks "$checks" -test.v) >"$log" 2>&1
+	rapid="-rapid.checks=$checks"
+	[ "$checks" = "-" ] && rapid="-test.v"
+	(cd "internal/$pkg" && "$out/$pkg.test" -test.run "$run" -test.count "$count" -test.timeout 3h "$rapid" -test.v) >"$log" 2>&1
 	rc=$?
 	secs=$(($(date +%s) - start))
 	res=PASS
