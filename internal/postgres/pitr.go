@@ -624,6 +624,8 @@ func (s *Service) SetPitr(ctx context.Context, id string, in PgPitrInput) (bool,
 		return false, err
 	}
 	defer release()
+	unref := sync.OnceFunc(s.holdRefs())
+	defer unref()
 	if _, err := s.storage(ctx, in.Storage, id); err != nil {
 		return false, invalid("storage", "%s", err.Error())
 	}
@@ -661,6 +663,7 @@ func (s *Service) SetPitr(ctx context.Context, id string, in PgPitrInput) (bool,
 	if err := s.deps.Store.Q.UpsertPgPitr(ctx, db.UpsertPgPitrParams{InstanceID: id, StorageID: in.Storage, Enabled: enabled, Schedule: in.Schedule, KeepFull: int64(in.KeepFull), Compression: compression, ArchiveTimeout: int64(timeout), Key: key, CreatedAt: now, UpdatedAt: now}); err != nil {
 		return false, err
 	}
+	unref()
 	s.dropPitrCache(id)
 	s.pokePitr()
 	s.changed("setPgPitr", r.Name)
@@ -1969,4 +1972,11 @@ func (s *Service) RunPitrPull(ctx context.Context, log Logger, id string) error 
 	defer s.dropPitrCache(id)
 	defer s.changed("pullPgPitr", r.Name)
 	return st.Stage.Pull(ctx, log)
+}
+
+func (s *Service) holdRefs() func() {
+	if s.deps.HoldRefs == nil {
+		return func() {}
+	}
+	return s.deps.HoldRefs()
 }

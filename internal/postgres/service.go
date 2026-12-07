@@ -50,6 +50,7 @@ type Deps struct {
 	Tools      *tools.Tools
 	Storage    func(ctx context.Context, storageID, sub string) (*WalgStorage, error)
 	StorageAt  func(ctx context.Context, storageID, sub string, at time.Time) (*WalgStorage, error)
+	HoldRefs   func() (release func())
 	Data       string
 	HostMemory func() int64
 	OnChange   func(op, target string)

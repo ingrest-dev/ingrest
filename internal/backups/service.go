@@ -560,6 +560,11 @@ func sameLocation(a, b storageConfig) bool {
 		a.User == b.User && a.Backend == b.Backend && a.Encrypt == b.Encrypt && a.Provider == b.Provider && !locationChanged(p, a.Options, b.Options)
 }
 
+func (s *Service) HoldRefs() func() {
+	s.refsMu.Lock()
+	return s.refsMu.Unlock
+}
+
 func (s *Service) DeleteStorage(ctx context.Context, id string) (string, error) {
 	s.refsMu.Lock()
 	defer s.refsMu.Unlock()
