@@ -94,3 +94,66 @@ func TestRotationRacingDropLeavesNoStaleSecretLive(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateRoleRacingRotateAndDropLive(t *testing.T) {
+	l := live(t)
+	ctx := t.Context()
+	for round := range 8 {
+		role := fmt.Sprintf("zz_cr_%d_%d", round, time.Now().UnixNano())
+		t.Cleanup(func() { _, _ = l.conn.Exec(context.Background(), "DROP ROLE IF EXISTS "+ident(role)) })
+		tx, err := l.svc.deps.Store.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		created := make(chan error, 1)
+		go func() {
+			_, err := l.svc.CreateRole(ctx, l.id, PgRoleInput{Name: role})
+			created <- err
+		}()
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			var exists bool
+			if err := l.conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", role).Scan(&exists); err != nil {
+				t.Fatal(err)
+			}
+			if exists {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("role was never created")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		second := make(chan error, 1)
+		go func() {
+			if round%2 == 1 {
+				second <- l.svc.DropRole(ctx, l.id, role)
+				return
+			}
+			_, err := l.svc.RotatePassword(ctx, l.id, role)
+			second <- err
+		}()
+		time.Sleep(200 * time.Millisecond)
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-created; err != nil {
+			t.Fatalf("round %d: create: %v", round, err)
+		}
+		if err := <-second; err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		var exists bool
+		if err := l.conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", role).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		_, _, credErr := l.svc.Credentials(ctx, l.id, role)
+		switch {
+		case !exists && !errors.Is(credErr, ErrNotFound):
+			t.Fatalf("round %d: dropped role keeps a stored password: %v", round, credErr)
+		case exists:
+			if err := storedLogsIn(t, l, role); err != nil {
+				t.Fatalf("round %d: stored password does not log in: %v", round, err)
+			}
+		}
+	}
+}
