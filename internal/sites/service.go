@@ -793,9 +793,16 @@ func (s *Service) afterChange(ctx context.Context, next []Site) {
 	}
 }
 
-func (s *Service) ApplyGuard(ctx context.Context, opts Options, message string, g Guard, commit edge.Commit) (*Result, error) {
+func (s *Service) ApplyGuard(ctx context.Context, opts Options, message string, build func(context.Context) (Guard, error), commit edge.Commit) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var g Guard
+	if build != nil {
+		var err error
+		if g, err = build(ctx); err != nil {
+			return nil, err
+		}
+	}
 	list, r, b, err := s.guardBundle(ctx, g)
 	if err != nil {
 		return nil, err

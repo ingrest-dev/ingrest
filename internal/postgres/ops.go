@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -119,8 +120,14 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 			return nil, invalid(fmt.Sprintf("extensions[%d]", i), "unsupported extension %s", e)
 		}
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
 	creds := &PgCredentials{Database: in.Name, Role: in.Owner}
-	err := s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (failed error) {
+	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (failed error) {
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", in.Name).Scan(&exists); err != nil {
 			return err
@@ -168,6 +175,7 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 		}
 		return nil
 	})
+	unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +396,13 @@ func (s *Service) CreateRole(ctx context.Context, id string, in PgRoleInput) (*P
 		return nil, err
 	}
 	login := in.Login == nil || *in.Login
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	creds := &PgCredentials{Role: in.Name}
-	err := s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (err error) {
+	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (err error) {
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", in.Name).Scan(&exists); err != nil {
 			return err
@@ -476,6 +489,15 @@ func (s *Service) RotatePassword(ctx context.Context, id, role string) (string, 
 	if err := s.writable(ctx, id); err != nil {
 		return "", err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return s.rotatePassword(ctx, id, role)
+}
+
+func (s *Service) rotatePassword(ctx context.Context, id, role string) (string, error) {
 	pw := generatePassword()
 	err := s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
 		if err := validRole(ctx, conn, "role", role); err != nil {
@@ -547,6 +569,11 @@ func (s *Service) DropRole(ctx context.Context, id, role string) error {
 	if err := s.writable(ctx, id); err != nil {
 		return err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
 		if role == r.Username {
 			return invalid("role", "the panel's own role cannot be dropped")

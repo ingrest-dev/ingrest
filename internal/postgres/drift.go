@@ -358,6 +358,11 @@ func (s *Service) RestoreAccess(ctx context.Context, id string) (string, error) 
 	if err := s.writable(ctx, id); err != nil {
 		return "", err
 	}
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	r, err := s.managedRow(ctx, id)
 	if err != nil {
 		return "", err
@@ -375,7 +380,7 @@ func (s *Service) RestoreAccess(ctx context.Context, id string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if err := loginStatement(ctx, cli, r, pw); err != nil {
+	if err := s.setLogin(ctx, cli, r, pw); err != nil {
 		return r.Name, err
 	}
 	conn, err := s.connect(ctx, r, "")
@@ -385,14 +390,6 @@ func (s *Service) RestoreAccess(ctx context.Context, id string) (string, error) 
 	closeConn(conn)
 	s.deps.Drift.Clear("pg." + r.ID)
 	return r.Name, nil
-}
-
-func restoreLogin(ctx context.Context, cli *client.Client, r db.PgInstance, s *Service) error {
-	pw, err := s.password(r)
-	if err != nil {
-		return err
-	}
-	return loginStatement(ctx, cli, r, pw)
 }
 
 func loginStatement(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error {

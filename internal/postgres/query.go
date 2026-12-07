@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -141,7 +142,15 @@ func tooLarge(err error) bool {
 }
 
 func (s *Service) lockReader(ctx context.Context, id string) (func(), error) {
-	v, _ := s.readerLocks.LoadOrStore(id, make(chan struct{}, 1))
+	return lockIn(ctx, &s.readerLocks, id)
+}
+
+func (s *Service) lockRoles(ctx context.Context, id string) (func(), error) {
+	return lockIn(ctx, &s.roleLocks, id)
+}
+
+func lockIn(ctx context.Context, locks *sync.Map, id string) (func(), error) {
+	v, _ := locks.LoadOrStore(id, make(chan struct{}, 1))
 	lock := v.(chan struct{})
 	select {
 	case lock <- struct{}{}:

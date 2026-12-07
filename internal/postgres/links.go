@@ -43,7 +43,12 @@ func (s *Service) RotateLinked(ctx context.Context, id, role, actor string) (str
 	if err := s.writable(ctx, id); err != nil {
 		return "", nil, err
 	}
-	pw, err := s.RotatePassword(ctx, id, role)
+	unlock, err := s.lockRoles(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	defer unlock()
+	pw, err := s.rotatePassword(ctx, id, role)
 	if err != nil {
 		return "", nil, err
 	}

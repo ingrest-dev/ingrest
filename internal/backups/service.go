@@ -70,6 +70,7 @@ type Deps struct {
 type Service struct {
 	deps     Deps
 	mu       sync.Mutex
+	refsMu   sync.Mutex
 	now      func() time.Time
 	free     func(path string) (int64, error)
 	wake     chan struct{}
@@ -559,7 +560,14 @@ func sameLocation(a, b storageConfig) bool {
 		a.User == b.User && a.Backend == b.Backend && a.Encrypt == b.Encrypt && a.Provider == b.Provider && !locationChanged(p, a.Options, b.Options)
 }
 
+func (s *Service) HoldRefs() func() {
+	s.refsMu.Lock()
+	return s.refsMu.Unlock
+}
+
 func (s *Service) DeleteStorage(ctx context.Context, id string) (string, error) {
+	s.refsMu.Lock()
+	defer s.refsMu.Unlock()
 	r, err := s.storageRow(ctx, id)
 	if err != nil {
 		return "", err
@@ -875,6 +883,8 @@ func (s *Service) CreateSet(ctx context.Context, in BackupSetInput) (*BackupSet,
 	if err := normalizeSet(&in); err != nil {
 		return nil, err
 	}
+	s.refsMu.Lock()
+	defer s.refsMu.Unlock()
 	if err := s.checkRefs(ctx, in.Spec); err != nil {
 		return nil, err
 	}
@@ -904,6 +914,8 @@ func boolInt(b bool) int64 {
 }
 
 func (s *Service) UpdateSet(ctx context.Context, id string, in BackupSetInput) (*BackupSet, error) {
+	s.refsMu.Lock()
+	defer s.refsMu.Unlock()
 	r, err := s.setRow(ctx, id)
 	if err != nil {
 		return nil, err

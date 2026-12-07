@@ -36,7 +36,7 @@ var errAttackKept = errors.New("attack mode was extended")
 
 type Sites interface {
 	List(ctx context.Context) ([]sites.Site, error)
-	ApplyGuard(ctx context.Context, opts sites.Options, message string, g sites.Guard, commit edge.Commit) (*sites.Result, error)
+	ApplyGuard(ctx context.Context, opts sites.Options, message string, build func(context.Context) (sites.Guard, error), commit edge.Commit) (*sites.Result, error)
 	Refresh(ctx context.Context, message string) error
 	GuardConflicts(ctx context.Context, g sites.Guard) ([]sites.FileConflict, error)
 }
@@ -288,11 +288,14 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 			target = r
 		}
 	}
-	env, err := s.env(ctx)
-	if err != nil {
-		return nil, err
+	build := func(ctx context.Context) (sites.Guard, error) {
+		env, err := s.env(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return NewGuard(next, env), nil
 	}
-	res, err := s.deps.Sites.ApplyGuard(ctx, opts, message, NewGuard(next, env), func(ctx context.Context, q *db.Queries) error {
+	res, err := s.deps.Sites.ApplyGuard(ctx, opts, message, build, func(ctx context.Context, q *db.Queries) error {
 		return save(ctx, q, next)
 	})
 	if err != nil {

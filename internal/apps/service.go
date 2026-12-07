@@ -98,6 +98,7 @@ type Service struct {
 	live        liveStates
 	chown       compose.ChownFunc
 	pullLocks   sync.Map
+	keysMu      sync.Mutex
 }
 
 func NewService(deps Deps) *Service {
@@ -317,6 +318,8 @@ func (s *Service) CreateKey(ctx context.Context) (id, public string, err error) 
 }
 
 func (s *Service) PruneKeys(ctx context.Context) error {
+	s.keysMu.Lock()
+	defer s.keysMu.Unlock()
 	return s.deps.Store.Q.PruneAppKeys(ctx, store.Now().Add(-24*time.Hour))
 }
 
@@ -527,6 +530,8 @@ func (s *Service) Create(ctx context.Context, in AppInput) (*App, error) {
 		if in.KeyID == "" {
 			return nil, invalid("key_id", "generate a deploy key first")
 		}
+		s.keysMu.Lock()
+		defer s.keysMu.Unlock()
 		if err := s.freeKey(ctx, in.KeyID, ""); err != nil {
 			return nil, err
 		}
@@ -648,6 +653,8 @@ func (s *Service) Update(ctx context.Context, id string, in AppInput) (*App, err
 	}
 	keyID := r.KeyID
 	if in.KeyID != "" {
+		s.keysMu.Lock()
+		defer s.keysMu.Unlock()
 		if err := s.freeKey(ctx, in.KeyID, id); err != nil {
 			return nil, err
 		}

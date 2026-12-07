@@ -474,7 +474,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return a.Backups.WalgStorage(ctx, id, sub)
 	}, StorageAt: func(ctx context.Context, id, sub string, at time.Time) (*postgres.WalgStorage, error) {
 		return a.Backups.WalgStorageAt(ctx, id, sub, at)
-	}, HostMemory: hostTotalMemory, OnChange: func(op, target string) {
+	}, HoldRefs: func() func() { return a.Backups.HoldRefs() }, HostMemory: hostTotalMemory, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "PostgreSQL", Target: target, Scope: "postgres:read"})
 	}, Links: a.pgLinks, Rotated: a.pgRotated, HostAddrs: hostIPs, FirewallReady: a.FW.FiltersContainers, FirewallChanged: func(ctx context.Context) error {
 		return errors.Join(a.FW.Refresh(ctx), a.Fail2ban.Refresh(ctx))

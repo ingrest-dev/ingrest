@@ -50,6 +50,7 @@ type Deps struct {
 	Tools      *tools.Tools
 	Storage    func(ctx context.Context, storageID, sub string) (*WalgStorage, error)
 	StorageAt  func(ctx context.Context, storageID, sub string, at time.Time) (*WalgStorage, error)
+	HoldRefs   func() (release func())
 	Data       string
 	HostMemory func() int64
 	OnChange   func(op, target string)
@@ -72,6 +73,7 @@ type Service struct {
 	stoppedMu    sync.Mutex
 	tempMu       sync.Mutex
 	readerLocks  sync.Map
+	roleLocks    sync.Map
 	admins       sync.Map
 	dialAdmin    func(ctx context.Context, r db.PgInstance, p db.PgPooler, pw string) (*pgx.Conn, error)
 	now          func() time.Time
@@ -104,6 +106,7 @@ type Service struct {
 	copyBase   func(ctx context.Context, cli *client.Client, r db.PgInstance, sb *db.PgStandby, log Logger) error
 	poolerCmd  func(ctx context.Context, r db.PgInstance, timeout time.Duration, command string) (bool, error)
 	streamed   func(ctx context.Context, r db.PgInstance) error
+	setLogin   func(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error
 
 	promoteTick  time.Duration
 	stall        time.Duration
@@ -126,6 +129,7 @@ func NewService(deps Deps) *Service {
 	s.copyBase = s.runBasebackup
 	s.poolerCmd = s.poolerCommand
 	s.streamed = s.waitStreaming
+	s.setLogin = loginStatement
 	s.promoteTick, s.stall, s.fetchBackoff = promoteTick, promoteStall, 2*time.Second
 	s.rpcWait = rpcTimeout * time.Second
 	return s
@@ -538,6 +542,7 @@ func (s *Service) Forget(ctx context.Context, id string) (string, error) {
 		}
 	}
 	s.readerLocks.Delete(id)
+	s.roleLocks.Delete(id)
 	s.markStopped(ctx, id, false)
 	_ = os.RemoveAll(filepath.Join(s.deps.Data, "postgres", id))
 	return r.Name, nil
