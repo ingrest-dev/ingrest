@@ -494,8 +494,12 @@ func (s *Service) RotatePassword(ctx context.Context, id, role string) (string, 
 		return "", err
 	}
 	defer unlock()
+	return s.rotatePassword(ctx, id, role)
+}
+
+func (s *Service) rotatePassword(ctx context.Context, id, role string) (string, error) {
 	pw := generatePassword()
-	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
+	err := s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) error {
 		if err := validRole(ctx, conn, "role", role); err != nil {
 			return err
 		}

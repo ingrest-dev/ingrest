@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -154,6 +155,54 @@ func TestCreateRoleRacingRotateAndDropLive(t *testing.T) {
 			if err := storedLogsIn(t, l, role); err != nil {
 				t.Fatalf("round %d: stored password does not log in: %v", round, err)
 			}
+		}
+	}
+}
+
+func TestRotateLinkedPushesTheLastPasswordLive(t *testing.T) {
+	l := live(t)
+	ctx := t.Context()
+	role := fmt.Sprintf("zz_rl_%d", time.Now().UnixNano())
+	t.Cleanup(func() { _, _ = l.conn.Exec(context.Background(), "DROP ROLE IF EXISTS "+ident(role)) })
+	if _, err := l.svc.CreateRole(ctx, l.id, PgRoleInput{Name: role}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var pushed string
+	calls := 0
+	l.svc.deps.Rotated = func(_ context.Context, _, _, pw, _ string) []PgLinkUpdate {
+		mu.Lock()
+		calls++
+		first := calls%2 == 1
+		mu.Unlock()
+		if first {
+			time.Sleep(20 * time.Millisecond)
+		}
+		mu.Lock()
+		pushed = pw
+		mu.Unlock()
+		return nil
+	}
+	for round := range 10 {
+		errs := make([]error, 2)
+		racetest.Together(
+			func() { _, _, errs[0] = l.svc.RotateLinked(ctx, l.id, role, "test") },
+			func() { _, _, errs[1] = l.svc.RotateLinked(ctx, l.id, role, "test") },
+		)
+		for _, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+		stored, _, err := l.svc.Credentials(ctx, l.id, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		last := pushed
+		mu.Unlock()
+		if last != stored {
+			t.Fatalf("round %d: linked apps got an older password than the stored one", round)
 		}
 	}
 }
