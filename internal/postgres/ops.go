@@ -123,7 +123,6 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
 	creds := &PgCredentials{Database: in.Name, Role: in.Owner}
 	err = s.with(ctx, id, "", func(conn *pgx.Conn, r db.PgInstance) (failed error) {
 		var exists bool
@@ -173,6 +172,7 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 		}
 		return nil
 	})
+	unlock()
 	if err != nil {
 		return nil, err
 	}
