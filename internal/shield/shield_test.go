@@ -29,7 +29,11 @@ type fakeSites struct {
 
 func (f *fakeSites) List(context.Context) ([]sites.Site, error) { return f.list, nil }
 
-func (f *fakeSites) ApplyGuard(ctx context.Context, opts sites.Options, message string, g sites.Guard, commit edge.Commit) (*sites.Result, error) {
+func (f *fakeSites) ApplyGuard(ctx context.Context, opts sites.Options, message string, build func(context.Context) (sites.Guard, error), commit edge.Commit) (*sites.Result, error) {
+	g, err := build(ctx)
+	if err != nil {
+		return nil, err
+	}
 	conf := g.HTTP(f.list)
 	for _, s := range f.list {
 		conf += strings.Join(g.Server(s), "\n")

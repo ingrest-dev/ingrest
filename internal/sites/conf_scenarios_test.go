@@ -481,7 +481,7 @@ func TestConfHeldDeleteShowsAsDrift(t *testing.T) {
 	before := c.config(id).Drift
 
 	on = false
-	if _, err := c.svc.ApplyGuard(c.ctx, plainOpts, "shield off", g, nil); err != nil {
+	if _, err := c.svc.ApplyGuard(c.ctx, plainOpts, "shield off", func(context.Context) (Guard, error) { return g, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(c.disk("other"), "$shield_mode") {
@@ -1130,7 +1130,7 @@ func TestConfEditorRefusesAFileTheGuardChanged(t *testing.T) {
 		t.Fatal("hash changes without a change")
 	}
 	on = false
-	if _, err := c.svc.ApplyGuard(c.ctx, plainOpts, "shield off", g, nil); err != nil {
+	if _, err := c.svc.ApplyGuard(c.ctx, plainOpts, "shield off", func(context.Context) (Guard, error) { return g, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 	edited := strings.Replace(opened.Content, "    server_name example.com;\n", "    server_name example.com;\n"+handEdit, 1)

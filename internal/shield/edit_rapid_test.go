@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ type shMachine struct {
 	presets map[string][]string
 	finger  bool
 	attack  bool
-	trusted bool
+	trusted atomic.Bool
 	bots    string
 	n       int
 }
@@ -58,7 +59,8 @@ func newShMachine(t *testing.T) *shMachine {
 		APISocket: filepath.Join(run, "api", "api.sock"),
 	}
 	svc := sites.NewService(st, edge.NewManager(paths, st, nil, edge.OSHost{}), noCerts{})
-	m := &shMachine{ctx: t.Context(), sites: svc, conf: paths.Conf, siteIDs: map[string]string{}, modes: map[string]string{}, presets: map[string][]string{}, trusted: true}
+	m := &shMachine{ctx: t.Context(), sites: svc, conf: paths.Conf, siteIDs: map[string]string{}, modes: map[string]string{}, presets: map[string][]string{}}
+	m.trusted.Store(true)
 	m.bots = filepath.Join(root, "bots.json")
 	if err := os.WriteFile(m.bots, []byte(`{"providers":{},"trusted":["66.249.64.0/27","2001:db8:b07::/48"]}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -69,7 +71,7 @@ func newShMachine(t *testing.T) *shMachine {
 		GeoIP:       func(context.Context) (string, string) { return "/geo/country.mmdb", "" },
 		Now:         func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) },
 		BotsFile:    m.bots,
-		TrustedBots: func(context.Context) bool { return m.trusted },
+		TrustedBots: func(context.Context) bool { return m.trusted.Load() },
 	})
 	svc.SetGuard(m.sh.SitesGuard)
 	for _, name := range []string{"app", "shop"} {
@@ -334,7 +336,7 @@ func (m *shMachine) actions() map[string]func(*rapid.T) {
 			}
 		},
 		"trustedBots": func(t *rapid.T) {
-			m.trusted = !m.trusted
+			m.trusted.Store(!m.trusted.Load())
 			if err := m.sh.TrustedBotsChanged(m.ctx); err != nil {
 				t.Fatalf("trusted bots switch: %v", err)
 			}
@@ -475,9 +477,9 @@ func (m *shMachine) check(t *rapid.T) {
 	}
 
 	guard := m.read(t, sites.GuardFile)
-	g := NewGuard(eff, Env{Country: "/geo/country.mmdb", Now: m.sh.deps.Now(), TrustedBots: m.trusted, Bots: LoadBots(m.bots)})
-	if !m.trusted && strings.Contains(guard, "$sh_tbot") || strings.Contains(guard, "map $ingrest_country $sh_r") && m.trusted || strings.Contains(guard, "map $sh_country $sh_r") && !m.trusted {
-		t.Fatalf("switch %v, conditions read the wrong country:\n%s", m.trusted, guard)
+	g := NewGuard(eff, Env{Country: "/geo/country.mmdb", Now: m.sh.deps.Now(), TrustedBots: m.trusted.Load(), Bots: LoadBots(m.bots)})
+	if !m.trusted.Load() && strings.Contains(guard, "$sh_tbot") || strings.Contains(guard, "map $ingrest_country $sh_r") && m.trusted.Load() || strings.Contains(guard, "map $sh_country $sh_r") && !m.trusted.Load() {
+		t.Fatalf("switch %v, conditions read the wrong country:\n%s", m.trusted.Load(), guard)
 	}
 	modeOf := func(id string) string {
 		if m.attack {
@@ -516,7 +518,7 @@ func (m *shMachine) check(t *rapid.T) {
 		if want && mode == ModeChallenge {
 			keys, lines, fallback := siteMap(t, guard, s.Name)
 			rules := strings.Repeat("0", strings.Count(keys, "$sh_r"))
-			if m.trusted {
+			if m.trusted.Load() {
 				if v := mapValue(t, lines, fallback, "01"+rules); v != "" {
 					t.Fatalf("site %s challenges a trusted bot: %q", s.Name, v)
 				}

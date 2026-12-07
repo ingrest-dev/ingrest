@@ -328,7 +328,7 @@ func TestFailedCommitKeepsConfigAndFiles(t *testing.T) {
 	next := cur
 	next.Rules = append(slices.Clone(cur.Rules), limitRule("x"))
 	next.Rules[len(next.Rules)-1].ID = NewID()
-	_, err = c.sites.ApplyGuard(c.ctx, ui, "x", NewGuard(next, g.env), func(ctx context.Context, q *db.Queries) error {
+	_, err = c.sites.ApplyGuard(c.ctx, ui, "x", func(context.Context) (sites.Guard, error) { return NewGuard(next, g.env), nil }, func(ctx context.Context, q *db.Queries) error {
 		if err := save(ctx, q, next); err != nil {
 			return err
 		}
