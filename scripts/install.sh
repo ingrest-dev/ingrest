@@ -41,6 +41,52 @@ verify_sig() {
 	case "$trusted$tab" in *"${tab}version:$v$tab"*) ;; *) return 1 ;; esac
 }
 
+signed_version() {
+	sed -n 3p "$1" | tr "$tab" '\n' | sed -n 's/^version://p' | head -n 1
+}
+
+need_openssl() {
+	if ! command -v openssl >/dev/null 2>&1; then
+		command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
+		DEBIAN_FRONTEND=noninteractive apt-get -q update </dev/null >/dev/null &&
+			DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install openssl </dev/null >/dev/null ||
+			die "installing openssl failed"
+	fi
+	if ! openssl dgst -blake2b512 </dev/null >/dev/null 2>&1 || ! openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
+		die "openssl 3.0 or newer with BLAKE2b is required to check the release signature; set INGREST_UNSIGNED=1 to trust the sha256 sums alone"
+	fi
+}
+
+fetch_release() {
+	dir=$1 name=$2 want=$3
+	dl="https://github.com/$REPO/releases/download"
+	if [ "${INGREST_UNSIGNED:-}" = 1 ]; then
+		echo "install: warning: INGREST_UNSIGNED=1, the release signature is not checked" >&2
+		base="$dl/v${want#v}"
+		[ "$want" = latest ] && base="https://github.com/$REPO/releases/latest/download"
+		curl -fsSL -o "$dir/$name" "$base/$name"
+		curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+	else
+		need_openssl
+		pin=${want#v}
+		if [ "$want" = latest ]; then
+			curl -fsSL -o "$dir/stable.json" "$dl/channels/stable.json" &&
+				curl -fsSL -o "$dir/stable.json.minisig" "$dl/channels/stable.json.minisig" ||
+				die "cannot fetch the stable channel manifest"
+			verify_sig "$dir" stable.json || die "stable.json is not signed by the Ingrest release key ($PUBKEY)"
+			pin=$(signed_version "$dir/stable.json.minisig")
+		fi
+		base="$dl/v$pin"
+		curl -fsSL -o "$dir/$name" "$base/$name"
+		curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+		curl -fsSL -o "$dir/checksums.txt.minisig" "$base/checksums.txt.minisig" ||
+			die "release v$pin has no checksums.txt.minisig; set INGREST_UNSIGNED=1 to trust its sha256 sums alone"
+		verify_sig "$dir" checksums.txt "$pin" || die "checksums.txt of v$pin is not signed by the Ingrest release key ($PUBKEY)"
+		echo "install: release signature of v$pin checked"
+	fi
+	(cd "$dir" && grep " $name\$" checksums.txt | sha256sum -c -) || die "checksum mismatch"
+}
+
 [ "$(id -u)" -eq 0 ] || die "run as root"
 command -v systemctl >/dev/null 2>&1 || die "systemd is required"
 
@@ -72,33 +118,8 @@ trap 'rm -r "$tmp"' EXIT
 if [ -n "${INGREST_BINARY:-}" ]; then
 	cp "$INGREST_BINARY" "$tmp/ingrest"
 else
-	version="${INGREST_VERSION:-latest}"
-	if [ "$version" = latest ]; then
-		base="https://github.com/$REPO/releases/latest/download"
-		pin=
-	else
-		base="https://github.com/$REPO/releases/download/v${version#v}"
-		pin="${version#v}"
-	fi
-	file="ingrest_linux_$arch"
-	curl -fsSL -o "$tmp/$file" "$base/$file"
-	curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
-	if [ "${INGREST_UNSIGNED:-}" = 1 ]; then
-		echo "install: warning: INGREST_UNSIGNED=1, the release signature is not checked" >&2
-	else
-		if ! command -v openssl >/dev/null 2>&1; then
-			command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
-			DEBIAN_FRONTEND=noninteractive apt-get -q update </dev/null >/dev/null &&
-				DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install openssl </dev/null >/dev/null ||
-				die "installing openssl failed"
-		fi
-		curl -fsSL -o "$tmp/checksums.txt.minisig" "$base/checksums.txt.minisig" ||
-			die "the release has no checksums.txt.minisig; set INGREST_UNSIGNED=1 to trust its sha256 sums alone"
-		verify_sig "$tmp" checksums.txt "$pin" || die "checksums.txt is not signed by the Ingrest release key ($PUBKEY)"
-		echo "install: release signature checked"
-	fi
-	(cd "$tmp" && grep " $file\$" checksums.txt | sha256sum -c -) || die "checksum mismatch"
-	mv "$tmp/$file" "$tmp/ingrest"
+	fetch_release "$tmp" "ingrest_linux_$arch" "${INGREST_VERSION:-latest}"
+	mv "$tmp/ingrest_linux_$arch" "$tmp/ingrest"
 fi
 
 install -d -m 0755 "$ROOT" "$ROOT/bin"
