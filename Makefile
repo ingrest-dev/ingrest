@@ -17,7 +17,7 @@ PKGS := ./cmd/... ./internal/... ./web
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: all web build test fuzz cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: all web build test fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -38,6 +38,9 @@ test:
 
 fuzz:
 	sh scripts/fuzz.sh $(or $(FUZZTIME),10m) '$(or $(FUZZ),.)'
+
+race-soak:
+	sh scripts/race-soak.sh $(or $(SCALE),1)
 
 COVERDIR := $(CURDIR)/.dev/cover
 STAMP := $(shell date +%Y%m%d-%H%M%S)
