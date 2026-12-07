@@ -51,11 +51,26 @@ apt_get() {
 		-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
 }
 
+apt_update() {
+	[ -z "$apt_updated" ] || return 0
+	tries=0
+	while ! out=$(apt_get update 2>&1); do
+		tries=$((tries + 1))
+		case "$out" in
+		*/var/lib/apt/lists/lock*) [ "$tries" -lt 60 ] ;;
+		*) false ;;
+		esac || {
+			printf '%s\n' "$out" >&2
+			return 1
+		}
+		[ "$tries" -gt 1 ] || echo "install: waiting for another apt run to finish" >&2
+		sleep 5
+	done
+	apt_updated=1
+}
+
 apt_install() {
-	if [ -z "$apt_updated" ]; then
-		apt_get update >/dev/null || return 1
-		apt_updated=1
-	fi
+	apt_update || return 1
 	apt_get install "$@" >/dev/null
 }
 
@@ -118,14 +133,13 @@ aarch64 | arm64) arch=arm64 ;;
 esac
 
 upgrade="${INGREST_UPGRADE:-1}"
-if [ -z "${INGREST_UPGRADE:-}" ] && [ -x "$BIN" ]; then
+if [ -z "${INGREST_UPGRADE:-}" ] && [ -x "$BIN" ] && systemctl cat ingrest.service >/dev/null 2>&1; then
 	upgrade=0
 	echo "install: Ingrest is already installed, system packages stay as they are (INGREST_UPGRADE=1 upgrades them)"
 fi
 if [ "$upgrade" = 1 ] && command -v apt-get >/dev/null 2>&1; then
 	echo "install: upgrading system packages (INGREST_UPGRADE=0 skips this)"
-	apt_get update || die "apt-get update failed"
-	apt_updated=1
+	apt_update || die "apt-get update failed"
 	apt_get full-upgrade || die "apt-get full-upgrade failed"
 fi
 

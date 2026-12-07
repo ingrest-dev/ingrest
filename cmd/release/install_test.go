@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -284,6 +285,69 @@ func TestInstallerFetchesSignedRelease(t *testing.T) {
 			srv, want := setup(t)
 			if got, err := fetch(t, srv, want); err == nil {
 				t.Fatalf("accepted, got %q", got)
+			}
+		})
+	}
+}
+
+func TestInstallerWaitsForAptLock(t *testing.T) {
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho \"$*\" >>\"$LOG\"\ncase \"$*\" in *\" update\") ;; *) exit 0 ;; esac\n" +
+		"n=$(grep -c ' update$' \"$LOG\")\n" +
+		"[ \"$n\" -le \"$BUSY\" ] || exit 0\n" +
+		"echo \"E: Could not get lock $LOCK. It is held by process 7 (apt-get)\" >&2\nexit 100\n"
+	if err := os.WriteFile(filepath.Join(bin, "apt-get"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "apt.sh")
+	body := installScript(t, "untrusted comment\nRWfake", "apt_get", "apt_update", "apt_install") +
+		"apt_updated=\nsleep() { echo \"$1\" >>\"$LOG.sleep\"; }\n" +
+		"apt_install openssl || exit 3\napt_install apparmor || exit 4\n"
+	if err := os.WriteFile(script, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines := func(path string) []string {
+		raw, _ := os.ReadFile(path)
+		return strings.Fields(strings.ReplaceAll(string(raw), " ", "_"))
+	}
+	for _, tc := range []struct {
+		name, lock     string
+		busy, exit     int
+		calls, sleeps  int
+		installs       int
+		waiting, error bool
+	}{
+		{"free", "/var/lib/apt/lists/lock", 0, 0, 3, 0, 2, false, false},
+		{"lists lock busy, then free", "/var/lib/apt/lists/lock", 3, 0, 6, 3, 2, true, false},
+		{"lists lock never free", "/var/lib/apt/lists/lock", 1000, 3, 60, 59, 0, true, true},
+		{"another error", "/etc/apt/sources.list", 1000, 3, 1, 0, 0, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "apt.log")
+			cmd := exec.CommandContext(t.Context(), "sh", script)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "LOCK="+tc.lock, "BUSY="+strconv.Itoa(tc.busy))
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tc.exit {
+				t.Fatalf("exit %d, want %d (%v): %s", code, tc.exit, err, out)
+			}
+			calls := lines(log)
+			installs := 0
+			for _, c := range calls {
+				if strings.Contains(c, "_install_") {
+					installs++
+				}
+			}
+			if len(calls) != tc.calls || installs != tc.installs {
+				t.Fatalf("apt-get calls %d (installs %d), want %d (%d): %v", len(calls), installs, tc.calls, tc.installs, calls)
+			}
+			if got := len(lines(log + ".sleep")); got != tc.sleeps {
+				t.Fatalf("slept %d times, want %d", got, tc.sleeps)
+			}
+			if got := strings.Count(string(out), "waiting for another apt run"); got != map[bool]int{true: 1}[tc.waiting] {
+				t.Fatalf("waiting notice %d times: %s", got, out)
+			}
+			if got := strings.Contains(string(out), "Could not get lock"); got != tc.error {
+				t.Fatalf("apt error shown %v, want %v: %s", got, tc.error, out)
 			}
 		})
 	}
