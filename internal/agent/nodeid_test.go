@@ -79,6 +79,11 @@ func TestNodeRepliesCarryTheNodeID(t *testing.T) {
 			_, _ = io.WriteString(w, "event: status\ndata: {\"node_id\":\"local\",\"id\":\"j1\",\"kind\":\"sites.apply\"}\n\n")
 			w.(http.Flusher).Flush()
 			<-release
+		case "/api/v1/events":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, eventsFrames)
+			w.(http.Flusher).Flush()
+			<-release
 		case "/api/v1/containers/c1/env":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"env":{"node_id":"local"}}`)
@@ -142,5 +147,43 @@ func TestNodeRepliesCarryTheNodeID(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("an event of an open stream is held back")
+	}
+	events := get("/api/v1/events")
+	defer func() { _ = events.Close() }()
+	want = strings.ReplaceAll(eventsFrames, `"status","at":"2026-12-07T00:00:00Z","data":{"id":"j1","node_id":"local"`, `"status","at":"2026-12-07T00:00:00Z","data":{"id":"j1","node_id":"`+id+`"`)
+	want = strings.ReplaceAll(want, `"log","at":"2026-12-07T00:00:00Z","data":{"node_id":"local"`, `"log","at":"2026-12-07T00:00:00Z","data":{"node_id":"`+id+`"`)
+	go func() {
+		buf := make([]byte, len(want))
+		n, _ := io.ReadFull(events, buf)
+		got <- string(buf[:n])
+	}()
+	select {
+	case s := <-got:
+		if s != want {
+			t.Fatalf("events\n%s\nwant\n%s", s, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("events of an open stream are held back")
+	}
+}
+
+const eventsFrames = "event: event\ndata: {\"topic\":\"containers\",\"type\":\"event\",\"at\":\"2026-12-07T00:00:00Z\",\"data\":{\"labels\":{\"node_id\":\"local\"}}}\n\n" +
+	"event: event\ndata: {\"topic\":\"jobs\",\"type\":\"status\",\"at\":\"2026-12-07T00:00:00Z\",\"data\":{\"id\":\"j1\",\"node_id\":\"local\"}}\n\n" +
+	": ping\n\n" +
+	"event: event\ndata: {\"topic\":\"job:j1\",\"type\":\"log\",\"at\":\"2026-12-07T00:00:00Z\",\"data\":{\"node_id\":\"local\",\"line\":\"x\"}}\n\n"
+
+func TestJobFramesAcrossChunks(t *testing.T) {
+	const id = "01a16e00-0000-7000-8000-0000000000f1"
+	want := strings.ReplaceAll(eventsFrames, `"data":{"id":"j1","node_id":"local"`, `"data":{"id":"j1","node_id":"`+id+`"`)
+	want = strings.ReplaceAll(want, `"data":{"node_id":"local","line"`, `"data":{"node_id":"`+id+`","line"`)
+	for seed := range uint64(200) {
+		body := &nodeIDRewriter{src: io.NopCloser(&chunked{data: []byte(eventsFrames), rnd: rand.New(rand.NewPCG(seed, 2))}), with: []byte(`"node_id":"` + id + `"`), frames: true}
+		out, err := io.ReadAll(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != want {
+			t.Fatalf("seed %d:\n%s\nwant\n%s", seed, out, want)
+		}
 	}
 }
