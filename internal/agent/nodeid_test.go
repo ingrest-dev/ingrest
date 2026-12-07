@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 type chunked struct {
@@ -62,14 +63,28 @@ func TestNodeIDRewriteAcrossChunks(t *testing.T) {
 func TestNodeRepliesCarryTheNodeID(t *testing.T) {
 	st := openStore(t)
 	ctl, _ := startController(t, st)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
 	node := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/sites":
+		case "/api/v1/sites", "/api/v1/sites/s1":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"items":[{"id":"s1","node_id":"local","name":"blog"}]}`)
-		case "/api/v1/events":
+			if r.URL.Path == "/api/v1/sites" {
+				_, _ = io.WriteString(w, `{"items":[{"id":"s1","node_id":"local","name":"blog"}]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":"s1","node_id":"local","name":"blog"}`)
+		case "/api/v1/jobs/j1/events":
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, "data: {\"id\":\"j1\",\"node_id\":\"local\"}\n\n")
+			_, _ = io.WriteString(w, "event: status\ndata: {\"node_id\":\"local\",\"id\":\"j1\",\"kind\":\"sites.apply\"}\n\n")
+			w.(http.Flusher).Flush()
+			<-release
+		case "/api/v1/containers/c1/env":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"env":{"node_id":"local"}}`)
+		case "/api/v1/audit/export":
+			w.Header().Set("Content-Type", "application/jsonl")
+			_, _ = io.WriteString(w, `{"id":"a1","node_id":"local"}`)
 		default:
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = io.WriteString(w, `"node_id":"local"`)
@@ -82,11 +97,8 @@ func TestNodeRepliesCarryTheNodeID(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { proxy.ServeHTTP(w, asAdmin(r)) }))
 	t.Cleanup(srv.Close)
-	for path, want := range map[string]string{
-		"/api/v1/sites":  `{"items":[{"id":"s1","node_id":"` + id + `","name":"blog"}]}`,
-		"/api/v1/events": "data: {\"id\":\"j1\",\"node_id\":\"" + id + "\"}\n\n",
-		"/api/v1/file":   `"node_id":"local"`,
-	} {
+	get := func(path string) io.ReadCloser {
+		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -95,13 +107,40 @@ func TestNodeRepliesCarryTheNodeID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := io.ReadAll(res.Body)
-		_ = res.Body.Close()
+		return res.Body
+	}
+	for _, c := range []struct{ path, want string }{
+		{"/api/v1/sites", `{"items":[{"id":"s1","node_id":"` + id + `","name":"blog"}]}`},
+		{"/api/v1/sites/s1", `{"id":"s1","node_id":"` + id + `","name":"blog"}`},
+		{"/api/v1/containers/c1/env", `{"env":{"node_id":"local"}}`},
+		{"/api/v1/audit/export", `{"id":"a1","node_id":"local"}`},
+		{"/api/v1/file", `"node_id":"local"`},
+	} {
+		rc := get(c.path)
+		body, err := io.ReadAll(rc)
+		_ = rc.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(body) != want {
-			t.Fatalf("%s: %s, want %s", path, body, want)
+		if string(body) != c.want {
+			t.Fatalf("%s: %s, want %s", c.path, body, c.want)
 		}
+	}
+	body := get("/api/v1/jobs/j1/events")
+	defer func() { _ = body.Close() }()
+	want := "event: status\ndata: {\"node_id\":\"" + id + "\",\"id\":\"j1\",\"kind\":\"sites.apply\"}\n\n"
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, len(want))
+		n, _ := io.ReadFull(body, buf)
+		got <- string(buf[:n])
+	}()
+	select {
+	case s := <-got:
+		if s != want {
+			t.Fatalf("event %q, want %q", s, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an event of an open stream is held back")
 	}
 }

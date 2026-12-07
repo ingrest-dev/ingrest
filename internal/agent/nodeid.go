@@ -3,17 +3,23 @@ package agent
 import (
 	"bytes"
 	"io"
+	"mime"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
 var localNodeID = []byte(`"node_id":"` + store.LocalNode + `"`)
 
+var nodeIDRoots = []string{"apps", "certificates", "config", "jobs", "registries", "sites"}
+
 type nodeIDRewriter struct {
 	src  io.ReadCloser
 	with []byte
+	buf  []byte
 	raw  []byte
 	out  []byte
 	eof  bool
@@ -21,14 +27,19 @@ type nodeIDRewriter struct {
 }
 
 func rewritesNodeID(res *http.Response) bool {
-	if res.StatusCode == http.StatusSwitchingProtocols {
+	if res.StatusCode == http.StatusSwitchingProtocols || res.Request == nil {
 		return false
 	}
 	if enc := res.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
 		return false
 	}
-	ct := strings.ToLower(res.Header.Get("Content-Type"))
-	return strings.Contains(ct, "json") || strings.HasPrefix(ct, "text/event-stream")
+	ct, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if err != nil || ct != "application/json" && ct != "text/event-stream" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(res.Request.URL.Path, api.Prefix+"/")
+	root, _, _ := strings.Cut(rest, "/")
+	return ok && slices.Contains(nodeIDRoots, root)
 }
 
 func rewriteNodeID(res *http.Response, id string) {
@@ -37,28 +48,38 @@ func rewriteNodeID(res *http.Response, id string) {
 	res.ContentLength = -1
 }
 
+func partialTail(b []byte) int {
+	for n := min(len(b), len(localNodeID)-1); n > 0; n-- {
+		if bytes.HasPrefix(localNodeID, b[len(b)-n:]) {
+			return n
+		}
+	}
+	return 0
+}
+
 func (r *nodeIDRewriter) Read(p []byte) (int, error) {
 	for len(r.out) == 0 {
 		if r.eof {
 			return 0, r.err
 		}
-		buf := make([]byte, 32<<10)
-		n, err := r.src.Read(buf)
-		r.raw = append(r.raw, buf[:n]...)
+		if r.buf == nil {
+			r.buf = make([]byte, 32<<10)
+		}
+		n, err := r.src.Read(r.buf)
+		r.raw = append(r.raw, r.buf[:n]...)
 		if err != nil {
 			r.eof, r.err = true, err
 			r.out = bytes.ReplaceAll(r.raw, localNodeID, r.with)
 			r.raw = nil
 			continue
 		}
-		cut := max(len(r.raw)-len(localNodeID)+1, 0)
-		if at := bytes.Index(r.raw[max(cut-len(localNodeID)+1, 0):], localNodeID); at >= 0 {
-			if start := max(cut-len(localNodeID)+1, 0) + at; start < cut {
-				cut = start + len(localNodeID)
-			}
+		tail := partialTail(r.raw)
+		if at := bytes.LastIndex(r.raw, localNodeID); at >= 0 && at+len(localNodeID) > len(r.raw)-tail {
+			tail = partialTail(r.raw[at+len(localNodeID):])
 		}
+		cut := len(r.raw) - tail
 		r.out = bytes.ReplaceAll(r.raw[:cut], localNodeID, r.with)
-		r.raw = append([]byte(nil), r.raw[cut:]...)
+		r.raw = r.raw[:copy(r.raw, r.raw[cut:])]
 	}
 	n := copy(p, r.out)
 	r.out = r.out[n:]
