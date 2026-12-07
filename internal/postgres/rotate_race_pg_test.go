@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/moby/moby/client"
 
 	"github.com/ingrest-dev/ingrest/internal/racetest"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func loginAs(t *testing.T, role, pw, database string) error {
@@ -204,5 +206,39 @@ func TestRotateLinkedPushesTheLastPasswordLive(t *testing.T) {
 		if last != stored {
 			t.Fatalf("round %d: linked apps got an older password than the stored one", round)
 		}
+	}
+}
+
+func TestPitrFinishSetsTheStoredAdminPasswordLive(t *testing.T) {
+	l := live(t)
+	ctx := t.Context()
+	t.Cleanup(func() { _, _ = l.conn.Exec(context.Background(), "ALTER ROLE postgres PASSWORD 'postgres'") })
+	d := newDockerFake(t)
+	d.boxes[ContainerName("live")] = &fakeBox{name: ContainerName("live"), running: true}
+	l.svc.promoteTick = time.Millisecond
+	l.svc.probe = func(context.Context, *client.Client, db.PgInstance) (bool, string, error) { return false, "", nil }
+	l.svc.setLogin = func(ctx context.Context, _ *client.Client, r db.PgInstance, pw string) error {
+		secret, err := passwordClause(pw)
+		if err != nil {
+			return err
+		}
+		_, err = l.conn.Exec(ctx, fmt.Sprintf("ALTER ROLE %s PASSWORD %s", ident(r.Username), secret))
+		return err
+	}
+	atStart, err := l.svc.row(ctx, l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.svc.RotatePassword(ctx, l.id, "postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.conn.Exec(ctx, "ALTER ROLE postgres PASSWORD 'postgres'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.svc.finishRecovery(ctx, d.cli, atStart, nopLog{}, []string{"archive_timeout"}); err != nil {
+		t.Fatalf("finish after a rotation during the restore: %v", err)
+	}
+	if err := storedLogsIn(t, l, "postgres"); err != nil {
+		t.Fatalf("stored admin password does not log in after the restore: %v", err)
 	}
 }

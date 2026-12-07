@@ -23,7 +23,10 @@ func TestReloginWaitsForRoleLockAndUsesFreshPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- r.svc.relogin(ctx, r.docker.cli, "pg1") }()
+	go func() {
+		_, err := r.svc.relogin(ctx, r.docker.cli, "pg1")
+		done <- err
+	}()
 	select {
 	case pw := <-got:
 		t.Fatalf("login set to %q while a password change held the role lock", pw)
