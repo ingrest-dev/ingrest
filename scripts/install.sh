@@ -45,12 +45,41 @@ signed_version() {
 	sed -n 3p "$1" | tr "$tab" '\n' | sed -n 's/^version://p' | head -n 1
 }
 
+apt_updated=
+apt_get() {
+	DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get -q -y -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=300 \
+		-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
+}
+
+apt_run() {
+	tries=0
+	while ! apt_get "$@" 2>"$tmp/apt.err"; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 60 ] || ! grep -Eq "Could not get lock .*/(lists|archives)/lock" "$tmp/apt.err"; then
+			cat "$tmp/apt.err" >&2
+			return 1
+		fi
+		[ "$tries" -gt 1 ] || echo "install: waiting for another apt run to finish" >&2
+		sleep 5
+	done
+	cat "$tmp/apt.err" >&2
+}
+
+apt_update() {
+	[ -z "$apt_updated" ] || return 0
+	apt_run update || return 1
+	apt_updated=1
+}
+
+apt_install() {
+	apt_update >/dev/null || return 1
+	apt_run install "$@" >/dev/null
+}
+
 need_openssl() {
 	if ! command -v openssl >/dev/null 2>&1; then
 		command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
-		DEBIAN_FRONTEND=noninteractive apt-get -q update </dev/null >/dev/null &&
-			DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install openssl </dev/null >/dev/null ||
-			die "installing openssl failed"
+		apt_install openssl || die "installing openssl failed"
 	fi
 	if ! openssl dgst -blake2b512 </dev/null >/dev/null 2>&1 || ! openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
 		die "openssl 3.0 or newer with BLAKE2b is required to check the release signature; set INGREST_UNSIGNED=1 to trust the sha256 sums alone"
@@ -105,15 +134,19 @@ aarch64 | arm64) arch=arm64 ;;
 *) die "unsupported architecture $(uname -m)" ;;
 esac
 
-if [ "${INGREST_UPGRADE:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1; then
-	echo "install: upgrading system packages (INGREST_UPGRADE=0 skips this)"
-	export DEBIAN_FRONTEND=noninteractive
-	apt-get -q -o Dpkg::Use-Pty=0 update || die "apt-get update failed"
-	apt-get -q -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade || die "apt-get full-upgrade failed"
-fi
-
 tmp="$(mktemp -d)"
 trap 'rm -r "$tmp"' EXIT
+
+upgrade="${INGREST_UPGRADE:-1}"
+if [ -z "${INGREST_UPGRADE:-}" ] && [ -x "$BIN" ] && [ -e /etc/systemd/system/ingrest.service ]; then
+	upgrade=0
+	echo "install: Ingrest is already installed, system packages stay as they are (INGREST_UPGRADE=1 upgrades them)"
+fi
+if [ "$upgrade" = 1 ] && command -v apt-get >/dev/null 2>&1; then
+	echo "install: upgrading system packages (INGREST_UPGRADE=0 skips this)"
+	apt_update || die "apt-get update failed"
+	apt_run full-upgrade || die "apt-get full-upgrade failed"
+fi
 
 if [ -n "${INGREST_BINARY:-}" ]; then
 	cp "$INGREST_BINARY" "$tmp/ingrest"
@@ -135,7 +168,7 @@ for rt in ${INGREST_RUNTIME-docker}; do
 done
 if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] && [ -d /sys/kernel/security/apparmor ] &&
 	! command -v apparmor_parser >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
-	apt-get install -y -q apparmor >/dev/null || echo "install: warning: apparmor was not installed; the web server runs without kernel rules" >&2
+	apt_install apparmor || echo "install: warning: apparmor was not installed; the web server runs without kernel rules" >&2
 fi
 
 "$BIN" init --config "$CONFIG" --quiet
@@ -146,7 +179,7 @@ fi
 "$BIN" doctor --config "$CONFIG" || true
 kernel="$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|^/boot/vmlinuz-||' | sort -V | tail -n 1)"
 if [ -e /var/run/reboot-required ] || { [ -n "$kernel" ] && [ "$kernel" != "$(uname -r)" ]; }; then
-	echo "install: the system upgrade needs a reboot (a new kernel or libc); reboot when convenient" >&2
+	echo "install: a reboot is pending (a new kernel or libc); reboot when convenient" >&2
 fi
 echo
 "$BIN" init --config "$CONFIG"

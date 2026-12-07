@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -284,6 +287,85 @@ func TestInstallerFetchesSignedRelease(t *testing.T) {
 			srv, want := setup(t)
 			if got, err := fetch(t, srv, want); err == nil {
 				t.Fatalf("accepted, got %q", got)
+			}
+		})
+	}
+}
+
+func TestInstallerWaitsForAptLock(t *testing.T) {
+	raw, err := os.ReadFile("../../scripts/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := regexp.MustCompile(`(?m)^[^#\n]*\bapt_get [a-z"].*$`).FindAll(raw, -1); len(calls) != 1 || !strings.Contains(string(calls[0]), `apt_get "$@" 2>`) {
+		t.Fatalf("apt-get runs outside apt_run miss the lock wait: %q", calls)
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho \"$*\" >>\"$LOG\"\nn=$(wc -l <\"$LOG\")\n" +
+		"if [ \"$n\" -ge \"$FROM\" ] && [ \"$n\" -lt $((FROM + BUSY)) ]; then\n" +
+		"  [ \"$LC_ALL\" = C ] || MSG=\"Не удалось получить доступ к файлу блокировки ${MSG##* lock }\"\n" +
+		"  echo \"E: $MSG\" >&2; exit 100\nfi\n" +
+		"echo \"W: apt warning\" >&2\n"
+	if err := os.WriteFile(filepath.Join(bin, "apt-get"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "apt.sh")
+	body := installScript(t, "untrusted comment\nRWfake", "apt_get", "apt_run", "apt_update", "apt_install") +
+		"apt_updated=\ntmp=$(mktemp -d)\nsleep() { echo \"$1\" >>\"$LOG.sleep\"; }\n" +
+		"apt_install openssl || exit 3\napt_install apparmor || exit 4\napt_run full-upgrade || exit 5\n"
+	if err := os.WriteFile(script, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) []string {
+		raw, _ := os.ReadFile(path)
+		return strings.Split(strings.TrimSpace(string(raw)), "\n")
+	}
+	const held = "Could not get lock %s. It is held by process 7 (apt-get)"
+	lists, archives := fmt.Sprintf(held, "/var/lib/apt/lists/lock"), fmt.Sprintf(held, "/srv/apt/cache/archives/lock")
+	for _, tc := range []struct {
+		name, msg      string
+		from, busy     int
+		exit           int
+		calls          []string
+		sleeps         int
+		waiting, error bool
+	}{
+		{"free", lists, 1, 0, 0, []string{"update", "install openssl", "install apparmor", "full-upgrade"}, 0, false, false},
+		{"lists lock busy, then free", lists, 1, 3, 0, []string{"update", "update", "update", "update", "install openssl", "install apparmor", "full-upgrade"}, 3, true, false},
+		{"archives lock busy on install", archives, 2, 2, 0, []string{"update", "install openssl", "install openssl", "install openssl", "install apparmor", "full-upgrade"}, 2, true, false},
+		{"archives lock busy on upgrade", archives, 4, 1, 0, []string{"update", "install openssl", "install apparmor", "full-upgrade", "full-upgrade"}, 1, true, false},
+		{"lock never free", lists, 1, 1000, 3, slices.Repeat([]string{"update"}, 60), 59, true, true},
+		{"dpkg lock, apt waited already", fmt.Sprintf(held, "/var/lib/dpkg/lock-frontend"), 2, 1000, 3, []string{"update", "install openssl"}, 0, false, true},
+		{"lock file unreadable", "Could not open lock file /var/lib/apt/lists/lock - open (30: Read-only file system)", 1, 1000, 3, []string{"update"}, 0, false, true},
+		{"install fails", "Unable to locate package openssl", 2, 1, 3, []string{"update", "install openssl"}, 0, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "apt.log")
+			cmd := exec.CommandContext(t.Context(), "sh", script)
+			cmd.Env = append(os.Environ(), "LANG=ru_RU.UTF-8", "LC_ALL=ru_RU.UTF-8", "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "MSG="+tc.msg,
+				"FROM="+strconv.Itoa(tc.from), "BUSY="+strconv.Itoa(tc.busy))
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tc.exit {
+				t.Fatalf("exit %d, want %d (%v): %s", code, tc.exit, err, out)
+			}
+			var calls []string
+			for _, c := range read(log) {
+				calls = append(calls, strings.TrimPrefix(c, "-q -y -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "))
+			}
+			if !slices.Equal(calls, tc.calls) {
+				t.Fatalf("apt-get calls %q, want %q", calls, tc.calls)
+			}
+			if sleeps := slices.DeleteFunc(read(log+".sleep"), func(s string) bool { return s == "" }); len(sleeps) != tc.sleeps {
+				t.Fatalf("slept %d times, want %d", len(sleeps), tc.sleeps)
+			}
+			if got := strings.Count(string(out), "waiting for another apt run"); got != map[bool]int{true: 1}[tc.waiting] {
+				t.Fatalf("waiting notice %d times: %s", got, out)
+			}
+			if got := strings.Contains(string(out), tc.msg); got != tc.error {
+				t.Fatalf("apt error shown %v, want %v: %s", got, tc.error, out)
+			}
+			if tc.exit == 0 && strings.Count(string(out), "W: apt warning") != len(tc.calls)-tc.sleeps {
+				t.Fatalf("apt warnings of successful runs dropped: %s", out)
 			}
 		})
 	}
