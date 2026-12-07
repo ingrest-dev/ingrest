@@ -59,8 +59,8 @@ aarch64 | arm64) arch=arm64 ;;
 *) die "unsupported architecture $(uname -m)" ;;
 esac
 
-if [ "${INGREST_UPGRADE:-0}" = 1 ] && command -v apt-get >/dev/null 2>&1; then
-	echo "install: upgrading system packages (INGREST_UPGRADE=1)"
+if [ "${INGREST_UPGRADE:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1; then
+	echo "install: upgrading system packages (INGREST_UPGRADE=0 skips this)"
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get -q -o Dpkg::Use-Pty=0 update || die "apt-get update failed"
 	apt-get -q -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade || die "apt-get full-upgrade failed"
@@ -88,7 +88,9 @@ else
 	else
 		if ! command -v openssl >/dev/null 2>&1; then
 			command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
-			apt-get -q update >/dev/null && apt-get install -y -q openssl >/dev/null || die "installing openssl failed"
+			DEBIAN_FRONTEND=noninteractive apt-get -q update </dev/null >/dev/null &&
+				DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install openssl </dev/null >/dev/null ||
+				die "installing openssl failed"
 		fi
 		curl -fsSL -o "$tmp/checksums.txt.minisig" "$base/checksums.txt.minisig" ||
 			die "the release has no checksums.txt.minisig; set INGREST_UNSIGNED=1 to trust its sha256 sums alone"
