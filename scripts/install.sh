@@ -6,10 +6,85 @@ ROOT=/opt/ingrest
 BIN="$ROOT/bin/ingrest"
 LINK=/usr/local/bin/ingrest
 CONFIG="${INGREST_CONFIG:-$ROOT/etc/config.yaml}"
+PUBKEY=RWRjzrUpILsuewiyHaOtSk94R2TK6TLOkvbnmSQVxRaYQhlhztqQq10f
+tab="$(printf '\t')"
 
 die() {
 	echo "install: $*" >&2
 	exit 1
+}
+
+verify_sig() {
+	d=$1 f=$2 v=${3:-}
+	printf '%s' "$PUBKEY" | base64 -d >"$d/pk" 2>/dev/null || return 1
+	sed -n 2p "$d/$f.minisig" | base64 -d >"$d/sig" 2>/dev/null || return 1
+	sed -n 4p "$d/$f.minisig" | base64 -d >"$d/gsig" 2>/dev/null || return 1
+	trusted="$(sed -n 3p "$d/$f.minisig")"
+	case "$trusted" in "trusted comment: "*) trusted="${trusted#trusted comment: }" ;; *) return 1 ;; esac
+	[ "$(wc -c <"$d/pk")" -eq 42 ] && [ "$(wc -c <"$d/sig")" -eq 74 ] && [ "$(wc -c <"$d/gsig")" -eq 64 ] || return 1
+	[ "$(head -c 2 "$d/sig")" = ED ] || return 1
+	[ "$(head -c 10 "$d/pk" | tail -c 8 | od -An -tx1)" = "$(head -c 10 "$d/sig" | tail -c 8 | od -An -tx1)" ] || return 1
+	{
+		printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+		tail -c 32 "$d/pk"
+	} >"$d/pk.der"
+	tail -c 64 "$d/sig" >"$d/sig.raw"
+	openssl dgst -blake2b512 -binary "$d/$f" >"$d/hash" || return 1
+	openssl pkeyutl -verify -pubin -keyform DER -inkey "$d/pk.der" -rawin -in "$d/hash" -sigfile "$d/sig.raw" >/dev/null 2>&1 || return 1
+	{
+		cat "$d/sig.raw"
+		printf '%s' "$trusted"
+	} >"$d/global"
+	openssl pkeyutl -verify -pubin -keyform DER -inkey "$d/pk.der" -rawin -in "$d/global" -sigfile "$d/gsig" >/dev/null 2>&1 || return 1
+	case "$trusted$tab" in *"${tab}file:$f$tab"*) ;; *) return 1 ;; esac
+	[ -z "$v" ] && return 0
+	case "$trusted$tab" in *"${tab}version:$v$tab"*) ;; *) return 1 ;; esac
+}
+
+signed_version() {
+	sed -n 3p "$1" | tr "$tab" '\n' | sed -n 's/^version://p' | head -n 1
+}
+
+need_openssl() {
+	if ! command -v openssl >/dev/null 2>&1; then
+		command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
+		DEBIAN_FRONTEND=noninteractive apt-get -q update </dev/null >/dev/null &&
+			DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install openssl </dev/null >/dev/null ||
+			die "installing openssl failed"
+	fi
+	if ! openssl dgst -blake2b512 </dev/null >/dev/null 2>&1 || ! openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
+		die "openssl 3.0 or newer with BLAKE2b is required to check the release signature; set INGREST_UNSIGNED=1 to trust the sha256 sums alone"
+	fi
+}
+
+fetch_release() {
+	dir=$1 name=$2 want=$3
+	dl="https://github.com/$REPO/releases/download"
+	if [ "${INGREST_UNSIGNED:-}" = 1 ]; then
+		echo "install: warning: INGREST_UNSIGNED=1, the release signature is not checked" >&2
+		base="$dl/v${want#v}"
+		[ "$want" = latest ] && base="https://github.com/$REPO/releases/latest/download"
+		curl -fsSL -o "$dir/$name" "$base/$name"
+		curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+	else
+		need_openssl
+		pin=${want#v}
+		if [ "$want" = latest ]; then
+			curl -fsSL -o "$dir/stable.json" "$dl/channels/stable.json" &&
+				curl -fsSL -o "$dir/stable.json.minisig" "$dl/channels/stable.json.minisig" ||
+				die "cannot fetch the stable channel manifest"
+			verify_sig "$dir" stable.json || die "stable.json is not signed by the Ingrest release key ($PUBKEY)"
+			pin=$(signed_version "$dir/stable.json.minisig")
+		fi
+		base="$dl/v$pin"
+		curl -fsSL -o "$dir/$name" "$base/$name"
+		curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+		curl -fsSL -o "$dir/checksums.txt.minisig" "$base/checksums.txt.minisig" ||
+			die "release v$pin has no checksums.txt.minisig; set INGREST_UNSIGNED=1 to trust its sha256 sums alone"
+		verify_sig "$dir" checksums.txt "$pin" || die "checksums.txt of v$pin is not signed by the Ingrest release key ($PUBKEY)"
+		echo "install: release signature of v$pin checked"
+	fi
+	(cd "$dir" && grep " $name\$" checksums.txt | sha256sum -c -) || die "checksum mismatch"
 }
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
@@ -43,17 +118,8 @@ trap 'rm -r "$tmp"' EXIT
 if [ -n "${INGREST_BINARY:-}" ]; then
 	cp "$INGREST_BINARY" "$tmp/ingrest"
 else
-	version="${INGREST_VERSION:-latest}"
-	if [ "$version" = latest ]; then
-		base="https://github.com/$REPO/releases/latest/download"
-	else
-		base="https://github.com/$REPO/releases/download/v${version#v}"
-	fi
-	file="ingrest_linux_$arch"
-	curl -fsSL -o "$tmp/$file" "$base/$file"
-	curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
-	(cd "$tmp" && grep " $file\$" checksums.txt | sha256sum -c -) || die "checksum mismatch"
-	mv "$tmp/$file" "$tmp/ingrest"
+	fetch_release "$tmp" "ingrest_linux_$arch" "${INGREST_VERSION:-latest}"
+	mv "$tmp/ingrest_linux_$arch" "$tmp/ingrest"
 fi
 
 install -d -m 0755 "$ROOT" "$ROOT/bin"
