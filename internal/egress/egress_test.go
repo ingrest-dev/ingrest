@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -176,6 +177,7 @@ func TestNftScriptKeepsDynamicSets(t *testing.T) {
 }
 
 type fakeHost struct {
+	mu       sync.Mutex
 	files    map[string]string
 	calls    []string
 	sets     string
@@ -194,6 +196,8 @@ func (f *fakeHost) failed(call string) error {
 }
 
 func (f *fakeHost) ReadFile(p string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if v, ok := f.files[p]; ok {
 		return []byte(v), nil
 	}
@@ -201,26 +205,36 @@ func (f *fakeHost) ReadFile(p string) ([]byte, error) {
 }
 
 func (f *fakeHost) WriteFile(p string, d []byte, _ os.FileMode) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.files[p] = string(d)
 	return nil
 }
 
 func (f *fakeHost) RemoveFile(p string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.removed = append(f.removed, p)
 	delete(f.files, p)
 	return nil
 }
 
 func (f *fakeHost) Systemctl(_ context.Context, a ...string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, "systemctl "+strings.Join(a, " "))
 	return f.failed("systemctl " + strings.Join(a, " "))
 }
 
 func (f *fakeHost) UnitActive(_ context.Context, u string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.files[UnitPath] != "" && u == Unit && !f.inactive
 }
 
 func (f *fakeHost) Run(_ context.Context, n string, a ...string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, n+" "+strings.Join(a, " "))
 	if n == "systemd-detect-virt" {
 		return errors.New("none")
@@ -232,6 +246,8 @@ func (f *fakeHost) Run(_ context.Context, n string, a ...string) error {
 }
 
 func (f *fakeHost) Nft(_ context.Context, s string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, "nft "+s)
 	if f.log != nil {
 		*f.log = append(*f.log, "nft "+s)
@@ -240,6 +256,8 @@ func (f *fakeHost) Nft(_ context.Context, s string) error {
 }
 
 func (f *fakeHost) NftOutput(_ context.Context, a ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if len(a) > 2 && a[1] == "list" && a[2] == "sets" {
 		return []byte(f.sets), nil
 	}

@@ -77,6 +77,8 @@ func newWorld(t *testing.T) *world {
 		_ = json.NewEncoder(rw).Encode(resolver.Status{Running: true, Build: build})
 	})
 	mux.HandleFunc("POST /reload", func(rw http.ResponseWriter, _ *http.Request) {
+		w.h.mu.Lock()
+		defer w.h.mu.Unlock()
 		w.log = append(w.log, "reload")
 		if w.reloadErr {
 			http.Error(rw, "bad", http.StatusUnprocessableEntity)
@@ -112,6 +114,8 @@ func newWorld(t *testing.T) *world {
 		})
 	})
 	mux.HandleFunc("POST /sets/restore", func(rw http.ResponseWriter, _ *http.Request) {
+		w.h.mu.Lock()
+		defer w.h.mu.Unlock()
 		w.log = append(w.log, "restore")
 		rw.WriteHeader(http.StatusNoContent)
 	})
