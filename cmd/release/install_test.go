@@ -302,7 +302,9 @@ func TestInstallerWaitsForAptLock(t *testing.T) {
 	}
 	bin := t.TempDir()
 	fake := "#!/bin/sh\necho \"$*\" >>\"$LOG\"\nn=$(wc -l <\"$LOG\")\n" +
-		"if [ \"$n\" -ge \"$FROM\" ] && [ \"$n\" -lt $((FROM + BUSY)) ]; then echo \"E: $MSG\" >&2; exit 100; fi\n" +
+		"if [ \"$n\" -ge \"$FROM\" ] && [ \"$n\" -lt $((FROM + BUSY)) ]; then\n" +
+		"  [ \"$LC_ALL\" = C ] || MSG=\"Не удалось получить доступ к файлу блокировки ${MSG##* lock }\"\n" +
+		"  echo \"E: $MSG\" >&2; exit 100\nfi\n" +
 		"echo \"W: apt warning\" >&2\n"
 	if err := os.WriteFile(filepath.Join(bin, "apt-get"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
@@ -333,13 +335,14 @@ func TestInstallerWaitsForAptLock(t *testing.T) {
 		{"archives lock busy on install", archives, 2, 2, 0, []string{"update", "install openssl", "install openssl", "install openssl", "install apparmor", "full-upgrade"}, 2, true, false},
 		{"archives lock busy on upgrade", archives, 4, 1, 0, []string{"update", "install openssl", "install apparmor", "full-upgrade", "full-upgrade"}, 1, true, false},
 		{"lock never free", lists, 1, 1000, 3, slices.Repeat([]string{"update"}, 60), 59, true, true},
+		{"dpkg lock, apt waited already", fmt.Sprintf(held, "/var/lib/dpkg/lock-frontend"), 2, 1000, 3, []string{"update", "install openssl"}, 0, false, true},
 		{"lock file unreadable", "Could not open lock file /var/lib/apt/lists/lock - open (30: Read-only file system)", 1, 1000, 3, []string{"update"}, 0, false, true},
 		{"install fails", "Unable to locate package openssl", 2, 1, 3, []string{"update", "install openssl"}, 0, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "apt.log")
 			cmd := exec.CommandContext(t.Context(), "sh", script)
-			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "MSG="+tc.msg,
+			cmd.Env = append(os.Environ(), "LANG=ru_RU.UTF-8", "LC_ALL=ru_RU.UTF-8", "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "MSG="+tc.msg,
 				"FROM="+strconv.Itoa(tc.from), "BUSY="+strconv.Itoa(tc.busy))
 			out, err := cmd.CombinedOutput()
 			if code := cmd.ProcessState.ExitCode(); code != tc.exit {

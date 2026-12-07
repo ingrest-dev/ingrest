@@ -47,7 +47,7 @@ signed_version() {
 
 apt_updated=
 apt_get() {
-	DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=300 \
+	DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get -q -y -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=300 \
 		-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
 }
 
@@ -55,7 +55,7 @@ apt_run() {
 	tries=0
 	while ! apt_get "$@" 2>"$tmp/apt.err"; do
 		tries=$((tries + 1))
-		if [ "$tries" -ge 60 ] || ! grep -q "Could not get lock" "$tmp/apt.err"; then
+		if [ "$tries" -ge 60 ] || ! grep -Eq "Could not get lock .*/(lists|archives)/lock" "$tmp/apt.err"; then
 			cat "$tmp/apt.err" >&2
 			return 1
 		fi
