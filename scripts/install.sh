@@ -6,10 +6,39 @@ ROOT=/opt/ingrest
 BIN="$ROOT/bin/ingrest"
 LINK=/usr/local/bin/ingrest
 CONFIG="${INGREST_CONFIG:-$ROOT/etc/config.yaml}"
+PUBKEY=RWRjzrUpILsuewiyHaOtSk94R2TK6TLOkvbnmSQVxRaYQhlhztqQq10f
+tab="$(printf '\t')"
 
 die() {
 	echo "install: $*" >&2
 	exit 1
+}
+
+verify_sig() {
+	d=$1 f=$2 v=${3:-}
+	printf '%s' "$PUBKEY" | base64 -d >"$d/pk" 2>/dev/null || return 1
+	sed -n 2p "$d/$f.minisig" | base64 -d >"$d/sig" 2>/dev/null || return 1
+	sed -n 4p "$d/$f.minisig" | base64 -d >"$d/gsig" 2>/dev/null || return 1
+	trusted="$(sed -n 3p "$d/$f.minisig")"
+	case "$trusted" in "trusted comment: "*) trusted="${trusted#trusted comment: }" ;; *) return 1 ;; esac
+	[ "$(wc -c <"$d/pk")" -eq 42 ] && [ "$(wc -c <"$d/sig")" -eq 74 ] && [ "$(wc -c <"$d/gsig")" -eq 64 ] || return 1
+	[ "$(head -c 2 "$d/sig")" = ED ] || return 1
+	[ "$(head -c 10 "$d/pk" | tail -c 8 | od -An -tx1)" = "$(head -c 10 "$d/sig" | tail -c 8 | od -An -tx1)" ] || return 1
+	{
+		printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+		tail -c 32 "$d/pk"
+	} >"$d/pk.der"
+	tail -c 64 "$d/sig" >"$d/sig.raw"
+	openssl dgst -blake2b512 -binary "$d/$f" >"$d/hash" || return 1
+	openssl pkeyutl -verify -pubin -keyform DER -inkey "$d/pk.der" -rawin -in "$d/hash" -sigfile "$d/sig.raw" >/dev/null 2>&1 || return 1
+	{
+		cat "$d/sig.raw"
+		printf '%s' "$trusted"
+	} >"$d/global"
+	openssl pkeyutl -verify -pubin -keyform DER -inkey "$d/pk.der" -rawin -in "$d/global" -sigfile "$d/gsig" >/dev/null 2>&1 || return 1
+	case "$trusted$tab" in *"${tab}file:$f$tab"*) ;; *) return 1 ;; esac
+	[ -z "$v" ] && return 0
+	case "$trusted$tab" in *"${tab}version:$v$tab"*) ;; *) return 1 ;; esac
 }
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
@@ -30,8 +59,8 @@ aarch64 | arm64) arch=arm64 ;;
 *) die "unsupported architecture $(uname -m)" ;;
 esac
 
-if [ "${INGREST_UPGRADE:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1; then
-	echo "install: upgrading system packages (INGREST_UPGRADE=0 skips this)"
+if [ "${INGREST_UPGRADE:-0}" = 1 ] && command -v apt-get >/dev/null 2>&1; then
+	echo "install: upgrading system packages (INGREST_UPGRADE=1)"
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get -q -o Dpkg::Use-Pty=0 update || die "apt-get update failed"
 	apt-get -q -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade || die "apt-get full-upgrade failed"
@@ -46,12 +75,26 @@ else
 	version="${INGREST_VERSION:-latest}"
 	if [ "$version" = latest ]; then
 		base="https://github.com/$REPO/releases/latest/download"
+		pin=
 	else
 		base="https://github.com/$REPO/releases/download/v${version#v}"
+		pin="${version#v}"
 	fi
 	file="ingrest_linux_$arch"
 	curl -fsSL -o "$tmp/$file" "$base/$file"
 	curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
+	if [ "${INGREST_UNSIGNED:-}" = 1 ]; then
+		echo "install: warning: INGREST_UNSIGNED=1, the release signature is not checked" >&2
+	else
+		if ! command -v openssl >/dev/null 2>&1; then
+			command -v apt-get >/dev/null 2>&1 || die "openssl is required to check the release signature"
+			apt-get -q update >/dev/null && apt-get install -y -q openssl >/dev/null || die "installing openssl failed"
+		fi
+		curl -fsSL -o "$tmp/checksums.txt.minisig" "$base/checksums.txt.minisig" ||
+			die "the release has no checksums.txt.minisig; set INGREST_UNSIGNED=1 to trust its sha256 sums alone"
+		verify_sig "$tmp" checksums.txt "$pin" || die "checksums.txt is not signed by the Ingrest release key ($PUBKEY)"
+		echo "install: release signature checked"
+	fi
 	(cd "$tmp" && grep " $file\$" checksums.txt | sha256sum -c -) || die "checksum mismatch"
 	mv "$tmp/$file" "$tmp/ingrest"
 fi
