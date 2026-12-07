@@ -313,6 +313,9 @@ func (c *Controller) newRemote(row db.Node) *remote {
 			if res.StatusCode != http.StatusSwitchingProtocols {
 				res.Body = &trailerFilter{ReadCloser: res.Body, res: res}
 			}
+			if rewrite, frames := rewritesNodeID(res); rewrite {
+				rewriteNodeID(res, row.ID, frames)
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
