@@ -87,7 +87,7 @@ export default function RuleSheet({
     severity: "warning" as Severity,
     channels: [] as string[],
     channelsOnly: false,
-    mode: "new_ip" as "new_ip" | "every",
+    mode: "new_ip" as "new_ip" | "every" | "new_asn",
     except: [] as string[],
   });
   const { busy, errors, message, run, clear } = useSubmit({
@@ -135,7 +135,7 @@ export default function RuleSheet({
           severity: r.severity,
           channels: [...r.channels],
           channelsOnly: r.channels_only,
-          mode: r.params.mode ?? "new_ip",
+          mode: r.params.mode ?? (r.kind === "token_new_ip" ? "new_asn" : "new_ip"),
           except: [...(r.params.except ?? [])],
         });
       });
@@ -159,6 +159,8 @@ export default function RuleSheet({
     updateForm((d) => {
       d.choice = c;
       d.target = "";
+      d.mode = c === "token_new_ip" ? "new_asn" : "new_ip";
+      d.except = [];
     });
     applyDefaults(c);
   }
@@ -254,9 +256,14 @@ export default function RuleSheet({
     }));
   })();
   const sshModes = (["new_ip", "every"] as const).map((v) => ({
-    value: v,
+    value: v as typeof form.mode,
     label: t(`alerts.rule.sshModes.${v}`),
   }));
+  const tokenModes = (["new_asn", "new_ip"] as const).map((v) => ({
+    value: v as typeof form.mode,
+    label: t(`alerts.rule.tokenModes.${v}`),
+  }));
+  const addressRule = form.choice === "ssh_login" || form.choice === "token_new_ip";
   const severities = (["info", "warning", "critical"] as const).map((v) => ({
     value: v,
     label: t(`alerts.severity.${v}`),
@@ -270,7 +277,7 @@ export default function RuleSheet({
     if (fields.threshold) p.threshold = Number(String(form.threshold).replace(",", ".")) || 0;
     if (fields.window) p.window = form.window;
     if (fields.target) p.target = form.target.trim();
-    if (form.choice === "ssh_login") {
+    if (addressRule) {
       p.mode = form.mode;
       p.except = form.except;
     }
@@ -378,7 +385,7 @@ export default function RuleSheet({
                 />
               </Field>
             </SheetSection>
-            {form.choice === "ssh_login" ? (
+            {addressRule ? (
               <SheetSection>
                 <Field data-invalid={!!errors.mode}>
                   <FieldLabel>{t("alerts.rule.sshMode")}</FieldLabel>
@@ -389,7 +396,7 @@ export default function RuleSheet({
                         d.mode = v;
                       })
                     }
-                    options={sshModes}
+                    options={form.choice === "token_new_ip" ? tokenModes : sshModes}
                   />
                   {errors.mode ? <FieldError>{errors.mode}</FieldError> : null}
                 </Field>
@@ -415,10 +422,22 @@ export default function RuleSheet({
                     ))}
                     <TagsInputInput
                       id="ar-except"
-                      placeholder={form.except.length ? "" : "deploy, 10.0.0.0/8, ci@192.0.2.0/24"}
+                      placeholder={
+                        form.except.length
+                          ? ""
+                          : form.choice === "token_new_ip"
+                            ? "oauth-codex, 10.0.0.0/8, ci@192.0.2.0/24"
+                            : "deploy, 10.0.0.0/8, ci@192.0.2.0/24"
+                      }
                     />
                   </TagsInput>
-                  <FieldDescription>{t("alerts.rule.sshExceptHint")}</FieldDescription>
+                  <FieldDescription>
+                    {t(
+                      form.choice === "token_new_ip"
+                        ? "alerts.rule.tokenExceptHint"
+                        : "alerts.rule.sshExceptHint",
+                    )}
+                  </FieldDescription>
                   {errors.except ? <FieldError>{errors.except}</FieldError> : null}
                 </Field>
               </SheetSection>

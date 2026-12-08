@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import McpConnect from "./McpConnect";
 
@@ -85,5 +86,19 @@ describe("MCP connect card", () => {
       expect(root.textContent?.includes("claude mcp add"), name).toBe(want !== null);
       vi.unstubAllGlobals();
     }
+  });
+  it("gives Codex a token setup and ChatGPT the OAuth address", async () => {
+    serve({ oauth_path: "/PublicPath_123/mcp" }, true);
+    await using screen = await render(<McpConnect />);
+    const text = () => screen.container.textContent ?? "";
+    await vi.waitFor(() => expect(text()).toContain("claude mcp add"));
+    await userEvent.click(screen.getByRole("tab", { name: "Codex" }));
+    await vi.waitFor(() => expect(text()).toContain('bearer_token_env_var = "INGREST_TOKEN"'));
+    expect(text()).toContain('url = "https://hooks.example.com/mcp"');
+    expect(text()).toContain("codex mcp login ingrest");
+    await userEvent.click(screen.getByRole("tab", { name: "ChatGPT · OAuth" }));
+    await vi.waitFor(() => expect(text()).toContain("ChatGPT: Settings"));
+    expect(text()).toContain("https://hooks.example.com/PublicPath_123/mcp");
+    expect(text()).not.toContain("bearer_token_env_var");
   });
 });

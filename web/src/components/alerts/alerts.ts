@@ -41,6 +41,7 @@ import {
   SquareTerminal,
   Terminal,
   KeyRound,
+  KeySquare,
   Clock,
   ServerCrash,
   UserCog,
@@ -131,6 +132,7 @@ export const kindIcons: Record<string, LucideIcon> = {
   host_units: ServerCrash,
   account_change: UserCog,
   ssh_login: Terminal,
+  token_new_ip: KeySquare,
 };
 
 export const fallbackIcon = BellRing;

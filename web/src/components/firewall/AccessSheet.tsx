@@ -19,12 +19,14 @@ import {
 } from "@/components/kit/sheet";
 import { SheetBody, SheetSection } from "@/components/kit/sheet-layout";
 import type { IpList, Port } from "@/api/gen";
-import { asnTag, ruleSourceLists, sourceGroups, sourceSuggestions, tagLabel } from "./fw";
-
-function callerSource(ip?: string) {
-  if (!ip || ip === "::1" || ip.startsWith("127.") || ip.includes("%")) return "";
-  return ip;
-}
+import {
+  asnTag,
+  callerSource,
+  ruleSourceLists,
+  sourceGroups,
+  sourceSuggestions,
+  tagLabel,
+} from "./fw";
 
 type Props = {
   service: string;

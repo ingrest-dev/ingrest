@@ -31,6 +31,7 @@ import {
   listBackupProviders,
   getDiskOverview,
   getFirewall,
+  getGeoIp,
   getSsh,
   getHostInterfaces,
   getMesh,
@@ -444,6 +445,18 @@ export const queries = {
     queryOptions({ queryKey: ["cron"], queryFn: async () => (await listCronJobs()).data }),
   firewall: () =>
     queryOptions({ queryKey: ["firewall"], queryFn: async () => (await getFirewall()).data }),
+  controllerFirewall: () =>
+    queryOptions({
+      queryKey: ["firewall", "controller"],
+      queryFn: async () => (await getFirewall({ headers: { [NODE_HEADER]: LOCAL_NODE } })).data,
+    }),
+  controllerGeoip: () =>
+    queryOptions({
+      queryKey: ["geoip", "controller"],
+      queryFn: async () =>
+        (await getGeoIp({ headers: { [NODE_HEADER]: LOCAL_NODE }, throwOnError: true })).data,
+      retry: false,
+    }),
   ssh: () =>
     queryOptions({
       queryKey: ["ssh"],

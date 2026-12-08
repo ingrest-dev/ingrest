@@ -56,7 +56,8 @@ export type Choice =
   | "host_units"
   | "account_change"
   | "ssh_login"
-  | "edge_denied";
+  | "edge_denied"
+  | "token_new_ip";
 
 export const metricKinds: Choice[] = [
   "cpu",
@@ -129,6 +130,7 @@ export const kindGroups: [KindGroup, Choice[]][] = [
       "login",
       "ssh_login",
       "account_change",
+      "token_new_ip",
       "autoban",
       "runtime",
       "edge_denied",
@@ -223,6 +225,7 @@ export const kindDefaults: Record<Choice, Defaults> = {
   host_units: { window: 120, severity: "warning" },
   account_change: { severity: "warning" },
   ssh_login: { severity: "warning" },
+  token_new_ip: { severity: "warning" },
 };
 
 type T = (key: string, args?: Record<string, unknown>) => string;

@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { Info, Unplug } from "lucide-react";
+import { Info, ShieldCheck, Unplug } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { revokeOAuthGrant, type Grant } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import GrantSourcesSheet from "@/components/api/GrantSourcesSheet";
+import { useSourcesSummary } from "@/components/api/sources";
 import EmptyRow from "@/components/EmptyRow";
 import { scopeTone } from "@/components/api/scopes";
 import { ErrorAlert } from "@/components/kit/alert";
@@ -29,6 +31,8 @@ export default function OAuthGrants(_props: Props) {
   const qc = useQueryClient();
   const list = useQuery(queries.oauthGrants());
   const [target, setTarget] = useState<Grant | null>(null);
+  const [limiting, setLimiting] = useState<Grant | null>(null);
+  const summary = useSourcesSummary();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function revoke() {
@@ -70,13 +74,22 @@ export default function OAuthGrants(_props: Props) {
                 <TableHead>{t("apiPage.token.scopes")}</TableHead>
                 <TableHead>{t("oauth.connections.allowed")}</TableHead>
                 <TableHead>{t("oauth.connections.renewed")}</TableHead>
-                <TableHead className="w-12" />
+                <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {list.data.map((g) => (
                 <TableRow key={g.id}>
-                  <TableCell className="pl-4 font-medium">{g.client_name}</TableCell>
+                  <TableCell className="pl-4">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-medium">{g.client_name}</span>
+                      {g.sources.length || g.blocked_sources.length ? (
+                        <span className="text-muted-foreground max-w-[260px] truncate font-mono text-xs">
+                          {summary(g.sources, g.blocked_sources)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
                   <TableCell className="max-w-[300px] whitespace-normal">
                     <div className="flex flex-wrap gap-1">
                       {g.scopes.map((s) => (
@@ -103,7 +116,18 @@ export default function OAuthGrants(_props: Props) {
                   <TableCell title={formatDate(g.refreshed_at)} className="text-muted-foreground">
                     {formatRelative(g.refreshed_at)}
                   </TableCell>
-                  <TableCell className="pr-4 text-right">
+                  <TableCell className="pr-4 text-right whitespace-nowrap">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title={t("oauth.connections.limit")}
+                      aria-label={t("oauth.connections.limit")}
+                      onClick={() => {
+                        setLimiting(g);
+                      }}
+                    >
+                      <ShieldCheck />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -133,6 +157,12 @@ export default function OAuthGrants(_props: Props) {
           </div>
         </>
       )}
+      <GrantSourcesSheet
+        grant={limiting}
+        onOpenChange={(v) => {
+          if (!v) setLimiting(null);
+        }}
+      />
       <ConfirmDialog
         open={!!target}
         icon={Unplug}

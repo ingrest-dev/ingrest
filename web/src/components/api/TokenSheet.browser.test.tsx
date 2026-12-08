@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { page, type Locator } from "vite-plus/test/browser";
+import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import { useEffect, useState } from "react";
 import { i18n, loadLocale, type Locale } from "@/i18n";
 import en from "@/locales/en";
@@ -9,7 +9,7 @@ import TokenSheet from "./TokenSheet";
 const keys = Object.keys(en.apiPage.areas);
 const readOnly = new Set(["events", "metrics", "dns", "report"]);
 const scopes = keys.flatMap((k) => (readOnly.has(k) ? [`${k}:read`] : [`${k}:read`, `${k}:write`]));
-let sent: { scopes: string[] }[] = [];
+let sent: { scopes: string[]; sources?: string[]; blocked_sources?: string[] }[] = [];
 
 function respond(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -40,6 +40,8 @@ beforeEach(() => {
       sent.push(await input.json());
       return respond({ token: "igt_test", item: {} });
     }
+    if (input.url.endsWith("/geoip"))
+      return respond({ databases: [{ name: "asn", present: true }] });
     return respond({ items: [] });
   });
 });
@@ -103,5 +105,26 @@ describe("token sheet", () => {
     await press(screen.getByRole("button", { name: "Create token" }));
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].scopes.join(" ")).toBe(final);
+  });
+  it("keeps allowed and blocked sources apart through edits", async () => {
+    await using screen = await render(<Opened />);
+    await expect.element(screen.getByRole("dialog")).toBeVisible();
+    await screen.getByLabelText("Name").fill("ci");
+    const allowed = screen.getByRole("combobox", { name: en.apiPage.sources.allowed });
+    const blocked = screen.getByRole("combobox", { name: en.apiPage.sources.blocked });
+    const tags = () =>
+      [...document.querySelectorAll("[data-slot=tags-input-item]")].map((el) => el.textContent);
+    await allowed.fill("10.0.0.0/8");
+    await userEvent.keyboard("{Enter}");
+    await allowed.fill("as64500");
+    await userEvent.keyboard("{Enter}");
+    await blocked.fill("10.0.0.7");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(tags).toEqual(["10.0.0.0/8", "@asn:64500", "10.0.0.7"]);
+    await press(screen.getByRole("button", { name: "Create token" }));
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].sources).toEqual(["10.0.0.0/8", "@asn:64500"]);
+    expect(sent[0].blocked_sources).toEqual(["10.0.0.7"]);
+    expect(sent[0]).not.toHaveProperty("allowed_cidrs");
   });
 });
