@@ -338,20 +338,37 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 	if list, _ := s.Entries(ctx, SetBlock); len(list) != 0 || nft.has(setName(SetBlock, "203.0.113.10"), "203.0.113.10") {
 		t.Fatalf("a refused add left the entry %v or its element behind", list)
 	}
-	nft.failOn = "add element"
-	if _, err := s.st.DB.ExecContext(ctx, `CREATE TRIGGER keep BEFORE DELETE ON firewall_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
-	kept, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.11"}, netip.Addr{})
-	nft.failOn = ""
-	if _, derr := s.st.DB.ExecContext(ctx, `DROP TRIGGER keep`); derr != nil {
-		t.Fatal(derr)
-	}
-	if err != nil || !nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
-		t.Fatalf("an add whose rollback failed is stored, so nft must enforce it and the call must say so: %v", err)
-	}
-	if err := s.DeleteEntry(ctx, SetBlock, kept.ID, Caller{}); err != nil || nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
-		t.Fatalf("removing the kept entry: %v", err)
+	for _, resyncFails := range []bool{false, true} {
+		nft.failOn = "add element"
+		if resyncFails {
+			nft.checkFn = func(script string) ([]byte, error) {
+				if strings.HasPrefix(script, "flush set") {
+					return nil, errors.New("nft busy")
+				}
+				return nil, nil
+			}
+		}
+		if _, err := s.st.DB.ExecContext(ctx, `CREATE TRIGGER keep BEFORE DELETE ON firewall_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.11"}, netip.Addr{})
+		nft.failOn, nft.checkFn = "", nil
+		if _, derr := s.st.DB.ExecContext(ctx, `DROP TRIGGER keep`); derr != nil {
+			t.Fatal(derr)
+		}
+		if err != nil {
+			t.Fatalf("resync fails %v: an add whose rollback failed is stored, so the call must say so: %v", resyncFails, err)
+		}
+		if s.setsStale != resyncFails {
+			t.Fatalf("resync fails %v: sets stale %v", resyncFails, s.setsStale)
+		}
+		s.guard(ctx, 1)
+		if !nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
+			t.Fatalf("resync fails %v: the stored entry is not enforced", resyncFails)
+		}
+		if err := s.DeleteEntry(ctx, SetBlock, kept.ID, Caller{}); err != nil || nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
+			t.Fatalf("removing the kept entry: %v", err)
+		}
 	}
 	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9", TTL: time.Hour}, netip.Addr{})
 	if err != nil {
@@ -408,6 +425,9 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 			w.comment, w.expiry = "back", r.ExpiresAt
 		}},
 		{name: "shorten, rollback write fails", failOn: "add element", lostRestore: true, update: &EntryUpdate{TTL: ttl(30 * time.Minute)}, lift: true, next: func(w *state, r *Entry) {
+			w.expiry = r.ExpiresAt
+		}},
+		{name: "shorten, rollback write and resync fail", failOn: "add element", lostRestore: true, resyncFails: true, update: &EntryUpdate{TTL: ttl(20 * time.Minute)}, lift: true, next: func(w *state, r *Entry) {
 			w.expiry = r.ExpiresAt
 		}},
 		{name: "change ttl, row gone before rollback", failOn: "add element", goneRestore: true, update: &EntryUpdate{TTL: ttl(2 * time.Hour)}},

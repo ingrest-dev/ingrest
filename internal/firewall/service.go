@@ -1384,9 +1384,11 @@ func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, calle
 		s.markDirty(setName(set, cidr))
 		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, cidr), "{ "+elem+" }"); err != nil {
 			_, derr := s.st.Q.DeleteFirewallEntry(context.WithoutCancel(ctx), db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-			if serr := s.syncSet(ctx, set, cidr); derr == nil || serr != nil {
-				return nil, errors.Join(err, derr, serr)
+			serr := s.syncSet(ctx, set, cidr)
+			if derr == nil {
+				return nil, errors.Join(err, serr)
 			}
+			slog.Error("firewall entry kept after a failed nft add", "set", set, "cidr", cidr, "err", errors.Join(err, derr))
 		}
 	}
 	e := entryOut(db.FirewallEntry(row))
@@ -1464,9 +1466,7 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			if rerr == nil || errors.Is(rerr, ErrNotFound) {
 				return nil, errors.Join(err, serr)
 			}
-			if serr != nil {
-				return nil, errors.Join(err, rerr, serr)
-			}
+			slog.Error("firewall entry change kept after a failed nft update", "set", set, "cidr", r.Cidr, "err", errors.Join(err, rerr))
 		}
 	}
 	if in.TTL != nil && *in.TTL > 0 && (!r.ExpiresAt.Valid || params.ExpiresAt.Time.Before(r.ExpiresAt.Time)) {
