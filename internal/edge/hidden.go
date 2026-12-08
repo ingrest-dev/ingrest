@@ -34,11 +34,12 @@ const (
 	MaxHiddenAllow   = 50
 	maxHiddenPattern = 128
 
-	HiddenVar = "$ingrest_hidden"
-	denyVar   = "$ingrest_deny"
-	plainVar  = "$ingrest_hidden_plain"
-	dotsRule  = `(?s)^/\.(?!well-known/|ingrest/)|./\.`
-	dotsEnc   = `(?is)^0:(?:(?:/|%2f)(?:\.|%2e)(?!well-known/|ingrest/)|.*?.(?:/|%2f)(?:\.|%2e))`
+	HiddenVar  = "$ingrest_hidden"
+	denyVar    = "$ingrest_deny"
+	plainVar   = "$ingrest_hidden_plain"
+	dotsRule   = `(?s)^/\.(?!well-known/|ingrest/)|./\.`
+	encodedSep = `(?is)^1:[^:]*:.*?%2[ef]`
+	dotsEnc    = `(?is)^0:(?:(?:/|%2f)(?:\.|%2e)(?!well-known/|ingrest/)|.*?.(?:/|%2f)(?:\.|%2e))`
 )
 
 var hiddenCharsRe = regexp.MustCompile(`^[A-Za-z0-9._~@+=,/-]+$`)
@@ -516,18 +517,22 @@ type HiddenSite struct {
 
 func (h EdgeHidden) Map(sites []HiddenSite) string {
 	rules, enc := h.compiled()
-	var exc []string
+	var off, allow []string
 	if len(rules) > 0 {
 		sites = slices.SortedFunc(slices.Values(sites), func(a, b HiddenSite) int { return strings.Compare(a.Name, b.Name) })
 		for _, s := range sites {
 			prefix := "1:" + regexp.QuoteMeta(s.Name) + ":"
 			switch {
 			case s.Off:
-				exc = append(exc, "^"+prefix)
+				off = append(off, "^"+prefix)
 			case len(s.Allow) > 0:
-				exc = append(exc, newHiddenSet(false, s.Allow).allowRegexes(prefix)...)
+				allow = append(allow, newHiddenSet(false, s.Allow).allowRegexes(prefix)...)
 			}
 		}
+	}
+	exc := off
+	if len(allow) > 0 {
+		exc = slices.Concat(off, []string{encodedSep}, allow)
 	}
 	target := HiddenVar
 	if len(exc) > 0 {
@@ -550,7 +555,11 @@ func (h EdgeHidden) Map(sites []HiddenSite) string {
 	if len(exc) > 0 {
 		fmt.Fprintf(&b, "map \"%s:$ingrest_site:$uri\" %s {\n    volatile;\n    default %s;\n", denyVar, HiddenVar, denyVar)
 		for _, re := range exc {
-			fmt.Fprintf(&b, "    \"~%s\" 0;\n", re)
+			v := 0
+			if re == encodedSep {
+				v = 1
+			}
+			fmt.Fprintf(&b, "    \"~%s\" %d;\n", re, v)
 		}
 		b.WriteString("}\n")
 	}

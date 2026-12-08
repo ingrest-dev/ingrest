@@ -205,7 +205,7 @@ type mapBlock struct {
 	values           []string
 }
 
-func parseMaps(t *testing.T, conf string) []mapBlock {
+func parseMaps(t interface{ Helper() }, conf string) []mapBlock {
 	t.Helper()
 	var out []mapBlock
 	for _, block := range strings.Split(conf, "\n}\n") {
@@ -284,4 +284,59 @@ func TestHiddenMapStagesAsNginx(t *testing.T) {
 			t.Errorf("%s on %s: %s, want %s", c.uri, c.site, got, c.want)
 		}
 	}
+}
+
+func TestHiddenAllowKeepsEncodedTraversalHidden(t *testing.T) {
+	h := EdgeHidden{Extra: []string{"secret.txt"}}
+	blocks := parseMaps(t, h.Map([]HiddenSite{{Name: "shop", Allow: []string{"docs/", "env.local"}}, {Name: "blog", Off: true}}))
+	for _, c := range []struct {
+		uri, site, want string
+	}{
+		{"/docs/CLAUDE.md", "shop", "0"},
+		{"/docs/secret.txt", "shop", "0"},
+		{"/env.local", "shop", "0"},
+		{"/docs/%2e%2e/CLAUDE.md", "shop", "1"},
+		{"/docs/%2E%2E/secret.txt", "shop", "1"},
+		{"/docs%2f..%2fCLAUDE.md", "shop", "1"},
+		{"/docs/a%2fb/CLAUDE.md", "shop", "1"},
+		{"/docs/100%25/CLAUDE.md", "shop", "0"},
+		{"/x\n/docs/%2e%2e/CLAUDE.md", "shop", "1"},
+		{"/x\n/docs/CLAUDE.md", "shop", "0"},
+		{"/docs/%2e%2e/CLAUDE.md", "blog", "0"},
+		{"/docs/%2e%2e/index.html", "shop", "0"},
+	} {
+		if got := runMaps(blocks, c.uri, c.site); got != c.want {
+			t.Errorf("%s on %s: %s, want %s", c.uri, c.site, got, c.want)
+		}
+	}
+}
+
+func TestHiddenAllowRandomEdits(t *testing.T) {
+	allowPool := []string{"docs/", "env.local", "*.bak2", "/private/", "CLAUDE.md", "a/b/", "notes"}
+	segPool := []string{"docs", "private", "a", "b", "CLAUDE.md", "env.local", "x.bak2", "notes", "index.html", "%2e%2e", "%2E", "a%2fb", "%2F", "100%25", "..", "x\n", "\n"}
+	rapid.Check(t, func(t *rapid.T) {
+		h := EdgeHidden{Extra: rapid.SliceOfDistinct(rapid.SampledFrom(extraPool), rapid.ID).Draw(t, "extra")}
+		var allow []string
+		for step := range rapid.IntRange(1, 6).Draw(t, "steps") {
+			if rapid.Bool().Draw(t, fmt.Sprint("add", step)) || len(allow) == 0 {
+				allow = append(allow, rapid.SampledFrom(allowPool).Draw(t, fmt.Sprint("allow", step)))
+			} else {
+				allow = slices.Delete(allow, 0, 1)
+			}
+			allow = slices.Compact(slices.Sorted(slices.Values(allow)))
+			with := parseMaps(t, h.Map([]HiddenSite{{Name: "shop", Allow: allow}}))
+			without := parseMaps(t, h.Map(nil))
+			segs := rapid.SliceOfN(rapid.SampledFrom(segPool), 1, 5).Draw(t, fmt.Sprint("uri", step))
+			uri := "/" + strings.Join(segs, "/")
+			got, base := runMaps(with, uri, "shop"), runMaps(without, uri, "shop")
+			if strings.Contains(strings.ToLower(uri), "%2e") || strings.Contains(strings.ToLower(uri), "%2f") {
+				if got != base {
+					t.Fatalf("allow %v: %s gives %s, without exceptions %s", allow, uri, got, base)
+				}
+			}
+			if base == "0" && got != "0" {
+				t.Fatalf("allow %v hid %s", allow, uri)
+			}
+		}
+	})
 }
