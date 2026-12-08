@@ -975,6 +975,34 @@ func TestListenDirIsNotWorldReachable(t *testing.T) {
 	}
 }
 
+func TestRuntimeDirsIgnorePlantedLinks(t *testing.T) {
+	run, outside := t.TempDir(), t.TempDir()
+	if err := os.Chmod(outside, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	p := Paths{Run: run, Listen: filepath.Join(run, "listen"), Panel: filepath.Join(run, "panel"), Upstreams: filepath.Join(run, "up"), APISocket: filepath.Join(run, "api", "api.sock")}
+	for _, d := range []string{p.Listen, p.BansDir()} {
+		if err := os.Symlink(outside, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(p.Panel, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureDirs(p.RuntimeDirs(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(outside); err != nil || fi.Mode().Perm() != 0o711 {
+		t.Fatalf("a link planted in the run dir changed %s: %v %v", outside, fi, err)
+	}
+	for _, d := range p.RuntimeDirs() {
+		fi, err := os.Lstat(d.Path)
+		if err != nil || !fi.IsDir() || fi.Mode().Perm() != d.Mode {
+			t.Fatalf("%s must be a real directory with mode %v: %v %v", d.Path, d.Mode, fi, err)
+		}
+	}
+}
+
 func TestConfigHistoryIsBounded(t *testing.T) {
 	m, _ := newTestManager(t, &fakeRuntime{})
 	ctx := t.Context()

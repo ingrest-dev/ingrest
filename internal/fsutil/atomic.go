@@ -50,6 +50,11 @@ func SyncDir(dir string) error {
 }
 
 func EnsureDirIn(root *os.Root, name string, mode os.FileMode, gid int) error {
+	if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
+		if err := root.Remove(name); err != nil {
+			return err
+		}
+	}
 	if err := root.MkdirAll(name, mode); err != nil {
 		return err
 	}

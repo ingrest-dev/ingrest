@@ -604,4 +604,7 @@ func TestEdgeBanSnapshotSymlink(t *testing.T) {
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Fatalf("the snapshot writer followed a planted symlink: %v", entries)
 	}
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || len(r.snapshot(t).Bans) != 1 {
+		t.Fatalf("the snapshot must land in a real bans dir: %v %v", fi, err)
+	}
 }

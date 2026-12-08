@@ -23,6 +23,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/engine"
+	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/updlog"
@@ -151,22 +152,29 @@ type Dir struct {
 	Path  string
 	Mode  os.FileMode
 	Group string
+	Owned bool
 }
 
 func (p Paths) RuntimeDirs() []Dir {
 	return []Dir{
 		{Path: p.Run, Mode: 0o755},
-		{Path: filepath.Dir(p.APISocket), Mode: 0o700},
-		{Path: p.Upstreams, Mode: 0o755},
-		{Path: p.Listen, Mode: 0o750, Group: WorkerUser},
-		{Path: p.Panel, Mode: 0o750, Group: WorkerUser},
-		{Path: p.BansDir(), Mode: 0o750, Group: WorkerUser},
+		{Path: filepath.Dir(p.APISocket), Mode: 0o700, Owned: true},
+		{Path: p.Upstreams, Mode: 0o755, Owned: true},
+		{Path: p.Listen, Mode: 0o750, Group: WorkerUser, Owned: true},
+		{Path: p.Panel, Mode: 0o750, Group: WorkerUser, Owned: true},
+		{Path: p.BansDir(), Mode: 0o750, Group: WorkerUser, Owned: true},
 	}
 }
 
 func ensureDirs(dirs []Dir, gid int) error {
 	for _, d := range dirs {
 		if d.Path == "" {
+			continue
+		}
+		if d.Owned {
+			if err := ensureOwnedDir(d, gid); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := os.MkdirAll(d.Path, d.Mode); err != nil {
@@ -183,6 +191,22 @@ func ensureDirs(dirs []Dir, gid int) error {
 		}
 	}
 	return nil
+}
+
+func ensureOwnedDir(d Dir, gid int) error {
+	parent := filepath.Dir(d.Path)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if d.Group == "" || os.Geteuid() != 0 {
+		gid = -1
+	}
+	return fsutil.EnsureDirIn(root, filepath.Base(d.Path), d.Mode, gid)
 }
 
 type Runtimes interface {
