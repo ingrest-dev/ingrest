@@ -312,6 +312,65 @@ func TestDeleteEntryKeepsRowWhenNftFails(t *testing.T) {
 	}
 }
 
+func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
+	nft := &fakeNFT{}
+	s := newService(t, nft)
+	ctx := t.Context()
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	if _, err := s.Apply(ctx, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	var lifted []string
+	s.OnEntryLifted(func(_ context.Context, _, cidr string) { lifted = append(lifted, cidr) })
+	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9", TTL: time.Hour}, netip.Addr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := time.Minute
+	steps := []struct {
+		name, failOn string
+		run          func() error
+		lifted       int
+	}{
+		{"shorten, nft fails", "delete element", func() error {
+			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
+			return err
+		}, 0},
+		{"shorten, nft add fails", "add element", func() error {
+			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
+			return err
+		}, 0},
+		{"delete, nft fails", "delete element", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 0},
+		{"shorten", "", func() error {
+			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
+			return err
+		}, 1},
+		{"delete", "", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 2},
+	}
+	for _, st := range steps {
+		nft.failOn = st.failOn
+		err := st.run()
+		if (st.failOn != "") != (err != nil) {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		if len(lifted) != st.lifted {
+			t.Fatalf("%s: lifted %v, want %d", st.name, lifted, st.lifted)
+		}
+		list, err := s.Entries(ctx, SetBlock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone := len(list) == 0
+		if gone != (st.name == "delete") {
+			t.Fatalf("%s: entries %+v", st.name, list)
+		}
+		if !gone && st.lifted == 0 && list[0].ExpiresAt != nil && list[0].ExpiresAt.Before(time.Now().Add(30*time.Minute)) {
+			t.Fatalf("%s: a failed change was kept: %+v", st.name, list[0])
+		}
+	}
+}
+
 func TestFailedConfirmKeepsTheTimer(t *testing.T) {
 	s := newService(t, &fakeNFT{})
 	ctx := t.Context()

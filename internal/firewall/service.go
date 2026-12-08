@@ -223,8 +223,8 @@ func (s *Service) SetFail2ban(fn func(ctx context.Context, ip netip.Addr) string
 
 func (s *Service) OnConfirm(fn func(ctx context.Context)) { s.confirmed = fn }
 
-func (s *Service) notifyLifted(ctx context.Context, set string, cidr *string, err *error) {
-	if *err == nil && *cidr != "" && s.entryLifted != nil {
+func (s *Service) notifyLifted(ctx context.Context, set string, cidr *string) {
+	if *cidr != "" && s.entryLifted != nil {
 		s.entryLifted(ctx, set, *cidr)
 	}
 }
@@ -1410,7 +1410,7 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	}
 	defer s.notifyEntries(ctx, set, &err)
 	var lifted string
-	defer s.notifyLifted(ctx, set, &lifted, &err)
+	defer s.notifyLifted(ctx, set, &lifted)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1451,13 +1451,12 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			return nil, errors.Join(err, aerr, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
 		}
 	}
-	old := r
+	if in.TTL != nil && *in.TTL > 0 && (!r.ExpiresAt.Valid || params.ExpiresAt.Time.Before(r.ExpiresAt.Time)) {
+		lifted = r.Cidr
+	}
 	r, err = s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
 	if err != nil {
 		return nil, err
-	}
-	if in.TTL != nil && *in.TTL > 0 && (!old.ExpiresAt.Valid || r.ExpiresAt.Time.Before(old.ExpiresAt.Time)) {
-		lifted = r.Cidr
 	}
 	e := entryOut(r)
 	return &e, nil
@@ -1482,7 +1481,7 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 	}
 	defer s.notifyEntries(ctx, set, &err)
 	var lifted string
-	defer s.notifyLifted(ctx, set, &lifted, &err)
+	defer s.notifyLifted(ctx, set, &lifted)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
