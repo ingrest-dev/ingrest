@@ -166,7 +166,7 @@ func (r Renderer) readHeaders(f *nginxconf.File, s *Site) bool {
 		}
 		preset := ""
 		for k, p := range securityPresets {
-			if strings.EqualFold(p.Name, h.name) && p.Value == h.value {
+			if strings.EqualFold(p.Name, h.name) && (securityValue(k) == h.value || (p.Value == h.value && slices.Contains(s.Spec.Security, k))) {
 				preset = k
 			}
 		}

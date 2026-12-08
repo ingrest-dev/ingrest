@@ -175,7 +175,7 @@ func TestSiteEdits(t *testing.T) {
 		hand = "\n    location = /hand {\n        return 200 \"hand-ok\\n\";\n    }\n"
 	)
 	h := Shared(t)
-	id := h.addSite(t, "edit", "edit.test.lan")
+	id := h.createSite(t, "edit", "static", map[string]any{"domains": []string{"edit.test.lan"}, "root": "public", "security_headers": []string{}})
 	h.Run(t, "mkdir -p /srv/sites/edit/public && echo edit-ok > /srv/sites/edit/public/index.html")
 	h.untilBody(t, site, http.StatusOK, "edit-ok")
 

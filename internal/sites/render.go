@@ -298,6 +298,18 @@ func (r Renderer) common(list []Site, rids []string) string {
 		w.line("$ingrest_asn_org autonomous_system_organization;")
 		w.close()
 	}
+	for _, k := range securityOrder {
+		if k == "csp" {
+			continue
+		}
+		p := securityPresets[k]
+		w.open(`map "$upstream_http_x_accel_redirect|$upstream_http_%s" %s`, strings.ReplaceAll(strings.ToLower(p.Name), "-", "_"), securityVar(k))
+		w.line("volatile;")
+		w.line(`"|" %s;`, quote(p.Value))
+		w.line(`"~^[^|]" %s;`, quote(p.Value))
+		w.line(`default "";`)
+		w.close()
+	}
 	w.open("map $ingrest_site $ingrest_request_id")
 	w.line("default $request_id;")
 	for _, name := range rids {
