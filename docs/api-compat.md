@@ -65,7 +65,24 @@ The node shows as older in the UI; these calls fail there until it is updated.
 
 ## Not forwarded
 
-`/agent` is controller-only: it is never sent to a node, so the node's own UI serves it.
+`/agent`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
 
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
+- GET /oauth/grants removed the required property `items/items/blocked_sources` from the response with the `200` status
+- GET /oauth/grants removed the required property `items/items/sources` from the response with the `200` status
+- PUT /oauth/grants/{id} API removed without deprecation
+- GET /tokens removed the required property `items/items/blocked_sources` from the response with the `200` status
+- GET /tokens removed the required property `items/items/sources` from the response with the `200` status
+- POST /tokens removed the required property `item/blocked_sources` from the response with the `201` status
+- POST /tokens removed the required property `item/sources` from the response with the `201` status
+- POST /tokens removed the request property `blocked_sources`
+- POST /tokens removed the request property `sources`
+- GET /tokens/{id} removed the required property `blocked_sources` from the response with the `200` status
+- GET /tokens/{id} removed the required property `sources` from the response with the `200` status
+- PUT /tokens/{id} removed the required property `blocked_sources` from the response with the `200` status
+- PUT /tokens/{id} removed the required property `sources` from the response with the `200` status
+- PUT /tokens/{id} removed the request property `blocked_sources`
+- PUT /tokens/{id} removed the request property `sources`
+- POST /tokens the `allowed_cidrs` request property's maxItems was decreased to `50`
+- PUT /tokens/{id} the `allowed_cidrs` request property's maxItems was decreased to `50`

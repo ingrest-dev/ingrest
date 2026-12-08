@@ -493,8 +493,8 @@ func TestOpenStreamsFollowTokenEdits(t *testing.T) {
 		}
 	}
 	step("same scopes in another order", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}}, true)
-	step("address range that still holds it", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}, AllowedCIDRs: []string{"198.51.100.0/24"}}, true)
-	step("address range without it", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}, AllowedCIDRs: []string{"203.0.113.0/24"}}, false)
+	step("address range that still holds it", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}, Sources: []string{"198.51.100.0/24"}}, true)
+	step("address range without it", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}, Sources: []string{"203.0.113.0/24"}}, false)
 	step("range lifted again", TokenSpec{Name: "ci", Scopes: []string{"sites:read", "events:read", "jobs:read"}}, true)
 	step("an area dropped", TokenSpec{Name: "ci", Scopes: []string{"events:read", "jobs:read"}}, false)
 	step("scopes widened", TokenSpec{Name: "ci", Scopes: []string{"events:read", "jobs:read", "sites:read", "files:read"}}, false)

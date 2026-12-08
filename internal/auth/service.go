@@ -18,6 +18,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
@@ -62,6 +63,8 @@ type Service struct {
 	mu       sync.Mutex
 	pending  map[string]*challenge
 	touchGap time.Duration
+	sources  atomic.Pointer[netmatch.Resolver]
+	reported sync.Map
 	timeouts atomic.Pointer[Timeouts]
 }
 

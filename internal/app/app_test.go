@@ -352,6 +352,53 @@ func TestPanelFlow(t *testing.T) {
 			t.Fatalf("update to %v audited as %s %s", step.scopes, last.Operation, last.Details)
 		}
 	}
+	many := make([]string, 64)
+	for i := range many {
+		many[i] = fmt.Sprintf("192.0.2.%d", i+1)
+	}
+	roundTrip := func(item map[string]any) map[string]any {
+		return map[string]any{"name": item["name"], "scopes": item["scopes"], "allowed_cidrs": item["allowed_cidrs"], "sources": item["sources"], "blocked_sources": item["blocked_sources"]}
+	}
+	var opsItem map[string]any
+	for _, step := range []struct {
+		name    string
+		body    func() map[string]any
+		sources string
+		blocked string
+	}{
+		{"set both lists", func() map[string]any {
+			return map[string]any{"name": "ops", "scopes": []string{"*"}, "sources": []string{"192.0.2.0/24", "198.51.100.1"}, "blocked_sources": []string{"203.0.113.0/24"}}
+		}, `["192.0.2.0/24","198.51.100.1"]`, `["203.0.113.0/24"]`},
+		{"a read item sent back without one source", func() map[string]any {
+			b := roundTrip(opsItem)
+			b["sources"] = []string{"192.0.2.0/24"}
+			return b
+		}, `["192.0.2.0/24"]`, `["203.0.113.0/24"]`},
+		{"an older client sends only allowed_cidrs", func() map[string]any {
+			return map[string]any{"name": "ops", "scopes": []string{"*"}, "allowed_cidrs": []string{"10.0.0.0/8"}}
+		}, `["10.0.0.0/8"]`, `["203.0.113.0/24"]`},
+		{"a rename keeps both lists", func() map[string]any {
+			return map[string]any{"name": "ops", "scopes": []string{"*"}}
+		}, `["10.0.0.0/8"]`, `["203.0.113.0/24"]`},
+		{"64 sources", func() map[string]any {
+			return map[string]any{"name": "ops", "scopes": []string{"*"}, "sources": many, "blocked_sources": []string{}}
+		}, `["` + strings.Join(many, `","`) + `"]`, `[]`},
+		{"64 sources sent back as read", func() map[string]any { return roundTrip(opsItem) }, `["` + strings.Join(many, `","`) + `"]`, `[]`},
+		{"clear", func() map[string]any {
+			return map[string]any{"name": "ops", "scopes": []string{"*"}, "sources": []string{}, "blocked_sources": []string{}}
+		}, `[]`, `[]`},
+	} {
+		code, body := c.do("PUT", opsPath, step.body())
+		if code != 200 {
+			t.Fatalf("%s: %d %v", step.name, code, body)
+		}
+		_, opsItem = c.do("GET", opsPath, nil)
+		got, _ := json.Marshal(opsItem["sources"])
+		blocked, _ := json.Marshal(opsItem["blocked_sources"])
+		if string(got) != step.sources || string(blocked) != step.blocked {
+			t.Fatalf("%s: sources %s, blocked %s", step.name, got, blocked)
+		}
+	}
 	if code, _ := tc.do("GET", "/api/v1/tokens", nil); code != 403 {
 		t.Fatalf("session-only op via token: %d", code)
 	}

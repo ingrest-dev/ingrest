@@ -11116,6 +11116,13 @@
           "actor": {
             "type": "string"
           },
+          "blocked_sources": {
+            "description": "The connection never works from these sources",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "client_name": {
             "type": "string"
           },
@@ -11139,6 +11146,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "The connection works only from these sources; empty allows any",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -11148,7 +11162,35 @@
           "scopes",
           "created_at",
           "refreshed_at",
-          "expires_at"
+          "expires_at",
+          "sources",
+          "blocked_sources"
+        ],
+        "type": "object"
+      },
+      "GrantUpdateInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_sources": {
+            "description": "The connection never works from these sources, even when sources match",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "sources": {
+            "description": "The connection works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "blocked_sources"
         ],
         "type": "object"
       },
@@ -28347,6 +28389,14 @@
         "additionalProperties": false,
         "properties": {
           "allowed_cidrs": {
+            "description": "Deprecated: the same list as sources",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blocked_sources": {
+            "description": "The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
             "items": {
               "type": "string"
             },
@@ -28381,6 +28431,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "The token works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -28389,6 +28446,8 @@
           "prefix",
           "scopes",
           "allowed_cidrs",
+          "sources",
+          "blocked_sources",
           "created_at"
         ],
         "type": "object"
@@ -28397,10 +28456,19 @@
         "additionalProperties": false,
         "properties": {
           "allowed_cidrs": {
+            "description": "Deprecated: used as sources when sources is absent",
             "items": {
               "type": "string"
             },
-            "maxItems": 50,
+            "maxItems": 64,
+            "type": "array"
+          },
+          "blocked_sources": {
+            "description": "The token never works from these sources; an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
             "type": "array"
           },
           "expires_at": {
@@ -28418,6 +28486,14 @@
             },
             "maxItems": 100,
             "minItems": 1,
+            "type": "array"
+          },
+          "sources": {
+            "description": "The token works only from these sources; empty allows any, an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
             "type": "array"
           }
         },
@@ -48010,6 +48086,68 @@
         "x-ingrest-destructive": false,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      },
+      "put": {
+        "operationId": "updateOAuthGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantUpdateInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Limit where an MCP client may connect from",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "",
         "x-ingrest-session": true,

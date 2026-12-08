@@ -4596,12 +4596,31 @@ export type GithubReposOutBody = {
 
 export type Grant = {
     actor: string;
+    /**
+     * The connection never works from these sources
+     */
+    blocked_sources: Array<string>;
     client_name: string;
     created_at: string;
     expires_at: string;
     id: string;
     refreshed_at: string;
     scopes: Array<string>;
+    /**
+     * The connection works only from these sources; empty allows any
+     */
+    sources: Array<string>;
+};
+
+export type GrantUpdateInBody = {
+    /**
+     * The connection never works from these sources, even when sources match
+     */
+    blocked_sources: Array<string>;
+    /**
+     * The connection works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
+     */
+    sources: Array<string>;
 };
 
 export type GrantsOutBody = {
@@ -11966,7 +11985,14 @@ export type TokenCreatedOutBody = {
 };
 
 export type TokenItem = {
+    /**
+     * Deprecated: the same list as sources
+     */
     allowed_cidrs: Array<string>;
+    /**
+     * The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
+     */
+    blocked_sources: Array<string>;
     created_at: string;
     expires_at?: string;
     id: string;
@@ -11975,13 +12001,28 @@ export type TokenItem = {
     name: string;
     prefix: string;
     scopes: Array<string>;
+    /**
+     * The token works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
+     */
+    sources: Array<string>;
 };
 
 export type TokenSpecBody = {
+    /**
+     * Deprecated: used as sources when sources is absent
+     */
     allowed_cidrs?: Array<string>;
+    /**
+     * The token never works from these sources; an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
+     */
+    blocked_sources?: Array<string>;
     expires_at?: string;
     name: string;
     scopes: Array<string>;
+    /**
+     * The token works only from these sources; empty allows any, an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
+     */
+    sources?: Array<string>;
 };
 
 export type TokensOutBody = {
@@ -21076,6 +21117,33 @@ export type RevokeOAuthGrantResponses = {
 };
 
 export type RevokeOAuthGrantResponse = RevokeOAuthGrantResponses[keyof RevokeOAuthGrantResponses];
+
+export type UpdateOAuthGrantData = {
+    body: GrantUpdateInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/oauth/grants/{id}';
+};
+
+export type UpdateOAuthGrantErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type UpdateOAuthGrantError = UpdateOAuthGrantErrors[keyof UpdateOAuthGrantErrors];
+
+export type UpdateOAuthGrantResponses = {
+    /**
+     * OK
+     */
+    200: Grant;
+};
+
+export type UpdateOAuthGrantResponse = UpdateOAuthGrantResponses[keyof UpdateOAuthGrantResponses];
 
 export type GetOAuthRequestData = {
     body?: never;

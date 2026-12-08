@@ -10,17 +10,18 @@ import (
 )
 
 type APIToken struct {
-	ID           string
-	Name         string
-	Prefix       string
-	TokenHash    []byte
-	Scopes       string
-	AllowedCidrs string
-	ExpiresAt    sql.NullTime
-	LastUsedAt   sql.NullTime
-	LastUsedIP   sql.NullString
-	CreatedAt    time.Time
-	GrantID      sql.NullString
+	ID             string
+	Name           string
+	Prefix         string
+	TokenHash      []byte
+	Scopes         string
+	AllowedCidrs   string
+	ExpiresAt      sql.NullTime
+	LastUsedAt     sql.NullTime
+	LastUsedIP     sql.NullString
+	CreatedAt      time.Time
+	GrantID        sql.NullString
+	BlockedSources string
 }
 
 type AcmeAccount struct {
@@ -115,6 +116,14 @@ type AlertRule struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ChannelsOnly int64
+}
+
+type ApiKnown struct {
+	Cred        string
+	Net         string
+	Asn         int64
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
 }
 
 type App struct {
@@ -686,6 +695,15 @@ type OauthGrant struct {
 	RefreshedAt     time.Time
 	ExpiresAt       time.Time
 	PrevRefreshHash string
+	Sources         string
+	BlockedSources  string
+}
+
+type OauthRefreshToken struct {
+	Hash      string
+	GrantID   string
+	CreatedAt time.Time
+	UsedAt    sql.NullTime
 }
 
 type PgDump struct {

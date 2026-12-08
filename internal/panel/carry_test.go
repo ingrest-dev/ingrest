@@ -77,6 +77,7 @@ func seedCarry(d carryDB) {
 	}
 	d.exec("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c1', 'client', '[]', ?)", now)
 	d.exec("INSERT INTO oauth_grants (id, client_id, actor, scopes, refresh_hash, created_at, refreshed_at, expires_at) VALUES ('g1', 'c1', 'admin', '*', 'refresh-1', ?, ?, ?)", now, now, now.Add(time.Hour))
+	d.exec("INSERT INTO oauth_refresh_tokens (hash, grant_id, created_at) VALUES ('refresh-0', 'g1', ?), ('refresh-1', 'g1', ?)", now, now)
 	for _, id := range []string{"t1", "t2"} {
 		d.exec("INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, created_at) VALUES (?, ?, 'igt_', ?, '*', '[]', ?)", id, id, []byte("tok-"+id), now)
 	}
@@ -101,6 +102,9 @@ func changeAfterSnapshot(d carryDB) {
 	d.exec("UPDATE api_tokens SET scopes = 'sites:read' WHERE id = 't2'")
 	d.exec("INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, created_at) VALUES ('t9', 't9', 'igt_', 'tok-t9', '*', '[]', ?)", now)
 	d.exec("UPDATE oauth_grants SET refresh_hash = 'refresh-2', prev_refresh_hash = 'refresh-1'")
+	d.exec("DELETE FROM oauth_refresh_tokens WHERE hash = 'refresh-0'")
+	d.exec("UPDATE oauth_refresh_tokens SET used_at = ? WHERE hash = 'refresh-1'", now)
+	d.exec("INSERT INTO oauth_refresh_tokens (hash, grant_id, created_at) VALUES ('refresh-2', 'g1', ?)", now)
 	d.exec("DELETE FROM webauthn_credentials")
 	d.exec("DELETE FROM agent_join_codes")
 	d.setting(updateStateKey, map[string]any{"floors": map[string]string{"stable": "2026-11-20T00:00:00Z", "beta": "2026-11-02T00:00:00Z"}})
@@ -143,6 +147,7 @@ func TestRollbackCarriesSecurityStateOver(t *testing.T) {
 		{"used recovery code", "SELECT id FROM recovery_codes WHERE used_at IS NOT NULL", "r1"},
 		{"refresh rotation", "SELECT refresh_hash || '/' || prev_refresh_hash FROM oauth_grants", "refresh-2/refresh-1"},
 		{"token scopes", "SELECT scopes FROM api_tokens WHERE id = 't2'", "sites:read"},
+		{"refresh family", "SELECT group_concat(hash || ':' || (used_at IS NOT NULL), ',') FROM (SELECT * FROM oauth_refresh_tokens ORDER BY hash)", "refresh-1:1,refresh-2:0"},
 		{"join codes", "SELECT count(*) FROM agent_join_codes", "0"},
 		{"passkeys", "SELECT count(*) FROM webauthn_credentials", "0"},
 		{"other settings stay from the snapshot", "SELECT value FROM settings WHERE key = 'other'", `{"v":"snapshot"}`},
@@ -197,7 +202,6 @@ func TestCarryOverToleratesOlderAndBrokenDatabases(t *testing.T) {
 	live.st.Close()
 	snap := openCarry(t, snapPath)
 	snap.exec("DROP TABLE agent_join_codes")
-	snap.exec("DROP INDEX oauth_grants_prev_refresh")
 	snap.exec("ALTER TABLE oauth_grants DROP COLUMN prev_refresh_hash")
 	snap.st.Close()
 	if _, err := carryOver(t.Context(), snapPath, livePath); err != nil {

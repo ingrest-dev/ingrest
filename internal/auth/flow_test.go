@@ -189,7 +189,7 @@ func TestLockout(t *testing.T) {
 func TestTokenPrincipal(t *testing.T) {
 	ctx := context.Background()
 	s := newTestService(t)
-	raw, tok, err := s.CreateToken(ctx, TokenSpec{Name: "ci", Scopes: []string{"sites:write"}, AllowedCIDRs: []string{"10.0.0.0/8"}})
+	raw, tok, err := s.CreateToken(ctx, TokenSpec{Name: "ci", Scopes: []string{"sites:write"}, Sources: []string{"10.0.0.0/8"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,15 +263,15 @@ func TestTokenSpecBounds(t *testing.T) {
 	if _, _, err := s.CreateToken(ctx, TokenSpec{Name: strings.Repeat("a", 65), Scopes: []string{"sites:read"}}); err == nil {
 		t.Fatal("65 character name accepted")
 	}
-	if _, _, err := s.CreateToken(ctx, TokenSpec{Name: "bad", Scopes: []string{"sites:read"}, AllowedCIDRs: []string{"not-a-cidr"}}); err == nil {
+	if _, _, err := s.CreateToken(ctx, TokenSpec{Name: "bad", Scopes: []string{"sites:read"}, Sources: []string{"not-a-cidr"}}); err == nil {
 		t.Fatal("invalid CIDR accepted")
 	}
-	_, tok, err := s.CreateToken(ctx, TokenSpec{Name: "cidr", Scopes: []string{"sites:read"}, AllowedCIDRs: []string{"10.1.2.3/8", "192.0.2.1"}})
+	_, tok, err := s.CreateToken(ctx, TokenSpec{Name: "cidr", Scopes: []string{"sites:read"}, Sources: []string{"10.1.2.3/8", "192.0.2.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"10.0.0.0/8", "192.0.2.1/32"}; !slices.Equal(tok.AllowedCIDRs, want) {
-		t.Fatalf("cidrs %v", tok.AllowedCIDRs)
+	if want := []string{"10.0.0.0/8", "192.0.2.1"}; !slices.Equal(tok.Sources, want) {
+		t.Fatalf("cidrs %v", tok.Sources)
 	}
 }
 
