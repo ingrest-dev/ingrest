@@ -1017,7 +1017,8 @@ export default {
       challengeHint: "Proof-of-work browser check, no captcha",
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
-      banHint: "Closes the connection (444); autoban adds the address to the firewall blocklist",
+      banHint:
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or bans it in the edge on sites behind a proxy",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",
@@ -2432,6 +2433,10 @@ export default {
           "The client IP comes from a header, only for requests from the listed proxy addresses.",
       },
       ranges: "Proxy addresses",
+      rangesWide:
+        "Ranges wider than /16 (IPv6: /32): any host inside can send a forged client IP and get it banned on every site that trusts the same proxies.",
+      headerNoBans:
+        "Shield bans client IPs only from CF-Connecting-IP: Cloudflare passes other headers from visitors as they are.",
     },
     acl: {
       allow: "allow",
