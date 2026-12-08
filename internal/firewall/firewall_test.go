@@ -1253,10 +1253,10 @@ func TestBanIPv6Prefix(t *testing.T) {
 func TestPrefixBanHonoursNarrowerExceptions(t *testing.T) {
 	s := newService(t, &fakeNFT{})
 	cfg := Config{Exceptions: []string{"2001:db8:1:2::5", "@country:aq"}}
-	if !s.exceptedNet(t.Context(), cfg, netip.MustParsePrefix("2001:db8:1:2::/64")) {
+	if !exceptedIn(cfg, s.exceptionLists(t.Context(), cfg), netip.MustParsePrefix("2001:db8:1:2::/64")) {
 		t.Fatal("a /64 ban would cover an excepted address")
 	}
-	if s.exceptedNet(t.Context(), cfg, netip.MustParsePrefix("2001:db8:1:3::/64")) {
+	if exceptedIn(cfg, s.exceptionLists(t.Context(), cfg), netip.MustParsePrefix("2001:db8:1:3::/64")) {
 		t.Fatal("an unrelated /64 is excepted")
 	}
 }

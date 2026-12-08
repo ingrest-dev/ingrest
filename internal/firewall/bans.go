@@ -154,10 +154,6 @@ func (s *Service) BanExceptions(ctx context.Context) (BanExceptions, error) {
 	return out, nil
 }
 
-func (s *Service) exceptedNet(ctx context.Context, cfg Config, p netip.Prefix) bool {
-	return exceptedIn(cfg, s.exceptionLists(ctx, cfg), p)
-}
-
 func (s *Service) exceptionLists(ctx context.Context, cfg Config) map[string][]netip.Prefix {
 	if cfg.trustedNeeded() || slices.ContainsFunc(cfg.Exceptions, func(e string) bool { return strings.HasPrefix(e, listPrefix) }) {
 		return s.listPrefixes(ctx, cfg)
