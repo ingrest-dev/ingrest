@@ -328,6 +328,7 @@ func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	short := time.Minute
+	var reply *Entry
 	steps := []struct {
 		name, failOn string
 		run          func() error
@@ -343,7 +344,9 @@ func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
 		}, 0},
 		{"delete, nft fails", "delete element", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 0},
 		{"shorten", "", func() error {
-			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
+			comment := "kept short"
+			var err error
+			reply, err = s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short, Comment: &comment}, Caller{})
 			return err
 		}, 1},
 		{"delete", "", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 2},
@@ -364,6 +367,9 @@ func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
 		gone := len(list) == 0
 		if gone != (st.name == "delete") {
 			t.Fatalf("%s: entries %+v", st.name, list)
+		}
+		if st.name == "shorten" && (reply == nil || reply.Comment != list[0].Comment || !reply.ExpiresAt.Equal(*list[0].ExpiresAt)) {
+			t.Fatalf("reply %+v differs from the stored entry %+v", reply, list[0])
 		}
 		if !gone && st.lifted == 0 && list[0].ExpiresAt != nil && list[0].ExpiresAt.Before(time.Now().Add(30*time.Minute)) {
 			t.Fatalf("%s: a failed change was kept: %+v", st.name, list[0])
