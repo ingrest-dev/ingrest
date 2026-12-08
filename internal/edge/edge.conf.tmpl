@@ -70,6 +70,7 @@ http {
     lua_shared_dict ingrest_stats 4m;
     lua_shared_dict ingrest_certs 4m;
     lua_shared_dict ingrest_bans 16m;
+    lua_shared_dict ingrest_ban_holds 8m;
     # field: locked
     init_by_lua_block {
         require("ingrest.sandbox")

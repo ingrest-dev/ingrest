@@ -15,12 +15,15 @@ local lshift = bit.lshift
 local _M = {}
 
 local dict = ngx.shared.ingrest_bans
+local holds = ngx.shared.ingrest_ban_holds
 local hold = 60
 local mapped = "\0\0\0\0\0\0\0\0\0\0\255\255"
 local file
 local raw
 local last = {}
+local conv = {}
 local swept = false
+local last_full = 0
 local keep_raw
 local keep = {}
 
@@ -50,15 +53,22 @@ function _M.key(scope, bin)
   return scope .. "|" .. bin
 end
 
-local function dict_key(k)
+local function dict_key(k, cache)
   if type(k) ~= "string" then
     return nil
   end
-  local scope, h = k:match("^([^|]+)|(%x+)$")
-  if not scope or #h ~= 8 and #h ~= 16 then
-    return nil
+  local dk = conv[k]
+  if not dk then
+    local scope, h = k:match("^(%x+)|(%x+)$")
+    if not scope or #h ~= 8 and #h ~= 16 then
+      return nil
+    end
+    dk = scope .. "|" .. unhex(h)
   end
-  return scope .. "|" .. unhex(h)
+  if cache then
+    cache[k] = dk
+  end
+  return dk
 end
 
 local function load_keep()
@@ -72,7 +82,7 @@ local function load_keep()
     for _, e in ipairs(d) do
       if type(e) == "table" and type(e.a) == "string" and type(e.b) == "number" then
         local a = unhex(e.a)
-        if #a == 4 or #a == 16 then
+        if (#a == 4 or #a == 16) and e.b >= 0 and e.b <= #a * 8 and e.b % 1 == 0 then
           list[#list + 1] = { a = a, b = e.b }
         end
       end
@@ -119,13 +129,13 @@ function _M.check()
     return ""
   end
   local k = _M.key(scope, bin)
-  if dict:get(k) then
+  if dict:get(k) or holds and holds:get(k) then
     ngx.var.shield = "edge:ban"
     return "1"
   end
   local shield = ngx.var.shield
-  if shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") and not _M.kept(bin, load_keep()) then
-    dict:safe_add(k, "h", hold)
+  if holds and shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") and ngx.var.sh_tbot ~= "1" and not _M.kept(bin, load_keep()) then
+    holds:add(k, "h", hold)
     return "1"
   end
   return ""
@@ -134,16 +144,24 @@ end
 local function sync(d)
   local now = ngx.now()
   local want = {}
+  local cache = {}
+  local bad = 0
   if type(d.bans) == "table" then
     for k, exp in pairs(d.bans) do
-      local dk = dict_key(k)
+      local dk = dict_key(k, cache)
       if dk then
         want[dk] = tonumber(exp) or 0
+      else
+        bad = bad + 1
       end
     end
   end
+  conv = cache
+  if bad > 0 then
+    ngx.log(ngx.ERR, "edge bans: ", bad, " malformed keys")
+  end
   if d.on then
-    local ok, err = dict:set("cfg|on", true)
+    local ok, err = dict:safe_set("cfg|on", true)
     if not ok then
       ngx.log(ngx.ERR, "edge bans: autoban flag: ", err)
     end
@@ -153,7 +171,7 @@ local function sync(d)
   local list = type(d.keep) == "table" and d.keep or {}
   local s = cjson.encode(list)
   if s then
-    local ok, err = dict:set("cfg|keep", s)
+    local ok, err = dict:safe_set("cfg|keep", s)
     if not ok then
       ngx.log(ngx.ERR, "edge bans: protected addresses: ", err)
     end
@@ -176,6 +194,9 @@ local function sync(d)
       local dk = dict_key(k)
       if dk and not want[dk] then
         dict:delete(dk)
+        if holds then
+          holds:delete(dk)
+        end
       end
     end
   end
@@ -192,9 +213,11 @@ local function sync(d)
     end
   end
   last = seen
-  if full > 0 then
+  if full > 0 and full ~= last_full then
     ngx.log(ngx.ERR, "edge bans: ", full, " entries do not fit")
   end
+  last_full = full
+  return full == 0
 end
 
 local function refresh(premature)
@@ -224,7 +247,9 @@ local function refresh(premature)
     end
   end
   raw = data
-  sync(d)
+  if not sync(d) then
+    raw = nil
+  end
 end
 
 function _M.init_worker(path)
