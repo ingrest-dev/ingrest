@@ -516,3 +516,50 @@ func TestTrustedBotsLoadAtStartWhenMissing(t *testing.T) {
 		t.Fatalf("a list on disk was fetched again: %+v", st.TrustedBots)
 	}
 }
+
+func TestBanExceptionsForTheEdge(t *testing.T) {
+	ctx := t.Context()
+	s := trustedService(t, "66.249.64.0/27\n")
+	s.env.ASNs = func([]uint32) (map[uint32][]netip.Prefix, error) {
+		return map[uint32][]netip.Prefix{64500: {netip.MustParsePrefix("192.0.2.0/24")}}, nil
+	}
+	s.env.ASN = func(ip netip.Addr) uint32 {
+		if netip.MustParsePrefix("192.0.2.0/24").Contains(ip) {
+			return 64500
+		}
+		return 0
+	}
+	cfg := Config{Enabled: true, Policy: "accept", GeoBlock: []string{"XA"}, Exceptions: []string{"@country:XB", "@asn:64500", "203.0.113.0/24"}}
+	if _, err := s.Apply(ctx, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.BanExceptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got.Nets, netip.MustParsePrefix("66.249.64.0/27")) || !slices.Contains(got.Nets, netip.MustParsePrefix("203.0.113.0/24")) ||
+		!slices.Equal(got.Countries, []string{"XB"}) || !slices.Equal(got.ASNs, []uint32{64500}) {
+		t.Fatalf("exceptions for edge holds: %+v", got)
+	}
+	targets := []netip.Prefix{
+		netip.MustParsePrefix("66.249.64.5/32"), netip.MustParsePrefix("198.51.100.9/32"), netip.MustParsePrefix("203.0.113.9/32"),
+		netip.MustParsePrefix("66.1.1.1/32"), netip.MustParsePrefix("2001:db8:1:2::/64"), netip.MustParsePrefix("192.0.2.7/32"),
+	}
+	exempt, err := s.Exempt(ctx, targets)
+	if err != nil || !slices.Equal(exempt, []bool{true, true, true, false, false, true}) {
+		t.Fatalf("exempt %v: %v %v", targets, exempt, err)
+	}
+	cfg.TrustedBotsOff = true
+	if _, err := s.Apply(ctx, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.BanExceptions(ctx); slices.Contains(got.Nets, netip.MustParsePrefix("66.249.64.0/27")) {
+		t.Fatalf("trusted bots switched off still skip edge holds: %+v", got)
+	}
+}
