@@ -166,7 +166,14 @@ func (r *edgeRig) check(t edgeTB, step string) {
 			continue
 		}
 		k, _ := edgeKey(scope, cidr)
-		if _, ok := want[k]; !ok && until.Sub(r.now) > time.Minute {
+		_, ok := want[k]
+		if p, err := parseBanTarget(cidr); err == nil && !ok {
+			if net, wide := edgeNet(p); wide {
+				nk, _ := edgeKey(scope, net.String())
+				_, ok = want[nk]
+			}
+		}
+		if !ok && until.Sub(r.now) > time.Minute {
 			t.Fatalf("%s: monitor holds %s as banned without an active edge ban", step, key)
 		}
 	}
@@ -356,14 +363,15 @@ func TestEdgeKeyMatchesLua(t *testing.T) {
 		{"cf", "34.38.127.224", "cf|22267fe0"},
 		{"cf", "2001:db8:1:2::/64", "cf|20010db800010002"},
 		{"cf", "2001:db8:1:2:ffff::9", "cf|20010db800010002"},
+		{"cf", "2001:db8:1::/48", "cf|20010db80001"},
 	} {
 		got, err := edgeKey(tc.scope, tc.ip)
 		if err != nil || got != tc.want {
 			t.Errorf("edgeKey(%s, %s) = %s, %v; want %s", tc.scope, tc.ip, got, err, tc.want)
 		}
 	}
-	if _, err := edgeKey("cf", "2001:db8::/48"); err == nil {
-		t.Error("only IPv6 /64 prefixes are ban targets")
+	if _, err := edgeKey("cf", "2001:db8::/56"); err == nil {
+		t.Error("only IPv6 /64 and /48 prefixes are ban targets")
 	}
 }
 
@@ -607,4 +615,61 @@ func TestEdgeBanSnapshotSymlink(t *testing.T) {
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || len(r.snapshot(t).Bans) != 1 {
 		t.Fatalf("the snapshot must land in a real bans dir: %v %v", fi, err)
 	}
+}
+
+func TestEdgeBanFoldsWideIPv6(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	addr := func(net, i int) string { return fmt.Sprintf("2001:db8:%x:%x::1", net, i) }
+	for i := range edgeNetAt - 1 {
+		r.hit(proxied("landing", addr(1, i), "162.158.1.2", 444, "r1:ban"))
+	}
+	if n := len(r.active(t)); n != edgeNetAt-1 {
+		t.Fatalf("bans before the fold: %d", n)
+	}
+	r.hit(proxied("landing", addr(1, 100), "162.158.1.2", 444, "r1:ban"))
+	snap := r.snapshot(t)
+	if _, ok := snap.Bans["cf|20010db80001"]; !ok || len(snap.Bans) != edgeNetAt {
+		t.Fatalf("network %d of one /48 must ban the /48: %v", edgeNetAt, snap.Bans)
+	}
+	r.check(t, "folded")
+	r.hit(proxied("landing", addr(1, 200), "162.158.1.2", 444, "r1:ban"))
+	r.hit(proxied("landing", addr(2, 0), "162.158.1.2", 444, "r1:ban"))
+	snap = r.snapshot(t)
+	if _, ok := snap.Bans["cf|20010db80002"]; ok || len(snap.Bans) != edgeNetAt+1 {
+		t.Fatalf("a banned /48 takes no more rows, another /48 gets a /64: %v", snap.Bans)
+	}
+	r.check(t, "covered")
+
+	var wide db.EdgeBan
+	for _, b := range r.active(t) {
+		if b.Cidr == "2001:db8:1::/48" {
+			wide = b
+		}
+	}
+	if err := r.e.Unban(t.Context(), wide.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.snapshot(t).Bans["cf|20010db80001"]; ok {
+		t.Fatal("the lifted /48 is still in the edge")
+	}
+	r.hit(proxied("landing", addr(1, 200), "162.158.1.2", 444, "r1:ban"))
+	again, err := r.e.st.Q.GetEdgeBan(t.Context(), db.GetEdgeBanParams{NodeID: store.LocalNode, Scope: "cf", Cidr: "2001:db8:1::/48"})
+	if err != nil || !again.ExpiresAt.After(r.now) || again.Count != 2 {
+		t.Fatalf("lifting a /48 must let the monitor ban its networks again, escalated: %+v %v", again, err)
+	}
+	r.check(t, "folded again")
+
+	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("2001:db8:3:ff::5/128")}, nil
+	}
+	r.m.RefreshProtected(t.Context())
+	for i := range edgeNetAt + 2 {
+		r.hit(proxied("landing", addr(3, i), "162.158.1.2", 444, "r1:ban"))
+	}
+	for k := range r.snapshot(t).Bans {
+		if k == "cf|20010db80003" {
+			t.Fatal("a /48 with a protected address must stay banned by /64")
+		}
+	}
+	r.check(t, "protected /48")
 }

@@ -26,6 +26,8 @@ const (
 	edgeBansMax   = 50000
 	edgeClearKeep = 2 * time.Minute
 	edgeWriteGap  = time.Second
+	edgeNetBits   = 48
+	edgeNetAt     = 16
 	edgeRule      = "edge"
 )
 
@@ -67,6 +69,7 @@ type EdgeBans struct {
 	dirty   bool
 	wrote   time.Time
 	timer   *time.Timer
+	nets    map[string]int
 }
 
 func NewEdgeBans(d EdgeDeps) *EdgeBans {
@@ -74,6 +77,7 @@ func NewEdgeBans(d EdgeDeps) *EdgeBans {
 		d: d, st: d.Store, max: edgeBansMax, gap: edgeWriteGap,
 		now:     func() time.Time { return time.Now().UTC() },
 		cleared: map[string]time.Time{},
+		nets:    map[string]int{},
 	}
 }
 
@@ -88,7 +92,14 @@ func edgeKey(scope, cidr string) (string, error) {
 		return scope + "|" + hex.EncodeToString(b[:]), nil
 	}
 	b := a.As16()
-	return scope + "|" + hex.EncodeToString(b[:8]), nil
+	return scope + "|" + hex.EncodeToString(b[:p.Bits()/8]), nil
+}
+
+func edgeNet(p netip.Prefix) (netip.Prefix, bool) {
+	if !p.Addr().Is6() || p.Bits() != 64 {
+		return netip.Prefix{}, false
+	}
+	return netip.PrefixFrom(p.Addr(), edgeNetBits).Masked(), true
 }
 
 func parseBanTarget(s string) (netip.Prefix, error) {
@@ -96,8 +107,8 @@ func parseBanTarget(s string) (netip.Prefix, error) {
 		return banTarget(a), nil
 	}
 	p, err := netip.ParsePrefix(s)
-	if err != nil || !p.Addr().Is6() || p.Addr().Is4In6() || p.Bits() != 64 {
-		return netip.Prefix{}, fmt.Errorf("%q: IP address or IPv6 /64 expected", s)
+	if err != nil || !p.Addr().Is6() || p.Addr().Is4In6() || p.Bits() != 64 && p.Bits() != edgeNetBits {
+		return netip.Prefix{}, fmt.Errorf("%q: IP address, IPv6 /64 or /48 expected", s)
 	}
 	return p.Masked(), nil
 }
@@ -122,7 +133,12 @@ func (e *EdgeBans) Ban(ctx context.Context, scope, ip string, ttl time.Duration,
 	if err != nil {
 		return 0, 0, err
 	}
-	exempt, err := e.exempt(ctx, []netip.Prefix{p})
+	targets := []netip.Prefix{p}
+	net, wide := edgeNet(p)
+	if wide {
+		targets = append(targets, net)
+	}
+	exempt, err := e.exempt(ctx, targets)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -135,13 +151,37 @@ func (e *EdgeBans) Ban(ctx context.Context, scope, ip string, ttl time.Duration,
 		e.mu.Unlock()
 		return 0, 0, errEdgeExempt
 	}
+	if wide && !exempt[1] && !slices.ContainsFunc(e.keep, net.Overlaps) {
+		ttl, repeat, evicted, done, err := e.netBanLocked(ctx, scope, net, ttl, reason, escalate)
+		if done || err != nil {
+			forget := e.forget
+			e.mu.Unlock()
+			e.forgetAll(forget, []string{evicted})
+			return ttl, repeat, err
+		}
+	}
 	ttl, repeat, evicted, err := e.banLocked(ctx, scope, cidr, key, ttl, reason, escalate)
 	forget := e.forget
 	e.mu.Unlock()
-	if evicted != "" && forget != nil {
-		forget(evicted)
-	}
+	e.forgetAll(forget, []string{evicted})
 	return ttl, repeat, err
+}
+
+func (e *EdgeBans) netBanLocked(ctx context.Context, scope string, net netip.Prefix, ttl time.Duration, reason string, escalate bool) (time.Duration, int, string, bool, error) {
+	cidr := net.String()
+	row, err := e.st.Q.GetEdgeBan(ctx, db.GetEdgeBanParams{NodeID: store.LocalNode, Scope: scope, Cidr: cidr})
+	switch {
+	case err == nil && row.ExpiresAt.After(e.now()):
+		return 0, 0, "", true, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return 0, 0, "", true, err
+	}
+	if e.nets[scope+"|"+cidr]+1 < edgeNetAt {
+		return 0, 0, "", false, nil
+	}
+	key, _ := edgeKey(scope, cidr)
+	ttl, repeat, evicted, err := e.banLocked(ctx, scope, cidr, key, ttl, reason+fmt.Sprintf(" · %d networks in /%d", edgeNetAt, edgeNetBits), escalate)
+	return ttl, repeat, evicted, true, err
 }
 
 func (e *EdgeBans) banLocked(ctx context.Context, scope, cidr, key string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, string, error) {
@@ -186,6 +226,11 @@ func (e *EdgeBans) banLocked(ctx context.Context, scope, cidr, key string, ttl t
 		return 0, 0, evicted, errors.Join(err, e.writeLocked(ctx))
 	}
 	delete(e.cleared, key)
+	if p, err := parseBanTarget(cidr); err == nil {
+		if net, ok := edgeNet(p); ok {
+			e.nets[scope+"|"+net.String()]++
+		}
+	}
 	return ttl, repeat, evicted, e.scheduleLocked(ctx)
 }
 
@@ -324,7 +369,9 @@ func (e *EdgeBans) forgetAll(forget func(string), keys []string) {
 		return
 	}
 	for _, key := range keys {
-		forget(key)
+		if key != "" {
+			forget(key)
+		}
 	}
 }
 
@@ -443,9 +490,17 @@ func (e *EdgeBans) snapshot(ctx context.Context) (edgeSnapshot, error) {
 	if err != nil {
 		return snap, err
 	}
+	e.nets = map[string]int{}
 	for _, r := range rows {
+		p, err := parseBanTarget(r.Cidr)
+		if err != nil {
+			continue
+		}
 		if key, err := edgeKey(r.Scope, r.Cidr); err == nil {
 			snap.Bans[key] = r.ExpiresAt.Unix()
+		}
+		if net, ok := edgeNet(p); ok {
+			e.nets[r.Scope+"|"+net.String()]++
 		}
 	}
 	for key, at := range e.cleared {

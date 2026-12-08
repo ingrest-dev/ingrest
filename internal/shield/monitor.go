@@ -240,9 +240,35 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 
 func (m *Monitor) Forget(key string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.banned, key)
 	m.counters.drop(key)
-	m.mu.Unlock()
+	scope, cidr, found := strings.Cut(key, "|")
+	if !found {
+		scope, cidr = "", key
+	}
+	net, err := netip.ParsePrefix(cidr)
+	if err != nil || net.IsSingleIP() || net.Addr().Is6() && net.Bits() >= 64 {
+		return
+	}
+	inside := func(k string) bool {
+		s, c, ok := strings.Cut(k, "|")
+		if !ok {
+			s, c = "", k
+		}
+		p, err := parseBanTarget(c)
+		return s == scope && err == nil && net.Contains(p.Addr())
+	}
+	for k := range m.banned {
+		if inside(k) {
+			delete(m.banned, k)
+		}
+	}
+	for k := range m.counters.m {
+		if inside(k) {
+			m.counters.drop(k)
+		}
+	}
 }
 
 func (m *Monitor) RefreshScopes(ctx context.Context) {

@@ -171,6 +171,16 @@ func TestEdgeBan(t *testing.T) {
 	h.API(t, "DELETE", "/shield/edge-bans/"+v6.ID, nil, nil)
 	want("IPv6 unban", "edgeban", "2001:db8:1:2::99", "/", "200")
 
+	for i := range 16 {
+		code("edgeban", fmt.Sprintf("2001:db8:5:%x::1", i), "/zz-edge-ban")
+		time.Sleep(200 * time.Millisecond)
+	}
+	wide := waitBan("2001:db8:5::/48")
+	want("IPv6 /48", "edgeban", "2001:db8:5:ff::1", "/", "403")
+	want("other /48", "edgeban", "2001:db8:6::1", "/", "200")
+	h.API(t, "DELETE", "/shield/edge-bans/"+wide.ID, nil, nil)
+	want("IPv6 /48 unban", "edgeban", "2001:db8:5:ff::1", "/", "200")
+
 	var events struct {
 		Items []struct {
 			Detail string `json:"detail"`

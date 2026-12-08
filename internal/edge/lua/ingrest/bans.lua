@@ -62,7 +62,7 @@ local function dict_key(k, cache)
   local dk = conv[k]
   if not dk then
     local scope, h = k:match("^(%x+)|(%x+)$")
-    if not scope or #h ~= 8 and #h ~= 16 then
+    if not scope or #h ~= 8 and #h ~= 12 and #h ~= 16 then
       return nil
     end
     dk = scope .. "|" .. unhex(h)
@@ -172,7 +172,7 @@ function _M.check()
     return ""
   end
   local k = _M.key(scope, bin)
-  if dict:get(k) or holds and holds:get(k) then
+  if dict:get(k) or #bin == 16 and dict:get(scope .. "|" .. bin:sub(1, 6)) or holds and holds:get(k) then
     ngx.var.shield = "edge:ban"
     return "1"
   end
