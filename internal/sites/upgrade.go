@@ -96,6 +96,9 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 			if ban {
 				s = addBanGuard(s)
 			}
+			for _, l := range edge.OldBanLines {
+				s = strings.ReplaceAll(s, l, edge.BanLines[1])
+			}
 			return s
 		}
 	}

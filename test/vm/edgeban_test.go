@@ -113,10 +113,10 @@ func TestEdgeBan(t *testing.T) {
 
 	want("ready", "edgeban", "198.51.100.7", "/", "200")
 	time.Sleep(2 * time.Second)
-	if got := code("edgeban", "198.51.100.7", "/zz-edge-ban"); got != "000" {
-		t.Fatalf("ban rule: %s, want 444", got)
+	if got := code("edgeban", "198.51.100.7", "/zz-edge-ban"); got != "403" {
+		t.Fatalf("ban rule: %s, want 403", got)
 	}
-	if got := code("edgeban", "198.51.100.7", "/"); got != "000" {
+	if got := code("edgeban", "198.51.100.7", "/"); got != "403" {
 		t.Fatalf("the request right after a ban rule match got through: %s", got)
 	}
 	want("neighbour", "edgeban", "198.51.100.8", "/", "200")
@@ -141,7 +141,7 @@ func TestEdgeBan(t *testing.T) {
 	if strings.Join(b.Sites, ",") != "edgeban,edgeban2" {
 		t.Fatalf("sites of the ban: %v", b.Sites)
 	}
-	want("same trust source", "edgeban2", "198.51.100.7", "/", "000")
+	want("same trust source", "edgeban2", "198.51.100.7", "/", "403")
 	want("other trust source", "edgeother", "198.51.100.7", "/", "200")
 	var list struct {
 		Items []struct {
@@ -157,15 +157,15 @@ func TestEdgeBan(t *testing.T) {
 
 	h.Run(t, "docker restart ingrest-edge")
 	want("edge restarted", "edgeban", "198.51.100.8", "/", "200")
-	want("ban survives an edge restart", "edgeban", "198.51.100.7", "/", "000")
+	want("ban survives an edge restart", "edgeban", "198.51.100.7", "/", "403")
 
 	h.API(t, "DELETE", "/shield/edge-bans/"+b.ID, nil, nil)
 	want("unban", "edgeban", "198.51.100.7", "/", "200")
 
-	if got := code("edgeban", "2001:db8:1:2::7", "/zz-edge-ban"); got != "000" {
+	if got := code("edgeban", "2001:db8:1:2::7", "/zz-edge-ban"); got != "403" {
 		t.Fatalf("IPv6 ban rule: %s", got)
 	}
-	want("IPv6 /64", "edgeban", "2001:db8:1:2::99", "/", "000")
+	want("IPv6 /64", "edgeban", "2001:db8:1:2::99", "/", "403")
 	want("other /64", "edgeban", "2001:db8:1:3::1", "/", "200")
 	v6 := waitBan("2001:db8:1:2::/64")
 	h.API(t, "DELETE", "/shield/edge-bans/"+v6.ID, nil, nil)

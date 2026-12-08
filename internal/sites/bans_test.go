@@ -84,6 +84,13 @@ func TestBanGuardUpgrade(t *testing.T) {
 	if removed := upgradeFile(db.SiteFile{SiteID: id, Conf: old.Conf, Base: up.Base, Gen: up.Gen}); removed.Conf != old.Conf {
 		t.Fatal("hand-removed ban guard came back")
 	}
+	toOld := func(s string) string { return strings.ReplaceAll(s, edge.BanLines[1], edge.OldBanLines[0]) }
+	if !strings.Contains(toOld(cur.Conf), edge.OldBanLines[0]) {
+		t.Fatal("old guard line not planted")
+	}
+	if got := upgradeFile(db.SiteFile{SiteID: id, Conf: toOld(cur.Conf), Base: toOld(cur.Base), Gen: cur.Gen}); got.Conf != cur.Conf || got.Base != cur.Base {
+		t.Fatalf("a guard that closed the proxy connection must answer 403:\n%s", got.Conf)
+	}
 	custom := db.SiteFile{Conf: old.Conf, Base: "# field: spec.custom\n" + old.Base, Gen: old.Gen}
 	if got := upgradeFile(custom); got.Conf != custom.Conf {
 		t.Fatal("custom file changed")

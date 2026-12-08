@@ -435,7 +435,7 @@ func (m *Monitor) handleAccess(line []byte) {
 			m.trigger(ip, scope, kind, threshold, reason)
 		}
 	}
-	if rule == edgeRule && l.Status == 444 {
+	if rule == edgeRule && (l.Status == 403 || l.Status == 444) {
 		st.blocked++
 		return
 	}

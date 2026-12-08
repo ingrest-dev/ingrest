@@ -215,8 +215,8 @@ func TestEdgeBanForProxiedAddresses(t *testing.T) {
 	r.check(t, "direct")
 
 	before := len(r.m.pending)
-	for range 5 {
-		r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "edge:ban"))
+	for _, status := range []int{403, 403, 403, 444, 444} {
+		r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", status, "edge:ban"))
 	}
 	if len(r.m.pending) != before || r.m.hits[hitKey{edgeRule, r.now.Truncate(hitsBucket)}] != 0 {
 		t.Fatalf("requests refused by an edge ban must not flood events or rule hits: %d -> %d", before, len(r.m.pending))
@@ -383,7 +383,7 @@ func TestEdgeBanRandomEdits(t *testing.T) {
 				site := rapid.SampledFrom(sites).Draw(t, "site")
 				ip := rapid.SampledFrom(ips).Draw(t, "ip")
 				peer := rapid.SampledFrom([]string{"162.158.1.2", ip, "unix:"}).Draw(t, "peer")
-				r.hit(proxied(site, ip, peer, 444, rapid.SampledFrom([]string{"r1:ban", "edge:ban"}).Draw(t, "decision")))
+				r.hit(proxied(site, ip, peer, rapid.SampledFrom([]int{403, 444}).Draw(t, "status"), rapid.SampledFrom([]string{"r1:ban", "edge:ban"}).Draw(t, "decision")))
 			},
 			"unban": func(t *rapid.T) {
 				rows := r.active(t)

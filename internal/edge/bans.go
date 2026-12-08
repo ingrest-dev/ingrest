@@ -8,5 +8,7 @@ const (
 
 var BanLines = []string{
 	"set_by_lua_block " + BanVar + ` { return require("ingrest.bans").check() }`,
-	"if (" + BanVar + ") { return 444; }",
+	"if (" + BanVar + ") { return 403; }",
 }
+
+var OldBanLines = []string{"if (" + BanVar + ") { return 444; }"}
