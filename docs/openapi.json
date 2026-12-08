@@ -16327,6 +16327,16 @@
             "description": "Certificate id for the domain; until it is issued the panel port keeps its own certificate and the web server serves the domain on plain HTTP",
             "type": "string"
           },
+          "client_asn": {
+            "description": "Autonomous system of client_ip from the GeoIP ASN database; empty without it or for private addresses",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "client_asn_org": {
+            "description": "Network owner of client_asn",
+            "type": "string"
+          },
           "client_ip": {
             "description": "Address of the current request as the panel sees it",
             "type": "string"

@@ -66,6 +66,12 @@ export default function AccessSheet({
   const geo = site && value.some((s) => s.startsWith("@country:") || s.startsWith("@asn:"));
   const caller = useQuery({ ...queries.controllerAccess(), enabled: open && service !== "nodes" });
   const mine = service === "nodes" ? "" : callerSource(caller.data?.client_ip);
+  const asn = mine ? (caller.data?.client_asn ?? 0) : 0;
+  const network = asn ? `@asn:${asn}` : "";
+  const add = (source: string) => {
+    setValue((v) => [...v, source]);
+    setTouched(true);
+  };
   const suggestions = sourceSuggestions(ruleSourceLists(lists), sourceGroups(tx), countryName);
   const portList = ports.map((p) => `${p.port}/${p.protocol}`).join(", ");
   const reason = ports[0]?.reason ?? service;
@@ -109,17 +115,21 @@ export default function AccessSheet({
                   {panel ? t("firewall.access.panelHint") : t("firewall.access.sourcesHint")}
                 </FieldDescription>
                 {error ? <FieldError>{error}</FieldError> : null}
-                {mine && !value.includes(mine) ? (
-                  <div className="text-sm">
-                    <TextButton
-                      type="button"
-                      onClick={() => {
-                        setValue((v) => [...v, mine]);
-                        setTouched(true);
-                      }}
-                    >
-                      {t("firewall.access.addMine", { ip: mine })}
-                    </TextButton>
+                {(mine && !value.includes(mine)) || (network && !value.includes(network)) ? (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {mine && !value.includes(mine) ? (
+                      <TextButton type="button" onClick={() => add(mine)}>
+                        {t("firewall.access.addMine", { ip: mine })}
+                      </TextButton>
+                    ) : null}
+                    {network && !value.includes(network) ? (
+                      <TextButton type="button" onClick={() => add(network)}>
+                        {t("firewall.access.addNetwork", {
+                          asn,
+                          org: caller.data?.client_asn_org ?? "",
+                        }).trim()}
+                      </TextButton>
+                    ) : null}
                   </div>
                 ) : null}
               </Field>
