@@ -175,6 +175,7 @@ type Service struct {
 	trial            bool
 	live             *ruleset
 	liveAt           time.Time
+	setsStale        bool
 	earlyProbe       map[string]bool
 	renderedUplinks  []string
 	pendingUplinks   []string
@@ -600,6 +601,7 @@ func (s *Service) install(ctx context.Context, script string) error {
 		}
 	}
 	s.installs++
+	s.setsStale = false
 	if parsed {
 		s.live, s.liveAt = next, s.now()
 	}
@@ -707,7 +709,7 @@ func (s *Service) resyncSets(ctx context.Context, cfg Config) {
 		if d, same := next.resync(s.live); same {
 			_, rerr := s.nft.Run(ctx, d, "-f", "-")
 			if rerr == nil {
-				s.live, s.liveAt = next, s.now()
+				s.live, s.liveAt, s.setsStale = next, s.now(), false
 				return
 			}
 			if ctx.Err() != nil {
@@ -719,7 +721,9 @@ func (s *Service) resyncSets(ctx context.Context, cfg Config) {
 	s.live = nil
 	if err := s.installConfig(ctx, cfg); err != nil {
 		slog.Error("resync firewall sets", "err", err)
+		return
 	}
+	s.setsStale = false
 }
 
 func (s *Service) markDirty(set string) {
@@ -1380,14 +1384,12 @@ func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, calle
 		s.markDirty(setName(set, cidr))
 		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, cidr), "{ "+elem+" }"); err != nil {
 			_, derr := s.st.Q.DeleteFirewallEntry(context.WithoutCancel(ctx), db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-			return nil, errors.Join(err, derr, s.syncSet(ctx, set, cidr))
+			if serr := s.syncSet(ctx, set, cidr); derr == nil || serr != nil {
+				return nil, errors.Join(err, derr, serr)
+			}
 		}
 	}
-	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-	if err != nil {
-		return nil, err
-	}
-	e := entryOut(r)
+	e := entryOut(db.FirewallEntry(row))
 	return &e, nil
 }
 
@@ -1452,11 +1454,19 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	}
 	if live {
 		name := setName(set, r.Cidr)
-		if err := s.deleteElement(ctx, name, r.Cidr); err != nil {
-			return nil, errors.Join(err, restore(), s.syncSet(ctx, set, r.Cidr))
+		err := s.deleteElement(ctx, name, r.Cidr)
+		if err == nil {
+			_, err = s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }")
 		}
-		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }"); err != nil {
-			return nil, errors.Join(err, restore(), s.syncSet(ctx, set, r.Cidr))
+		if err != nil {
+			rerr := restore()
+			serr := s.syncSet(ctx, set, r.Cidr)
+			if rerr == nil || errors.Is(rerr, ErrNotFound) {
+				return nil, errors.Join(err, serr)
+			}
+			if serr != nil {
+				return nil, errors.Join(err, rerr, serr)
+			}
 		}
 	}
 	if in.TTL != nil && *in.TTL > 0 && (!r.ExpiresAt.Valid || params.ExpiresAt.Time.Before(r.ExpiresAt.Time)) {
@@ -1529,7 +1539,7 @@ func (s *Service) syncSet(ctx context.Context, set, cidr string) error {
 		_, err = s.nft.Run(ctx, b.String(), "-f", "-")
 	}
 	if err != nil {
-		s.liveAt = time.Time{}
+		s.setsStale = true
 		slog.Error("resync firewall set after a failed change", "set", name, "err", err)
 	}
 	return err

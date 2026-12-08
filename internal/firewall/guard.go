@@ -103,7 +103,7 @@ func (s *Service) guardLocked(ctx context.Context, tick int) []string {
 			s.env.Drift.Note(drift.Item{Key: "firewall." + code, Code: code, Args: args, Link: "/firewall"}, driftNote)
 		}
 	}
-	if code == "" && s.live != nil && s.now().Sub(s.liveAt) >= ListRefresh {
+	if code == "" && (s.setsStale || s.live != nil && s.now().Sub(s.liveAt) >= ListRefresh) {
 		s.resyncSets(ctx, cfg)
 	}
 	if code != "" || tick%guardChain == 0 {
