@@ -21,6 +21,7 @@ local mapped = "\0\0\0\0\0\0\0\0\0\0\255\255"
 local file
 local raw
 local last = {}
+local swept = false
 local keep_raw
 local keep = {}
 
@@ -130,7 +131,7 @@ local function sync(d)
   local now = ngx.now()
   local bans = type(d.bans) == "table" and d.bans or {}
   if d.on then
-    dict:set("cfg|on", true)
+    dict:safe_set("cfg|on", true)
   else
     dict:delete("cfg|on")
   end
@@ -139,8 +140,16 @@ local function sync(d)
   if s and not dict:safe_set("cfg|keep", s) then
     ngx.log(ngx.ERR, "edge bans: protected addresses do not fit")
   end
-  for k in pairs(last) do
-    if not bans[k] then
+  local stale = last
+  if not swept then
+    stale = {}
+    for _, k in ipairs(dict:get_keys(0)) do
+      stale[k] = true
+    end
+    swept = true
+  end
+  for k in pairs(stale) do
+    if not bans[k] and dict:get(k) == "b" then
       dict:delete(k)
     end
   end
@@ -157,7 +166,7 @@ local function sync(d)
     exp = tonumber(exp) or 0
     local ttl = exp - now
     if type(k) == "string" and ttl > 0 then
-      if last[k] == exp or dict:safe_set(k, "b", ttl) then
+      if last[k] == exp and dict:get(k) == "b" or dict:safe_set(k, "b", ttl) then
         seen[k] = exp
       else
         full = full + 1

@@ -198,7 +198,7 @@ type Service struct {
 	timer            *time.Timer
 	expired          func()
 	entriesChanged   func(ctx context.Context, set string)
-	entryRemoved     func(ctx context.Context, set, cidr string)
+	entryLifted      func(ctx context.Context, set, cidr string)
 	acmeMu           sync.Mutex
 	acmeOpen         int
 	acmeUntil        time.Time
@@ -215,13 +215,19 @@ func (s *Service) OnExpire(fn func()) { s.expired = fn }
 
 func (s *Service) OnEntriesChange(fn func(ctx context.Context, set string)) { s.entriesChanged = fn }
 
-func (s *Service) OnEntryRemoved(fn func(ctx context.Context, set, cidr string)) { s.entryRemoved = fn }
+func (s *Service) OnEntryLifted(fn func(ctx context.Context, set, cidr string)) { s.entryLifted = fn }
 
 func (s *Service) SetFail2ban(fn func(ctx context.Context, ip netip.Addr) string) {
 	s.env.Fail2banJail = fn
 }
 
 func (s *Service) OnConfirm(fn func(ctx context.Context)) { s.confirmed = fn }
+
+func (s *Service) notifyLifted(ctx context.Context, set string, cidr *string, err *error) {
+	if *err == nil && *cidr != "" && s.entryLifted != nil {
+		s.entryLifted(ctx, set, *cidr)
+	}
+}
 
 func (s *Service) notifyEntries(ctx context.Context, set string, err *error) {
 	if *err == nil && s.entriesChanged != nil {
@@ -1403,6 +1409,8 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 		return nil, invalid("ttl", "must be between 0 and one year")
 	}
 	defer s.notifyEntries(ctx, set, &err)
+	var lifted string
+	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1447,6 +1455,9 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	if err != nil {
 		return nil, err
 	}
+	if in.TTL != nil && *in.TTL > 0 {
+		lifted = r.Cidr
+	}
 	e := entryOut(r)
 	return &e, nil
 }
@@ -1469,12 +1480,8 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 		return err
 	}
 	defer s.notifyEntries(ctx, set, &err)
-	var removed string
-	defer func() {
-		if err == nil && removed != "" && s.entryRemoved != nil {
-			s.entryRemoved(ctx, set, removed)
-		}
-	}()
+	var lifted string
+	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1500,7 +1507,7 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 		}
 		return err
 	}
-	removed = r.Cidr
+	lifted = r.Cidr
 	return nil
 }
 

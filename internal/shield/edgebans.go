@@ -206,10 +206,44 @@ func cmpSites(l []string) []string {
 
 func (e *EdgeBans) Sync(ctx context.Context, on bool, protected []netip.Prefix) error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.on = on
 	e.keep = slices.Clone(protected)
-	return e.writeLocked(ctx)
+	lifted, err := e.liftProtectedLocked(ctx)
+	err = errors.Join(err, e.writeLocked(ctx))
+	forget := e.forget
+	e.mu.Unlock()
+	if forget != nil {
+		for _, key := range lifted {
+			forget(key)
+		}
+	}
+	return err
+}
+
+func (e *EdgeBans) liftProtectedLocked(ctx context.Context) ([]string, error) {
+	if len(e.keep) == 0 {
+		return nil, nil
+	}
+	now := e.now()
+	rows, err := e.st.Q.ListActiveEdgeBans(ctx, db.ListActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: now})
+	if err != nil {
+		return nil, err
+	}
+	var lifted []string
+	for _, r := range rows {
+		p, err := parseBanTarget(r.Cidr)
+		if err != nil || !slices.ContainsFunc(e.keep, p.Overlaps) {
+			continue
+		}
+		if _, err := e.st.Q.ExpireEdgeBan(ctx, db.ExpireEdgeBanParams{ExpiresAt: now, NodeID: store.LocalNode, ID: r.ID, ExpiresAt_2: now}); err != nil {
+			return lifted, err
+		}
+		if key, err := edgeKey(r.Scope, r.Cidr); err == nil {
+			e.cleared[key] = now
+		}
+		lifted = append(lifted, r.Scope+"|"+r.Cidr)
+	}
+	return lifted, nil
 }
 
 func (e *EdgeBans) Purge(ctx context.Context) error {

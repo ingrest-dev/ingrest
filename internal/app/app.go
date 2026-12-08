@@ -386,7 +386,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			slog.Error("refresh fail2ban after allowlist change", "err", err)
 		}
 	})
-	a.FW.OnEntryRemoved(func(_ context.Context, set, cidr string) {
+	a.FW.OnEntryLifted(func(_ context.Context, set, cidr string) {
 		if set == firewall.SetBlock && a.Monitor != nil {
 			a.Monitor.Forget(cidr)
 		}

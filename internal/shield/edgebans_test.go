@@ -122,6 +122,12 @@ func (r *edgeRig) check(t edgeTB, step string) {
 			t.Fatalf("%s: %s is both banned and cleared", step, k)
 		}
 	}
+	for _, b := range r.active(t) {
+		p, _ := parseBanTarget(b.Cidr)
+		if slices.ContainsFunc(r.m.protected, p.Overlaps) {
+			t.Fatalf("%s: protected %s keeps an edge ban", step, b.Cidr)
+		}
+	}
 	if snap.On != r.m.settings.Enabled {
 		t.Fatalf("%s: snapshot on=%v, autoban %v", step, snap.On, r.m.settings.Enabled)
 	}
@@ -371,6 +377,15 @@ func TestEdgeBanRandomEdits(t *testing.T) {
 				r.now = r.now.Add(time.Duration(rapid.IntRange(1, 180).Draw(t, "minutes")) * time.Minute)
 				r.m.housekeeping(context.Background())
 			},
+			"allow": func(t *rapid.T) {
+				nets := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"34.38.127.224/32", "34.38.0.0/16", "2001:db8:1:2::8/128", "10.0.0.0/8"}), 0, 2, rapid.ID).Draw(t, "nets")
+				var p []netip.Prefix
+				for _, n := range nets {
+					p = append(p, netip.MustParsePrefix(n))
+				}
+				r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return p, nil }
+				r.m.RefreshProtected(context.Background())
+			},
 			"autoban": func(t *rapid.T) {
 				a := r.m.settings
 				a.Enabled = rapid.Bool().Draw(t, "on")
@@ -407,15 +422,26 @@ func TestEdgeKeepList(t *testing.T) {
 
 func TestEdgeSnapshotKeepsProtected(t *testing.T) {
 	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	r.hit(proxied("landing", "198.51.100.9", "162.158.1.2", 444, "r1:ban"))
+	r.hit(proxied("landing", "203.0.113.9", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 2 {
+		t.Fatalf("bans before the allowlist: %v", r.active(t))
+	}
 	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) {
 		return []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, nil
 	}
 	r.m.housekeeping(t.Context())
-	if !slices.Contains(r.snapshot(t).Keep, edgeKeep{"c6336400", 24}) {
-		t.Fatalf("an allowlisted network must reach the edge before its next hold: %v", r.snapshot(t).Keep)
+	snap := r.snapshot(t)
+	if !slices.Contains(snap.Keep, edgeKeep{"c6336400", 24}) {
+		t.Fatalf("an allowlisted network must reach the edge before its next hold: %v", snap.Keep)
 	}
+	if _, ok := snap.Bans["cf|c6336409"]; ok || !slices.Contains(snap.Clear, "cf|c6336409") || len(snap.Bans) != 1 {
+		t.Fatalf("allowlisting must lift the edge ban and its hold: %+v", snap)
+	}
+	r.check(t, "allowlisted")
+	r.m.Forget("cf|198.51.100.7")
 	r.hit(proxied("landing", "198.51.100.7", "162.158.1.2", 444, "r1:ban"))
-	if len(r.active(t)) != 0 {
+	if len(r.active(t)) != 1 {
 		t.Fatal("a protected address got an edge ban")
 	}
 	r.check(t, "protected")

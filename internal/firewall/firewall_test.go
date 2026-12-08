@@ -1051,7 +1051,7 @@ func TestEntryChangesNotify(t *testing.T) {
 	ctx := t.Context()
 	var sets, removed []string
 	s.OnEntriesChange(func(_ context.Context, set string) { sets = append(sets, set) })
-	s.OnEntryRemoved(func(_ context.Context, set, cidr string) { removed = append(removed, set+" "+cidr) })
+	s.OnEntryLifted(func(_ context.Context, set, cidr string) { removed = append(removed, set+" "+cidr) })
 	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9"}, netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
@@ -1068,13 +1068,26 @@ func TestEntryChangesNotify(t *testing.T) {
 	if len(removed) != 0 {
 		t.Fatalf("removal reported on add: %v", removed)
 	}
+	ttl := func(d time.Duration) *time.Duration { return &d }
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(0)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("a permanent entry was reported lifted: %v", removed)
+	}
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(time.Second)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "blocklist 203.0.113.9" {
+		t.Fatalf("a shortened entry must be reported lifted: %v", removed)
+	}
 	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err == nil {
 		t.Fatal("second delete accepted")
 	}
-	if strings.Join(removed, ",") != "blocklist 203.0.113.9" || len(sets) != 2 {
+	if strings.Join(removed, ",") != "blocklist 203.0.113.9,blocklist 203.0.113.9" || len(sets) != 4 {
 		t.Fatalf("after delete: removed %v, sets %v", removed, sets)
 	}
 }
