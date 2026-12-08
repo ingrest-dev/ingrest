@@ -104,9 +104,16 @@ func TestFileValuesReachTheForm(t *testing.T) {
 		}, func(c string) string {
 			return regexp.MustCompile(`(location /api/ \{[^}]*?)proxy_set_header Host \$host;`).ReplaceAllString(c, `${1}proxy_set_header Host "api.test";`)
 		}, func(s Spec) bool { return s.Locations[0].Host == "api.test" }},
-		{"preset header", nil, func(c string) string {
-			h := securityPresets["nosniff"]
-			return strings.Replace(c, "    location ^~ /.well-known", "    add_header "+h.Name+" \""+h.Value+"\" always;\n    location ^~ /.well-known", 1)
+		{"preset header", func(s *Site) { s.Spec.Security = []string{} }, func(c string) string {
+			return strings.Replace(c, "    location ^~ /.well-known", "    add_header X-Content-Type-Options \"$ingrest_sec_nosniff\" always;\n    location ^~ /.well-known", 1)
+		}, func(s Spec) bool { return slices.Equal(s.Security, []string{"nosniff"}) && len(s.Headers) == 0 }},
+		{"preset value by hand", func(s *Site) { s.Spec.Security = []string{} }, func(c string) string {
+			return strings.Replace(c, "    location ^~ /.well-known", "    add_header X-Content-Type-Options \"nosniff\" always;\n    location ^~ /.well-known", 1)
+		}, func(s Spec) bool {
+			return len(s.Security) == 0 && slices.Equal(s.Headers, []Header{{Name: "X-Content-Type-Options", Value: "nosniff"}})
+		}},
+		{"default presets removed", nil, func(c string) string {
+			return regexp.MustCompile(`(?m)^    add_header (X-Frame-Options|Referrer-Policy) .*\n`).ReplaceAllString(c, "")
 		}, func(s Spec) bool { return slices.Equal(s.Security, []string{"nosniff"}) && len(s.Headers) == 0 }},
 		{"deny rule", nil, func(c string) string {
 			return strings.Replace(c, "    location ^~ /.well-known", "    deny 10.0.0.0/8;\n    location ^~ /.well-known", 1)

@@ -2481,7 +2481,7 @@ export default {
     },
     security: {
       title: "Security headers",
-      hint: "Ready-made headers added to every response.",
+      hint: "Ready-made headers for every response; new sites start with the first three. A header the backend sends itself wins, except Content-Security-Policy.",
       cspHint: "may break external scripts and styles",
       algorithms: "Algorithms",
       moduleOff: "Enable the module in nginx",

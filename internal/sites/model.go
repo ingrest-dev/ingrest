@@ -86,7 +86,7 @@ type Spec struct {
 	Access      *Access               `json:"access,omitempty"`
 	AuthUsers   []AuthUser            `json:"auth_users,omitempty" maxItems:"50" doc:"Basic auth users for access.auth on the site and its locations"`
 	Request     []RequestHeader       `json:"request_headers,omitempty" maxItems:"4" doc:"Facts the web server adds to proxied and FastCGI requests; incoming headers with the same names are replaced"`
-	Security    []string              `json:"security_headers,omitempty" maxItems:"5" enum:"nosniff,frame,referrer,permissions,csp" doc:"Header presets: X-Content-Type-Options, X-Frame-Options SAMEORIGIN, Referrer-Policy, Permissions-Policy, Content-Security-Policy default-src 'self'"`
+	Security    []string              `json:"security_headers,omitempty" maxItems:"5" enum:"nosniff,frame,referrer,permissions,csp" doc:"Header presets: X-Content-Type-Options, X-Frame-Options SAMEORIGIN, Referrer-Policy, Permissions-Policy, Content-Security-Policy default-src 'self'. Each one but csp is sent only when the backend does not send that header itself. Omitted when creating a static or proxy site: nosniff, frame and referrer; send an empty list for none"`
 	Hidden      *SiteHidden           `json:"hidden,omitempty" doc:"Exceptions from the web server hidden files list (secrets, dotfiles, lock files, backups) for this site"`
 	Read        []string              `json:"read,omitempty" maxItems:"20" doc:"Extra folders, relative to the site directory, the web server process may read besides those its configuration names (kernel rules)"`
 	ReadAll     bool                  `json:"read_all,omitempty" doc:"The web server process may read the whole site directory except hidden files (kernel rules)"`

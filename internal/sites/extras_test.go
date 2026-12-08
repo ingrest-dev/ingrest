@@ -137,7 +137,7 @@ func TestRenderExtras(t *testing.T) {
 		"allow 10.8.0.0/24; # vpn\n    deny all;",
 		"root /x/acme;\n        allow all;\n        auth_basic off;",
 		"set $ingrest_csp \"default-src 'self'\";",
-		"add_header X-Content-Type-Options \"nosniff\" always;\n    add_header Content-Security-Policy \"$ingrest_csp\" always;",
+		"add_header X-Content-Type-Options \"$ingrest_sec_nosniff\" always;\n    add_header Content-Security-Policy \"$ingrest_csp\" always;",
 		"zstd on;",
 		"proxy_connect_timeout 5s;\n        proxy_read_timeout 120s;\n        proxy_send_timeout 120s;\n        proxy_buffering off;\n        proxy_next_upstream error timeout http_502 http_503 http_504;",
 		"        allow all;\n        auth_basic \"app\";\n        auth_basic_user_file /x/conf/versions/@version@/auth/app.htpasswd;",
