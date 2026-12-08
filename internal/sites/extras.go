@@ -85,6 +85,30 @@ func (h RequestHeader) header() string { return cmp.Or(h.Name, requestDefaults[h
 
 var securityOrder = []string{"nosniff", "frame", "referrer", "permissions", "csp"}
 
+var defaultSecurity = []string{"nosniff", "frame", "referrer"}
+
+func securityVar(key string) string { return "$ingrest_sec_" + key }
+
+func securityValue(key string) string {
+	if key == "csp" {
+		return securityPresets[key].Value
+	}
+	return securityVar(key)
+}
+
+func defaultHeaders(s *Site) {
+	sp := &s.Spec
+	if sp.Security != nil || sp.Custom != "" || (s.Type != TypeStatic && s.Type != TypeProxy) {
+		return
+	}
+	for _, k := range defaultSecurity {
+		name := securityPresets[k].Name
+		if !slices.ContainsFunc(sp.Headers, func(h Header) bool { return strings.EqualFold(h.Name, name) }) {
+			sp.Security = append(sp.Security, k)
+		}
+	}
+}
+
 const minPassword = 8
 
 func validTuning(field string, t *ProxyTuning) error {
@@ -284,7 +308,7 @@ func (sp Spec) securityHeaders() []Header {
 	var out []Header
 	for _, k := range securityOrder {
 		if slices.Contains(sp.Security, k) {
-			out = append(out, securityPresets[k])
+			out = append(out, Header{Name: securityPresets[k].Name, Value: securityValue(k)})
 		}
 	}
 	return out

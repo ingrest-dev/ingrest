@@ -951,6 +951,7 @@ func (s *Service) Create(ctx context.Context, in Site, opts Options) (*Result, e
 		return nil, err
 	}
 	site.ID, site.NodeID, site.CreatedAt, site.UpdatedAt = id.String(), store.LocalNode, now, now
+	defaultHeaders(&site)
 	if err := s.prepare(ctx, &site, nil); err != nil {
 		return nil, err
 	}

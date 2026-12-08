@@ -11158,7 +11158,7 @@ export type Spec = {
      */
     root?: string;
     /**
-     * Header presets: X-Content-Type-Options, X-Frame-Options SAMEORIGIN, Referrer-Policy, Permissions-Policy, Content-Security-Policy default-src 'self'
+     * Header presets: X-Content-Type-Options, X-Frame-Options SAMEORIGIN, Referrer-Policy, Permissions-Policy, Content-Security-Policy default-src 'self'. Each one but csp is sent only when the backend does not send that header itself. Omitted when creating a static or proxy site: nosniff, frame and referrer; send an empty list for none
      */
     security_headers?: Array<'nosniff' | 'frame' | 'referrer' | 'permissions' | 'csp'>;
     static?: Static;
