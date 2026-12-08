@@ -58,11 +58,46 @@ func addHiddenGuard(text string) string {
 	return strings.Join(out, "\n")
 }
 
+func addBanGuard(text string) string {
+	if text == "" || strings.Contains(text, edge.BanVar) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines)+len(edge.BanLines))
+	site := false
+	for _, l := range lines {
+		out = append(out, l)
+		switch t := strings.TrimSpace(l); {
+		case t == "server {":
+			site = false
+		case strings.HasPrefix(t, "set $ingrest_site "):
+			site = true
+		case site && strings.HasPrefix(t, "set $shield "):
+			indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+			for _, b := range edge.BanLines {
+				out = append(out, indent+b)
+			}
+			site = false
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 	old := cmp.Or(generatedSoftware(f.Base), generatedSoftware(f.GenFrom))
 	up := func(s string) string { return replaceSoftware(s, old) }
-	if !strings.Contains(f.Base, "# field: spec.custom") && !strings.Contains(f.Base, edge.HiddenVar) {
-		up = func(s string) string { return addHiddenGuard(replaceSoftware(s, old)) }
+	if !strings.Contains(f.Base, "# field: spec.custom") {
+		hidden, ban := !strings.Contains(f.Base, edge.HiddenVar), !strings.Contains(f.Base, edge.BanVar)
+		up = func(s string) string {
+			s = replaceSoftware(s, old)
+			if hidden {
+				s = addHiddenGuard(s)
+			}
+			if ban {
+				s = addBanGuard(s)
+			}
+			return s
+		}
 	}
 	return db.UpsertSiteFileParams{SiteID: f.SiteID, Conf: up(f.Conf), Base: up(f.Base), Gen: f.Gen, GenFrom: up(f.GenFrom)}
 }

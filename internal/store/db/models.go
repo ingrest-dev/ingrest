@@ -370,6 +370,18 @@ type DnsName struct {
 	LastSeen  time.Time
 }
 
+type EdgeBan struct {
+	ID        string
+	NodeID    string
+	Scope     string
+	Cidr      string
+	Reason    string
+	Count     int64
+	LastAt    time.Time
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type EgressDestination struct {
 	ID        string
 	NodeID    string

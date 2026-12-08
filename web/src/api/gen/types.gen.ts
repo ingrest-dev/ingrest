@@ -10455,6 +10455,30 @@ export type ShieldConflict = {
     name: string;
 };
 
+export type ShieldEdgeBan = {
+    banned_at: string;
+    cidr: string;
+    /**
+     * Bans of this address within 30 days
+     */
+    count: number;
+    expires_at: string;
+    id: string;
+    reason?: string;
+    /**
+     * Trust source the address came through; the ban applies on every site with the same real IP settings
+     */
+    scope: string;
+    /**
+     * Sites that trust this source and refuse the address
+     */
+    sites: Array<string>;
+};
+
+export type ShieldEdgeBansOutBody = {
+    items: Array<ShieldEdgeBan>;
+};
+
 export type ShieldEvent = {
     action: 'block' | 'ban' | 'limit' | 'allow' | 'autoban' | 'ssh' | 'waf' | 'challenge';
     asn?: number;
@@ -10495,6 +10519,10 @@ export type ShieldIpInfo = {
     asn?: number;
     banned?: ListEntry;
     country?: string;
+    /**
+     * Bans in the web server for sites behind a trusted proxy; absent on older nodes
+     */
+    edge_bans?: Array<ShieldEdgeBan>;
     events: Array<ShieldEvent>;
     ip: string;
     org?: string;
@@ -10523,7 +10551,7 @@ export type ShieldOrderInBody = {
 export type ShieldOverview = {
     autoban: Autoban;
     /**
-     * Addresses currently in the firewall blocklist added by Shield
+     * Addresses currently banned by Shield: firewall blocklist entries plus bans in the web server
      */
     banned: number;
     /**
@@ -10565,7 +10593,7 @@ export type ShieldPreviewInBody = {
 export type ShieldRule = {
     action: 'allow' | 'block' | 'limit' | 'challenge';
     /**
-     * Also ban the source address in the firewall when the rule blocks
+     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy
      */
     ban?: boolean;
     /**
@@ -10609,7 +10637,7 @@ export type ShieldRuleHits = {
 export type ShieldRuleItem = {
     action: 'allow' | 'block' | 'limit' | 'challenge';
     /**
-     * Also ban the source address in the firewall when the rule blocks
+     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy
      */
     ban?: boolean;
     /**
@@ -24996,6 +25024,58 @@ export type SetShieldChallengeResponses = {
 };
 
 export type SetShieldChallengeResponse = SetShieldChallengeResponses[keyof SetShieldChallengeResponses];
+
+export type ListShieldEdgeBansData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/shield/edge-bans';
+};
+
+export type ListShieldEdgeBansErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListShieldEdgeBansError = ListShieldEdgeBansErrors[keyof ListShieldEdgeBansErrors];
+
+export type ListShieldEdgeBansResponses = {
+    /**
+     * OK
+     */
+    200: ShieldEdgeBansOutBody;
+};
+
+export type ListShieldEdgeBansResponse = ListShieldEdgeBansResponses[keyof ListShieldEdgeBansResponses];
+
+export type DeleteShieldEdgeBanData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/shield/edge-bans/{id}';
+};
+
+export type DeleteShieldEdgeBanErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteShieldEdgeBanError = DeleteShieldEdgeBanErrors[keyof DeleteShieldEdgeBanErrors];
+
+export type DeleteShieldEdgeBanResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteShieldEdgeBanResponse = DeleteShieldEdgeBanResponses[keyof DeleteShieldEdgeBanResponses];
 
 export type ListShieldEventsData = {
     body?: never;

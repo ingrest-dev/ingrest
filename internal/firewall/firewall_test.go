@@ -619,7 +619,7 @@ var nftExtrasRe = regexp.MustCompile(`counter | comment "[^"]*"`)
 func plainNFT(s string) string { return nftExtrasRe.ReplaceAllString(s, "") }
 
 func TestBanEscalation(t *testing.T) {
-	if escalated(time.Hour, 1) != time.Hour || escalated(time.Hour, 3) != 4*time.Hour || escalated(24*time.Hour, 10) != maxBanTTL || escalated(60*24*time.Hour, 2) != 60*24*time.Hour {
+	if Escalated(time.Hour, 1) != time.Hour || Escalated(time.Hour, 3) != 4*time.Hour || Escalated(24*time.Hour, 10) != maxBanTTL || Escalated(60*24*time.Hour, 2) != 60*24*time.Hour {
 		t.Fatal("escalated")
 	}
 	s := newService(t, &fakeNFT{})

@@ -115,6 +115,15 @@ func (p Paths) APIDir() string { return filepath.Dir(p.APISocket) }
 
 func (p Paths) StreamSocket() string { return filepath.Join(p.APIDir(), "stream.sock") }
 
+func (p Paths) BansDir() string {
+	if p.Run == "" {
+		return ""
+	}
+	return filepath.Join(p.Run, "bans")
+}
+
+func (p Paths) BansFile() string { return filepath.Join(p.BansDir(), "bans.json") }
+
 func (p Paths) DetachedBin() string { return filepath.Join(p.Edge, "bin") }
 
 func (p Paths) DetachedReadme() string { return filepath.Join(p.Edge, "README.txt") }
@@ -151,6 +160,7 @@ func (p Paths) RuntimeDirs() []Dir {
 		{Path: p.Upstreams, Mode: 0o755},
 		{Path: p.Listen, Mode: 0o750, Group: WorkerUser},
 		{Path: p.Panel, Mode: 0o750, Group: WorkerUser},
+		{Path: p.BansDir(), Mode: 0o750, Group: WorkerUser},
 	}
 }
 

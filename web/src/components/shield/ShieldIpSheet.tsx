@@ -9,6 +9,7 @@ import {
   addFirewallEntry,
   createShieldRule,
   deleteFirewallEntry,
+  deleteShieldEdgeBan,
   getShieldIp,
   type ListEntry,
   type ShieldEvent,
@@ -118,6 +119,17 @@ export default function ShieldIpSheet({ ip, rules, open = false, onOpenChange, o
         k: "Blocklist",
         v: entryText(d.banned),
       },
+      ...(d.edge_bans ?? []).map((b) => ({
+        k: t("shield.ip.edge"),
+        v: [
+          b.cidr,
+          b.reason,
+          b.sites.length ? t("shield.ip.edgeSites", { sites: b.sites.join(", ") }) : "",
+          t("shield.ip.until", { at: formatDateTime(b.expires_at) }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
       ...(last?.user_agent
         ? [
             {
@@ -252,6 +264,19 @@ export default function ShieldIpSheet({ ip, rules, open = false, onOpenChange, o
           }),
         ),
       t("shield.ip.banned", {
+        ip: d.ip,
+      }),
+    );
+  }
+  function unbanEdge() {
+    const d = info.data!;
+    return run(
+      "edge",
+      () =>
+        withSudo(() =>
+          Promise.all((d.edge_bans ?? []).map((b) => deleteShieldEdgeBan({ path: { id: b.id } }))),
+        ),
+      t("shield.ip.edgeUnbanned", {
         ip: d.ip,
       }),
     );
@@ -392,6 +417,12 @@ export default function ShieldIpSheet({ ip, rules, open = false, onOpenChange, o
                 >
                   <Network />
                   {t("shield.ip.blockAsn")}
+                </Button>
+              )}
+              {!!info.data.edge_bans?.length && (
+                <Button variant="outline" disabled={!!busy} onClick={() => void unbanEdge()}>
+                  {busy === "edge" && <Spinner />}
+                  {t("shield.ip.unbanEdge")}
                 </Button>
               )}
               {info.data.banned ? (

@@ -24842,6 +24842,69 @@
         ],
         "type": "object"
       },
+      "ShieldEdgeBan": {
+        "additionalProperties": false,
+        "properties": {
+          "banned_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cidr": {
+            "type": "string"
+          },
+          "count": {
+            "description": "Bans of this address within 30 days",
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "description": "Trust source the address came through; the ban applies on every site with the same real IP settings",
+            "type": "string"
+          },
+          "sites": {
+            "description": "Sites that trust this source and refuse the address",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "cidr",
+          "count",
+          "sites",
+          "expires_at",
+          "banned_at"
+        ],
+        "type": "object"
+      },
+      "ShieldEdgeBansOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShieldEdgeBan"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ShieldEvent": {
         "additionalProperties": false,
         "properties": {
@@ -24971,6 +25034,13 @@
           "country": {
             "type": "string"
           },
+          "edge_bans": {
+            "description": "Bans in the web server for sites behind a trusted proxy; absent on older nodes",
+            "items": {
+              "$ref": "#/components/schemas/ShieldEdgeBan"
+            },
+            "type": "array"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/ShieldEvent"
@@ -25052,7 +25122,7 @@
             "$ref": "#/components/schemas/Autoban"
           },
           "banned": {
-            "description": "Addresses currently in the firewall blocklist added by Shield",
+            "description": "Addresses currently banned by Shield: firewall blocklist entries plus bans in the web server",
             "format": "int64",
             "type": "integer"
           },
@@ -25173,7 +25243,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address in the firewall when the rule blocks",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
             "type": "boolean"
           },
           "conditions": {
@@ -25269,7 +25339,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address in the firewall when the rule blocks",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
             "type": "boolean"
           },
           "conditions": {
@@ -56406,7 +56476,7 @@
         "x-ingrest-sudo": false
       },
       "put": {
-        "description": "Bans go to the firewall blocklist with a TTL; allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
+        "description": "Bans go to the firewall blocklist with a TTL; an address that came through a trusted proxy (site real IP settings) is banned in the web server instead. Allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
         "operationId": "updateShieldAutoban",
         "requestBody": {
           "content": {
@@ -56621,6 +56691,103 @@
         "x-ingrest-scope": "shield:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
+      }
+    },
+    "/shield/edge-bans": {
+      "get": {
+        "description": "Addresses that reached a site through a trusted proxy (real IP from a header) cannot be banned in the firewall; Shield refuses them in the web server on every site with the same real IP settings.",
+        "operationId": "listShieldEdgeBans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShieldEdgeBansOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Active bans in the web server",
+        "tags": [
+          "Shield"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "shield:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/shield/edge-bans/{id}": {
+      "delete": {
+        "operationId": "deleteShieldEdgeBan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lift a ban in the web server",
+        "tags": [
+          "Shield"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "shield:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
       }
     },
     "/shield/events": {

@@ -97,6 +97,8 @@ type MonitorDeps struct {
 	Lists     func(ctx context.Context) ([]ListEntry, error)
 	Ban       func(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error)
 	Protected func(ctx context.Context) ([]netip.Prefix, error)
+	Scopes    func(ctx context.Context) (map[string]string, error)
+	Edge      *EdgeBans
 	OnRequest func(site string, status int, seconds float64)
 	OnAccess  func(e AccessEntry)
 	ProbeUA   string
@@ -131,6 +133,7 @@ type Monitor struct {
 	mu         sync.Mutex
 	settings   Autoban
 	protected  []netip.Prefix
+	scopes     map[string]string
 	stats      map[time.Time]*stats
 	hits       map[hitKey]int64
 	pending    []ShieldEvent
@@ -142,6 +145,8 @@ type Monitor struct {
 }
 
 type banRequest struct {
+	key      string
+	scope    string
 	ip       string
 	reason   string
 	ttl      time.Duration
@@ -149,7 +154,7 @@ type banRequest struct {
 }
 
 func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monitor {
-	return &Monitor{
+	m := &Monitor{
 		st: st, broker: broker, deps: deps,
 		now:      func() time.Time { return time.Now().UTC() },
 		settings: DefaultAutoban(),
@@ -158,6 +163,68 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		counters: map[string]*counter{},
 		banned:   map[string]time.Time{},
 		bans:     make(chan banRequest, 256),
+		scopes:   map[string]string{},
+	}
+	if deps.Edge != nil {
+		deps.Edge.forget = m.Forget
+	}
+	return m
+}
+
+func (m *Monitor) Forget(key string) {
+	m.mu.Lock()
+	delete(m.banned, key)
+	delete(m.counters, key)
+	m.mu.Unlock()
+}
+
+func (m *Monitor) ForgetUnlisted(ctx context.Context) {
+	if m.deps.Lists == nil {
+		return
+	}
+	entries, err := m.deps.Lists(ctx)
+	if err != nil {
+		slog.Warn("shield autoban: read blocklist", "err", err)
+		return
+	}
+	listed := map[string]bool{}
+	for _, e := range entries {
+		if e.Set == "blocklist" {
+			listed[e.CIDR] = true
+		}
+	}
+	m.mu.Lock()
+	for key := range m.banned {
+		if !strings.Contains(key, "|") && !listed[key] {
+			delete(m.banned, key)
+		}
+	}
+	m.mu.Unlock()
+}
+
+func (m *Monitor) RefreshScopes(ctx context.Context) {
+	if m.deps.Scopes == nil {
+		return
+	}
+	scopes, err := m.deps.Scopes(ctx)
+	if err != nil {
+		slog.Warn("shield autoban: site trust scopes", "err", err)
+		return
+	}
+	m.mu.Lock()
+	m.scopes = scopes
+	m.mu.Unlock()
+}
+
+func (m *Monitor) syncEdge(ctx context.Context) {
+	if m.deps.Edge == nil {
+		return
+	}
+	m.mu.Lock()
+	on := m.settings.Enabled
+	m.mu.Unlock()
+	if err := m.deps.Edge.Sync(ctx, on); err != nil {
+		slog.Error("write edge bans", "err", err)
 	}
 }
 
@@ -177,6 +244,7 @@ func (m *Monitor) SetAutoban(ctx context.Context, a Autoban) error {
 	m.mu.Lock()
 	m.settings = a
 	m.mu.Unlock()
+	m.syncEdge(ctx)
 	return nil
 }
 
@@ -305,7 +373,7 @@ func (m *Monitor) handleAccess(line []byte) {
 	defer m.mu.Unlock()
 	st := m.bucket(at)
 	st.requests++
-	if rule != "" {
+	if rule != "" && rule != edgeRule {
 		m.hits[hitKey{rule, at.Truncate(hitsBucket)}]++
 	}
 	event := func() {
@@ -315,11 +383,20 @@ func (m *Monitor) handleAccess(line []byte) {
 			UserAgent: textx.Cut(l.UserAgent, 512), Status: l.Status, JA4: textx.Cut(l.JA4, 64),
 		})
 	}
-	forwarded := l.Peer != "" && l.Peer != l.Remote && !strings.HasPrefix(l.Peer, "unix:")
-	ban := func(kind string, threshold int, reason string) {
-		if !forwarded {
-			m.trigger(ip, kind, threshold, reason)
+	scope := ""
+	if l.Peer != "" && l.Peer != l.Remote && !strings.HasPrefix(l.Peer, "unix:") {
+		if scope = m.scopes[l.Site]; scope == "" {
+			scope = "-"
 		}
+	}
+	ban := func(kind string, threshold int, reason string) {
+		if scope != "-" {
+			m.trigger(ip, scope, kind, threshold, reason)
+		}
+	}
+	if rule == edgeRule && l.Status == 444 {
+		st.blocked++
+		return
 	}
 	if l.Status == 204 && l.Method == http.MethodPost && l.URI == PowPath {
 		st.passed++
@@ -411,13 +488,17 @@ func (m *Monitor) isProtected(ip netip.Addr) bool {
 	return false
 }
 
-func (m *Monitor) trigger(ip netip.Addr, kind string, threshold int, reason string) {
+func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reason string) {
 	a := m.settings
 	if !a.Enabled || threshold <= 0 || m.isProtected(ip) {
 		return
 	}
 	now := m.now()
-	key := banKey(banTarget(ip))
+	target := banKey(banTarget(ip))
+	key := target
+	if scope != "" {
+		key = scope + "|" + target
+	}
 	if until, ok := m.banned[key]; ok && now.Before(until) {
 		return
 	}
@@ -450,21 +531,33 @@ func (m *Monitor) trigger(ip netip.Addr, kind string, threshold int, reason stri
 	ttl := time.Duration(a.BanTTL) * time.Second
 	m.banned[key] = now.Add(ttl)
 	select {
-	case m.bans <- banRequest{ip: key, reason: reason, ttl: ttl, escalate: a.Escalate}:
+	case m.bans <- banRequest{key: key, scope: scope, ip: target, reason: reason, ttl: ttl, escalate: a.Escalate}:
 	default:
 		delete(m.banned, key)
 	}
 }
 
 func (m *Monitor) ban(ctx context.Context, b banRequest) {
-	if m.deps.Ban == nil {
+	var (
+		ttl    time.Duration
+		repeat int
+		err    error
+	)
+	switch {
+	case b.scope != "" && m.deps.Edge != nil:
+		ttl, repeat, err = m.deps.Edge.Ban(ctx, b.scope, b.ip, b.ttl, b.reason, b.escalate)
+	case b.scope == "" && m.deps.Ban != nil:
+		ttl, repeat, err = m.deps.Ban(ctx, b.ip, b.ttl, "shield: "+b.reason, b.escalate)
+	default:
 		return
 	}
-	ttl, repeat, err := m.deps.Ban(ctx, b.ip, b.ttl, "shield: "+b.reason, b.escalate)
 	if err == nil && repeat == 0 {
 		return
 	}
 	detail := b.reason
+	if b.scope != "" {
+		detail += " · edge"
+	}
 	if repeat > 1 {
 		detail += fmt.Sprintf(" · repeat ×%d, %s", repeat, ttl)
 	}
@@ -474,7 +567,7 @@ func (m *Monitor) ban(ctx context.Context, b banRequest) {
 	}
 	m.mu.Lock()
 	if err != nil {
-		delete(m.banned, b.ip)
+		delete(m.banned, b.key)
 	}
 	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
 	m.mu.Unlock()
@@ -556,6 +649,8 @@ func (m *Monitor) save(ctx context.Context, evs []ShieldEvent, st map[time.Time]
 }
 
 func (m *Monitor) housekeeping(ctx context.Context) {
+	m.RefreshScopes(ctx)
+	m.syncEdge(ctx)
 	now := m.now()
 	m.mu.Lock()
 	for ip, until := range m.banned {
@@ -590,6 +685,9 @@ func (m *Monitor) purge(ctx context.Context) {
 	}
 	if err == nil {
 		err = m.st.Q.PurgeShieldRuleHits(ctx, now.Add(-statsKeep))
+	}
+	if err == nil && m.deps.Edge != nil {
+		err = m.deps.Edge.Purge(ctx)
 	}
 	if err != nil {
 		slog.Error("purge shield data", "err", err)

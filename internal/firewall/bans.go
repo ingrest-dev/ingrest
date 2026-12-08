@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	banMemory = 30 * 24 * time.Hour
+	BanMemory = 30 * 24 * time.Hour
 	maxBanTTL = 30 * 24 * time.Hour
 )
 
@@ -35,7 +35,7 @@ type BanResult struct {
 	Excepted bool
 }
 
-func escalated(ttl time.Duration, repeat int) time.Duration {
+func Escalated(ttl time.Duration, repeat int) time.Duration {
 	limit := max(maxBanTTL, ttl)
 	for i := 1; i < repeat && ttl < limit; i++ {
 		ttl *= 2
@@ -71,7 +71,7 @@ func (s *Service) Ban(ctx context.Context, in BanInput) (BanResult, error) {
 	repeat := 1
 	row, err := s.st.Q.GetFirewallBan(ctx, db.GetFirewallBanParams{NodeID: store.LocalNode, IP: key})
 	switch {
-	case err == nil && now.Sub(row.LastAt) < banMemory:
+	case err == nil && now.Sub(row.LastAt) < BanMemory:
 		repeat = int(row.Count) + 1
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return BanResult{}, err
@@ -79,7 +79,7 @@ func (s *Service) Ban(ctx context.Context, in BanInput) (BanResult, error) {
 	res := BanResult{TTL: in.TTL, Repeat: repeat}
 	reason, suffix := in.Reason, ""
 	if in.Escalate && repeat > 1 {
-		res.TTL = escalated(in.TTL, repeat)
+		res.TTL = Escalated(in.TTL, repeat)
 		suffix = fmt.Sprintf(" · repeat ×%d", repeat)
 	}
 	for reason != "" && utf8.RuneCountInString(reason)+utf8.RuneCountInString(suffix) > 128 {

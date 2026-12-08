@@ -1129,6 +1129,10 @@ export default {
       banConfirm: "Ban {{ip}}?",
       banConfirmHint:
         "The address goes to the firewall blocklist for 24 hours: all its connections to this server are dropped, including SSH and the panel.",
+      edge: "Web server ban",
+      unbanEdge: "Lift web server ban",
+      edgeSites: "on {{sites}}",
+      edgeUnbanned: "{{ip}} unbanned in the web server",
       asnConfirm: "Block {{asn}}?",
       asnConfirmHint:
         "A Shield rule will block every address of {{org}} on all sites with Shield enabled. Real users from this network will get 403 too.",

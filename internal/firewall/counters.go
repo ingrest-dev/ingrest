@@ -141,7 +141,7 @@ func (s *Service) purgeHistory(ctx context.Context) {
 	if err := s.st.Q.PurgeFirewallCounters(ctx, now.Add(-countersKeep)); err != nil {
 		slog.Error("purge firewall counters", "err", err)
 	}
-	if err := s.st.Q.PurgeFirewallBans(ctx, now.Add(-banMemory)); err != nil {
+	if err := s.st.Q.PurgeFirewallBans(ctx, now.Add(-BanMemory)); err != nil {
 		slog.Error("purge firewall ban history", "err", err)
 	}
 }

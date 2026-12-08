@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -361,6 +362,7 @@ func TestLuaSandboxReachesStoredConf(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := func(s string) string {
+		s = regexp.MustCompile(`(?m)^ +require\("ingrest\.bans"\).*\n|^ +lua_shared_dict ingrest_bans .*\n`).ReplaceAllString(s, "")
 		s = strings.ReplaceAll(s, "    init_worker_by_lua_block {\n        require(\"ingrest.sandbox\").confine()\n    }\n", "")
 		return strings.ReplaceAll(s, "        require(\"ingrest.sandbox\")\n", "")
 	}
@@ -374,4 +376,12 @@ func TestLuaSandboxReachesStoredConf(t *testing.T) {
 		t.Fatal(err)
 	}
 	sandboxed("stored before the sandbox")
+	if err := m.load(ctx, confKey, &cur); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"lua_shared_dict ingrest_bans ", `require("ingrest.bans").init_worker(`} {
+		if !strings.Contains(cur.Conf, want) {
+			t.Fatalf("stored conf before edge bans has no %s:\n%s", want, cur.Conf)
+		}
+	}
 }

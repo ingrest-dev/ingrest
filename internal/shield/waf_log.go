@@ -104,6 +104,6 @@ func (m *Monitor) handleWAF(line []byte) {
 		UserAgent: textx.Cut(header(t.Request.Headers, "User-Agent"), 512), Status: t.Response.Code, Detail: textx.Cut(strings.Join(lines, "\n"), 1024),
 	})
 	if blocked {
-		m.trigger(ip, "blocks", m.settings.Blocks, "blocked requests")
+		m.trigger(ip, m.scopes[site], "blocks", m.settings.Blocks, "blocked requests")
 	}
 }

@@ -342,7 +342,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.SSH.OnChange(func(ctx context.Context) error {
 		return errors.Join(a.FW.Refresh(ctx), a.Fail2ban.Refresh(ctx))
 	})
-	a.Sites.OnChange(a.FW.Refresh)
+	a.Sites.OnChange(func(ctx context.Context) error {
+		if a.Monitor != nil {
+			a.Monitor.RefreshScopes(ctx)
+		}
+		return a.FW.Refresh(ctx)
+	})
 	a.Edge.SetProxyNeed(a.Sites.EdgeProxyNeeded)
 	if os.Geteuid() == 0 {
 		a.Sites.OnProxyNeed(a.Edge.SyncProxy)
@@ -369,6 +374,9 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	shield.Register(a.Server.Registry(), a.Shield)
 	a.FW.OnEntriesChange(func(ctx context.Context, set string) {
 		if set != firewall.SetAllow {
+			if a.Monitor != nil {
+				a.Monitor.ForgetUnlisted(ctx)
+			}
 			return
 		}
 		if err := a.Shield.Refresh(ctx, "shield: allowlist changed"); err != nil {
@@ -424,6 +432,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Lists:     a.firewallLists,
 		Ban:       a.ban,
 		Protected: a.protected,
+		Scopes:    a.banScopes,
+		Edge:      shield.NewEdgeBans(st, ap.BansFile(), a.Edge.WorkerGID, a.banScopes),
 		OnRequest: a.Metrics.Request,
 		OnAccess:  a.Analytics.Record,
 		ProbeUA:   alerts.ProbeUA,
@@ -1183,6 +1193,20 @@ func (a *App) firewallLists(ctx context.Context) ([]shield.ListEntry, error) {
 		}
 		for _, e := range entries {
 			out = append(out, shield.ListEntry{ID: e.ID, Set: e.Set, CIDR: e.CIDR, Source: e.Source, Comment: e.Comment, ExpiresAt: e.ExpiresAt})
+		}
+	}
+	return out, nil
+}
+
+func (a *App) banScopes(ctx context.Context) (map[string]string, error) {
+	list, err := a.Sites.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, s := range list {
+		if scope := sites.BanScope(s.Spec.RealIP); scope != "" && s.Type != sites.TypeStream {
+			out[s.Name] = scope
 		}
 	}
 	return out, nil
