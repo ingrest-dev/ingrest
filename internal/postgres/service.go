@@ -24,10 +24,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/moby/moby/client"
 
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/engine"
+	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
 	"github.com/ingrest-dev/ingrest/internal/randutil"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
@@ -185,9 +187,16 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)
 	if err != nil {
-		return nil, &ConnError{Err: err}
+		return nil, connFailure(err, dbname)
 	}
 	return conn, nil
+}
+
+func connFailure(err error, dbname string) error {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == "3D000" {
+		return fielderr.New(ErrMissing, "database", "database %s does not exist", dbname)
+	}
+	return &ConnError{Err: err}
 }
 
 type ConnError struct{ Err error }
