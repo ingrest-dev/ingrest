@@ -315,6 +315,10 @@ func TestDeleteEntryKeepsRowWhenNftFails(t *testing.T) {
 	}
 }
 
+func changesNFT(cmd string) bool {
+	return !strings.HasPrefix(cmd, "list ") && !strings.HasPrefix(cmd, "-t list ") && !strings.HasPrefix(cmd, "-j ")
+}
+
 func TestEntryEditsStayConsistent(t *testing.T) {
 	nft := &fakeNFT{}
 	s := newService(t, nft)
@@ -326,6 +330,14 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 	}
 	var lifted int
 	s.OnEntryLifted(func(context.Context, string, string) { lifted++ })
+	nft.failAfter = "add element"
+	if _, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.10"}, netip.Addr{}); err == nil {
+		t.Fatal("a failed nft add was accepted")
+	}
+	nft.failAfter = ""
+	if list, _ := s.Entries(ctx, SetBlock); len(list) != 0 || nft.has(setName(SetBlock, "203.0.113.10"), "203.0.113.10") {
+		t.Fatalf("a refused add left the entry %v or its element behind", list)
+	}
 	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9", TTL: time.Hour}, netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +370,8 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 	}
 	steps := []struct {
 		name, failOn string
+		failAfter    string
+		lostRestore  bool
 		cancel       bool
 		dbFail       string
 		vanish       bool
@@ -371,13 +385,16 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		{name: "shorten, nft add fails", failOn: "add element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "shorten, row purged meanwhile", vanish: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "shorten, request canceled mid-way", cancel: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, nft delete commits then fails", failAfter: "delete element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "make permanent", update: &EntryUpdate{TTL: ttl(0)}, next: func(w *state, r *Entry) { w.expiry = nil }},
 		{name: "make temporary", update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("back")}, lift: true, next: func(w *state, r *Entry) {
 			w.comment, w.expiry = "back", r.ExpiresAt
 		}},
+		{name: "change ttl, rollback write lost", failOn: "add element", lostRestore: true, update: &EntryUpdate{TTL: ttl(2 * time.Hour)}},
 		{name: "extend", update: &EntryUpdate{TTL: ttl(48 * time.Hour)}, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "shorten", update: &EntryUpdate{TTL: ttl(time.Minute)}, lift: true, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "delete, nft fails", failOn: "delete element"},
+		{name: "delete, nft delete commits then fails", failAfter: "delete element"},
 		{name: "delete, request canceled mid-way", cancel: true},
 		{name: "delete, database fails", dbFail: "DELETE"},
 		{name: "edit after expiry", expire: true, update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("late")}},
@@ -390,16 +407,20 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 			expired = true
 			s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 		}
-		nft.failOn = st.failOn
+		nft.failOn, nft.failAfter = st.failOn, st.failAfter
 		vanish(st.vanish)
 		if st.dbFail != "" {
 			fail(st.dbFail, true)
 		}
 		sctx, cancel := context.WithCancel(ctx)
-		if st.cancel {
+		if st.cancel || st.lostRestore {
 			nft.after = func(cmd string) {
-				if strings.HasPrefix(cmd, "delete element") {
-					cancel()
+				if !strings.HasPrefix(cmd, "delete element") {
+					return
+				}
+				cancel()
+				if st.lostRestore {
+					vanish(true)
 				}
 			}
 		}
@@ -412,17 +433,17 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 			err = s.DeleteEntry(sctx, SetBlock, e.ID, Caller{})
 		}
 		cancel()
-		nft.after = nil
+		nft.after, nft.failAfter = nil, ""
 		vanish(false)
 		if st.dbFail != "" {
 			fail(st.dbFail, false)
 		}
 		missing := st.vanish || expired && st.update != nil
 		ok := err == nil
-		if ok != (st.failOn == "" && !st.cancel && st.dbFail == "" && !missing) {
+		if ok != (st.failOn == "" && st.failAfter == "" && !st.cancel && st.dbFail == "" && !missing) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
-		if missing && (!errors.Is(err, ErrNotFound) || len(nft.calls) != calls) {
+		if missing && (!errors.Is(err, ErrNotFound) || slices.ContainsFunc(nft.calls[calls:], changesNFT)) {
 			t.Fatalf("%s: a gone entry must answer not found and leave nft alone: %v %v", st.name, err, nft.calls[calls:])
 		}
 		if ok && st.update == nil {
@@ -430,11 +451,22 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		} else if ok && st.next != nil {
 			st.next(&want, reply)
 		}
+		if st.lostRestore {
+			row, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.expiry = entryOut(row).ExpiresAt
+		}
 		if got := lifted - before; got != map[bool]int{true: 1}[ok && st.lift] {
 			t.Fatalf("%s: lift reported %d times", st.name, got)
 		}
-		if !expired && nft.has(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != want.present {
-			t.Fatalf("%s: nft has the element = %v, the database keeps the entry = %v", st.name, !want.present, want.present)
+		active, _ := s.Entries(ctx, SetBlock)
+		if !expired && nft.has(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != (len(active) == 1) {
+			t.Fatalf("%s: nft has the element = %v, active entries %v", st.name, len(active) != 1, active)
+		}
+		if !expired && len(active) == 1 && nft.timeout(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != (active[0].ExpiresAt != nil) {
+			t.Fatalf("%s: nft timeout differs from the stored expiry %+v", st.name, active[0])
 		}
 		row, gerr := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
 		if !want.present {

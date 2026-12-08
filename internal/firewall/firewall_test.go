@@ -36,6 +36,7 @@ type fakeNFT struct {
 	dockerNft bool
 	fulls     int
 	after     func(cmd string)
+	failAfter string
 }
 
 func (f *fakeNFT) Available() bool { return true }
@@ -103,6 +104,9 @@ func (f *fakeNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte
 	if len(args) == 6 && args[1] == "element" && args[3] == Table && strings.HasPrefix(f.loaded, resetScript()+"table") {
 		f.loaded = f.element(args[0], args[4], strings.TrimSuffix(strings.TrimPrefix(args[5], "{ "), " }"))
 	}
+	if f.failAfter != "" && strings.HasPrefix(cmd, f.failAfter) {
+		return nil, errors.New("nft killed after its commit")
+	}
 	return nil, nil
 }
 
@@ -112,8 +116,19 @@ func (f *fakeNFT) has(set, cidr string) bool {
 	rs, _, _ := parseScript(f.loaded)
 	o, ok := rs.find(set)
 	return ok && slices.ContainsFunc(strings.Split(o.elems, ","), func(e string) bool {
-		f := strings.Fields(e)
-		return len(f) > 0 && f[0] == cidr
+		fields := strings.Fields(e)
+		return len(fields) > 0 && fields[0] == cidr
+	})
+}
+
+func (f *fakeNFT) timeout(set, cidr string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rs, _, _ := parseScript(f.loaded)
+	o, _ := rs.find(set)
+	return slices.ContainsFunc(strings.Split(o.elems, ","), func(e string) bool {
+		fields := strings.Fields(e)
+		return len(fields) > 1 && fields[0] == cidr && fields[1] == "timeout"
 	})
 }
 
