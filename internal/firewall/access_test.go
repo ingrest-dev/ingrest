@@ -350,6 +350,7 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 	steps := []struct {
 		name, failOn string
 		vanish       bool
+		expire       bool
 		update       *EntryUpdate
 		lift         bool
 		next         func(*state, *Entry)
@@ -365,17 +366,15 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		{name: "extend", update: &EntryUpdate{TTL: ttl(48 * time.Hour)}, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "shorten", update: &EntryUpdate{TTL: ttl(time.Minute)}, lift: true, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "delete, nft fails", failOn: "delete element"},
-		{name: "expired", next: func(w *state, _ *Entry) {
-			s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
-			w.present = false
-		}},
-		{name: "edit an expired entry", update: &EntryUpdate{TTL: ttl(time.Hour)}},
-		{name: "delete an expired entry"},
+		{name: "edit after expiry", expire: true, update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("late")}},
+		{name: "comment after expiry", update: &EntryUpdate{Comment: text("late")}},
+		{name: "delete after expiry", lift: true},
 	}
+	expired := false
 	for _, st := range steps {
-		if st.name == "expired" {
-			st.next(&want, nil)
-			continue
+		if st.expire {
+			expired = true
+			s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 		}
 		nft.failOn = st.failOn
 		vanish(st.vanish)
@@ -388,26 +387,24 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 			err = s.DeleteEntry(ctx, SetBlock, e.ID, Caller{})
 		}
 		vanish(false)
+		missing := st.vanish || expired && st.update != nil
 		ok := err == nil
-		if ok != (st.failOn == "" && !st.vanish && want.present) {
+		if ok != (st.failOn == "" && !missing) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
-		if (st.vanish || !want.present) && (!errors.Is(err, ErrNotFound) || len(nft.calls) != calls) {
-			t.Fatalf("%s: a missing entry must answer not found and leave nft alone: %v %v", st.name, err, nft.calls[calls:])
+		if missing && (!errors.Is(err, ErrNotFound) || len(nft.calls) != calls) {
+			t.Fatalf("%s: a gone entry must answer not found and leave nft alone: %v %v", st.name, err, nft.calls[calls:])
 		}
 		if ok && st.update == nil {
 			want.present = false
 		} else if ok && st.next != nil {
 			st.next(&want, reply)
 		}
-		if got := lifted - before; got != map[bool]int{true: 1}[ok && (st.lift || st.update == nil)] {
+		if got := lifted - before; got != map[bool]int{true: 1}[ok && st.lift] {
 			t.Fatalf("%s: lift reported %d times", st.name, got)
 		}
 		row, gerr := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
 		if !want.present {
-			if st.name == "delete an expired entry" || st.name == "edit an expired entry" {
-				continue
-			}
 			if !errors.Is(gerr, sql.ErrNoRows) {
 				t.Fatalf("%s: entry still stored: %+v", st.name, row)
 			}

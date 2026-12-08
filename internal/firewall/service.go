@@ -1424,7 +1424,8 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			return nil, err
 		}
 	}
-	params := db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}
+	now := s.now()
+	params := db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode, Now: store.NullTime(now.UTC())}
 	if in.Comment != nil {
 		params.Comment = *in.Comment
 	}
@@ -1432,7 +1433,7 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	if in.TTL != nil {
 		params.ExpiresAt = sql.NullTime{}
 		if *in.TTL > 0 {
-			params.ExpiresAt = store.NullTime(s.now().Add(*in.TTL).UTC().Truncate(time.Second))
+			params.ExpiresAt = store.NullTime(now.Add(*in.TTL).UTC().Truncate(time.Second))
 			elem = fmt.Sprintf("%s timeout %ds", r.Cidr, int(in.TTL.Seconds()))
 		}
 	}
@@ -1440,7 +1441,10 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 		return nil, cmp.Or(err, ErrNotFound)
 	}
 	restore := func() error {
-		_, err := s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode})
+		n, err := s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode, Now: store.NullTime(now.UTC())})
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
 		return err
 	}
 	if in.TTL != nil && s.liveLocked(ctx) {
@@ -1466,7 +1470,7 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 
 func (s *Service) entryIn(ctx context.Context, set, id string) (db.FirewallEntry, error) {
 	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (r.SetName != set || r.ExpiresAt.Valid && !r.ExpiresAt.Time.After(s.now())) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && r.SetName != set {
 		return db.FirewallEntry{}, ErrNotFound
 	}
 	return r, err

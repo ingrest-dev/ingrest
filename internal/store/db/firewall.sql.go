@@ -560,7 +560,8 @@ func (q *Queries) TrimFirewallDrops(ctx context.Context, offset int64) (int64, e
 }
 
 const updateFirewallEntry = `-- name: UpdateFirewallEntry :execrows
-UPDATE firewall_entries SET comment = ?, expires_at = ? WHERE id = ? AND node_id = ?
+UPDATE firewall_entries SET comment = ?, expires_at = ?
+WHERE id = ? AND node_id = ? AND (expires_at IS NULL OR expires_at > ?5)
 `
 
 type UpdateFirewallEntryParams struct {
@@ -568,6 +569,7 @@ type UpdateFirewallEntryParams struct {
 	ExpiresAt sql.NullTime
 	ID        string
 	NodeID    string
+	Now       sql.NullTime
 }
 
 func (q *Queries) UpdateFirewallEntry(ctx context.Context, arg UpdateFirewallEntryParams) (int64, error) {
@@ -576,6 +578,7 @@ func (q *Queries) UpdateFirewallEntry(ctx context.Context, arg UpdateFirewallEnt
 		arg.ExpiresAt,
 		arg.ID,
 		arg.NodeID,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
