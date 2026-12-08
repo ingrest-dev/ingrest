@@ -17,18 +17,28 @@ func dropBanLines(text string) string {
 
 func TestBanScope(t *testing.T) {
 	cf := BanScope(&RealIP{Source: "cloudflare"})
-	if cf == "" || cf != BanScope(&RealIP{Source: "cloudflare", Header: "cf-connecting-ip"}) {
-		t.Fatal("the default Cloudflare header must give one scope")
+	if len(cf) != 32 || cf != BanScope(&RealIP{Source: "cloudflare", Header: "cf-connecting-ip"}) {
+		t.Fatalf("the Cloudflare header must give one 128-bit scope: %q", cf)
 	}
-	if cf == BanScope(&RealIP{Source: "cloudflare", Header: "X-Forwarded-For"}) {
-		t.Fatal("another header is another trust source")
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "True-Client-IP"} {
+		if got := BanScope(&RealIP{Source: "cloudflare", Header: h}); got != "" {
+			t.Fatalf("%s passes through Cloudflare from visitors, scope %q", h, got)
+		}
 	}
 	a := BanScope(&RealIP{Source: "custom", Ranges: []string{"10.0.0.0/8", "192.0.2.1"}})
-	if a != BanScope(&RealIP{Source: "custom", Ranges: []string{"192.0.2.1", "10.0.0.0/8"}, Header: "x-forwarded-for"}) {
-		t.Fatal("range order and header case must not split a scope")
+	for _, same := range [][]string{{"192.0.2.1", "10.0.0.0/8"}, {"192.0.2.1/32", "10.0.0.0/8"}, {"10.0.0.0/8", "192.0.2.1", "192.0.2.1/32"}} {
+		if a != BanScope(&RealIP{Source: "custom", Ranges: same, Header: "x-forwarded-for"}) {
+			t.Fatalf("%v must give the scope of the same trust", same)
+		}
+	}
+	if BanScope(&RealIP{Source: "custom", Ranges: []string{"2001:DB8::/32"}}) != BanScope(&RealIP{Source: "custom", Ranges: []string{"2001:db8::/32"}}) {
+		t.Fatal("address case must not split a scope")
 	}
 	if a == BanScope(&RealIP{Source: "custom", Ranges: []string{"10.0.0.0/8"}}) || a == cf || BanScope(nil) != "" {
 		t.Fatal("different ranges must give different scopes")
+	}
+	if a == BanScope(&RealIP{Source: "custom", Ranges: []string{"10.0.0.0/8", "192.0.2.1"}, Header: "X-Real-IP"}) {
+		t.Fatal("another header is another trust source")
 	}
 }
 

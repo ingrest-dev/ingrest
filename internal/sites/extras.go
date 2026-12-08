@@ -393,12 +393,28 @@ func BanScope(ri *RealIP) string {
 	if ri == nil {
 		return ""
 	}
-	source, header := "cloudflare", cmp.Or(ri.Header, "CF-Connecting-IP")
-	if ri.Source != "cloudflare" {
-		ranges := slices.Clone(ri.Ranges)
+	source, header := "cloudflare", strings.ToLower(cmp.Or(ri.Header, "X-Forwarded-For"))
+	if ri.Source == "cloudflare" {
+		if ri.Header != "" && !strings.EqualFold(ri.Header, "CF-Connecting-IP") {
+			return ""
+		}
+		header = "cf-connecting-ip"
+	} else {
+		ranges := make([]string, 0, len(ri.Ranges))
+		for _, r := range ri.Ranges {
+			p, err := netip.ParsePrefix(r)
+			if err != nil {
+				a, ok := plainAddr(r)
+				if !ok {
+					return ""
+				}
+				p = netip.PrefixFrom(a, a.BitLen())
+			}
+			ranges = append(ranges, p.Masked().String())
+		}
 		slices.Sort(ranges)
-		source, header = strings.Join(ranges, ","), cmp.Or(ri.Header, "X-Forwarded-For")
+		source = strings.Join(slices.Compact(ranges), ",")
 	}
-	sum := sha256.Sum256([]byte(source + "|" + strings.ToLower(header)))
-	return hex.EncodeToString(sum[:5])
+	sum := sha256.Sum256([]byte(source + "|" + header))
+	return hex.EncodeToString(sum[:16])
 }
