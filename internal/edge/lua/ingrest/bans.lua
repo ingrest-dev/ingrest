@@ -9,7 +9,6 @@ local type = type
 local tonumber = tonumber
 local byte = string.byte
 local char = string.char
-local format = string.format
 local band = bit.band
 local lshift = bit.lshift
 
@@ -24,12 +23,6 @@ local last = {}
 local swept = false
 local keep_raw
 local keep = {}
-
-local function hex(s)
-  return (s:gsub(".", function(c)
-    return format("%02x", byte(c))
-  end))
-end
 
 local function unhex(s)
   return (s:gsub("%x%x", function(c)
@@ -54,7 +47,18 @@ function _M.key(scope, bin)
   if #bin == 16 then
     bin = bin:sub(1, 8)
   end
-  return scope .. "|" .. hex(bin)
+  return scope .. "|" .. bin
+end
+
+local function dict_key(k)
+  if type(k) ~= "string" then
+    return nil
+  end
+  local scope, h = k:match("^([^|]+)|(%x+)$")
+  if not scope or #h ~= 8 and #h ~= 16 then
+    return nil
+  end
+  return scope .. "|" .. unhex(h)
 end
 
 local function load_keep()
@@ -129,7 +133,15 @@ end
 
 local function sync(d)
   local now = ngx.now()
-  local bans = type(d.bans) == "table" and d.bans or {}
+  local want = {}
+  if type(d.bans) == "table" then
+    for k, exp in pairs(d.bans) do
+      local dk = dict_key(k)
+      if dk then
+        want[dk] = tonumber(exp) or 0
+      end
+    end
+  end
   if d.on then
     local ok, err = dict:set("cfg|on", true)
     if not ok then
@@ -155,23 +167,23 @@ local function sync(d)
     swept = true
   end
   for k in pairs(stale) do
-    if not bans[k] and dict:get(k) == "b" then
+    if not want[k] and dict:get(k) == "b" then
       dict:delete(k)
     end
   end
   if type(d.clear) == "table" then
     for _, k in ipairs(d.clear) do
-      if type(k) == "string" and not bans[k] then
-        dict:delete(k)
+      local dk = dict_key(k)
+      if dk and not want[dk] then
+        dict:delete(dk)
       end
     end
   end
   local seen = {}
   local full = 0
-  for k, exp in pairs(bans) do
-    exp = tonumber(exp) or 0
+  for k, exp in pairs(want) do
     local ttl = exp - now
-    if type(k) == "string" and ttl > 0 then
+    if ttl > 0 then
       if last[k] == exp and dict:get(k) == "b" or dict:safe_set(k, "b", ttl) then
         seen[k] = exp
       else
