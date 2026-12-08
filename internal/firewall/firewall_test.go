@@ -35,15 +35,22 @@ type fakeNFT struct {
 	listErr   bool
 	dockerNft bool
 	fulls     int
+	after     func(cmd string)
 }
 
 func (f *fakeNFT) Available() bool { return true }
 
-func (f *fakeNFT) Run(_ context.Context, stdin string, args ...string) ([]byte, error) {
+func (f *fakeNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := strings.Join(args, " ")
 	f.calls = append(f.calls, cmd)
+	if f.after != nil {
+		defer f.after(cmd)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch {
 	case cmd == "-c -f -" && f.checkFn != nil:
 		return f.checkFn(stdin)
@@ -97,6 +104,17 @@ func (f *fakeNFT) Run(_ context.Context, stdin string, args ...string) ([]byte, 
 		f.loaded = f.element(args[0], args[4], strings.TrimSuffix(strings.TrimPrefix(args[5], "{ "), " }"))
 	}
 	return nil, nil
+}
+
+func (f *fakeNFT) has(set, cidr string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rs, _, _ := parseScript(f.loaded)
+	o, ok := rs.find(set)
+	return ok && slices.ContainsFunc(strings.Split(o.elems, ","), func(e string) bool {
+		f := strings.Fields(e)
+		return len(f) > 0 && f[0] == cidr
+	})
 }
 
 func (f *fakeNFT) element(op, set, elem string) string {

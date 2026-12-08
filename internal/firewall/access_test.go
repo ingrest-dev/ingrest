@@ -347,8 +347,19 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	fail := func(op string, on bool) {
+		q := `DROP TRIGGER IF EXISTS fail_` + op
+		if on {
+			q = `CREATE TRIGGER fail_` + op + ` BEFORE ` + op + ` ON firewall_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+		}
+		if _, err := s.st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	steps := []struct {
 		name, failOn string
+		cancel       bool
+		dbFail       string
 		vanish       bool
 		expire       bool
 		update       *EntryUpdate
@@ -359,6 +370,7 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		{name: "shorten, nft delete fails", failOn: "delete element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "shorten, nft add fails", failOn: "add element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "shorten, row purged meanwhile", vanish: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, request canceled mid-way", cancel: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
 		{name: "make permanent", update: &EntryUpdate{TTL: ttl(0)}, next: func(w *state, r *Entry) { w.expiry = nil }},
 		{name: "make temporary", update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("back")}, lift: true, next: func(w *state, r *Entry) {
 			w.comment, w.expiry = "back", r.ExpiresAt
@@ -366,6 +378,8 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		{name: "extend", update: &EntryUpdate{TTL: ttl(48 * time.Hour)}, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "shorten", update: &EntryUpdate{TTL: ttl(time.Minute)}, lift: true, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
 		{name: "delete, nft fails", failOn: "delete element"},
+		{name: "delete, request canceled mid-way", cancel: true},
+		{name: "delete, database fails", dbFail: "DELETE"},
 		{name: "edit after expiry", expire: true, update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("late")}},
 		{name: "comment after expiry", update: &EntryUpdate{Comment: text("late")}},
 		{name: "delete after expiry", lift: true},
@@ -378,18 +392,34 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		}
 		nft.failOn = st.failOn
 		vanish(st.vanish)
+		if st.dbFail != "" {
+			fail(st.dbFail, true)
+		}
+		sctx, cancel := context.WithCancel(ctx)
+		if st.cancel {
+			nft.after = func(cmd string) {
+				if strings.HasPrefix(cmd, "delete element") {
+					cancel()
+				}
+			}
+		}
 		before, calls := lifted, len(nft.calls)
 		var reply *Entry
 		var err error
 		if st.update != nil {
-			reply, err = s.UpdateEntry(ctx, SetBlock, e.ID, *st.update, Caller{})
+			reply, err = s.UpdateEntry(sctx, SetBlock, e.ID, *st.update, Caller{})
 		} else {
-			err = s.DeleteEntry(ctx, SetBlock, e.ID, Caller{})
+			err = s.DeleteEntry(sctx, SetBlock, e.ID, Caller{})
 		}
+		cancel()
+		nft.after = nil
 		vanish(false)
+		if st.dbFail != "" {
+			fail(st.dbFail, false)
+		}
 		missing := st.vanish || expired && st.update != nil
 		ok := err == nil
-		if ok != (st.failOn == "" && !missing) {
+		if ok != (st.failOn == "" && !st.cancel && st.dbFail == "" && !missing) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		if missing && (!errors.Is(err, ErrNotFound) || len(nft.calls) != calls) {
@@ -402,6 +432,9 @@ func TestEntryEditsStayConsistent(t *testing.T) {
 		}
 		if got := lifted - before; got != map[bool]int{true: 1}[ok && st.lift] {
 			t.Fatalf("%s: lift reported %d times", st.name, got)
+		}
+		if !expired && nft.has(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != want.present {
+			t.Fatalf("%s: nft has the element = %v, the database keeps the entry = %v", st.name, !want.present, want.present)
 		}
 		row, gerr := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
 		if !want.present {
