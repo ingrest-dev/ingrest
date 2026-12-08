@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -1435,20 +1436,24 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			elem = fmt.Sprintf("%s timeout %ds", r.Cidr, int(in.TTL.Seconds()))
 		}
 	}
-	if err := s.st.Q.UpdateFirewallEntry(ctx, params); err != nil {
-		return nil, err
+	if n, err := s.st.Q.UpdateFirewallEntry(ctx, params); err != nil || n == 0 {
+		return nil, cmp.Or(err, ErrNotFound)
+	}
+	restore := func() error {
+		_, err := s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode})
+		return err
 	}
 	if in.TTL != nil && s.liveLocked(ctx) {
 		name := setName(set, r.Cidr)
 		if err := s.deleteElement(ctx, name, r.Cidr); err != nil {
-			return nil, errors.Join(err, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+			return nil, errors.Join(err, restore())
 		}
 		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }"); err != nil {
 			var aerr error
 			if old, ok := entryElem(r, s.now()); ok {
 				_, aerr = s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+old+" }")
 			}
-			return nil, errors.Join(err, aerr, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+			return nil, errors.Join(err, aerr, restore())
 		}
 	}
 	if in.TTL != nil && *in.TTL > 0 && (!r.ExpiresAt.Valid || params.ExpiresAt.Time.Before(r.ExpiresAt.Time)) {
@@ -1461,7 +1466,7 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 
 func (s *Service) entryIn(ctx context.Context, set, id string) (db.FirewallEntry, error) {
 	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && r.SetName != set {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (r.SetName != set || r.ExpiresAt.Valid && !r.ExpiresAt.Time.After(s.now())) {
 		return db.FirewallEntry{}, ErrNotFound
 	}
 	return r, err

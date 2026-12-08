@@ -559,7 +559,7 @@ func (q *Queries) TrimFirewallDrops(ctx context.Context, offset int64) (int64, e
 	return result.RowsAffected()
 }
 
-const updateFirewallEntry = `-- name: UpdateFirewallEntry :exec
+const updateFirewallEntry = `-- name: UpdateFirewallEntry :execrows
 UPDATE firewall_entries SET comment = ?, expires_at = ? WHERE id = ? AND node_id = ?
 `
 
@@ -570,12 +570,15 @@ type UpdateFirewallEntryParams struct {
 	NodeID    string
 }
 
-func (q *Queries) UpdateFirewallEntry(ctx context.Context, arg UpdateFirewallEntryParams) error {
-	_, err := q.db.ExecContext(ctx, updateFirewallEntry,
+func (q *Queries) UpdateFirewallEntry(ctx context.Context, arg UpdateFirewallEntryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateFirewallEntry,
 		arg.Comment,
 		arg.ExpiresAt,
 		arg.ID,
 		arg.NodeID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

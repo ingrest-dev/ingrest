@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net"
 	"net/http"
@@ -20,6 +21,8 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/httpx"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func TestBlockedBy(t *testing.T) {
@@ -312,7 +315,7 @@ func TestDeleteEntryKeepsRowWhenNftFails(t *testing.T) {
 	}
 }
 
-func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
+func TestEntryEditsStayConsistent(t *testing.T) {
 	nft := &fakeNFT{}
 	s := newService(t, nft)
 	ctx := t.Context()
@@ -321,58 +324,104 @@ func TestEntryLiftedOnlyWhenCommitted(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	var lifted []string
-	s.OnEntryLifted(func(_ context.Context, _, cidr string) { lifted = append(lifted, cidr) })
+	var lifted int
+	s.OnEntryLifted(func(context.Context, string, string) { lifted++ })
 	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9", TTL: time.Hour}, netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	short := time.Minute
-	var reply *Entry
-	steps := []struct {
-		name, failOn string
-		run          func() error
-		lifted       int
-	}{
-		{"shorten, nft fails", "delete element", func() error {
-			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
-			return err
-		}, 0},
-		{"shorten, nft add fails", "add element", func() error {
-			_, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short}, Caller{})
-			return err
-		}, 0},
-		{"delete, nft fails", "delete element", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 0},
-		{"shorten", "", func() error {
-			comment := "kept short"
-			var err error
-			reply, err = s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: &short, Comment: &comment}, Caller{})
-			return err
-		}, 1},
-		{"delete", "", func() error { return s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}) }, 2},
+	type state struct {
+		comment string
+		expiry  *time.Time
+		present bool
 	}
-	for _, st := range steps {
-		nft.failOn = st.failOn
-		err := st.run()
-		if (st.failOn != "") != (err != nil) {
-			t.Fatalf("%s: %v", st.name, err)
+	want := state{expiry: e.ExpiresAt, present: true}
+	ttl := func(d time.Duration) *time.Duration { return &d }
+	text := func(s string) *string { return &s }
+	vanish := func(on bool) {
+		q := `DROP TRIGGER IF EXISTS vanish`
+		if on {
+			q = `CREATE TRIGGER vanish BEFORE UPDATE ON firewall_entries BEGIN SELECT RAISE(IGNORE); END`
 		}
-		if len(lifted) != st.lifted {
-			t.Fatalf("%s: lifted %v, want %d", st.name, lifted, st.lifted)
-		}
-		list, err := s.Entries(ctx, SetBlock)
-		if err != nil {
+		if _, err := s.st.DB.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
-		gone := len(list) == 0
-		if gone != (st.name == "delete") {
-			t.Fatalf("%s: entries %+v", st.name, list)
+	}
+	steps := []struct {
+		name, failOn string
+		vanish       bool
+		update       *EntryUpdate
+		lift         bool
+		next         func(*state, *Entry)
+	}{
+		{name: "comment only", update: &EntryUpdate{Comment: text("noted")}, next: func(w *state, r *Entry) { w.comment = "noted" }},
+		{name: "shorten, nft delete fails", failOn: "delete element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, nft add fails", failOn: "add element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, row purged meanwhile", vanish: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "make permanent", update: &EntryUpdate{TTL: ttl(0)}, next: func(w *state, r *Entry) { w.expiry = nil }},
+		{name: "make temporary", update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("back")}, lift: true, next: func(w *state, r *Entry) {
+			w.comment, w.expiry = "back", r.ExpiresAt
+		}},
+		{name: "extend", update: &EntryUpdate{TTL: ttl(48 * time.Hour)}, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
+		{name: "shorten", update: &EntryUpdate{TTL: ttl(time.Minute)}, lift: true, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
+		{name: "delete, nft fails", failOn: "delete element"},
+		{name: "expired", next: func(w *state, _ *Entry) {
+			s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+			w.present = false
+		}},
+		{name: "edit an expired entry", update: &EntryUpdate{TTL: ttl(time.Hour)}},
+		{name: "delete an expired entry"},
+	}
+	for _, st := range steps {
+		if st.name == "expired" {
+			st.next(&want, nil)
+			continue
 		}
-		if st.name == "shorten" && (reply == nil || reply.Comment != list[0].Comment || !reply.ExpiresAt.Equal(*list[0].ExpiresAt)) {
-			t.Fatalf("reply %+v differs from the stored entry %+v", reply, list[0])
+		nft.failOn = st.failOn
+		vanish(st.vanish)
+		before, calls := lifted, len(nft.calls)
+		var reply *Entry
+		var err error
+		if st.update != nil {
+			reply, err = s.UpdateEntry(ctx, SetBlock, e.ID, *st.update, Caller{})
+		} else {
+			err = s.DeleteEntry(ctx, SetBlock, e.ID, Caller{})
 		}
-		if !gone && st.lifted == 0 && list[0].ExpiresAt != nil && list[0].ExpiresAt.Before(time.Now().Add(30*time.Minute)) {
-			t.Fatalf("%s: a failed change was kept: %+v", st.name, list[0])
+		vanish(false)
+		ok := err == nil
+		if ok != (st.failOn == "" && !st.vanish && want.present) {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		if (st.vanish || !want.present) && (!errors.Is(err, ErrNotFound) || len(nft.calls) != calls) {
+			t.Fatalf("%s: a missing entry must answer not found and leave nft alone: %v %v", st.name, err, nft.calls[calls:])
+		}
+		if ok && st.update == nil {
+			want.present = false
+		} else if ok && st.next != nil {
+			st.next(&want, reply)
+		}
+		if got := lifted - before; got != map[bool]int{true: 1}[ok && (st.lift || st.update == nil)] {
+			t.Fatalf("%s: lift reported %d times", st.name, got)
+		}
+		row, gerr := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
+		if !want.present {
+			if st.name == "delete an expired entry" || st.name == "edit an expired entry" {
+				continue
+			}
+			if !errors.Is(gerr, sql.ErrNoRows) {
+				t.Fatalf("%s: entry still stored: %+v", st.name, row)
+			}
+			continue
+		}
+		if gerr != nil {
+			t.Fatal(gerr)
+		}
+		stored := entryOut(row)
+		if stored.Comment != want.comment || (stored.ExpiresAt == nil) != (want.expiry == nil) || stored.ExpiresAt != nil && !stored.ExpiresAt.Equal(*want.expiry) {
+			t.Fatalf("%s: stored %+v, want %+v", st.name, stored, want)
+		}
+		if ok && st.update != nil && (reply.Comment != stored.Comment || (reply.ExpiresAt == nil) != (stored.ExpiresAt == nil) || reply.ExpiresAt != nil && !reply.ExpiresAt.Equal(*stored.ExpiresAt)) {
+			t.Fatalf("%s: reply %+v differs from the stored entry %+v", st.name, reply, stored)
 		}
 	}
 }
