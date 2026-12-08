@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -37,6 +38,8 @@ type procActionIn struct {
 	ID     string `path:"id" format:"uuid"`
 	Action string `path:"action" enum:"start,stop,restart"`
 }
+
+var journalCursor = regexp.MustCompile(`^(?:[a-z]=[0-9a-f]+;)*[a-z]=[0-9a-f]+$`)
 
 type procLogsIn struct {
 	ID    string `path:"id" format:"uuid"`
@@ -166,6 +169,9 @@ func Register(r *api.Registry, svc *Service) {
 		ID: "listProcessLogs", Method: http.MethodGet, Path: "/processes/{id}/logs", Tag: tag, Scope: "processes:read", ReadOnly: true,
 		Summary: "Journal lines of a process", Description: "Oldest first. Pass the cursor of the last line as after to follow.",
 	}, func(ctx context.Context, in *procLogsIn) (*procLogsOut, error) {
+		if in.After != "" && !journalCursor.MatchString(in.After) {
+			return nil, api.Invalid("invalid", "query.after", "not a journal cursor", "after: not a journal cursor")
+		}
 		_, items, err := svc.Logs(ctx, in.ID, in.Lines, in.After)
 		if err != nil {
 			return nil, apiErr(err)
