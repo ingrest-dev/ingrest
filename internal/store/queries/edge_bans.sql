@@ -27,3 +27,6 @@ SELECT * FROM edge_bans WHERE node_id = ? AND expires_at > ? AND expires_at <= ?
 
 -- name: PurgeEdgeBans :exec
 DELETE FROM edge_bans WHERE last_at < ? AND expires_at < ?;
+
+-- name: FirstExpiringEdgeBan :one
+SELECT * FROM edge_bans WHERE node_id = ? AND expires_at > ? ORDER BY expires_at, last_at LIMIT 1;

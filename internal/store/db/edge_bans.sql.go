@@ -50,6 +50,32 @@ func (q *Queries) ExpireEdgeBan(ctx context.Context, arg ExpireEdgeBanParams) (i
 	return result.RowsAffected()
 }
 
+const firstExpiringEdgeBan = `-- name: FirstExpiringEdgeBan :one
+SELECT id, node_id, scope, cidr, reason, count, last_at, expires_at, created_at FROM edge_bans WHERE node_id = ? AND expires_at > ? ORDER BY expires_at, last_at LIMIT 1
+`
+
+type FirstExpiringEdgeBanParams struct {
+	NodeID    string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) FirstExpiringEdgeBan(ctx context.Context, arg FirstExpiringEdgeBanParams) (EdgeBan, error) {
+	row := q.db.QueryRowContext(ctx, firstExpiringEdgeBan, arg.NodeID, arg.ExpiresAt)
+	var i EdgeBan
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Scope,
+		&i.Cidr,
+		&i.Reason,
+		&i.Count,
+		&i.LastAt,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getEdgeBan = `-- name: GetEdgeBan :one
 SELECT id, node_id, scope, cidr, reason, count, last_at, expires_at, created_at FROM edge_bans WHERE node_id = ? AND scope = ? AND cidr = ?
 `

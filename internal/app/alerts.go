@@ -25,7 +25,10 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/version"
 )
 
-func (a *App) loginAlert(ip, userAgent string, newIP bool) {
+func (a *App) onLogin(ip, userAgent string, newIP bool) {
+	if a.Monitor != nil {
+		go a.Monitor.RefreshProtected(context.Background())
+	}
 	if a.Alerts == nil || !newIP {
 		return
 	}

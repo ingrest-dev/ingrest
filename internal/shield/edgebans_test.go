@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
@@ -28,6 +31,9 @@ type edgeRig struct {
 	file   string
 	now    time.Time
 	fwBans []string
+	scopes map[string]string
+	exempt []netip.Prefix
+	skip   firewall.BanExceptions
 }
 
 type edgeTB interface {
@@ -38,10 +44,20 @@ type edgeTB interface {
 func newEdgeRig(dir string, st *store.Store) *edgeRig {
 	r := &edgeRig{now: time.Date(2026, 12, 8, 1, 30, 0, 0, time.UTC)}
 	r.file = filepath.Join(dir, "bans", "bans.json")
-	scopes := func(context.Context) (map[string]string, error) {
-		return map[string]string{"landing": "cf", "docs": "cf", "intranet": "lan"}, nil
-	}
-	r.e = NewEdgeBans(st, r.file, nil, scopes)
+	r.scopes = map[string]string{"landing": "cf", "docs": "cf", "intranet": "lan"}
+	scopes := func(context.Context) (map[string]string, error) { return maps.Clone(r.scopes), nil }
+	r.e = NewEdgeBans(EdgeDeps{
+		Store: st, File: r.file, Scopes: scopes,
+		Exempt: func(_ context.Context, targets []netip.Prefix) ([]bool, error) {
+			out := make([]bool, len(targets))
+			for i, p := range targets {
+				out[i] = slices.ContainsFunc(r.exempt, p.Overlaps)
+			}
+			return out, nil
+		},
+		Exceptions: func(context.Context) (firewall.BanExceptions, error) { return r.skip, nil },
+	})
+	r.e.gap = 0
 	r.e.now = func() time.Time { return r.now }
 	r.m = NewMonitor(st, events.NewBroker(), MonitorDeps{
 		Scopes: scopes,
@@ -114,8 +130,15 @@ func (r *edgeRig) check(t edgeTB, step string) {
 	if !maps.Equal(snap.Bans, want) {
 		t.Fatalf("%s: snapshot %v, active bans %v", step, snap.Bans, want)
 	}
-	if !slices.Equal(snap.Keep, edgeKeepList(r.m.protected)) {
-		t.Fatalf("%s: protected addresses %v, snapshot keeps %v", step, r.m.protected, snap.Keep)
+	if !slices.Equal(snap.Keep, edgeKeepList(slices.Concat(r.m.protected, r.skip.Nets))) {
+		t.Fatalf("%s: protected addresses %v and exceptions %v, snapshot keeps %v", step, r.m.protected, r.skip.Nets, snap.Keep)
+	}
+	if !slices.Equal(snap.Countries, slices.Sorted(slices.Values(r.skip.Countries))) || !slices.Equal(snap.ASNs, slices.Sorted(slices.Values(r.skip.ASNs))) {
+		t.Fatalf("%s: excepted countries %v and ASNs %v, snapshot %v %v", step, r.skip.Countries, r.skip.ASNs, snap.Countries, snap.ASNs)
+	}
+	live := map[string]bool{}
+	for _, scope := range r.scopes {
+		live[scope] = true
 	}
 	for _, k := range snap.Clear {
 		if _, ok := want[k]; ok {
@@ -127,6 +150,12 @@ func (r *edgeRig) check(t edgeTB, step string) {
 		if slices.ContainsFunc(r.m.protected, p.Overlaps) {
 			t.Fatalf("%s: protected %s keeps an edge ban", step, b.Cidr)
 		}
+		if slices.ContainsFunc(r.exempt, p.Overlaps) {
+			t.Fatalf("%s: firewall exception %s keeps an edge ban", step, b.Cidr)
+		}
+		if !live[b.Scope] {
+			t.Fatalf("%s: ban %s outlived its trust source %s", step, b.Cidr, b.Scope)
+		}
 	}
 	if snap.On != r.m.settings.Enabled {
 		t.Fatalf("%s: snapshot on=%v, autoban %v", step, snap.On, r.m.settings.Enabled)
@@ -137,7 +166,7 @@ func (r *edgeRig) check(t edgeTB, step string) {
 			continue
 		}
 		k, _ := edgeKey(scope, cidr)
-		if _, ok := want[k]; !ok && (len(want) < r.e.max || until.Sub(r.now) > time.Minute) {
+		if _, ok := want[k]; !ok && until.Sub(r.now) > time.Minute {
 			t.Fatalf("%s: monitor holds %s as banned without an active edge ban", step, key)
 		}
 	}
@@ -280,34 +309,27 @@ func TestEdgeBanWAFAndLimit(t *testing.T) {
 
 	full := len(r.active(t))
 	r.e.max = full
-	r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
-	if len(r.active(t)) != full || len(r.m.pending) == 0 || !strings.Contains(r.m.pending[len(r.m.pending)-1].Detail, ErrEdgeBansFull.Error()) {
-		t.Fatalf("a full edge list must refuse and report: %v", r.m.pending)
+	first, err := r.e.st.Q.FirstExpiringEdgeBan(t.Context(), db.FirstExpiringEdgeBanParams{NodeID: store.LocalNode, ExpiresAt: r.now})
+	if err != nil {
+		t.Fatal(err)
 	}
-	autobans := func() int {
-		n := 0
-		for _, e := range r.m.pending {
-			if e.Action == "autoban" {
-				n++
-			}
+	for i := range 20 {
+		r.now = r.now.Add(time.Second)
+		ip := fmt.Sprintf("192.0.2.%d", 100+i)
+		r.hit(proxied("landing", ip, "162.158.1.2", 444, "r1:ban"))
+		rows := r.active(t)
+		if len(rows) != full || !slices.ContainsFunc(rows, func(b db.EdgeBan) bool { return b.Cidr == ip }) {
+			t.Fatalf("flood %d: a full edge list must take the new ban in place of the first expiring one: %v", i, rows)
 		}
-		return n
+		r.check(t, "flood")
 	}
-	before := autobans()
-	for range 20 {
-		r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
+	key, _ := edgeKey(first.Scope, first.Cidr)
+	if !slices.Contains(r.snapshot(t).Clear, key) {
+		t.Fatalf("the evicted ban %s must be cleared in the edge: %v", key, r.snapshot(t).Clear)
 	}
-	if autobans() != before {
-		t.Fatalf("a full edge list must not report every request: %d -> %d", before, autobans())
+	if _, ok := r.m.banned[first.Scope+"|"+first.Cidr]; ok {
+		t.Fatal("an evicted ban must be forgotten by the monitor")
 	}
-	r.check(t, "full")
-	r.e.max = edgeBansMax
-	r.now = r.now.Add(time.Minute + time.Second)
-	r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
-	if len(r.active(t)) != full+1 {
-		t.Fatal("a refused edge ban must be retried later")
-	}
-	r.check(t, "retried")
 }
 
 func TestEdgeBanSnapshotFile(t *testing.T) {
@@ -386,6 +408,25 @@ func TestEdgeBanRandomEdits(t *testing.T) {
 				r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return p, nil }
 				r.m.RefreshProtected(context.Background())
 			},
+			"except": func(t *rapid.T) {
+				nets := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"34.38.127.225/32", "2001:db8:1::/48", "10.1.0.0/16"}), 0, 2, rapid.ID).Draw(t, "nets")
+				r.exempt = nil
+				for _, n := range nets {
+					r.exempt = append(r.exempt, netip.MustParsePrefix(n))
+				}
+				r.skip = firewall.BanExceptions{Nets: r.exempt, Countries: rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"XA", "XB"}), 0, 2, rapid.ID).Draw(t, "cc")}
+				if err := r.m.LiftExempt(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				r.m.RefreshProtected(context.Background())
+			},
+			"trust": func(t *rapid.T) {
+				r.scopes = map[string]string{"landing": "cf", "docs": rapid.SampledFrom([]string{"cf", "cf2"}).Draw(t, "docs")}
+				if rapid.Bool().Draw(t, "lan") {
+					r.scopes["intranet"] = "lan"
+				}
+				r.m.housekeeping(context.Background())
+			},
 			"autoban": func(t *rapid.T) {
 				a := r.m.settings
 				a.Enabled = rapid.Bool().Draw(t, "on")
@@ -445,4 +486,122 @@ func TestEdgeSnapshotKeepsProtected(t *testing.T) {
 		t.Fatal("a protected address got an edge ban")
 	}
 	r.check(t, "protected")
+}
+
+func TestEdgeBanSkipsFirewallExceptions(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	r.hit(proxied("landing", "34.38.127.230", "162.158.1.2", 444, "r1:ban"))
+	r.exempt = []netip.Prefix{netip.MustParsePrefix("34.38.127.224/29")}
+	r.skip = firewall.BanExceptions{Nets: r.exempt, Countries: []string{"XB", "XA"}, ASNs: []uint32{64500}}
+	if err := r.m.LiftExempt(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.m.RefreshProtected(t.Context())
+	snap := r.snapshot(t)
+	if len(snap.Bans) != 0 || !slices.Contains(snap.Clear, "cf|22267fe6") {
+		t.Fatalf("a new firewall exception must lift the edge ban: %+v", snap)
+	}
+	if !slices.Contains(snap.Keep, edgeKeep{"22267fe0", 29}) || !slices.Equal(snap.Countries, []string{"XA", "XB"}) || !slices.Equal(snap.ASNs, []uint32{64500}) {
+		t.Fatalf("the edge must skip holds for excepted sources: %+v", snap)
+	}
+	r.check(t, "lifted")
+
+	r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 0 || !slices.Contains(r.snapshot(t).Clear, "cf|22267fe1") {
+		t.Fatalf("an excepted address got an edge ban or kept its hold: %v %v", r.active(t), r.snapshot(t).Clear)
+	}
+	r.check(t, "excepted")
+
+	r.exempt, r.skip = nil, firewall.BanExceptions{}
+	r.m.RefreshProtected(t.Context())
+	r.now = r.now.Add(time.Minute + time.Second)
+	r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 1 {
+		t.Fatal("a removed exception must let the address be banned again")
+	}
+	r.check(t, "exception removed")
+}
+
+func TestEdgeBanDropsChangedTrust(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	for range 3 {
+		r.hit(proxied("intranet", "10.1.2.3", "10.0.0.1", 403, "r2:block"))
+	}
+	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 2 {
+		t.Fatalf("bans: %v", r.active(t))
+	}
+	delete(r.scopes, "intranet")
+	r.m.housekeeping(t.Context())
+	snap := r.snapshot(t)
+	if _, ok := snap.Bans["lan|0a010203"]; ok || !slices.Contains(snap.Clear, "lan|0a010203") || len(snap.Bans) != 1 {
+		t.Fatalf("bans of a trust source no site uses must go: %+v", snap)
+	}
+	r.check(t, "trust changed")
+}
+
+func TestEdgeBanWaitsForProtected(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	before := r.snapshot(t)
+	r.m.guarded = false
+	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return nil, errors.New("sessions unavailable") }
+	r.m.housekeeping(t.Context())
+	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 0 || len(r.fwBans) != 0 {
+		t.Fatal("autoban must wait until the protected addresses are known")
+	}
+	if !reflect.DeepEqual(r.snapshot(t), before) {
+		t.Fatal("the edge snapshot must keep its last protected addresses")
+	}
+	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return nil, nil }
+	r.m.housekeeping(t.Context())
+	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
+	if len(r.active(t)) != 1 {
+		t.Fatal("autoban must start once the protected addresses are known")
+	}
+	r.check(t, "guarded")
+}
+
+func TestEdgeBanWriteGap(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	r.e.gap = 300 * time.Millisecond
+	r.m.housekeeping(t.Context())
+	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
+	r.hit(proxied("landing", "34.38.127.225", "162.158.1.2", 444, "r1:ban"))
+	if len(r.snapshot(t).Bans) == 2 {
+		t.Fatal("bans right after a write must wait for the write gap")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(r.snapshot(t).Bans) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("delayed bans never reached the edge: %v", r.snapshot(t).Bans)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	r.e.mu.Lock()
+	r.check(t, "flushed")
+	r.e.mu.Unlock()
+}
+
+func TestEdgeBanSnapshotSymlink(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	outside := t.TempDir()
+	if err := os.Chmod(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(r.file)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
+	fi, err := os.Stat(outside)
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("the snapshot writer changed a directory outside the edge run dir: %v %v", fi, err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("the snapshot writer followed a planted symlink: %v", entries)
+	}
 }

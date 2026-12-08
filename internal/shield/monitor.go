@@ -134,6 +134,7 @@ type Monitor struct {
 	mu         sync.Mutex
 	settings   Autoban
 	protected  []netip.Prefix
+	guarded    bool
 	scopes     map[string]string
 	stats      map[time.Time]*stats
 	hits       map[hitKey]int64
@@ -165,6 +166,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		banned:   map[string]time.Time{},
 		bans:     make(chan banRequest, 256),
 		scopes:   map[string]string{},
+		guarded:  deps.Protected == nil,
 	}
 	if deps.Edge != nil {
 		deps.Edge.forget = m.Forget
@@ -198,8 +200,11 @@ func (m *Monitor) syncEdge(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
-	on, protected := m.settings.Enabled, m.protected
+	on, protected, guarded := m.settings.Enabled, m.protected, m.guarded
 	m.mu.Unlock()
+	if !guarded {
+		return
+	}
 	if err := m.deps.Edge.Sync(ctx, on, protected); err != nil {
 		slog.Error("write edge bans", "err", err)
 	}
@@ -472,7 +477,7 @@ func (m *Monitor) isProtected(ip netip.Addr) bool {
 
 func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reason string) {
 	a := m.settings
-	if !a.Enabled || threshold <= 0 || m.isProtected(ip) {
+	if !a.Enabled || threshold <= 0 || !m.guarded || m.isProtected(ip) {
 		return
 	}
 	now := m.now()
@@ -533,6 +538,12 @@ func (m *Monitor) ban(ctx context.Context, b banRequest) {
 	default:
 		return
 	}
+	if errors.Is(err, errEdgeExempt) {
+		m.mu.Lock()
+		m.banned[b.key] = m.now().Add(time.Minute)
+		m.mu.Unlock()
+		return
+	}
 	if err == nil && repeat == 0 {
 		return
 	}
@@ -548,10 +559,7 @@ func (m *Monitor) ban(ctx context.Context, b banRequest) {
 		detail += ": " + err.Error()
 	}
 	m.mu.Lock()
-	switch {
-	case errors.Is(err, ErrEdgeBansFull):
-		m.banned[b.key] = m.now().Add(time.Minute)
-	case err != nil:
+	if err != nil {
 		delete(m.banned, b.key)
 	}
 	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
@@ -635,13 +643,23 @@ func (m *Monitor) save(ctx context.Context, evs []ShieldEvent, st map[time.Time]
 
 func (m *Monitor) RefreshProtected(ctx context.Context) {
 	if m.deps.Protected != nil {
-		if p, err := m.deps.Protected(ctx); err == nil {
+		p, err := m.deps.Protected(ctx)
+		if err != nil {
+			slog.Warn("shield autoban: protected addresses", "err", err)
+		} else {
 			m.mu.Lock()
-			m.protected = edgeProtected(p)
+			m.protected, m.guarded = edgeProtected(p), true
 			m.mu.Unlock()
 		}
 	}
 	m.syncEdge(ctx)
+}
+
+func (m *Monitor) LiftExempt(ctx context.Context) error {
+	if m.deps.Edge == nil {
+		return nil
+	}
+	return m.deps.Edge.LiftExempt(ctx)
 }
 
 func (m *Monitor) housekeeping(ctx context.Context) {

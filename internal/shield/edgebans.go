@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -24,10 +25,11 @@ import (
 const (
 	edgeBansMax   = 50000
 	edgeClearKeep = 2 * time.Minute
+	edgeWriteGap  = time.Second
 	edgeRule      = "edge"
 )
 
-var ErrEdgeBansFull = errors.New("the edge ban list is full")
+var errEdgeExempt = errors.New("the address is excepted from bans")
 
 type ShieldEdgeBan struct {
 	ID        string    `json:"id"`
@@ -40,24 +42,36 @@ type ShieldEdgeBan struct {
 	BannedAt  time.Time `json:"banned_at"`
 }
 
+type EdgeDeps struct {
+	Store      *store.Store
+	File       string
+	GID        func() int
+	Scopes     func(ctx context.Context) (map[string]string, error)
+	Exempt     func(ctx context.Context, targets []netip.Prefix) ([]bool, error)
+	Exceptions func(ctx context.Context) (firewall.BanExceptions, error)
+}
+
 type EdgeBans struct {
+	d      EdgeDeps
 	st     *store.Store
-	file   string
-	gid    func() int
-	scopes func(ctx context.Context) (map[string]string, error)
 	now    func() time.Time
 	max    int
+	gap    time.Duration
 	forget func(key string)
 
 	mu      sync.Mutex
 	on      bool
 	keep    []netip.Prefix
+	skip    firewall.BanExceptions
 	cleared map[string]time.Time
+	dirty   bool
+	wrote   time.Time
+	timer   *time.Timer
 }
 
-func NewEdgeBans(st *store.Store, file string, gid func() int, scopes func(ctx context.Context) (map[string]string, error)) *EdgeBans {
+func NewEdgeBans(d EdgeDeps) *EdgeBans {
 	return &EdgeBans{
-		st: st, file: file, gid: gid, scopes: scopes, max: edgeBansMax,
+		d: d, st: d.Store, max: edgeBansMax, gap: edgeWriteGap,
 		now:     func() time.Time { return time.Now().UTC() },
 		cleared: map[string]time.Time{},
 	}
@@ -88,6 +102,13 @@ func parseBanTarget(s string) (netip.Prefix, error) {
 	return p.Masked(), nil
 }
 
+func (e *EdgeBans) exempt(ctx context.Context, targets []netip.Prefix) ([]bool, error) {
+	if e.d.Exempt == nil || len(targets) == 0 {
+		return make([]bool, len(targets)), nil
+	}
+	return e.d.Exempt(ctx, targets)
+}
+
 func (e *EdgeBans) Ban(ctx context.Context, scope, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error) {
 	if scope == "" {
 		return 0, 0, errors.New("edge ban without a trust scope")
@@ -97,29 +118,62 @@ func (e *EdgeBans) Ban(ctx context.Context, scope, ip string, ttl time.Duration,
 		return 0, 0, err
 	}
 	cidr := banKey(p)
+	key, err := edgeKey(scope, cidr)
+	if err != nil {
+		return 0, 0, err
+	}
+	exempt, err := e.exempt(ctx, []netip.Prefix{p})
+	if err != nil {
+		return 0, 0, err
+	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	if exempt[0] || slices.ContainsFunc(e.keep, p.Overlaps) {
+		e.cleared[key] = e.now()
+		if err := e.scheduleLocked(ctx); err != nil {
+			slog.Error("write edge bans", "err", err)
+		}
+		e.mu.Unlock()
+		return 0, 0, errEdgeExempt
+	}
+	ttl, repeat, evicted, err := e.banLocked(ctx, scope, cidr, key, ttl, reason, escalate)
+	forget := e.forget
+	e.mu.Unlock()
+	if evicted != "" && forget != nil {
+		forget(evicted)
+	}
+	return ttl, repeat, err
+}
+
+func (e *EdgeBans) banLocked(ctx context.Context, scope, cidr, key string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, string, error) {
 	now := e.now()
 	repeat := 1
 	row, err := e.st.Q.GetEdgeBan(ctx, db.GetEdgeBanParams{NodeID: store.LocalNode, Scope: scope, Cidr: cidr})
 	switch {
 	case err == nil && row.ExpiresAt.After(now):
-		return 0, 0, nil
+		return 0, 0, "", nil
 	case err == nil:
 		if now.Sub(row.LastAt) < firewall.BanMemory {
 			repeat = int(row.Count) + 1
 		}
 	case !errors.Is(err, sql.ErrNoRows):
-		return 0, 0, err
+		return 0, 0, "", err
 	default:
 		row = db.EdgeBan{ID: NewID(), CreatedAt: now}
 	}
 	n, err := e.st.Q.CountActiveEdgeBans(ctx, db.CountActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: now})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
+	evicted := ""
 	if int(n) >= e.max {
-		return 0, 0, ErrEdgeBansFull
+		old, err := e.st.Q.FirstExpiringEdgeBan(ctx, db.FirstExpiringEdgeBanParams{NodeID: store.LocalNode, ExpiresAt: now})
+		if err != nil {
+			return 0, 0, "", err
+		}
+		if err := e.expireLocked(ctx, old, now); err != nil {
+			return 0, 0, "", err
+		}
+		evicted = old.Scope + "|" + old.Cidr
 	}
 	if escalate && repeat > 1 {
 		ttl = firewall.Escalated(ttl, repeat)
@@ -129,12 +183,20 @@ func (e *EdgeBans) Ban(ctx context.Context, scope, ip string, ttl time.Duration,
 		LastAt: now, ExpiresAt: now.Add(ttl).Truncate(time.Second), CreatedAt: row.CreatedAt,
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, evicted, errors.Join(err, e.writeLocked(ctx))
 	}
-	if key, err := edgeKey(scope, cidr); err == nil {
-		delete(e.cleared, key)
+	delete(e.cleared, key)
+	return ttl, repeat, evicted, e.scheduleLocked(ctx)
+}
+
+func (e *EdgeBans) expireLocked(ctx context.Context, r db.EdgeBan, now time.Time) error {
+	if _, err := e.st.Q.ExpireEdgeBan(ctx, db.ExpireEdgeBanParams{ExpiresAt: now, NodeID: store.LocalNode, ID: r.ID, ExpiresAt_2: now}); err != nil {
+		return err
 	}
-	return ttl, repeat, e.writeLocked(ctx)
+	if key, err := edgeKey(r.Scope, r.Cidr); err == nil {
+		e.cleared[key] = now
+	}
+	return nil
 }
 
 func (e *EdgeBans) Unban(ctx context.Context, id string) error {
@@ -175,8 +237,8 @@ func (e *EdgeBans) List(ctx context.Context) ([]ShieldEdgeBan, error) {
 		return nil, err
 	}
 	sites := map[string][]string{}
-	if e.scopes != nil {
-		m, err := e.scopes(ctx)
+	if e.d.Scopes != nil {
+		m, err := e.d.Scopes(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -205,25 +267,95 @@ func cmpSites(l []string) []string {
 }
 
 func (e *EdgeBans) Sync(ctx context.Context, on bool, protected []netip.Prefix) error {
+	var errs []error
+	skip, skipErr := e.exceptions(ctx)
+	scopes, scopeErr := e.liveScopes(ctx)
+	errs = append(errs, skipErr, scopeErr)
 	e.mu.Lock()
 	e.on = on
 	e.keep = edgeProtected(protected)
-	lifted, err := e.liftProtectedLocked(ctx)
+	if skipErr == nil {
+		e.skip = skip
+	}
+	lifted, err := e.liftLocked(ctx, func(r db.EdgeBan, p netip.Prefix) bool {
+		return slices.ContainsFunc(e.keep, p.Overlaps) || scopes != nil && !scopes[r.Scope]
+	})
+	errs = append(errs, err, e.writeLocked(ctx))
+	forget := e.forget
+	e.mu.Unlock()
+	e.forgetAll(forget, lifted)
+	return errors.Join(errs...)
+}
+
+func (e *EdgeBans) LiftExempt(ctx context.Context) error {
+	rows, err := e.st.Q.ListActiveEdgeBans(ctx, db.ListActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: e.now()})
+	if err != nil {
+		return err
+	}
+	targets := make([]netip.Prefix, 0, len(rows))
+	for _, r := range rows {
+		p, _ := parseBanTarget(r.Cidr)
+		targets = append(targets, p)
+	}
+	exempt, err := e.exempt(ctx, targets)
+	if err != nil {
+		return err
+	}
+	lift := map[string]bool{}
+	for i, r := range rows {
+		if exempt[i] {
+			lift[r.ID] = true
+		}
+	}
+	if len(lift) == 0 {
+		return nil
+	}
+	e.mu.Lock()
+	lifted, err := e.liftLocked(ctx, func(r db.EdgeBan, _ netip.Prefix) bool { return lift[r.ID] })
 	err = errors.Join(err, e.writeLocked(ctx))
 	forget := e.forget
 	e.mu.Unlock()
-	if forget != nil {
-		for _, key := range lifted {
-			forget(key)
-		}
-	}
+	e.forgetAll(forget, lifted)
 	return err
 }
 
-func (e *EdgeBans) liftProtectedLocked(ctx context.Context) ([]string, error) {
-	if len(e.keep) == 0 {
+func (e *EdgeBans) forgetAll(forget func(string), keys []string) {
+	if forget == nil {
+		return
+	}
+	for _, key := range keys {
+		forget(key)
+	}
+}
+
+func (e *EdgeBans) exceptions(ctx context.Context) (firewall.BanExceptions, error) {
+	if e.d.Exceptions == nil {
+		return firewall.BanExceptions{}, nil
+	}
+	skip, err := e.d.Exceptions(ctx)
+	if err != nil {
+		return skip, err
+	}
+	skip.Nets = edgeProtected(skip.Nets)
+	return skip, nil
+}
+
+func (e *EdgeBans) liveScopes(ctx context.Context) (map[string]bool, error) {
+	if e.d.Scopes == nil {
 		return nil, nil
 	}
+	m, err := e.d.Scopes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, scope := range m {
+		out[scope] = true
+	}
+	return out, nil
+}
+
+func (e *EdgeBans) liftLocked(ctx context.Context, lift func(db.EdgeBan, netip.Prefix) bool) ([]string, error) {
 	now := e.now()
 	rows, err := e.st.Q.ListActiveEdgeBans(ctx, db.ListActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: now})
 	if err != nil {
@@ -232,14 +364,11 @@ func (e *EdgeBans) liftProtectedLocked(ctx context.Context) ([]string, error) {
 	var lifted []string
 	for _, r := range rows {
 		p, err := parseBanTarget(r.Cidr)
-		if err != nil || !slices.ContainsFunc(e.keep, p.Overlaps) {
+		if err != nil || !lift(r, p) {
 			continue
 		}
-		if _, err := e.st.Q.ExpireEdgeBan(ctx, db.ExpireEdgeBanParams{ExpiresAt: now, NodeID: store.LocalNode, ID: r.ID, ExpiresAt_2: now}); err != nil {
+		if err := e.expireLocked(ctx, r, now); err != nil {
 			return lifted, err
-		}
-		if key, err := edgeKey(r.Scope, r.Cidr); err == nil {
-			e.cleared[key] = now
 		}
 		lifted = append(lifted, r.Scope+"|"+r.Cidr)
 	}
@@ -252,10 +381,12 @@ func (e *EdgeBans) Purge(ctx context.Context) error {
 }
 
 type edgeSnapshot struct {
-	On    bool             `json:"on"`
-	Bans  map[string]int64 `json:"bans"`
-	Clear []string         `json:"clear"`
-	Keep  []edgeKeep       `json:"keep"`
+	On        bool             `json:"on"`
+	Bans      map[string]int64 `json:"bans"`
+	Clear     []string         `json:"clear"`
+	Keep      []edgeKeep       `json:"keep"`
+	Countries []string         `json:"cc"`
+	ASNs      []uint32         `json:"asn"`
 }
 
 type edgeKeep struct {
@@ -304,7 +435,10 @@ func edgeKeepList(protected []netip.Prefix) []edgeKeep {
 
 func (e *EdgeBans) snapshot(ctx context.Context) (edgeSnapshot, error) {
 	now := e.now()
-	snap := edgeSnapshot{On: e.on, Bans: map[string]int64{}, Clear: []string{}, Keep: edgeKeepList(e.keep)}
+	snap := edgeSnapshot{
+		On: e.on, Bans: map[string]int64{}, Clear: []string{}, Keep: edgeKeepList(slices.Concat(e.keep, e.skip.Nets)),
+		Countries: slices.Sorted(slices.Values(e.skip.Countries)), ASNs: slices.Sorted(slices.Values(e.skip.ASNs)),
+	}
 	rows, err := e.st.Q.ListActiveEdgeBans(ctx, db.ListActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: now})
 	if err != nil {
 		return snap, err
@@ -325,8 +459,32 @@ func (e *EdgeBans) snapshot(ctx context.Context) (edgeSnapshot, error) {
 	return snap, nil
 }
 
+func (e *EdgeBans) scheduleLocked(ctx context.Context) error {
+	wait := e.gap - time.Since(e.wrote)
+	if wait <= 0 {
+		return e.writeLocked(ctx)
+	}
+	e.dirty = true
+	if e.timer == nil {
+		e.timer = time.AfterFunc(wait, e.flush)
+	}
+	return nil
+}
+
+func (e *EdgeBans) flush() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.timer = nil
+	if !e.dirty {
+		return
+	}
+	if err := e.writeLocked(context.Background()); err != nil {
+		slog.Error("write edge bans", "err", err)
+	}
+}
+
 func (e *EdgeBans) writeLocked(ctx context.Context) error {
-	if e.file == "" {
+	if e.d.File == "" {
 		return nil
 	}
 	snap, err := e.snapshot(ctx)
@@ -337,24 +495,28 @@ func (e *EdgeBans) writeLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(e.file)
 	gid := -1
-	if e.gid != nil && os.Geteuid() == 0 {
-		gid = e.gid()
+	if e.d.GID != nil && os.Geteuid() == 0 {
+		gid = e.d.GID()
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	dir := filepath.Dir(e.d.File)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o750); err != nil { //nolint:gosec
+	root, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
 		return err
 	}
-	if gid >= 0 {
-		if err := os.Lchown(dir, 0, gid); err != nil {
-			return err
-		}
+	defer func() { _ = root.Close() }()
+	name := filepath.Base(dir)
+	if err := fsutil.EnsureDirIn(root, name, 0o750, gid); err != nil {
+		return err
 	}
-	_, err = fsutil.WriteIfChanged(e.file, data, 0o644)
-	return err
+	if _, err := fsutil.WriteIfChangedIn(root, filepath.Join(name, filepath.Base(e.d.File)), data, 0o644); err != nil {
+		return err
+	}
+	e.dirty, e.wrote = false, time.Now()
+	return nil
 }
 
 func (e *EdgeBans) For(ctx context.Context, ip netip.Addr) ([]ShieldEdgeBan, error) {

@@ -356,7 +356,7 @@ func (r Renderer) requestMaps(w *writer, s Site) {
 	w.field("spec.request_headers")
 	w.open("geo $realip_remote_addr %s", ridTrustVar(s.Name))
 	w.line("default 0;")
-	for _, c := range realIPRanges(s.Spec.RealIP) {
+	for _, c := range RealIPRanges(s.Spec.RealIP) {
 		w.line("%s 1;", c)
 	}
 	w.close()
@@ -1138,7 +1138,7 @@ func (r Renderer) realIP(w *writer, ri *RealIP) {
 	if ri.Source == "cloudflare" {
 		header = cmp.Or(header, "CF-Connecting-IP")
 	}
-	for _, c := range realIPRanges(ri) {
+	for _, c := range RealIPRanges(ri) {
 		w.line("set_real_ip_from %s;", c)
 	}
 	header = cmp.Or(header, "X-Forwarded-For")
@@ -1148,7 +1148,7 @@ func (r Renderer) realIP(w *writer, ri *RealIP) {
 	}
 }
 
-func realIPRanges(ri *RealIP) []string {
+func RealIPRanges(ri *RealIP) []string {
 	if ri.Source == "cloudflare" {
 		return CloudflareRanges
 	}

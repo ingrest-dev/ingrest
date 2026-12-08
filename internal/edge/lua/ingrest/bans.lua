@@ -7,8 +7,10 @@ local ipairs = ipairs
 local pairs = pairs
 local type = type
 local tonumber = tonumber
+local tostring = tostring
 local byte = string.byte
 local char = string.char
+local concat = table.concat
 local band = bit.band
 local lshift = bit.lshift
 
@@ -116,6 +118,47 @@ function _M.kept(bin, list)
   return false
 end
 
+local function excepted(bin)
+  if _M.kept(bin, load_keep()) then
+    return true
+  end
+  local cc = dict:get("cfg|cc")
+  local c = cc and ngx.var.ingrest_country
+  if c and c ~= "" and cc:find("|" .. c .. "|", 1, true) then
+    return true
+  end
+  local asn = dict:get("cfg|asn")
+  local a = asn and ngx.var.ingrest_asn
+  return a and a ~= "" and asn:find("|" .. a .. "|", 1, true) ~= nil or false
+end
+
+local function joined(list, pat)
+  local out = {}
+  if type(list) == "table" then
+    for _, v in ipairs(list) do
+      v = tostring(v)
+      if v:match(pat) then
+        out[#out + 1] = v
+      end
+    end
+  end
+  if #out == 0 then
+    return nil
+  end
+  return "|" .. concat(out, "|") .. "|"
+end
+
+local function put(key, value)
+  if value == nil then
+    dict:delete(key)
+    return
+  end
+  local ok, err = dict:safe_set(key, value)
+  if not ok then
+    ngx.log(ngx.ERR, "edge bans: ", key, ": ", err)
+  end
+end
+
 function _M.check()
   if not dict then
     return ""
@@ -134,7 +177,7 @@ function _M.check()
     return "1"
   end
   local shield = ngx.var.shield
-  if holds and shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") and ngx.var.sh_tbot ~= "1" and not _M.kept(bin, load_keep()) then
+  if holds and shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") and ngx.var.sh_tbot ~= "1" and not excepted(bin) then
     holds:add(k, "h", hold)
     return "1"
   end
@@ -160,22 +203,10 @@ local function sync(d)
   if bad > 0 then
     ngx.log(ngx.ERR, "edge bans: ", bad, " malformed keys")
   end
-  if d.on then
-    local ok, err = dict:safe_set("cfg|on", true)
-    if not ok then
-      ngx.log(ngx.ERR, "edge bans: autoban flag: ", err)
-    end
-  else
-    dict:delete("cfg|on")
-  end
-  local list = type(d.keep) == "table" and d.keep or {}
-  local s = cjson.encode(list)
-  if s then
-    local ok, err = dict:safe_set("cfg|keep", s)
-    if not ok then
-      ngx.log(ngx.ERR, "edge bans: protected addresses: ", err)
-    end
-  end
+  put("cfg|on", d.on and true or nil)
+  put("cfg|keep", cjson.encode(type(d.keep) == "table" and d.keep or {}))
+  put("cfg|cc", joined(d.cc, "^%u%u$"))
+  put("cfg|asn", joined(d.asn, "^%d+$"))
   local stale = last
   if not swept then
     stale = {}

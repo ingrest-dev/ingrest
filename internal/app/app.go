@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -220,7 +221,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Jobs:          a.Jobs,
 		Broker:        broker,
 		SessionCookie: server.SessionCookie,
-		OnLogin:       a.loginAlert,
+		OnLogin:       a.onLogin,
 	})
 	a.Regs = registries.NewService(st, box)
 	registries.Register(a.Server.Registry(), a.Regs)
@@ -397,6 +398,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		if err := a.Fail2ban.Refresh(ctx); err != nil {
 			slog.Error("refresh fail2ban after firewall change", "err", err)
 		}
+		if a.Monitor != nil {
+			a.Monitor.RefreshProtected(ctx)
+			if err := a.Monitor.LiftExempt(ctx); err != nil {
+				slog.Error("lift excepted edge bans", "err", err)
+			}
+		}
 		if on := a.FW.TrustedBotsOn(ctx); trustedBots.Swap(on) != on {
 			if err := a.Shield.TrustedBotsChanged(ctx); err != nil {
 				slog.Error("refresh shield after the trusted bots switch", "err", err)
@@ -438,7 +445,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Ban:       a.ban,
 		Protected: a.protected,
 		Scopes:    a.banScopes,
-		Edge:      shield.NewEdgeBans(st, ap.BansFile(), a.Edge.WorkerGID, a.banScopes),
+		Edge: shield.NewEdgeBans(shield.EdgeDeps{
+			Store: st, File: ap.BansFile(), GID: a.Edge.WorkerGID, Scopes: a.banScopes,
+			Exempt: a.FW.Exempt, Exceptions: a.FW.BanExceptions,
+		}),
 		OnRequest: a.Metrics.Request,
 		OnAccess:  a.Analytics.Record,
 		ProbeUA:   alerts.ProbeUA,
@@ -1217,6 +1227,26 @@ func (a *App) banScopes(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
+func proxyRanges(list []sites.Site) []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range list {
+		if s.Spec.RealIP == nil {
+			continue
+		}
+		for _, r := range sites.RealIPRanges(s.Spec.RealIP) {
+			if p, err := netip.ParsePrefix(r); err == nil {
+				out = append(out, p.Masked())
+			} else if ip, err := netip.ParseAddr(r); err == nil {
+				out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Prefix) int {
+		return cmp.Or(a.Addr().Compare(b.Addr()), cmp.Compare(a.Bits(), b.Bits()))
+	})
+	return slices.Compact(out)
+}
+
 func (a *App) ban(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error) {
 	res, err := a.FW.Ban(ctx, firewall.BanInput{IP: ip, TTL: ttl, Reason: reason, Source: "shield", Escalate: escalate})
 	if err == nil {
@@ -1271,7 +1301,11 @@ func (a *App) protected(ctx context.Context) ([]netip.Prefix, error) {
 	for _, h := range hostres.GlobalAddrs(nil) {
 		out = append(out, netip.PrefixFrom(h.Addr, h.Addr.BitLen()))
 	}
-	return append(out, exceptions...), nil
+	list, err := a.Sites.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(out, exceptions, proxyRanges(list)), nil
 }
 
 func (a *App) peerPorts(ctx context.Context) []firewall.PeerPort {
