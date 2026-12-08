@@ -1,6 +1,6 @@
 module github.com/ingrest-dev/ingrest
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/AdguardTeam/dnsproxy v0.86.0
