@@ -1318,6 +1318,7 @@ export default {
       panelSettings: "Settings → Panel",
       openAll: "Open to everyone",
       addMine: "Add my address {{ip}}",
+      addNetwork: "Add my provider network AS{{asn}} {{org}}",
       trustedOn: "Trusted bots reach these ports past countries and AS.",
       trustedOff: "Trusted bots are limited like everyone else: the switch is off.",
       trustedSettings: "Trusted bots",

@@ -92,6 +92,8 @@ type PanelAccess struct {
 type PanelAccessView struct {
 	PanelAccess
 	ClientIP        string                 `json:"client_ip" doc:"Address of the current request as the panel sees it"`
+	ClientASN       uint32                 `json:"client_asn,omitempty" doc:"Autonomous system of client_ip from the GeoIP ASN database; empty without it or for private addresses"`
+	ClientASNOrg    string                 `json:"client_asn_org,omitempty" doc:"Network owner of client_asn"`
 	URLs            []string               `json:"urls" doc:"Panel URLs, entry path included"`
 	Restart         bool                   `json:"restart" doc:"The panel restarts to apply the new port"`
 	Pending         *PanelPending          `json:"pending,omitempty" doc:"A change that would cut off the caller, waiting for confirmation from one of its URLs"`
@@ -149,6 +151,7 @@ type Deps struct {
 	Listening      func() []string
 	Interfaces     netifs.Source
 	EdgeUp         func(ctx context.Context) error
+	Network        func(ip netip.Addr) (asn uint32, org string)
 
 	ConfirmWindow time.Duration
 }
@@ -337,6 +340,9 @@ func (s *Service) Access(ctx context.Context, client netip.Addr) (*PanelAccessVi
 	}
 	if client.IsValid() {
 		v.ClientIP = client.String()
+		if s.d.Network != nil {
+			v.ClientASN, v.ClientASNOrg = s.d.Network(client)
+		}
 	}
 	entry := s.d.Config.EntryPath
 	closed := s.d.Config.ListenEdgeOnly

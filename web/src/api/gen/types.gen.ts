@@ -6713,6 +6713,14 @@ export type PanelAccessView = {
      */
     certificate?: string;
     /**
+     * Autonomous system of client_ip from the GeoIP ASN database; empty without it or for private addresses
+     */
+    client_asn?: number;
+    /**
+     * Network owner of client_asn
+     */
+    client_asn_org?: string;
+    /**
      * Address of the current request as the panel sees it
      */
     client_ip: string;

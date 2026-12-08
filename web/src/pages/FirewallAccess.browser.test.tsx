@@ -322,7 +322,13 @@ it("locked and rule rows open from the keyboard, warn on bypassing rules and add
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
     if (path === "/panel/access")
-      return json({ client_ip: "198.51.100.9", port: 24817, host_interfaces: [] });
+      return json({
+        client_ip: "198.51.100.9",
+        client_asn: 64496,
+        client_asn_org: "Example Net",
+        port: 24817,
+        host_interfaces: [],
+      });
     if (path === "/firewall")
       return json({
         config: {
@@ -354,6 +360,7 @@ it("locked and rule rows open from the keyboard, warn on bypassing rules and add
     );
   const sheet = () => document.querySelector("[data-slot=sheet-content]");
   const addMine = tx("firewall.access.addMine", { ip: "198.51.100.9" });
+  const addNetwork = tx("firewall.access.addNetwork", { asn: 64496, org: "Example Net" });
   const containers = tx("firewall.access.containersPass");
   const limited = tx("firewall.rule.warn.limited");
   async function enterOn(match: string) {
@@ -365,12 +372,25 @@ it("locked and rule rows open from the keyboard, warn on bypassing rules and add
 
   await enterOn("22/tcp");
   await expect.poll(() => sheet()?.textContent).toContain(addMine);
+  expect(sheet()?.textContent).toContain(addNetwork);
   expect(sheet()?.textContent).not.toContain(containers);
   await clickStill(page.getByRole("button", { name: addMine }));
   await expect.poll(() => sheet()?.textContent).not.toContain(addMine);
+  expect(sheet()?.textContent).toContain(addNetwork);
+  await clickStill(page.getByRole("button", { name: addNetwork }));
+  await expect.poll(() => sheet()?.textContent).not.toContain(addNetwork);
   await page.getByRole("button", { name: tx("firewall.rule.toDraft") }).click();
   await expect.poll(sheet).toBeNull();
-  await expect.poll(() => row("22/tcp")?.textContent).toContain("192.0.2.0/24, 198.51.100.9");
+  await expect
+    .poll(() => row("22/tcp")?.textContent)
+    .toContain("192.0.2.0/24, 198.51.100.9, @asn:64496");
+
+  await enterOn("22/tcp");
+  await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.access.sources"));
+  expect(sheet()?.textContent).not.toContain(addMine);
+  expect(sheet()?.textContent).not.toContain(addNetwork);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(sheet).toBeNull();
 
   await enterOn("443/tcp");
   await expect.poll(() => sheet()?.textContent).toContain(containers);
@@ -380,6 +400,7 @@ it("locked and rule rows open from the keyboard, warn on bypassing rules and add
   await enterOn("7443/tcp");
   await expect.poll(() => sheet()?.textContent).toContain(tx("firewall.access.sourcesHint"));
   expect(sheet()?.textContent).not.toContain(addMine);
+  expect(sheet()?.textContent).not.toContain(addNetwork);
   expect(sheet()?.textContent).not.toContain(containers);
   await userEvent.keyboard("{Escape}");
   await expect.poll(sheet).toBeNull();

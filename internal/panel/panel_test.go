@@ -311,3 +311,31 @@ func TestPasskeyOrigins(t *testing.T) {
 		})
 	}
 }
+
+func TestAccessClientNetwork(t *testing.T) {
+	svc, _, _, _ := newTest(t)
+	svc.d.Network = func(ip netip.Addr) (uint32, string) {
+		if ip == netip.MustParseAddr("198.51.100.9") {
+			return 64496, "Example Net"
+		}
+		return 0, ""
+	}
+	for _, c := range []struct {
+		ip   netip.Addr
+		asn  uint32
+		org  string
+		want string
+	}{
+		{netip.MustParseAddr("198.51.100.9"), 64496, "Example Net", "198.51.100.9"},
+		{netip.MustParseAddr("192.168.1.5"), 0, "", "192.168.1.5"},
+		{netip.Addr{}, 0, "", ""},
+	} {
+		v, err := svc.Access(t.Context(), c.ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.ClientIP != c.want || v.ClientASN != c.asn || v.ClientASNOrg != c.org {
+			t.Fatalf("%v: ip %q asn %d org %q", c.ip, v.ClientIP, v.ClientASN, v.ClientASNOrg)
+		}
+	}
+}

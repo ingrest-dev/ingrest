@@ -521,6 +521,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		SetBinds:  a.Server.SetListen,
 		Listening: a.Server.Listening,
 		EdgeUp:    a.Edge.Healthy,
+		Network: func(ip netip.Addr) (uint32, string) {
+			info := a.GeoIP.Lookup(ip)
+			return info.ASN, info.Org
+		},
 	})
 	a.Components = components.New(components.Deps{Store: st, Known: catalog.Known(), Panel: version.Version, Built: version.BuiltAt(), History: a.History, DropImage: a.dropComponentImage, EngineEpoch: engine.DaemonEpoch, AfterCheck: func(ctx context.Context) {
 		if a.Updates != nil {
