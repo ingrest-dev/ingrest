@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
@@ -124,6 +125,69 @@ type hitKey struct {
 type counter struct {
 	seen  time.Time
 	kinds map[string][]time.Time
+	hits  int
+	el    *list.Element
+}
+
+type counterSet struct {
+	max   int
+	m     map[string]*counter
+	fresh *list.List
+	warm  *list.List
+}
+
+func newCounterSet(limit int) *counterSet {
+	return &counterSet{max: limit, m: map[string]*counter{}, fresh: list.New(), warm: list.New()}
+}
+
+func (s *counterSet) touch(key string, now time.Time) *counter {
+	c := s.m[key]
+	switch {
+	case c == nil:
+		if len(s.m) >= s.max {
+			oldest := s.fresh.Front()
+			if oldest == nil {
+				oldest = s.warm.Front()
+			}
+			s.drop(oldest.Value.(string))
+		}
+		c = &counter{kinds: map[string][]time.Time{}}
+		c.el = s.fresh.PushBack(key)
+		s.m[key] = c
+	case c.hits == 1:
+		s.fresh.Remove(c.el)
+		c.el = s.warm.PushBack(key)
+	default:
+		s.warm.MoveToBack(c.el)
+	}
+	c.hits++
+	c.seen = now
+	return c
+}
+
+func (s *counterSet) drop(key string) {
+	c := s.m[key]
+	if c == nil {
+		return
+	}
+	if c.hits > 1 {
+		s.warm.Remove(c.el)
+	} else {
+		s.fresh.Remove(c.el)
+	}
+	delete(s.m, key)
+}
+
+func (s *counterSet) idle(before time.Time) {
+	for _, l := range []*list.List{s.fresh, s.warm} {
+		for e := l.Front(); e != nil; {
+			next := e.Next()
+			if key := e.Value.(string); s.m[key].seen.Before(before) {
+				s.drop(key)
+			}
+			e = next
+		}
+	}
 }
 
 type Monitor struct {
@@ -141,7 +205,7 @@ type Monitor struct {
 	pending    []ShieldEvent
 	dropped    int
 	flushFails int
-	counters   map[string]*counter
+	counters   *counterSet
 	banned     map[string]time.Time
 	bans       chan banRequest
 }
@@ -162,7 +226,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		settings: DefaultAutoban(),
 		stats:    map[time.Time]*stats{},
 		hits:     map[hitKey]int64{},
-		counters: map[string]*counter{},
+		counters: newCounterSet(maxCounters),
 		banned:   map[string]time.Time{},
 		bans:     make(chan banRequest, 256),
 		scopes:   map[string]string{},
@@ -177,7 +241,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 func (m *Monitor) Forget(key string) {
 	m.mu.Lock()
 	delete(m.banned, key)
-	delete(m.counters, key)
+	m.counters.drop(key)
 	m.mu.Unlock()
 }
 
@@ -490,18 +554,7 @@ func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reas
 		return
 	}
 	if kind != "" && threshold > 1 {
-		c := m.counters[key]
-		if c == nil {
-			if len(m.counters) >= maxCounters {
-				for k := range m.counters {
-					delete(m.counters, k)
-					break
-				}
-			}
-			c = &counter{kinds: map[string][]time.Time{}}
-			m.counters[key] = c
-		}
-		c.seen = now
+		c := m.counters.touch(key, now)
 		window := now.Add(-time.Duration(a.Window) * time.Second)
 		ts := c.kinds[kind]
 		i := 0
@@ -513,7 +566,7 @@ func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reas
 			c.kinds[kind] = ts
 			return
 		}
-		delete(m.counters, key)
+		m.counters.drop(key)
 	}
 	ttl := time.Duration(a.BanTTL) * time.Second
 	m.banned[key] = now.Add(ttl)
@@ -673,11 +726,7 @@ func (m *Monitor) housekeeping(ctx context.Context) {
 		}
 	}
 	idle := now.Add(-time.Duration(m.settings.Window) * time.Second)
-	for ip, c := range m.counters {
-		if c.seen.Before(idle) {
-			delete(m.counters, ip)
-		}
-	}
+	m.counters.idle(idle)
 	m.mu.Unlock()
 }
 
