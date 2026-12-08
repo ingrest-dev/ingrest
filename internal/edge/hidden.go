@@ -3,6 +3,7 @@ package edge
 import (
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,7 +36,9 @@ const (
 
 	HiddenVar = "$ingrest_hidden"
 	denyVar   = "$ingrest_deny"
+	plainVar  = "$ingrest_hidden_plain"
 	dotsRule  = `(?s)^/\.(?!well-known/|ingrest/)|./\.`
+	dotsEnc   = `(?is)^0:(?:(?:/|%2f)(?:\.|%2e)(?!well-known/|ingrest/)|.*?.(?:/|%2f)(?:\.|%2e))`
 )
 
 var hiddenCharsRe = regexp.MustCompile(`^[A-Za-z0-9._~@+=,/-]+$`)
@@ -63,8 +66,8 @@ var HiddenGroups = []EdgeHiddenGroup{
 		".kube/", ".s3cfg", ".boto",
 	}},
 	{Key: "agents", On: true, Patterns: []string{
-		"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENT.md", "GEMINI.md", "QWEN.md", "CONVENTIONS.md", "*.local.md", "*.local/",
-		"mcp.json", "opencode.json", "copilot-instructions.md", ".claude/", ".cursor/", ".cursorrules", ".mcp.json", ".windsurf*",
+		"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "AGENT.md", "GEMINI.md", "QWEN.md", "CRUSH.md", "WARP.md",
+		"CONVENTIONS.md", "*.local.md", "*.local/", "memory-bank/", "mcp.json", "opencode.json", "crush.json", "copilot-instructions.md", ".claude/", ".cursor/", ".cursorrules", ".mcp.json", ".windsurf*",
 		".clinerules", ".clinerules/", ".roo*", ".aider*", ".continue/", ".gemini/", ".codex/", ".junie/", ".kiro/", ".amazonq/", ".specstory/",
 		".goosehints",
 	}},
@@ -72,19 +75,22 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"composer.json", "composer.lock", "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
 		"pnpm-workspace.yaml", "bun.lock", "bun.lockb", "Gemfile", "Gemfile.lock", "poetry.lock", "Pipfile*", "requirements.txt",
 		"pyproject.toml", "uv.lock", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "mix.lock", "pubspec.lock", "gradle.lockfile",
-		"packages.lock.json", "node_modules/",
+		"packages.lock.json", "node_modules/", "vendor/composer/",
 	}},
 	{Key: "dev", On: true, Patterns: []string{
 		"Dockerfile*", "Containerfile", "docker-compose*", "compose.yml", "compose.yaml", "compose.override.yml", "compose.override.yaml",
 		"Makefile", "Procfile", "Vagrantfile", "Jenkinsfile", "bitbucket-pipelines.yml", "azure-pipelines.yml", "buildspec.yml",
 		"appspec.yml", "*.tfstate", "*.tfstate.backup", "*.tfvars", "ansible.cfg", "vault.yml", "serverless.yml", "kustomization.yaml",
-		"phpunit.xml", "phpunit.xml.dist", "artisan", "storage/logs/", "bootstrap/cache/", "CVS/", "_darcs/", "__pycache__/", "*.pyc",
+		"phpunit.xml", "phpunit.xml.dist", "artisan", "storage/logs/", "storage/framework/", "storage/app/private/",
+		"bootstrap/cache/", "vendor/phpunit/", "CVS/", "_darcs/", "__pycache__/", "*.pyc",
 		"__MACOSX/", "desktop.ini", "*.sublime-project", "*.sublime-workspace", "*.code-workspace", "nbproject/",
 		".git", ".git/", ".svn/", ".hg/", ".bzr/", ".gitlab-ci.yml", ".idea/", ".vscode/", ".DS_Store", "phpinfo.php", "/server-status",
 	}},
 	{Key: "backups", On: true, Patterns: append([]string{
 		"*.sql", "*.sql.gz", "*.sql.zip", "*.sql.bz2", "*.sql.xz", "*.sql.7z", "*.sql.tar.gz", "*.dump", "*.sqlite", "*.sqlite3", "*.db",
 		"*.bak", "*.backup", "*.old", "*.orig", "*.rej", "*.save", "*.swp", "*.swo", "*.tmp", "*~",
+		"*.wpress", "wp-content/ai1wm-backups/", "wp-content/updraft/", "wp-content/backups-dup-lite/", "wp-content/backups-dup-pro/",
+		"wp-content/backup-db/", "wp-snapshots/", "uploads/backwpup-*", "uploads/backupbuddy_backups/",
 	}, archives()...)},
 	{Key: "logs", On: true, Patterns: []string{"*.log", "npm-debug.log*", "error_log", "access_log"}},
 	{Key: "sourcemaps", On: false, Patterns: []string{"*.map"}},
@@ -116,7 +122,16 @@ type hiddenEntry struct {
 const (
 	termSegment = "(?:$|[/;])"
 	termEnd     = "(?:$|;)"
+	termFile    = "(?:$|;|/(?:$|;))"
+	slashEnc    = "(?:/|%2f)"
 )
+
+var encTerms = map[string]string{
+	termSegment: "(?:$|[/;]|%2f|%3b)",
+	termEnd:     "(?:$|;|%3b)",
+	termFile:    "(?:$|;|%3b|(?:/|%2f)(?:/|%2f|\\.|%2e)*(?:$|;|%3b))",
+	"":          "",
+}
 
 func ParseHidden(p string) error {
 	_, err := parseHidden(p)
@@ -160,7 +175,7 @@ func parseHidden(p string) (hiddenEntry, error) {
 	case star == 0 && dir:
 		e.lit = lit + "/"
 	case star == 0:
-		e.lit, e.term = lit, termEnd
+		e.lit, e.term = lit, fileTerm(lit)
 	case star > 0:
 		e.lit = "/" + lit
 	case dir:
@@ -168,10 +183,27 @@ func parseHidden(p string) (hiddenEntry, error) {
 	case e.root:
 		e.lit, e.term = "/"+lit, termSegment
 	default:
-		e.lit, e.term = "/"+lit, termEnd
+		e.lit, e.term = "/"+lit, fileTerm(lit)
 	}
 	return e, nil
 }
+
+func fileTerm(lit string) string {
+	if strings.Contains(path.Base(lit), ".") || secretNames()[lit] {
+		return termFile
+	}
+	return termEnd
+}
+
+var secretNames = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range hiddenGroup("secrets").Patterns {
+		if !strings.ContainsAny(p, "*/") {
+			out[strings.ToLower(p)] = true
+		}
+	}
+	return out
+})
 
 func validHidden(field string, list []string, limit int) error {
 	if len(list) > limit {
@@ -232,21 +264,32 @@ func (n *trieNode) add(lit string, cut bool) {
 	}
 }
 
-func quoteChar(c byte) string {
+func quoteChar(c byte, enc bool) string {
+	lit := string(c)
 	if strings.IndexByte(`.+?*()[]{}|\^$`, c) >= 0 {
-		return `\` + string(c)
+		lit = `\` + lit
 	}
-	return string(c)
+	switch {
+	case !enc:
+		return lit
+	case c == '/':
+		return "(?:/|%2f)+"
+	}
+	alts := fmt.Sprintf("%s|%%%02x", lit, c)
+	if lower := c | 0x20; lower >= 'a' && lower <= 'z' {
+		alts = fmt.Sprintf("%s|%%%02x|%%%02x", lit, lower, lower&^0x20)
+	}
+	return "(?:" + alts + ")"
 }
 
-func (n *trieNode) regex(cut bool) string {
+func (n *trieNode) regex(cut, enc bool) string {
 	if cut && n.end {
 		return ""
 	}
 	keys := slices.Sorted(maps.Keys(n.next))
 	alts := make([]string, 0, len(keys)+1)
 	for _, k := range keys {
-		alts = append(alts, quoteChar(k)+n.next[k].regex(cut))
+		alts = append(alts, quoteChar(k, enc)+n.next[k].regex(cut, enc))
 	}
 	if n.end {
 		alts = append(alts, "")
@@ -265,7 +308,7 @@ const (
 	classRoot
 )
 
-var hiddenTerms = []string{termSegment, termEnd, ""}
+var hiddenTerms = []string{termSegment, termEnd, termFile, ""}
 
 type hiddenSet struct {
 	dots  bool
@@ -315,34 +358,73 @@ func newHiddenSet(dots bool, patterns []string) hiddenSet {
 	return s
 }
 
-func (s hiddenSet) class(c hiddenClass) string {
-	var parts []string
-	for _, term := range hiddenTerms {
-		if t := s.tries[c][term]; t != nil {
-			parts = append(parts, t.regex(term == "")+term)
-		}
+const maxRegex = 4000
+
+func (n *trieNode) fragments(prefix string, cut, enc bool, budget int) []string {
+	if whole := prefix + n.regex(cut, enc); len(whole) <= budget {
+		return []string{whole}
 	}
-	lead := "/"
-	if c == classSuffix {
-		lead = ""
+	var out []string
+	if n.end {
+		out = append(out, prefix)
 	}
-	switch len(parts) {
-	case 0:
-		return ""
-	case 1:
-		return lead + parts[0]
+	for _, k := range slices.Sorted(maps.Keys(n.next)) {
+		out = append(out, n.next[k].fragments(prefix+quoteChar(k, enc), cut, enc, budget)...)
 	}
-	return lead + "(?:" + strings.Join(parts, "|") + ")"
+	return out
 }
 
-func (s hiddenSet) anywhere() string {
-	var parts []string
-	for _, c := range []hiddenClass{classSegment, classSuffix} {
-		if re := s.class(c); re != "" {
-			parts = append(parts, re)
+func pack(frags []string, wrap func(string) string, budget int) []string {
+	var out, cur []string
+	group := func(list []string) string {
+		if len(list) == 1 {
+			return wrap(list[0])
 		}
+		return wrap("(?:" + strings.Join(list, "|") + ")")
 	}
-	return strings.Join(parts, "|")
+	for _, f := range frags {
+		if len(cur) > 0 && len(group(append(slices.Clone(cur), f))) > budget {
+			out = append(out, group(cur))
+			cur = nil
+		}
+		cur = append(cur, f)
+	}
+	if len(cur) > 0 {
+		out = append(out, group(cur))
+	}
+	return out
+}
+
+func (s hiddenSet) class(c hiddenClass, enc bool, budget int) []string {
+	lead := "/"
+	switch {
+	case c == classSuffix:
+		lead = ""
+	case enc:
+		lead = slashEnc
+	}
+	var out []string
+	for _, term := range hiddenTerms {
+		t := s.tries[c][term]
+		if t == nil {
+			continue
+		}
+		end := term
+		if enc {
+			end = encTerms[term]
+		}
+		wrap := func(body string) string { return lead + body + end }
+		frags := t.fragments("", term == "", enc, budget-len(wrap("(?:)")))
+		out = append(out, pack(frags, wrap, budget)...)
+	}
+	return out
+}
+
+func (s hiddenSet) bodies(enc bool, budget int) (anywhere, root []string) {
+	for _, c := range []hiddenClass{classSegment, classSuffix} {
+		anywhere = append(anywhere, s.class(c, enc, budget)...)
+	}
+	return anywhere, s.class(classRoot, enc, budget)
 }
 
 func (s hiddenSet) regexes() []string {
@@ -350,27 +432,39 @@ func (s hiddenSet) regexes() []string {
 	if s.dots {
 		out = append(out, dotsRule)
 	}
-	if re := s.anywhere(); re != "" {
+	anywhere, root := s.bodies(false, maxRegex-len("(?i)^"))
+	for _, re := range anywhere {
 		out = append(out, "(?i)"+re)
 	}
-	if re := s.class(classRoot); re != "" {
+	for _, re := range root {
 		out = append(out, "(?i)^"+re)
 	}
 	return out
 }
 
-func (s hiddenSet) allowRegex(prefix string) string {
-	var alts []string
-	if re := s.anywhere(); re != "" {
-		alts = append(alts, ".*?(?:"+re+")")
+func (s hiddenSet) encodedRegexes() []string {
+	var out []string
+	if s.dots {
+		out = append(out, dotsEnc)
 	}
-	if re := s.class(classRoot); re != "" {
-		alts = append(alts, re)
+	anywhere, root := s.bodies(true, maxRegex-len("(?is)^0:.*?"))
+	for _, re := range slices.Concat(anywhere, root) {
+		out = append(out, "(?is)^0:.*?"+re)
 	}
-	if len(alts) == 0 {
-		return ""
+	return out
+}
+
+func (s hiddenSet) allowRegexes(prefix string) []string {
+	head := "(?is)^" + prefix
+	anywhere, root := s.bodies(false, maxRegex-len(head)-len(".*?"))
+	var out []string
+	for _, re := range anywhere {
+		out = append(out, head+".*?"+re)
 	}
-	return "(?is)^" + prefix + "(?:" + strings.Join(alts, "|") + ")"
+	for _, re := range root {
+		out = append(out, head+re)
+	}
+	return out
 }
 
 func (h EdgeHidden) patterns() []string {
@@ -391,20 +485,27 @@ var lastHidden struct {
 	sync.Mutex
 	key string
 	out []string
+	enc []string
 }
 
-func (h EdgeHidden) Regexes() []string {
+func (h EdgeHidden) compiled() (plain, enc []string) {
 	if h.Off {
-		return nil
+		return nil, nil
 	}
 	dots, patterns := h.dots(), h.patterns()
 	key := fmt.Sprint(dots) + "\x00" + strings.Join(patterns, "\x00")
 	lastHidden.Lock()
 	defer lastHidden.Unlock()
 	if lastHidden.out == nil || lastHidden.key != key {
-		lastHidden.key, lastHidden.out = key, newHiddenSet(dots, patterns).regexes()
+		set := newHiddenSet(dots, patterns)
+		lastHidden.key, lastHidden.out, lastHidden.enc = key, set.regexes(), set.encodedRegexes()
 	}
-	return slices.Clone(lastHidden.out)
+	return slices.Clone(lastHidden.out), slices.Clone(lastHidden.enc)
+}
+
+func (h EdgeHidden) Regexes() []string {
+	plain, _ := h.compiled()
+	return plain
 }
 
 type HiddenSite struct {
@@ -414,7 +515,7 @@ type HiddenSite struct {
 }
 
 func (h EdgeHidden) Map(sites []HiddenSite) string {
-	rules := h.Regexes()
+	rules, enc := h.compiled()
 	var exc []string
 	if len(rules) > 0 {
 		sites = slices.SortedFunc(slices.Values(sites), func(a, b HiddenSite) int { return strings.Compare(a.Name, b.Name) })
@@ -424,9 +525,7 @@ func (h EdgeHidden) Map(sites []HiddenSite) string {
 			case s.Off:
 				exc = append(exc, "^"+prefix)
 			case len(s.Allow) > 0:
-				if re := newHiddenSet(false, s.Allow).allowRegex(prefix); re != "" {
-					exc = append(exc, re)
-				}
+				exc = append(exc, newHiddenSet(false, s.Allow).allowRegexes(prefix)...)
 			}
 		}
 	}
@@ -435,14 +534,19 @@ func (h EdgeHidden) Map(sites []HiddenSite) string {
 		target = denyVar
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "map $uri %s {\n    volatile;\n    default 0;\n", target)
-	if len(rules) > 0 {
-		fmt.Fprintf(&b, "    \"~%s\" 0;\n", openRule)
+	if len(rules) == 0 {
+		fmt.Fprintf(&b, "map $uri %s {\n    volatile;\n    default 0;\n}\n", target)
+	} else {
+		fmt.Fprintf(&b, "map $uri %s {\n    volatile;\n    default 0;\n    \"~%s\" 0;\n", plainVar, openRule)
+		for _, re := range rules {
+			fmt.Fprintf(&b, "    \"~%s\" 1;\n", re)
+		}
+		fmt.Fprintf(&b, "}\nmap \"%s:$uri\" %s {\n    volatile;\n    default 0;\n    \"~^1:\" 1;\n    \"~^0:[^%%]*$\" 0;\n", plainVar, target)
+		for _, re := range enc {
+			fmt.Fprintf(&b, "    \"~%s\" 1;\n", re)
+		}
+		b.WriteString("}\n")
 	}
-	for _, re := range rules {
-		fmt.Fprintf(&b, "    \"~%s\" 1;\n", re)
-	}
-	b.WriteString("}\n")
 	if len(exc) > 0 {
 		fmt.Fprintf(&b, "map \"%s:$ingrest_site:$uri\" %s {\n    volatile;\n    default %s;\n", denyVar, HiddenVar, denyVar)
 		for _, re := range exc {

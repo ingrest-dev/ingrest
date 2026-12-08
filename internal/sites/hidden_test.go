@@ -49,7 +49,7 @@ func TestHiddenGuardOnGeneratedServers(t *testing.T) {
 		t.Fatal("custom server got the guard")
 	}
 	common := c.common()
-	for _, want := range []string{"map $uri $ingrest_hidden {", `"~(?s)^/\.(?!well-known/|ingrest/)|./\." 1;`, "disable_symlinks if_not_owner from=$document_root;"} {
+	for _, want := range []string{`map "$ingrest_hidden_plain:$uri" $ingrest_hidden {`, `"~(?s)^/\.(?!well-known/|ingrest/)|./\." 1;`, "disable_symlinks if_not_owner from=$document_root;"} {
 		if !strings.Contains(common, want) {
 			t.Fatalf("common file has no %q:\n%s", want, common)
 		}
@@ -72,18 +72,18 @@ func TestHiddenEditSequence(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{"site off", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }) }, []string{`"~^1:app:" 0;`, "map $uri $ingrest_deny {"}, nil},
+		{"site off", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }) }, []string{`"~^1:app:" 0;`, `map "$ingrest_hidden_plain:$uri" $ingrest_deny {`}, nil},
 		{"site allow", func() {
 			c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: []string{"env.local", "/.well-known/x/"}} })
-		}, []string{`"~(?is)^1:app:(?:.*?(?:/env\.local(?:$|;))|/\.well-known/x/)" 0;`}, []string{`"~^1:app:" 0;`}},
-		{"site default", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = nil }) }, []string{"map $uri $ingrest_hidden {"}, []string{"$ingrest_deny"}},
+		}, []string{`"~(?is)^1:app:.*?/env\.local(?:$|;|/(?:$|;))" 0;`, `"~(?is)^1:app:/\.well-known/x/" 0;`}, []string{`"~^1:app:" 0;`}},
+		{"site default", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = nil }) }, []string{`map "$ingrest_hidden_plain:$uri" $ingrest_hidden {`}, []string{"$ingrest_deny"}},
 		{"groups", func() {
-			files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Groups: map[string]bool{"dotfiles": false, "sourcemaps": true}, Extra: []string{"/private/"}}})
-		}, []string{"private/", "envrc"}, []string{`(?s)^/\.`}},
-		{"strict links", func() { files(edge.EdgeFiles{Symlinks: edge.SymlinksStrict}) }, []string{"disable_symlinks on from=$document_root;"}, []string{"private/", "envrc"}},
+			files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Groups: map[string]bool{"dotfiles": false, "sourcemaps": true}, Extra: []string{"/privy/"}}})
+		}, []string{"privy/", "envrc"}, []string{`(?s)^/\.`}},
+		{"strict links", func() { files(edge.EdgeFiles{Symlinks: edge.SymlinksStrict}) }, []string{"disable_symlinks on from=$document_root;"}, []string{"privy/", "envrc"}},
 		{"links off", func() { files(edge.EdgeFiles{Symlinks: edge.SymlinksOff}) }, nil, []string{"disable_symlinks"}},
-		{"all off", func() { files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Off: true}}) }, []string{"map $uri $ingrest_hidden {\n    volatile;\n    default 0;\n}"}, []string{`"~`}},
-		{"defaults", func() { files(edge.EdgeFiles{Symlinks: edge.SymlinksOwner}) }, []string{`(?s)^/\.`, "disable_symlinks if_not_owner"}, nil},
+		{"all off", func() { files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Off: true}}) }, []string{"map $uri $ingrest_hidden {\n    volatile;\n    default 0;\n}"}, []string{`"~(?`}},
+		{"defaults", func() { files(edge.EdgeFiles{Symlinks: edge.SymlinksOwner}) }, []string{`"~(?s)^/\.`, "disable_symlinks if_not_owner"}, nil},
 	}
 	for _, st := range steps {
 		st.do()
