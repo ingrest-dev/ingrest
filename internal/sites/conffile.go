@@ -263,6 +263,32 @@ func drift(f SiteFile) []string {
 	return nginxconf.Drift(cf, bf)
 }
 
+func stalledKeepConn(site Site, conf string) []SiteKeepConn {
+	var out []SiteKeepConn
+	f, err := nginxconf.ParseString(conf)
+	if err != nil {
+		return out
+	}
+	short := map[string]string{}
+	for _, u := range site.Spec.Upstreams {
+		if !u.fastcgiKeepalive() {
+			short[UpstreamName(site.Name, u.Name)] = u.Name
+		}
+	}
+	nginxconf.Walk(f.Nodes, func(n *nginxconf.Node) bool {
+		if n.Name != "fastcgi_keep_conn" || n.Parent == nil || !slices.Equal(n.Values(), []string{"on"}) {
+			return true
+		}
+		if p := nginxconf.Find(n.Parent.Block, "fastcgi_pass"); p != nil && len(p.Values()) == 1 {
+			if name, ok := short[p.Values()[0]]; ok {
+				out = append(out, SiteKeepConn{Line: n.Line, Upstream: name})
+			}
+		}
+		return true
+	})
+	return out
+}
+
 func extra(f SiteFile) []nginxconf.Item {
 	out := []nginxconf.Item{}
 	cf, err := nginxconf.ParseString(f.Conf)

@@ -5,13 +5,16 @@ package vm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
@@ -95,6 +98,7 @@ func TestUpgrade(t *testing.T) {
 	}
 	check()
 	stub := h.Outside(t, site+"zz-missing").Body
+	phpID := h.upgradePHP(t)
 
 	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()
@@ -109,6 +113,7 @@ func TestUpgrade(t *testing.T) {
 
 	h.afterUpgrade(t)
 	check()
+	h.checkUpgradePHP(t, phpID)
 	after := h.Outside(t, site+"zz-missing")
 	if after.Body == "" || (stub != "" && !strings.Contains(after.Body, "404")) {
 		t.Fatalf("stub page after the upgrade: %q", after.Body)
@@ -117,4 +122,103 @@ func TestUpgrade(t *testing.T) {
 	h.API(t, "PUT", "/shield/sites/"+created.Site.ID, map[string]string{"mode": "on"}, nil)
 	check()
 	h.Run(t, "ingrest doctor")
+}
+
+const (
+	fpmImage       = "php:8.6.0-fpm-alpine@sha256:31d659619113bbf45ca69dfb04c7220f095c2b814d58ea373204aaa237eeb2a1"
+	upgradePHPHost = "upphp.test.lan"
+	upgradePHPConf = "/opt/ingrest/edge/conf/current/http.d/upphp.conf"
+	upgradeOwnPHP  = "\n    location = /api.php {\n        fastcgi_pass upphp_fpm;\n        fastcgi_keep_conn on;\n" +
+		"        fastcgi_param SCRIPT_FILENAME /var/www/html/index.php;\n        fastcgi_param REQUEST_METHOD $request_method;\n    }\n"
+)
+
+func (h *Host) upgradePHP(t *testing.T) string {
+	t.Helper()
+	h.WriteFile(t, "/srv/sites/upphp/public/index.php", "<?php echo \"php-ok\\n\";\n")
+	h.Run(t, "docker rm -f up-fpm >/dev/null 2>&1; docker run -d --name up-fpm -p 127.0.0.1:19902:9000 -v /srv/sites/upphp/public:/var/www/html:ro "+fpmImage+" >/dev/null")
+	t.Cleanup(func() { _, _ = h.Try("docker rm -f up-fpm") })
+	var created struct {
+		Site struct {
+			ID string `json:"id"`
+		} `json:"site"`
+	}
+	h.API(t, "POST", "/sites", map[string]any{
+		"name": "upphp", "type": "static",
+		"spec": map[string]any{
+			"domains":   []string{upgradePHPHost},
+			"root":      "public",
+			"upstreams": []map[string]any{{"name": "fpm", "servers": []map[string]any{{"address": "127.0.0.1:19902"}}}},
+			"locations": []map[string]any{{"path": `\.php$`, "match": "regex", "action": "fastcgi", "upstream": "fpm", "script_root": "/var/www/html"}},
+		},
+	}, &created)
+	id := created.Site.ID
+	h.API(t, "PUT", "/shield/sites/"+id, map[string]any{"mode": "off"}, nil)
+	conf, updated, _ := h.siteConf(t, id)
+	at := strings.LastIndex(conf, "}")
+	h.API(t, "PUT", "/sites/"+id+"/conf", map[string]any{"conf": conf[:at] + upgradeOwnPHP + conf[at:], "base_updated_at": updated}, nil)
+	h.waitBody(t, upgradePHPHost, "/index.php", "php-ok")
+	h.waitBody(t, upgradePHPHost, "/api.php", "php-ok")
+	if n := strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf)); n != "2" {
+		t.Fatalf("before the upgrade: %s keep_conn lines, want the generated one and the own one\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+	}
+	return id
+}
+
+func (h *Host) checkUpgradePHP(t *testing.T, id string) {
+	t.Helper()
+	var config struct {
+		Drift           []string `json:"drift"`
+		GeneratorUpdate bool     `json:"generator_update"`
+	}
+	keepConn := func() string {
+		return strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf+" || true"))
+	}
+	h.API(t, "GET", "/sites/"+id+"/config", nil, &config)
+	if !config.GeneratorUpdate || len(config.Drift) > 0 {
+		t.Fatalf("after the upgrade: generator update %v drift %v, want the update offered", config.GeneratorUpdate, config.Drift)
+	}
+	if n := keepConn(); n != "2" {
+		t.Fatalf("the upgrade changed keep_conn lines before the generator update: %s\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+	}
+	h.API(t, "POST", "/sites/"+id+"/generator-update", nil, nil)
+	end := time.Now().Add(time.Minute)
+	for keepConn() != "1" {
+		if time.Now().After(end) {
+			t.Fatalf("after the generator update the generated keep_conn stays:\n%s", h.Run(t, "cat "+upgradePHPConf))
+		}
+		time.Sleep(time.Second)
+	}
+	if own := h.Run(t, "grep -A2 'location = /api.php' "+upgradePHPConf); !strings.Contains(own, "fastcgi_keep_conn on;") {
+		t.Fatalf("own location lost keep_conn:\n%s", h.Run(t, "cat "+upgradePHPConf))
+	}
+	h.API(t, "GET", "/sites/"+id+"/config", nil, &config)
+	if config.GeneratorUpdate || len(config.Drift) > 0 {
+		t.Fatalf("after the generator update: pending %v drift %v", config.GeneratorUpdate, config.Drift)
+	}
+	h.waitBody(t, upgradePHPHost, "/api.php", "php-ok")
+
+	var mu sync.Mutex
+	var failed []string
+	var slowest time.Duration
+	var wg sync.WaitGroup
+	for range 64 {
+		wg.Go(func() {
+			for range 40 {
+				start := time.Now()
+				status, body, err := rawGet(t.Context(), h.IP, upgradePHPHost, "/index.php")
+				took := time.Since(start)
+				mu.Lock()
+				slowest = max(slowest, took)
+				if err != nil || status != http.StatusOK || !strings.Contains(body, "php-ok") {
+					failed = append(failed, fmt.Sprintf("%d %v", status, err))
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	t.Logf("PHP under 64 parallel clients: 2560 requests, %d failed, slowest %s", len(failed), slowest.Round(time.Millisecond))
+	if len(failed) > 0 || slowest > 5*time.Second {
+		t.Fatalf("PHP stalls after the upgrade: %d failed (%v), slowest %s", len(failed), failed[:min(len(failed), 5)], slowest)
+	}
 }

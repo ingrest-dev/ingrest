@@ -25857,6 +25857,13 @@
             "description": "Hash of the file as shown in content; send it back as base_hash to refuse saving over a newer file",
             "type": "string"
           },
+          "keep_conn": {
+            "description": "fastcgi_keep_conn on lines whose FastCGI backend has no keepalive set: idle connections of one nginx worker hold every PHP-FPM child, so requests stall under load. Remove the line or set keepalive on the backend",
+            "items": {
+              "$ref": "#/components/schemas/SiteKeepConn"
+            },
+            "type": "array"
+          },
           "path": {
             "description": "File inside the web server configuration directory",
             "type": "string"
@@ -25979,6 +25986,24 @@
           "window",
           "scanned_at",
           "enough"
+        ],
+        "type": "object"
+      },
+      "SiteKeepConn": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "upstream": {
+            "description": "Backend name in spec.upstreams",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "upstream"
         ],
         "type": "object"
       },
@@ -29013,7 +29038,7 @@
             "description": "Active health checks: the web server stops sending traffic to servers that fail them"
           },
           "keepalive": {
-            "description": "Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites)",
+            "description": "Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites); FastCGI reuses connections only when set, keep it under the pool size divided by edge workers",
             "format": "int64",
             "maximum": 1024,
             "minimum": 0,

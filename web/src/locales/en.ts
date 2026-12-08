@@ -2574,6 +2574,9 @@ export default {
       updateHint:
         "This panel version renders the site differently. Panel updates never rewrite site files on their own: review the change and apply it when you want.",
       review: "Review the change",
+      keepConn: "PHP requests can stall under load",
+      keepConnHint:
+        "fastcgi_keep_conn on (line {{lines}}) keeps connections to {{backends}} open, but the backend has no value in “Idle connections per worker”: idle connections of one nginx worker then hold every PHP-FPM worker, and requests wait for seconds under load. Delete the line in the file, or set “Idle connections per worker” for the backend in Routes.",
       conflictTitle: "Edited by hand in the file",
       conflictHint:
         "This change lands on directives you changed in the configuration file. Use the panel values to overwrite them, or open the file and edit it there.",

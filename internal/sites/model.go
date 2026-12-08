@@ -168,7 +168,7 @@ type Upstream struct {
 	Servers     []Server `json:"servers,omitempty" maxItems:"50"`
 	Discovery   bool     `json:"discovery,omitempty" doc:"Add containers labelled ingrest.http.upstreams.<site>_<name>.port (ingrest.stream.upstreams for stream sites)"`
 	Balance     string   `json:"balance,omitempty" enum:"round_robin,least_conn,ip_hash,ewma" doc:"Default round_robin; ewma picks the faster of two random servers by decaying response time and active requests"`
-	Keepalive   int      `json:"keepalive,omitempty" minimum:"0" maximum:"1024" doc:"Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites)"`
+	Keepalive   int      `json:"keepalive,omitempty" minimum:"0" maximum:"1024" doc:"Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites); FastCGI reuses connections only when set, keep it under the pool size divided by edge workers"`
 	NoKeepalive bool     `json:"keepalive_off,omitempty" doc:"Open a new connection for every request (HTTP sites)"`
 	Sticky      bool     `json:"sticky,omitempty" doc:"Pin each client to one server with a cookie (HTTP sites)"`
 	Health      *Health  `json:"health,omitempty" doc:"Active health checks: the web server stops sending traffic to servers that fail them"`

@@ -10848,6 +10848,10 @@ export type SiteConfig = {
      */
     hash: string;
     /**
+     * fastcgi_keep_conn on lines whose FastCGI backend has no keepalive set: idle connections of one nginx worker hold every PHP-FPM child, so requests stall under load. Remove the line or set keepalive on the backend
+     */
+    keep_conn?: Array<SiteKeepConn>;
+    /**
      * File inside the web server configuration directory
      */
     path: string;
@@ -10901,6 +10905,14 @@ export type SiteHints = {
     items: Array<SiteRecommendation>;
     scanned_at: string;
     window: SiteHintWindow;
+};
+
+export type SiteKeepConn = {
+    line: number;
+    /**
+     * Backend name in spec.upstreams
+     */
+    upstream: string;
 };
 
 export type SiteListOutBody = {
@@ -12216,7 +12228,7 @@ export type Upstream = {
      */
     health?: Health;
     /**
-     * Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites)
+     * Idle connections kept open to the servers per worker; 0 uses the default 32 (HTTP sites); FastCGI reuses connections only when set, keep it under the pool size divided by edge workers
      */
     keepalive?: number;
     /**
