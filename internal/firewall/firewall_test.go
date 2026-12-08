@@ -1049,9 +1049,11 @@ func TestEssentialsOrder(t *testing.T) {
 func TestEntryChangesNotify(t *testing.T) {
 	s := newService(t, &fakeNFT{})
 	ctx := t.Context()
-	var sets []string
+	var sets, removed []string
 	s.OnEntriesChange(func(_ context.Context, set string) { sets = append(sets, set) })
-	if _, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9"}, netip.Addr{}); err != nil {
+	s.OnEntryRemoved(func(_ context.Context, set, cidr string) { removed = append(removed, set+" "+cidr) })
+	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9"}, netip.Addr{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(sets) != 1 || sets[0] != SetBlock {
@@ -1062,6 +1064,18 @@ func TestEntryChangesNotify(t *testing.T) {
 	}
 	if len(sets) != 1 {
 		t.Fatalf("a refused change notified: %v", sets)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("removal reported on add: %v", removed)
+	}
+	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err == nil {
+		t.Fatal("second delete accepted")
+	}
+	if strings.Join(removed, ",") != "blocklist 203.0.113.9" || len(sets) != 2 {
+		t.Fatalf("after delete: removed %v, sets %v", removed, sets)
 	}
 }
 

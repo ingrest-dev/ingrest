@@ -374,16 +374,21 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	shield.Register(a.Server.Registry(), a.Shield)
 	a.FW.OnEntriesChange(func(ctx context.Context, set string) {
 		if set != firewall.SetAllow {
-			if a.Monitor != nil {
-				a.Monitor.ForgetUnlisted(ctx)
-			}
 			return
+		}
+		if a.Monitor != nil {
+			a.Monitor.RefreshProtected(ctx)
 		}
 		if err := a.Shield.Refresh(ctx, "shield: allowlist changed"); err != nil {
 			slog.Error("refresh shield after allowlist change", "err", err)
 		}
 		if err := a.Fail2ban.Refresh(ctx); err != nil {
 			slog.Error("refresh fail2ban after allowlist change", "err", err)
+		}
+	})
+	a.FW.OnEntryRemoved(func(_ context.Context, set, cidr string) {
+		if set == firewall.SetBlock && a.Monitor != nil {
+			a.Monitor.Forget(cidr)
 		}
 	})
 	var trustedBots atomic.Bool

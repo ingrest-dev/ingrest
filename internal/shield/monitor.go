@@ -2,6 +2,7 @@ package shield
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -178,30 +179,6 @@ func (m *Monitor) Forget(key string) {
 	m.mu.Unlock()
 }
 
-func (m *Monitor) ForgetUnlisted(ctx context.Context) {
-	if m.deps.Lists == nil {
-		return
-	}
-	entries, err := m.deps.Lists(ctx)
-	if err != nil {
-		slog.Warn("shield autoban: read blocklist", "err", err)
-		return
-	}
-	listed := map[string]bool{}
-	for _, e := range entries {
-		if e.Set == "blocklist" {
-			listed[e.CIDR] = true
-		}
-	}
-	m.mu.Lock()
-	for key := range m.banned {
-		if !strings.Contains(key, "|") && !listed[key] {
-			delete(m.banned, key)
-		}
-	}
-	m.mu.Unlock()
-}
-
 func (m *Monitor) RefreshScopes(ctx context.Context) {
 	if m.deps.Scopes == nil {
 		return
@@ -221,9 +198,9 @@ func (m *Monitor) syncEdge(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
-	on := m.settings.Enabled
+	on, protected := m.settings.Enabled, m.protected
 	m.mu.Unlock()
-	if err := m.deps.Edge.Sync(ctx, on); err != nil {
+	if err := m.deps.Edge.Sync(ctx, on, protected); err != nil {
 		slog.Error("write edge bans", "err", err)
 	}
 }
@@ -383,12 +360,7 @@ func (m *Monitor) handleAccess(line []byte) {
 			UserAgent: textx.Cut(l.UserAgent, 512), Status: l.Status, JA4: textx.Cut(l.JA4, 64),
 		})
 	}
-	scope := ""
-	if l.Peer != "" && l.Peer != l.Remote && !strings.HasPrefix(l.Peer, "unix:") {
-		if scope = m.scopes[l.Site]; scope == "" {
-			scope = "-"
-		}
-	}
+	scope := m.banScope(l.Site, l.Peer, l.Remote)
 	ban := func(kind string, threshold int, reason string) {
 		if scope != "-" {
 			m.trigger(ip, scope, kind, threshold, reason)
@@ -473,6 +445,16 @@ func banKey(p netip.Prefix) string {
 		return p.Addr().String()
 	}
 	return p.String()
+}
+
+func (m *Monitor) banScope(site, peer, remote string) string {
+	if peer == "" || peer == remote || strings.HasPrefix(peer, "unix:") {
+		return ""
+	}
+	if scope := m.scopes[site]; scope != "" {
+		return scope
+	}
+	return "-"
 }
 
 func (m *Monitor) isProtected(ip netip.Addr) bool {
@@ -566,7 +548,10 @@ func (m *Monitor) ban(ctx context.Context, b banRequest) {
 		detail += ": " + err.Error()
 	}
 	m.mu.Lock()
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrEdgeBansFull):
+		m.banned[b.key] = m.now().Add(time.Minute)
+	case err != nil:
 		delete(m.banned, b.key)
 	}
 	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
@@ -648,9 +633,20 @@ func (m *Monitor) save(ctx context.Context, evs []ShieldEvent, st map[time.Time]
 	})
 }
 
+func (m *Monitor) RefreshProtected(ctx context.Context) {
+	if m.deps.Protected != nil {
+		if p, err := m.deps.Protected(ctx); err == nil {
+			m.mu.Lock()
+			m.protected = p
+			m.mu.Unlock()
+		}
+	}
+	m.syncEdge(ctx)
+}
+
 func (m *Monitor) housekeeping(ctx context.Context) {
 	m.RefreshScopes(ctx)
-	m.syncEdge(ctx)
+	m.RefreshProtected(ctx)
 	now := m.now()
 	m.mu.Lock()
 	for ip, until := range m.banned {
@@ -665,13 +661,6 @@ func (m *Monitor) housekeeping(ctx context.Context) {
 		}
 	}
 	m.mu.Unlock()
-	if m.deps.Protected != nil {
-		if p, err := m.deps.Protected(ctx); err == nil {
-			m.mu.Lock()
-			m.protected = p
-			m.mu.Unlock()
-		}
-	}
 }
 
 func (m *Monitor) purge(ctx context.Context) {

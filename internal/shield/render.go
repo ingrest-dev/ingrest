@@ -408,7 +408,7 @@ func (g *Guard) Server(s sites.Site) []string {
 		if len(out) == 0 {
 			out = []string{`set $shield "";`}
 		}
-		out = append(out, "modsecurity on;", fmt.Sprintf(`modsecurity_transaction_id "%s:$request_id";`, s.Name))
+		out = append(out, "modsecurity on;", fmt.Sprintf(`modsecurity_transaction_id "%s:$request_id:$realip_remote_addr";`, s.Name))
 	}
 	if g.cfg.Fingerprints && guardable(s) {
 		if len(out) == 0 {

@@ -1,4 +1,5 @@
 local cjson = require("cjson.safe")
+local bit = require("bit")
 
 local ngx = ngx
 local io = io
@@ -7,19 +8,45 @@ local pairs = pairs
 local type = type
 local tonumber = tonumber
 local byte = string.byte
+local char = string.char
 local format = string.format
+local band = bit.band
+local lshift = bit.lshift
 
 local _M = {}
 
 local dict = ngx.shared.ingrest_bans
 local hold = 60
+local mapped = "\0\0\0\0\0\0\0\0\0\0\255\255"
 local file
 local raw
+local last = {}
+local keep_raw
+local keep = {}
 
 local function hex(s)
   return (s:gsub(".", function(c)
     return format("%02x", byte(c))
   end))
+end
+
+local function unhex(s)
+  return (s:gsub("%x%x", function(c)
+    return char(tonumber(c, 16))
+  end))
+end
+
+function _M.addr(bin)
+  if not bin then
+    return nil
+  end
+  if #bin == 16 and bin:sub(1, 12) == mapped then
+    return bin:sub(13)
+  end
+  if #bin == 4 or #bin == 16 then
+    return bin
+  end
+  return nil
 end
 
 function _M.key(scope, bin)
@@ -29,13 +56,61 @@ function _M.key(scope, bin)
   return scope .. "|" .. hex(bin)
 end
 
+local function load_keep()
+  local s = dict:get("cfg|keep")
+  if s == keep_raw then
+    return keep
+  end
+  local list = {}
+  local d = s and cjson.decode(s)
+  if type(d) == "table" then
+    for _, e in ipairs(d) do
+      if type(e) == "table" and type(e.a) == "string" and type(e.b) == "number" then
+        local a = unhex(e.a)
+        if #a == 4 or #a == 16 then
+          list[#list + 1] = { a = a, b = e.b }
+        end
+      end
+    end
+  end
+  keep_raw = s
+  keep = list
+  return list
+end
+
+function _M.kept(bin, list)
+  for _, e in ipairs(list) do
+    if #e.a == #bin then
+      local n = e.b
+      if #bin == 16 and n > 64 then
+        n = 64
+      end
+      local full = (n - n % 8) / 8
+      if bin:sub(1, full) == e.a:sub(1, full) then
+        local rest = n % 8
+        if rest == 0 then
+          return true
+        end
+        local mask = band(lshift(0xff, 8 - rest), 0xff)
+        if band(byte(bin, full + 1), mask) == band(byte(e.a, full + 1), mask) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 function _M.check()
   if not dict then
     return ""
   end
   local scope = ngx.var.ingrest_ban_scope
-  local bin = ngx.var.binary_remote_addr
-  if not scope or scope == "" or not bin then
+  if not scope or scope == "" then
+    return ""
+  end
+  local bin = _M.addr(ngx.var.binary_remote_addr)
+  if not bin then
     return ""
   end
   local k = _M.key(scope, bin)
@@ -44,7 +119,7 @@ function _M.check()
     return "1"
   end
   local shield = ngx.var.shield
-  if shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") then
+  if shield and shield:sub(-4) == ":ban" and dict:get("cfg|on") and not _M.kept(bin, load_keep()) then
     dict:safe_add(k, "h", hold)
     return "1"
   end
@@ -59,8 +134,13 @@ local function sync(d)
   else
     dict:delete("cfg|on")
   end
-  for _, k in ipairs(dict:get_keys(0)) do
-    if not bans[k] and dict:get(k) == "b" then
+  local list = type(d.keep) == "table" and d.keep or {}
+  local s = cjson.encode(list)
+  if s and not dict:safe_set("cfg|keep", s) then
+    ngx.log(ngx.ERR, "edge bans: protected addresses do not fit")
+  end
+  for k in pairs(last) do
+    if not bans[k] then
       dict:delete(k)
     end
   end
@@ -71,13 +151,20 @@ local function sync(d)
       end
     end
   end
+  local seen = {}
   local full = 0
   for k, exp in pairs(bans) do
-    local ttl = (tonumber(exp) or 0) - now
-    if type(k) == "string" and ttl > 0 and not dict:safe_set(k, "b", ttl) then
-      full = full + 1
+    exp = tonumber(exp) or 0
+    local ttl = exp - now
+    if type(k) == "string" and ttl > 0 then
+      if last[k] == exp or dict:safe_set(k, "b", ttl) then
+        seen[k] = exp
+      else
+        full = full + 1
+      end
     end
   end
+  last = seen
   if full > 0 then
     ngx.log(ngx.ERR, "edge bans: ", full, " entries do not fit")
   end

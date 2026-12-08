@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +51,7 @@ type EdgeBans struct {
 
 	mu      sync.Mutex
 	on      bool
+	keep    []netip.Prefix
 	cleared map[string]time.Time
 }
 
@@ -202,10 +204,11 @@ func cmpSites(l []string) []string {
 	return l
 }
 
-func (e *EdgeBans) Sync(ctx context.Context, on bool) error {
+func (e *EdgeBans) Sync(ctx context.Context, on bool, protected []netip.Prefix) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.on = on
+	e.keep = slices.Clone(protected)
 	return e.writeLocked(ctx)
 }
 
@@ -218,11 +221,50 @@ type edgeSnapshot struct {
 	On    bool             `json:"on"`
 	Bans  map[string]int64 `json:"bans"`
 	Clear []string         `json:"clear"`
+	Keep  []edgeKeep       `json:"keep"`
+}
+
+type edgeKeep struct {
+	Addr string `json:"a"`
+	Bits int    `json:"b"`
+}
+
+var edgeAlwaysKeep = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("::/128"), netip.MustParsePrefix("0.0.0.0/32")}
+
+func edgeKeepList(protected []netip.Prefix) []edgeKeep {
+	seen := map[netip.Prefix]bool{}
+	out := []edgeKeep{}
+	for _, p := range slices.Concat(edgeAlwaysKeep, protected) {
+		if !p.IsValid() {
+			continue
+		}
+		bits := p.Bits()
+		if p.Addr().Is4In6() {
+			bits -= 96
+			if bits < 0 {
+				continue
+			}
+			p = netip.PrefixFrom(p.Addr().Unmap(), bits)
+		}
+		p = p.Masked()
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, edgeKeep{Addr: hex.EncodeToString(p.Addr().AsSlice()), Bits: p.Bits()})
+	}
+	slices.SortFunc(out, func(a, b edgeKeep) int {
+		if c := strings.Compare(a.Addr, b.Addr); c != 0 {
+			return c
+		}
+		return a.Bits - b.Bits
+	})
+	return out
 }
 
 func (e *EdgeBans) snapshot(ctx context.Context) (edgeSnapshot, error) {
 	now := e.now()
-	snap := edgeSnapshot{On: e.on, Bans: map[string]int64{}, Clear: []string{}}
+	snap := edgeSnapshot{On: e.on, Bans: map[string]int64{}, Clear: []string{}, Keep: edgeKeepList(e.keep)}
 	rows, err := e.st.Q.ListActiveEdgeBans(ctx, db.ListActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: now})
 	if err != nil {
 		return snap, err
@@ -261,6 +303,9 @@ func (e *EdgeBans) writeLocked(ctx context.Context) error {
 		gid = e.gid()
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o750); err != nil { //nolint:gosec
 		return err
 	}
 	if gid >= 0 {

@@ -198,6 +198,7 @@ type Service struct {
 	timer            *time.Timer
 	expired          func()
 	entriesChanged   func(ctx context.Context, set string)
+	entryRemoved     func(ctx context.Context, set, cidr string)
 	acmeMu           sync.Mutex
 	acmeOpen         int
 	acmeUntil        time.Time
@@ -213,6 +214,8 @@ type Service struct {
 func (s *Service) OnExpire(fn func()) { s.expired = fn }
 
 func (s *Service) OnEntriesChange(fn func(ctx context.Context, set string)) { s.entriesChanged = fn }
+
+func (s *Service) OnEntryRemoved(fn func(ctx context.Context, set, cidr string)) { s.entryRemoved = fn }
 
 func (s *Service) SetFail2ban(fn func(ctx context.Context, ip netip.Addr) string) {
 	s.env.Fail2banJail = fn
@@ -1466,6 +1469,12 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 		return err
 	}
 	defer s.notifyEntries(ctx, set, &err)
+	var removed string
+	defer func() {
+		if err == nil && removed != "" && s.entryRemoved != nil {
+			s.entryRemoved(ctx, set, removed)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1491,6 +1500,7 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 		}
 		return err
 	}
+	removed = r.Cidr
 	return nil
 }
 

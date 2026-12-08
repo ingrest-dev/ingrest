@@ -121,7 +121,23 @@ func TestEdgeBan(t *testing.T) {
 	}
 	want("neighbour", "edgeban", "198.51.100.8", "/", "200")
 
+	var allowed struct {
+		ID string `json:"id"`
+	}
+	h.API(t, "POST", "/firewall/sets/allowlist/entries", map[string]any{"cidr": "198.51.100.50"}, &allowed)
+	t.Cleanup(func() { h.API(t, "DELETE", "/firewall/sets/allowlist/entries/"+allowed.ID, nil, nil) })
+	time.Sleep(2 * time.Second)
+	code("edgeban", "198.51.100.50", "/zz-edge-ban")
+	if got := code("edgeban", "198.51.100.50", "/"); got != "200" {
+		t.Fatalf("an allowlisted address got an edge hold: %s", got)
+	}
+
 	b := waitBan("198.51.100.7")
+	for _, x := range bans() {
+		if x.CIDR == "198.51.100.50" {
+			t.Fatal("an allowlisted address got an edge ban")
+		}
+	}
 	if strings.Join(b.Sites, ",") != "edgeban,edgeban2" {
 		t.Fatalf("sites of the ban: %v", b.Sites)
 	}
