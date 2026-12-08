@@ -377,7 +377,7 @@ func denyRule(bases, roots, p string) string {
 	}
 	if seg, ok := strings.CutPrefix(e.lit, "/"); ok {
 		switch {
-		case e.term == termEnd:
+		case e.term == termEnd || e.term == termFile:
 			return bases + "/{,**/}" + ci(seg)
 		case strings.HasSuffix(seg, "/"):
 			return bases + "/{,**/}" + ci(seg) + "**"
@@ -385,7 +385,7 @@ func denyRule(bases, roots, p string) string {
 			return bases + "/{,**/}" + ci(seg) + "*{,/**}"
 		}
 	}
-	if e.term == termEnd {
+	if e.term == termEnd || e.term == termFile {
 		return bases + "/**" + ci(e.lit)
 	}
 	return bases + "/{,**/}*" + ci(e.lit) + "**"

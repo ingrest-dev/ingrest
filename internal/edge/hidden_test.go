@@ -59,7 +59,7 @@ func TestHiddenRegexesHaveNoQuantifiers(t *testing.T) {
 	}
 }
 
-func hiddenMatcher(t *testing.T, h EdgeHidden) func(string) bool {
+func hiddenMatcher(t interface{ Helper() }, h EdgeHidden) func(string) bool {
 	t.Helper()
 	var res []*regexp.Regexp
 	for _, re := range h.Regexes() {
@@ -86,7 +86,11 @@ func TestHiddenDefaultsMatch(t *testing.T) {
 		"/backup.zip", "/www.tar.gz", "/config/master.key", "/storage/logs/laravel.log", "/a/notes.local.md", "/x.local/y",
 		"/site/wp-config.php.bak", "/index.php~", "/x/__pycache__/a.pyc", "/key.pem", "/vault.kdbx",
 		"/artisan", "/app/Makefile", "/appsettings.Production.json", "/serviceAccountKey.json", "/x/client_secret_1.apps.googleusercontent.com.json",
-		"/client_secrets.json",
+		"/client_secrets.json", "/wp-content/ai1wm-backups/site-20261208-101010-x7k2p9.wpress", "/old.WPRESS",
+		"/wp-content/updraft/backup_2026-12-08-1010_Site_0a1b2c3d4e5f-db.gz", "/blog/wp-content/updraft/backup-uploads.zip",
+		"/wp-content/backups-dup-lite/site_0a1b_archive.zip", "/wp-content/backups-dup-pro/a.daf", "/wp-content/backup-db/x.gz",
+		"/wp-snapshots/site_installer.php", "/wp-content/uploads/backwpup-0a1b2c-backups/b.tar.gz", "/wp-content/uploads/backwpup-0a1b2c-logs/l.html",
+		"/wp-content/uploads/backupbuddy_backups/backup-site.zip",
 	}
 	for _, u := range deny {
 		if !match(u) {
@@ -98,7 +102,7 @@ func TestHiddenDefaultsMatch(t *testing.T) {
 		"/environment/", "/claude.md.html", "/blog/composer", "/assets/app.js.map", "/README.md", "/sub/backup.zip", "/sql/",
 		"/a/package.jsonx", "/keys/", "/logs/", "/vendor/jquery.js", "/x/.well-known",
 		"/artisan/42", "/shop/makefile/x", "/service-accounts", "/service-accounts/1", "/appsettings", "/kubeconfig/x", "/htpasswd/new",
-		"/composer.json/x",
+		"/composer.json/x", "/updraft/", "/blog/updraft-review", "/wp-content/uploads/2026/12/updraft.png", "/wpress", "/wp-content/uploads/backwpup.png",
 	}
 	for _, u := range allow {
 		if match(u) {
@@ -140,7 +144,8 @@ func TestHiddenKeepsPanelPathsOpen(t *testing.T) {
 		value string
 	}
 	var entries []entry
-	for _, l := range strings.Split(m, "\n") {
+	plain, _, _ := strings.Cut(m, "\n}\n")
+	for _, l := range strings.Split(plain, "\n") {
 		body, ok := strings.CutPrefix(strings.TrimSpace(l), `"~`)
 		if !ok {
 			continue
@@ -176,7 +181,8 @@ func TestHiddenKeepsPanelPathsOpen(t *testing.T) {
 func TestHiddenSiteExceptions(t *testing.T) {
 	h := EdgeHidden{}
 	m := h.Map([]HiddenSite{{Name: "shop", Allow: []string{"env.local", "/.well-known/x/", "*.map"}}, {Name: "blog", Off: true}})
-	if !strings.Contains(m, "map $uri $ingrest_deny {") || !strings.Contains(m, `map "$ingrest_deny:$ingrest_site:$uri" $ingrest_hidden {`) {
+	if !strings.Contains(m, "map $uri $ingrest_hidden_plain {") || !strings.Contains(m, `map "$ingrest_hidden_plain:$uri" $ingrest_deny {`) ||
+		!strings.Contains(m, `map "$ingrest_deny:$ingrest_site:$uri" $ingrest_hidden {`) {
 		t.Fatalf("no chain:\n%s", m)
 	}
 	var exc []*regexp.Regexp
@@ -201,7 +207,7 @@ func TestHiddenSiteExceptions(t *testing.T) {
 			t.Errorf("%s: allowed %v, want %v", key, !want, want)
 		}
 	}
-	if m := h.Map(nil); strings.Contains(m, denyVar) || !strings.HasPrefix(m, "map $uri $ingrest_hidden {") {
+	if m := h.Map(nil); strings.Contains(m, denyVar) || !strings.Contains(m, `map "$ingrest_hidden_plain:$uri" $ingrest_hidden {`) {
 		t.Fatalf("no exceptions need no chain:\n%s", m)
 	}
 	if m := (EdgeHidden{Off: true}).Map([]HiddenSite{{Name: "blog", Off: true}}); m != "map $uri $ingrest_hidden {\n    volatile;\n    default 0;\n}\n" {
