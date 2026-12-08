@@ -1451,11 +1451,12 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			return nil, errors.Join(err, aerr, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
 		}
 	}
+	old := r
 	r, err = s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
 	if err != nil {
 		return nil, err
 	}
-	if in.TTL != nil && *in.TTL > 0 {
+	if in.TTL != nil && *in.TTL > 0 && (!old.ExpiresAt.Valid || r.ExpiresAt.Time.Before(old.ExpiresAt.Time)) {
 		lifted = r.Cidr
 	}
 	e := entryOut(r)

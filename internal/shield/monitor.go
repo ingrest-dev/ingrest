@@ -637,7 +637,7 @@ func (m *Monitor) RefreshProtected(ctx context.Context) {
 	if m.deps.Protected != nil {
 		if p, err := m.deps.Protected(ctx); err == nil {
 			m.mu.Lock()
-			m.protected = p
+			m.protected = edgeProtected(p)
 			m.mu.Unlock()
 		}
 	}

@@ -131,14 +131,20 @@ local function sync(d)
   local now = ngx.now()
   local bans = type(d.bans) == "table" and d.bans or {}
   if d.on then
-    dict:safe_set("cfg|on", true)
+    local ok, err = dict:set("cfg|on", true)
+    if not ok then
+      ngx.log(ngx.ERR, "edge bans: autoban flag: ", err)
+    end
   else
     dict:delete("cfg|on")
   end
   local list = type(d.keep) == "table" and d.keep or {}
   local s = cjson.encode(list)
-  if s and not dict:safe_set("cfg|keep", s) then
-    ngx.log(ngx.ERR, "edge bans: protected addresses do not fit")
+  if s then
+    local ok, err = dict:set("cfg|keep", s)
+    if not ok then
+      ngx.log(ngx.ERR, "edge bans: protected addresses: ", err)
+    end
   end
   local stale = last
   if not swept then

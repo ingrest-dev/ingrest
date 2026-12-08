@@ -207,7 +207,7 @@ func cmpSites(l []string) []string {
 func (e *EdgeBans) Sync(ctx context.Context, on bool, protected []netip.Prefix) error {
 	e.mu.Lock()
 	e.on = on
-	e.keep = slices.Clone(protected)
+	e.keep = edgeProtected(protected)
 	lifted, err := e.liftProtectedLocked(ctx)
 	err = errors.Join(err, e.writeLocked(ctx))
 	forget := e.forget
@@ -265,22 +265,28 @@ type edgeKeep struct {
 
 var edgeAlwaysKeep = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("::/128"), netip.MustParsePrefix("0.0.0.0/32")}
 
-func edgeKeepList(protected []netip.Prefix) []edgeKeep {
-	seen := map[netip.Prefix]bool{}
-	out := []edgeKeep{}
-	for _, p := range slices.Concat(edgeAlwaysKeep, protected) {
+func edgeProtected(list []netip.Prefix) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(list))
+	for _, p := range list {
 		if !p.IsValid() {
 			continue
 		}
 		bits := p.Bits()
 		if p.Addr().Is4In6() {
-			bits -= 96
-			if bits < 0 {
+			if bits -= 96; bits < 0 {
 				continue
 			}
 			p = netip.PrefixFrom(p.Addr().Unmap(), bits)
 		}
-		p = p.Masked()
+		out = append(out, p.Masked())
+	}
+	return out
+}
+
+func edgeKeepList(protected []netip.Prefix) []edgeKeep {
+	seen := map[netip.Prefix]bool{}
+	out := []edgeKeep{}
+	for _, p := range edgeProtected(slices.Concat(edgeAlwaysKeep, protected)) {
 		if seen[p] {
 			continue
 		}

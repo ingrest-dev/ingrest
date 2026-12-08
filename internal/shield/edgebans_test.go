@@ -378,7 +378,7 @@ func TestEdgeBanRandomEdits(t *testing.T) {
 				r.m.housekeeping(context.Background())
 			},
 			"allow": func(t *rapid.T) {
-				nets := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"34.38.127.224/32", "34.38.0.0/16", "2001:db8:1:2::8/128", "10.0.0.0/8"}), 0, 2, rapid.ID).Draw(t, "nets")
+				nets := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"34.38.127.224/32", "34.38.0.0/16", "::ffff:34.38.127.225/128", "2001:db8:1:2::8/128", "10.0.0.0/8"}), 0, 2, rapid.ID).Draw(t, "nets")
 				var p []netip.Prefix
 				for _, n := range nets {
 					p = append(p, netip.MustParsePrefix(n))
@@ -428,7 +428,7 @@ func TestEdgeSnapshotKeepsProtected(t *testing.T) {
 		t.Fatalf("bans before the allowlist: %v", r.active(t))
 	}
 	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) {
-		return []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, nil
+		return []netip.Prefix{netip.MustParsePrefix("::ffff:198.51.100.0/120")}, nil
 	}
 	r.m.housekeeping(t.Context())
 	snap := r.snapshot(t)
