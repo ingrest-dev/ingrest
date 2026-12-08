@@ -168,6 +168,8 @@ func (u Upstream) keepalive() int {
 	return defaultKeepalive
 }
 
+func (u Upstream) fastcgiKeepalive() bool { return !u.NoKeepalive && u.Keepalive > 0 }
+
 func passthrough(s Site) bool {
 	return s.Enabled && s.Type == TypeStream && s.Spec.Stream != nil && s.Spec.Stream.Passthrough
 }
@@ -1185,7 +1187,7 @@ func (r Renderer) access(w *writer, s Site, field string, a, parent *Access) {
 
 func (r Renderer) fastcgi(w *writer, s Site, l Location) {
 	w.line("fastcgi_pass %s;", UpstreamName(s.Name, l.Upstream))
-	if up := slices.IndexFunc(s.Spec.Upstreams, func(u Upstream) bool { return u.Name == l.Upstream }); up >= 0 && s.Spec.Upstreams[up].keepalive() > 0 {
+	if up := slices.IndexFunc(s.Spec.Upstreams, func(u Upstream) bool { return u.Name == l.Upstream }); up >= 0 && s.Spec.Upstreams[up].fastcgiKeepalive() {
 		w.line("fastcgi_keep_conn on;")
 	}
 	w.line(`fastcgi_split_path_info ^(.+?\.php)(/.*)$;`)

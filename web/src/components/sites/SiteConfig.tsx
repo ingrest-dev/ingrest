@@ -2,7 +2,7 @@ import SectionBadges from "@/components/sites/SectionBadges";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, PencilLine } from "lucide-react";
+import { Gauge, Info, PencilLine } from "lucide-react";
 import { applySiteGenerator, getSiteConfig, updateSiteConf } from "@/api/gen";
 import { ApiError } from "@/api/http";
 import FormSection from "@/components/FormSection";
@@ -233,6 +233,28 @@ export default function SiteConfig() {
           </div>
         </Alert>
       )}
+      {config.data?.keep_conn?.length ? (
+        <Alert variant="warning">
+          <Gauge />
+          <AlertTitle>{t("sites.conf.keepConn")}</AlertTitle>
+          <AlertDescription>
+            {t("sites.conf.keepConnHint", {
+              lines: config.data.keep_conn.map((k) => k.line).join(", "),
+              backends: [...new Set(config.data.keep_conn.map((k) => k.upstream))].join(", "),
+            })}
+          </AlertDescription>
+          <div className="col-start-2 mt-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                go(sectionOf("spec.upstreams") ?? "routes");
+              }}
+            >
+              {t(`sites.sections.${sectionOf("spec.upstreams") ?? "routes"}`)}
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
       {drifted.length > 0 && (
         <Alert variant="warning">
           <PencilLine />

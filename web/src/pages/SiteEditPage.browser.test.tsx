@@ -272,4 +272,37 @@ it("sends the file hash and refuses a save over a file the panel changed", async
     { dryRun: false, conf: "a;\nguard;\ny;", hash: "h2" },
   ]);
   expect(server).toEqual({ content: "a;\nguard;\ny;\n", hash: "h3" });
+  expect(document.body.textContent).not.toContain("PHP requests can stall under load");
+});
+
+it("warns about keep_conn lines that stall PHP and leads to the backends", async () => {
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    const one = sites.find((s) => path === `/sites/${s.id}`);
+    if (one) return Response.json(one);
+    if (path === "/sites") return Response.json({ items: sites });
+    if (path === `/sites/${ID}/config`)
+      return Response.json({
+        applied: true,
+        content: "a;\n",
+        hash: "h1",
+        drift: [],
+        extra: [],
+        routes: [],
+        root: "",
+        generator_update: true,
+        keep_conn: [
+          { line: 41, upstream: "php" },
+          { line: 52, upstream: "php" },
+        ],
+        path: "http.d/web.conf",
+      });
+    return Response.json({ items: [] });
+  });
+  const { screen } = await open(ID, "#config");
+  await using _ = screen;
+  await expect.element(screen.getByText("PHP requests can stall under load")).toBeVisible();
+  expect(document.body.textContent).toContain("(line 41, 52) keeps connections to php open");
+  await screen.getByRole("button", { name: "Routes" }).last().click();
+  await expect.poll(where).toContain("#routes");
 });

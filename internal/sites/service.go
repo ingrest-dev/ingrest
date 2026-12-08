@@ -357,9 +357,15 @@ type SiteConfig struct {
 	Drift           []string         `json:"drift" doc:"Settings whose directives were changed or removed by hand in the file; the editor pages no longer describe them exactly"`
 	GeneratorUpdate bool             `json:"generator_update" doc:"A newer panel renders this site differently; the change is not applied until requested"`
 	Extra           []nginxconf.Item `json:"extra" doc:"Directives added by hand that no editor page describes"`
+	KeepConn        []SiteKeepConn   `json:"keep_conn,omitempty" doc:"fastcgi_keep_conn on lines whose FastCGI backend has no keepalive set: idle connections of one nginx worker hold every PHP-FPM child, so requests stall under load. Remove the line or set keepalive on the backend"`
 	Routes          []SiteRouteText  `json:"routes" doc:"Text of each spec.locations block as the file has it, in spec order, with @version@ for the configuration version directory; empty when the file has no such block"`
 	Hash            string           `json:"hash" doc:"Hash of the file as shown in content; send it back as base_hash to refuse saving over a newer file"`
 	Root            string           `json:"root" doc:"Text of the generated location / as the file has it, with @version@ for the configuration version directory; empty when own directives replace it, the site is in maintenance or has no such block"`
+}
+
+type SiteKeepConn struct {
+	Line     int    `json:"line"`
+	Upstream string `json:"upstream" doc:"Backend name in spec.upstreams"`
 }
 
 type SiteRouteText struct {
@@ -427,7 +433,7 @@ func (s *Service) Config(ctx context.Context, id string) (*SiteConfig, error) {
 	}
 	f := r.Sync.out[id].SiteFile
 	content := s.edge.Materialized(f.Conf)
-	out := &SiteConfig{Applied: site.Enabled, Content: content, Drift: drift(f), GeneratorUpdate: f.GenFrom != "", Extra: extra(f), Routes: routeTexts(*site, f.Conf), Root: rootText(*site, f.Conf), Hash: confHash(f.Conf)}
+	out := &SiteConfig{Applied: site.Enabled, Content: content, Drift: drift(f), GeneratorUpdate: f.GenFrom != "", Extra: extra(f), KeepConn: stalledKeepConn(*site, f.Conf), Routes: routeTexts(*site, f.Conf), Root: rootText(*site, f.Conf), Hash: confHash(f.Conf)}
 	out.Path = "http.d/" + site.Name + ".conf"
 	if site.Type == TypeStream {
 		out.Path = "stream.d/" + site.Name + ".conf"
