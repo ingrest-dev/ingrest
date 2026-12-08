@@ -62,7 +62,17 @@ type Server struct {
 	pub          publicListener
 	panel        atomic.Pointer[domainCert]
 	nodes        func(id string) (http.Handler, bool)
+	tokenSeen    func(TokenUse)
 	rec          *audit.Recorder
+}
+
+type TokenUse struct {
+	TokenID string
+	Name    string
+	Grant   string
+	IP      netip.Addr
+	MCP     bool
+	Refused bool
 }
 
 func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit.Recorder, ui fs.FS) (*Server, error) {
@@ -141,6 +151,18 @@ func (s *Server) EnterCookie(w http.ResponseWriter) {
 }
 
 func (s *Server) SetNodeRouter(f func(id string) (http.Handler, bool)) { s.nodes = f }
+
+func (s *Server) SetTokenSeen(f func(TokenUse)) { s.tokenSeen = f }
+
+func (s *Server) seen(u TokenUse) {
+	if s.tokenSeen != nil {
+		s.tokenSeen(u)
+	}
+}
+
+func (s *Server) mcpPath(path string) bool {
+	return path == "/mcp" || path == s.cfg.EntryPath+"/mcp" || path == s.PublicPrefix()+"/mcp"
+}
 
 func (s *Server) SetAPIMiddleware(mw func(http.Handler) http.Handler) { s.apiMW = mw }
 
@@ -433,6 +455,9 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					authUnavailable(w, r, entered, err)
 					return
 				}
+				if re, ok := errors.AsType[*auth.RefusedError](err); ok {
+					s.seen(TokenUse{TokenID: re.TokenID, Name: re.Name, Grant: re.Grant, IP: ip, MCP: s.mcpPath(r.URL.Path), Refused: true})
+				}
 				s.auth.Limiter().Fail("token|" + ip.String())
 				if !entered {
 					notFound(w, r)
@@ -441,7 +466,11 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				writeProblem(w, api.Unauthorized())
 				return
 			}
-			if p.Grant != "" && r.URL.Path != "/mcp" && r.URL.Path != s.cfg.EntryPath+"/mcp" && r.URL.Path != s.PublicPrefix()+"/mcp" {
+			mcp := s.mcpPath(r.URL.Path)
+			if p.NewAddr {
+				s.seen(TokenUse{TokenID: p.TokenID, Name: p.TokenName, Grant: p.Grant, IP: ip, MCP: mcp})
+			}
+			if p.Grant != "" && !mcp {
 				writeProblem(w, api.NewError(http.StatusForbidden, "mcp_only", "this token was issued for MCP and works only there"))
 				return
 			}

@@ -162,6 +162,9 @@ type Service struct {
 
 	mu               sync.Mutex
 	listsMu          sync.Mutex
+	srcMu            sync.Mutex
+	srcLists         map[string][]netip.Prefix
+	srcAt            time.Time
 	sshMu            sync.Mutex
 	client           *http.Client
 	installs         int

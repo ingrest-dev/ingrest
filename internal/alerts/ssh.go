@@ -6,8 +6,10 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -32,29 +34,56 @@ type SSHLogin struct {
 	Prime       bool
 }
 
-func normalizeExcept(e string) (string, error) {
+func normalizeExcept(e string, validName func(string) bool) (string, error) {
 	e = strings.TrimSpace(e)
 	if e == "" {
 		return "", invalid("params.except", "an empty entry")
 	}
-	user, addr, hasAt := strings.Cut(e, "@")
-	if !hasAt {
-		if p, ok := parsePrefix(e); ok {
-			return p, nil
+	if p, ok := parsePrefix(e); ok {
+		return p, nil
+	}
+	name, addr := splitExcept(e)
+	if name == "" || !validName(name) {
+		return "", invalid("params.except", "%q is not a name, an address, a CIDR or name@CIDR", e)
+	}
+	if addr == "" {
+		return name, nil
+	}
+	return name + "@" + addr, nil
+}
+
+func splitExcept(e string) (string, string) {
+	i := strings.LastIndexByte(e, '@')
+	if i < 0 {
+		return e, ""
+	}
+	if p, ok := parsePrefix(e[i+1:]); ok {
+		return e[:i], p
+	}
+	return e, ""
+}
+
+func sshUserName(name string) bool { return sshUser.MatchString(name) }
+
+func tokenName(name string) bool {
+	return name == strings.TrimSpace(name) && !strings.HasSuffix(name, "@") && utf8.RuneCountInString(name) <= 64
+}
+
+func normalizeExceptList(list []string, validName func(string) bool) ([]string, error) {
+	if len(list) > 50 {
+		return nil, invalid("params.except", "at most 50 entries")
+	}
+	var out []string
+	for _, e := range list {
+		norm, err := normalizeExcept(e, validName)
+		if err != nil {
+			return nil, err
 		}
-		user, addr = e, ""
+		if !slices.Contains(out, norm) {
+			out = append(out, norm)
+		}
 	}
-	if user != "" && !sshUser.MatchString(user) || hasAt && user == "" {
-		return "", invalid("params.except", "%q is not a user name, an address, a CIDR or user@CIDR", e)
-	}
-	if !hasAt {
-		return user, nil
-	}
-	p, ok := parsePrefix(addr)
-	if !ok {
-		return "", invalid("params.except", "%q is not a user name, an address, a CIDR or user@CIDR", e)
-	}
-	return user + "@" + p, nil
+	return out, nil
 }
 
 func parsePrefix(s string) (string, bool) {
@@ -73,11 +102,9 @@ func excepted(list []string, user, ip string) bool {
 		addr = addr.Unmap()
 	}
 	for _, e := range list {
-		u, a, hasAt := strings.Cut(e, "@")
-		if !hasAt {
-			if _, ok := parsePrefix(e); ok {
-				u, a = "", e
-			}
+		u, a := splitExcept(e)
+		if _, ok := parsePrefix(e); ok {
+			u, a = "", e
 		}
 		if u != "" && u != user {
 			continue

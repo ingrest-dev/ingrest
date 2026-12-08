@@ -66,6 +66,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mesh"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/node"
 	"github.com/ingrest-dev/ingrest/internal/notices"
 	"github.com/ingrest-dev/ingrest/internal/oauth"
@@ -742,7 +743,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Store: st, Box: box, Metrics: a.Metrics, Sites: a.alertSites, Certs: a.alertCerts, Containers: a.alertContainers,
 		Backups: a.Backups.Health, Cron: a.Cron.Failing, Autobans: a.autobans, Timezone: cron.Timezone, Hostname: hostsys.LiveHostname,
 		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Controllers: a.alertControllers, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
-		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName,
+		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName, GeoIP: a.GeoIP.Lookup,
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Alerts", Target: target, Scope: "alerts:read"})
 		},
@@ -809,6 +810,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	a.Server.SetNodeRouter(a.Controller.Proxy)
+	a.Server.SetTokenSeen(a.onTokenSeen)
+	a.Auth.SetSourceResolver(netmatch.Resolver{Lookup: a.geoLookup, List: a.FW.SourceList})
 	a.Nodes.OnRename(func(ctx context.Context) {
 		if err := a.Controller.Reload(context.WithoutCancel(ctx)); err != nil {
 			slog.Warn("reload nodes", "err", err)
@@ -831,6 +834,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Server.Mount("/mcp", a.MCP.HTTPHandler())
 	a.OAuth = oauth.New(oauth.Deps{Store: st, Auth: a.Auth, EntryPath: cfg.EntryPath, EnterCookie: a.Server.EnterCookie, Consent: a.consentURL, Prefix: a.oauthPrefix, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "MCP", Target: target})
+	}, OnRefused: func(grant, name string, ip netip.Addr) {
+		a.onTokenSeen(server.TokenUse{Name: name, Grant: grant, IP: ip, MCP: true, Refused: true})
 	}})
 	a.OAuth.Register(a.Server.Registry())
 	a.Server.MountPrefixed(a.OAuth.Routes)

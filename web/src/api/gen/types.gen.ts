@@ -393,7 +393,7 @@ export type AlertRule = {
     readonly expression: string;
     readonly firing: number;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated' | 'token_new_ip';
     /**
      * Empty uses the default name of the kind
      */
@@ -410,7 +410,7 @@ export type AlertRuleInput = {
      */
     channels_only?: boolean;
     enabled?: boolean;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated' | 'token_new_ip';
     name?: string;
     params: AlertRuleParams;
     severity: 'info' | 'warning' | 'critical';
@@ -418,7 +418,7 @@ export type AlertRuleInput = {
 
 export type AlertRuleParams = {
     /**
-     * ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR
+     * ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR. token_new_ip: a token name, an address or CIDR, or name@CIDR
      */
     except?: Array<string>;
     /**
@@ -426,9 +426,9 @@ export type AlertRuleParams = {
      */
     metric?: 'cpu' | 'iowait' | 'load1' | 'load15' | 'mem' | 'swap' | 'net_rx' | 'net_tx' | 'disk_read' | 'disk_write' | 'http_req' | 'http_5xx' | 'conntrack';
     /**
-     * ssh_login: new_ip alerts on the first login of a user from an address, every on each login
+     * ssh_login: new_ip alerts on the first login of a user from an address, every on each login. token_new_ip: new_asn (default) alerts when a token or OAuth connection is used from a network (AS) it never used, new_ip on every new address (IPv6 by /64)
      */
-    mode?: 'new_ip' | 'every';
+    mode?: 'new_ip' | 'every' | 'new_asn';
     /**
      * metric: comparison
      */
@@ -13289,7 +13289,7 @@ export type AlertRuleWritable = {
     created_at: string;
     enabled: boolean;
     id: string;
-    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated';
+    kind: 'metric' | 'disk' | 'cert' | 'site_down' | 'site_5xx' | 'site_p95' | 'new_country' | 'container_restarts' | 'container_unhealthy' | 'container_oom' | 'backup' | 'cron' | 'deploy' | 'login' | 'autoban' | 'process' | 'mesh_peer' | 'node_offline' | 'upstream_health' | 'os_updates' | 'library_updates' | 'mcp_approval' | 'vuln' | 'vuln_action' | 'drift' | 'egress_new' | 'egress_no_dns' | 'egress_block' | 'dns_nxdomain' | 'dns_entropy' | 'reboot' | 'pg_pool_wait' | 'pg_repl_lag' | 'runtime' | 'panel_crash' | 'console_reset' | 'passkey_fallback' | 'container_updates' | 'time_sync' | 'host_units' | 'account_change' | 'ssh_login' | 'edge_denied' | 'controller_outdated' | 'token_new_ip';
     /**
      * Empty uses the default name of the kind
      */

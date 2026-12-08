@@ -996,7 +996,8 @@
               "account_change",
               "ssh_login",
               "edge_denied",
-              "controller_outdated"
+              "controller_outdated",
+              "token_new_ip"
             ],
             "type": "string"
           },
@@ -1097,7 +1098,8 @@
               "account_change",
               "ssh_login",
               "edge_denied",
-              "controller_outdated"
+              "controller_outdated",
+              "token_new_ip"
             ],
             "type": "string"
           },
@@ -1128,7 +1130,7 @@
         "additionalProperties": false,
         "properties": {
           "except": {
-            "description": "ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR",
+            "description": "ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR. token_new_ip: a token name, an address or CIDR, or name@CIDR",
             "items": {
               "type": "string"
             },
@@ -1155,10 +1157,11 @@
             "type": "string"
           },
           "mode": {
-            "description": "ssh_login: new_ip alerts on the first login of a user from an address, every on each login",
+            "description": "ssh_login: new_ip alerts on the first login of a user from an address, every on each login. token_new_ip: new_asn (default) alerts when a token or OAuth connection is used from a network (AS) it never used, new_ip on every new address (IPv6 by /64)",
             "enum": [
               "new_ip",
-              "every"
+              "every",
+              "new_asn"
             ],
             "type": "string"
           },

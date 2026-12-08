@@ -816,3 +816,35 @@ func TestStartMovesListPresetsToFireHOL(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceListFollowsListsWithinAMinute(t *testing.T) {
+	s := newService(t, &fakeNFT{})
+	s.env.ListsDir = t.TempDir()
+	clock := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	c := sourceConfig()
+	if err := s.save(t.Context(), c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.SourceList(sourceListID); len(got) != 0 {
+		t.Fatalf("a list without a file matched %v", got)
+	}
+	if err := os.WriteFile(s.listPath(sourceListID), []byte("10.1.0.0/16\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.SourceList(sourceListID); len(got) != 0 {
+		t.Fatal("the cache must hold for a minute")
+	}
+	clock = clock.Add(sourceListsTTL)
+	if got := s.SourceList(sourceListID); len(got) != 1 || !got[0].Contains(netip.MustParseAddr("10.1.2.3")) {
+		t.Fatalf("the refreshed list %v", got)
+	}
+	c.Lists = slices.DeleteFunc(c.Lists, func(l IPList) bool { return l.ID == sourceListID })
+	if err := s.save(t.Context(), c, nil); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(sourceListsTTL)
+	if got := s.SourceList(sourceListID); len(got) != 0 {
+		t.Fatalf("a removed list still matches %v", got)
+	}
+}

@@ -163,6 +163,24 @@ func (s *Service) listPrefixes(ctx context.Context, cfg Config) map[string][]net
 	return out
 }
 
+const sourceListsTTL = time.Minute
+
+func (s *Service) SourceList(id string) []netip.Prefix {
+	s.srcMu.Lock()
+	defer s.srcMu.Unlock()
+	if s.srcLists == nil || s.now().Sub(s.srcAt) >= sourceListsTTL {
+		ctx := context.Background()
+		s.mu.Lock()
+		confirmed, pending, err := s.load(ctx)
+		s.mu.Unlock()
+		if err != nil {
+			return s.srcLists[id]
+		}
+		s.srcLists, s.srcAt = s.listPrefixes(ctx, effective(confirmed, pending)), s.now()
+	}
+	return s.srcLists[id]
+}
+
 func spare(list []netip.Prefix, keep []netip.Addr) []netip.Prefix {
 	if len(keep) == 0 {
 		return list

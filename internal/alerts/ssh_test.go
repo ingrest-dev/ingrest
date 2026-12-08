@@ -22,12 +22,12 @@ func TestSSHExceptNormalize(t *testing.T) {
 		"svc$":               "svc$",
 		"deploy-bot.prod_01": "deploy-bot.prod_01",
 	} {
-		if got, err := normalizeExcept(in); err != nil || got != want {
+		if got, err := normalizeExcept(in, sshUserName); err != nil || got != want {
 			t.Fatalf("%q: %q %v", in, got, err)
 		}
 	}
 	for _, in := range []string{"", "@10.0.0.0/8", "ci@", "ci@nothost", "bad user", "10.0.0.0/33", "a@b@c", "fe80::1%eth0"} {
-		if got, err := normalizeExcept(in); err == nil {
+		if got, err := normalizeExcept(in, sshUserName); err == nil {
 			t.Fatalf("%q accepted as %q", in, got)
 		}
 	}
@@ -168,5 +168,41 @@ func TestSSHKnownTouchKeepsRecentPairs(t *testing.T) {
 	}
 	if n, _ := q.TouchSSHKnown(ctx, db.TouchSSHKnownParams{At: first, Username: "root", IP: "198.51.100.1"}); n != 1 {
 		t.Fatal("a later touch moved last_seen_at back")
+	}
+}
+
+func TestTokenExceptNames(t *testing.T) {
+	long := "oauth-claude-code-for-my-long-workspace-name"
+	list, err := normalizeExceptList([]string{" GitHub Actions@192.0.2.9/24 ", long, "me@work", "ops@home@2001:db8::1/48"}, tokenName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"GitHub Actions@192.0.2.0/24", long, "me@work", "ops@home@2001:db8::/48"}
+	if !slices.Equal(list, want) {
+		t.Fatalf("normalized %q", list)
+	}
+	for _, c := range []struct {
+		name, ip string
+		want     bool
+	}{
+		{"GitHub Actions", "192.0.2.77", true},
+		{"GitHub Actions", "198.51.100.1", false},
+		{long, "198.51.100.1", true},
+		{"me@work", "198.51.100.1", true},
+		{"me", "198.51.100.1", false},
+		{"ops@home", "2001:db8::5", true},
+		{"ops", "2001:db8::5", false},
+	} {
+		if got := excepted(list, c.name, c.ip); got != c.want {
+			t.Errorf("%q from %s: excepted %v", c.name, c.ip, got)
+		}
+	}
+	for _, in := range []string{"", "@192.0.2.0/24", strings.Repeat("x", 65), " "} {
+		if got, err := normalizeExceptList([]string{in}, tokenName); err == nil {
+			t.Errorf("%q accepted as %q", in, got)
+		}
+	}
+	if _, err := normalizeExceptList([]string{"GitHub Actions"}, sshUserName); err == nil {
+		t.Error("an ssh rule takes a token name with a space")
 	}
 }

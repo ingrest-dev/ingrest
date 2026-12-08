@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/events"
 	"github.com/ingrest-dev/ingrest/internal/logs"
 	"github.com/ingrest-dev/ingrest/internal/procs"
+	"github.com/ingrest-dev/ingrest/internal/server"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/systemd"
@@ -33,6 +36,26 @@ func (a *App) onLogin(ip, userAgent string, newIP bool) {
 		return
 	}
 	go a.Alerts.Login(context.Background(), ip, userAgent, newIP)
+}
+
+func (a *App) onTokenSeen(u server.TokenUse) {
+	if a.Alerts == nil {
+		return
+	}
+	cred := u.TokenID
+	if u.Grant != "" {
+		cred = u.Grant
+	}
+	go func() {
+		if err := a.Alerts.TokenSeen(context.Background(), alerts.TokenUse{Cred: cred, Name: u.Name, Grant: u.Grant != "", MCP: u.MCP, Refused: u.Refused, IP: u.IP}); err != nil {
+			slog.Warn("token address", "token", u.Name, "err", err)
+		}
+	}()
+}
+
+func (a *App) geoLookup(ip netip.Addr) (string, uint32) {
+	info := a.GeoIP.Lookup(ip)
+	return info.Country, info.ASN
 }
 
 func (a *App) alertSites(ctx context.Context) ([]alerts.SiteTarget, error) {
