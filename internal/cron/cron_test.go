@@ -378,3 +378,39 @@ func TestHTTPRedirectDropsSecrets(t *testing.T) {
 		t.Fatalf("body resent to another host: %v", err)
 	}
 }
+
+func TestCancelAgreesWithTheRecordedStatus(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	j, err := s.Create(ctx, CronInput{Name: "short", Spec: CronSpec{Kind: "shell", Schedule: "@daily", Command: "sleep 0.2", User: me(t), Timeout: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		id, _, err := s.Trigger(ctx, j.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := s.deps.Store.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(600 * time.Millisecond)
+		_, cancelErr := s.Cancel(ctx, id)
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		r := wait(t, s, id)
+		switch {
+		case cancelErr == nil && r.Status != "canceled":
+			t.Fatalf("cancel accepted, run recorded as %s", r.Status)
+		case errors.Is(cancelErr, ErrFinished) && r.Status != "succeeded":
+			t.Fatalf("cancel refused, run recorded as %s", r.Status)
+		case cancelErr != nil && !errors.Is(cancelErr, ErrFinished):
+			t.Fatal(cancelErr)
+		}
+		if _, err := s.Cancel(ctx, id); !errors.Is(err, ErrFinished) {
+			t.Fatalf("cancel after the end: %v", err)
+		}
+	}
+}

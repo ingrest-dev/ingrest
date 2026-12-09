@@ -64,6 +64,7 @@ type active struct {
 	out      *textx.TailWriter
 	secrets  []string
 	canceled bool
+	finished bool
 }
 
 type Service struct {
@@ -424,7 +425,7 @@ func (s *Service) Cancel(ctx context.Context, id string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.runs[id]
-	if a == nil {
+	if a == nil || a.finished {
 		return "", ErrFinished
 	}
 	a.canceled = true
@@ -509,6 +510,7 @@ func (s *Service) execute(runID string, r db.CronJob, sp CronSpec, env []envvars
 	status, msg := "succeeded", ""
 	s.mu.Lock()
 	canceled := a.canceled
+	a.finished = true
 	s.mu.Unlock()
 	switch {
 	case canceled:
