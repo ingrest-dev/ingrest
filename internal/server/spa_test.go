@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func gzipped(t *testing.T, text string) []byte {
 
 func TestSPAServesCompressedAssets(t *testing.T) {
 	s := &Server{ui: fstest.MapFS{
-		"index.html.gz":    {Data: gzipped(t, "<html>")},
+		"index.html.gz":    {Data: gzipped(t, "<html><head></head>")},
 		"assets/app.js.gz": {Data: gzipped(t, "code")},
 		"assets/font.woff": {Data: []byte("font")},
 	}}
@@ -84,7 +85,7 @@ func TestSPAWithoutBuild(t *testing.T) {
 
 func TestSPAPageNonce(t *testing.T) {
 	s := &Server{ui: fstest.MapFS{"index.html.gz": {Data: gzipped(t, "<html><head><title>x</title></head></html>")}}}
-	meta := regexp.MustCompile(`^<html><head><meta name="csp-nonce" content="([A-Z2-7]{26})"><title>`)
+	meta := regexp.MustCompile(`^<html><head><meta property="csp-nonce" nonce="([A-Z2-7]{26})"><title>`)
 	seen := map[string]bool{}
 	for range 3 {
 		rec := httptest.NewRecorder()
@@ -108,5 +109,36 @@ func TestSPAPageNonce(t *testing.T) {
 	s.spa(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/gone.js", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing asset: %d", rec.Code)
+	}
+}
+
+func TestSPAPageNonceHead(t *testing.T) {
+	real, err := os.ReadFile("../../web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		page, before string
+	}{
+		{string(real), "<head>"},
+		{"<!doctype html><html><head><title>x</title></head></html>", "<!doctype html><html><head>"},
+		{"<!doctype html><html><HEAD lang=\"en\"><title>x</title></head></html>", "<!doctype html><html><HEAD lang=\"en\">"},
+		{"<!doctype html><html><head\n><title>x</title></head></html>", "<!doctype html><html><head\n>"},
+		{"<!doctype html><html><header><title>x</title></header></html>", ""},
+	} {
+		s := &Server{ui: fstest.MapFS{"index.html": {Data: []byte(c.page)}}}
+		rec := httptest.NewRecorder()
+		s.spa(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+		body := rec.Body.String()
+		if c.before == "" {
+			if rec.Code != http.StatusInternalServerError || strings.Contains(body, "csp-nonce") {
+				t.Errorf("no head: %d %q", rec.Code, body)
+			}
+			continue
+		}
+		i := strings.Index(body, `<meta property="csp-nonce" nonce="`)
+		if rec.Code != http.StatusOK || i < 0 || !strings.HasSuffix(body[:i], c.before) || strings.Count(body, `property="csp-nonce"`) != 1 {
+			t.Errorf("%d: nonce not right after %q in %q", rec.Code, c.before, body[:min(len(body), 200)])
+		}
 	}
 }

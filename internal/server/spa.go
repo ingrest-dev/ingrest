@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"compress/gzip"
 	"crypto/rand"
 	"io"
@@ -9,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +16,8 @@ import (
 )
 
 const maxAsset = 64 << 20
+
+var headTag = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
 
 const spaCSPRest = "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; " +
 	"frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'"
@@ -96,13 +98,15 @@ func (s *Server) page(w http.ResponseWriter) {
 		_, _ = io.WriteString(w, "UI is not built")
 		return
 	}
-	nonce := rand.Text()
-	meta := []byte(`<meta name="csp-nonce" content="` + nonce + `">`)
-	if i := bytes.Index(html, []byte("<head>")); i >= 0 {
-		html = slices.Insert(html, i+len("<head>"), meta...)
-	} else {
-		html = append(meta, html...)
+	head := headTag.FindIndex(html)
+	if head == nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, "UI index has no head")
+		return
 	}
+	nonce := rand.Text()
+	html = slices.Insert(html, head[1], []byte(`<meta property="csp-nonce" nonce="`+nonce+`">`)...)
 	h := w.Header()
 	h.Set("Content-Security-Policy", pageCSP(nonce))
 	h.Set("Cache-Control", "no-cache")
