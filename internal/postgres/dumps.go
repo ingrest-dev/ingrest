@@ -137,6 +137,9 @@ func (s *Service) FailStale(ctx context.Context) error {
 }
 
 func (s *Service) databaseExists(ctx context.Context, r db.PgInstance, name string) (owner string, err error) {
+	if strings.ContainsRune(name, 0) {
+		return "", fielderr.New(ErrMissing, "database", "database %q does not exist", name)
+	}
 	conn, err := s.connect(ctx, r, "")
 	if err != nil {
 		return "", err
