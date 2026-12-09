@@ -92,3 +92,19 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - PUT /tokens/{id} removed the request property `sources`
 - POST /tokens the `allowed_cidrs` request property's maxItems was decreased to `50`
 - PUT /tokens/{id} the `allowed_cidrs` request property's maxItems was decreased to `50`
+
+## Spec only: older nodes already send these media types
+
+Streamed downloads declare their media types since `api.Op.Produces`; the handlers set the same `Content-Type` before.
+
+- GET /audit/export removed the media type `application/jsonl` for the response with the status `200`
+- GET /audit/export removed the media type `text/csv` for the response with the status `200`
+- GET /backups/keys removed the media type `text/plain` for the response with the status `200`
+- GET /backups/sets/{id}/snapshots/{snapshot}/download removed the media type `application/gzip` for the response with the status `200`
+- GET /backups/sets/{id}/snapshots/{snapshot}/download removed the media type `application/octet-stream` for the response with the status `200`
+- GET /backups/storage-access removed the media type `text/plain` for the response with the status `200`
+- GET /files/download removed the media type `application/gzip` for the response with the status `200`
+- GET /files/download removed the media type `application/octet-stream` for the response with the status `200`
+- GET /logs/download removed the media type `text/plain` for the response with the status `200`
+- GET /metrics/prometheus removed the media type `text/plain` for the response with the status `200`
+- GET /postgres/dumps/{dump}/download removed the media type `application/octet-stream` for the response with the status `200`

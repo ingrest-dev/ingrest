@@ -210,7 +210,7 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "getPrometheusMetrics", Method: http.MethodGet, Path: "/metrics/prometheus", Tag: tag, Scope: "metrics:read", ReadOnly: true, NoMCP: true,
+		ID: "getPrometheusMetrics", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/metrics/prometheus", Tag: tag, Scope: "metrics:read", ReadOnly: true, NoMCP: true,
 		Summary:     "Prometheus exposition",
 		Description: "Current host metrics and web server counters (connections, upstream servers of proxied sites and streams, health, proxy cache) in the Prometheus text format. Scrape it with an API token that has metrics:read.",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {

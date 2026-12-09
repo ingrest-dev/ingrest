@@ -893,7 +893,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "downloadPgDump", Method: http.MethodGet, Path: "/postgres/dumps/{dump}/download", Tag: tag, Scope: "postgres:write", ReadOnly: true, Sudo: true, NoMCP: true,
+		ID: "downloadPgDump", Produces: []string{"application/octet-stream"}, Method: http.MethodGet, Path: "/postgres/dumps/{dump}/download", Tag: tag, Scope: "postgres:write", ReadOnly: true, Sudo: true, NoMCP: true,
 		Summary: "Download a dump file",
 	}, func(ctx context.Context, in *pgDumpIDIn) (*huma.StreamResponse, error) {
 		f, d, err := svc.OpenDump(ctx, in.ID)

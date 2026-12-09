@@ -1,9 +1,15 @@
 package api
 
 import (
+	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 )
 
 func TestProxyTimeoutLookup(t *testing.T) {
@@ -24,5 +30,24 @@ func TestProxyTimeoutLookup(t *testing.T) {
 		if got := r.ProxyTimeout(tc.method, tc.path); got != tc.want {
 			t.Fatalf("%s %s: %v", tc.method, tc.path, got)
 		}
+	}
+}
+
+func TestStreamedOpDeclaresMediaTypes(t *testing.T) {
+	_, hapi := humatest.New(t)
+	r := NewRegistry(hapi, nil)
+	stream := func(context.Context, *struct{}) (*huma.StreamResponse, error) { return nil, nil }
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("a streamed operation without Produces registered")
+			}
+		}()
+		Register(r, Op{ID: "bare", Method: http.MethodGet, Path: "/bare", Scope: "x:read"}, stream)
+	}()
+	Register(r, Op{ID: "file", Method: http.MethodGet, Path: "/file", Scope: "x:read", Produces: []string{"text/csv", "application/gzip"}}, stream)
+	content := hapi.OpenAPI().Paths["/file"].Get.Responses["200"].Content
+	if len(content) != 2 || content["text/csv"] == nil || content["application/gzip"] == nil {
+		t.Fatalf("200 content: %v", slices.Collect(maps.Keys(content)))
 	}
 }

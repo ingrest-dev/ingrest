@@ -35983,6 +35983,22 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/jsonl": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -36505,6 +36521,15 @@
         "operationId": "exportBackupKeys",
         "responses": {
           "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -37474,6 +37499,22 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -37514,6 +37555,15 @@
         "operationId": "exportBackupStorageAccess",
         "responses": {
           "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -42549,6 +42599,22 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -46504,6 +46570,15 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -47271,6 +47346,15 @@
         "operationId": "getPrometheusMetrics",
         "responses": {
           "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {
@@ -50761,6 +50845,15 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           },
           "default": {

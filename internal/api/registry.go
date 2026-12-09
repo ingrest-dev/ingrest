@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -49,6 +51,7 @@ type Op struct {
 	Status       int
 	MaxBody      int64
 	ProxyTimeout time.Duration
+	Produces     []string
 }
 
 func (o *Op) MCP() bool { return !o.NoMCP && !o.Public && !o.SessionOnly }
@@ -169,6 +172,13 @@ func (r *Registry) operation(op *Op) huma.Operation {
 	if hop.MaxBodyBytes == 0 {
 		hop.MaxBodyBytes = DefaultMaxBody
 	}
+	if len(op.Produces) > 0 {
+		content := map[string]*huma.MediaType{}
+		for _, ct := range op.Produces {
+			content[ct] = &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
+		}
+		hop.Responses = map[string]*huma.Response{strconv.Itoa(cmp.Or(op.Status, http.StatusOK)): {Content: content}}
+	}
 	if !op.Public {
 		hop.Security = []map[string][]string{{"bearer": {}}, {"session": {}}}
 		if op.SessionOnly {
@@ -180,6 +190,9 @@ func (r *Registry) operation(op *Op) huma.Operation {
 }
 
 func Register[I, O any](r *Registry, op Op, handler func(context.Context, *I) (*O, error)) {
+	if _, stream := any((*O)(nil)).(*huma.StreamResponse); stream && len(op.Produces) == 0 {
+		panic("api: streamed operation " + op.ID + " needs Produces")
+	}
 	hop := r.operation(&op)
 	huma.Register(r.API, hop, func(ctx context.Context, in *I) (*O, error) {
 		out, err := handler(ctx, in)

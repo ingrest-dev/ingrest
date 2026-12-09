@@ -488,7 +488,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	})
 
 	api.Register(r, api.Op{
-		ID: "downloadBackupItem", Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/download", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true, NoMCP: true,
+		ID: "downloadBackupItem", Produces: []string{"application/octet-stream", "application/gzip"}, Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/download", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true, NoMCP: true,
 		Summary:     "Download one item of a snapshot",
 		Description: "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. Always audited.",
 	}, func(ctx context.Context, in *backupDownloadIn) (*huma.StreamResponse, error) {
@@ -542,7 +542,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	registerSafety(r, svc, runner, tag)
 
 	api.Register(r, api.Op{
-		ID: "exportBackupKeys", Method: http.MethodGet, Path: "/backups/keys", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,
+		ID: "exportBackupKeys", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/backups/keys", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,
 		Summary:     "Download the repository passwords",
 		Description: "A text file with RESTIC_REPOSITORY and RESTIC_PASSWORD for every set and storage. Keep it outside the server: without it the snapshots cannot be opened if the server is lost.",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
@@ -568,7 +568,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	})
 
 	api.Register(r, api.Op{
-		ID: "exportBackupStorageAccess", Method: http.MethodGet, Path: "/backups/storage-access", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,
+		ID: "exportBackupStorageAccess", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/backups/storage-access", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,
 		Summary:     "Download the storage credentials",
 		Description: "An rclone.conf with the credentials of every backup storage: S3 keys, SSH keys, rclone remotes and their crypt keys. With the keys file it restores backups on a new server: ingrest restore --rclone-config.",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
