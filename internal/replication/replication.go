@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 type Executor interface {
@@ -34,11 +36,28 @@ func New(exec Executor, st *store.Store) *Service {
 type CallError struct {
 	Node   string
 	Status int
+	Code   string
 	Detail string
+	Err    error
+}
+
+func (e *CallError) Unwrap() error { return e.Err }
+
+var codeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+
+func nodeCode(code string) string {
+	if codeRe.MatchString(code) {
+		return code
+	}
+	return ""
+}
+
+func (e *CallError) outdated() bool {
+	return e.Status == http.StatusNotFound && strings.Contains(e.Detail, "404 page not found")
 }
 
 func (e *CallError) Error() string {
-	if e.Status == http.StatusNotFound && strings.Contains(e.Detail, "404 page not found") {
+	if e.outdated() {
 		return fmt.Sprintf("node %s does not know this operation: update the panel there", e.Node)
 	}
 	return fmt.Sprintf("node %s: %s", e.Node, e.Detail)
@@ -84,7 +103,7 @@ type ReplResyncInput struct {
 func (s *Service) nodeName(ctx context.Context, id string) (string, error) {
 	n, err := s.st.Q.GetNode(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", &api.NotRunError{Reason: "no node with id " + id}
+		return "", api.NewError(http.StatusNotFound, "node_not_found", "no node with id "+id)
 	}
 	return n.Name, err
 }
@@ -99,19 +118,26 @@ func (s *Service) call(ctx context.Context, node, name, method, path string, in,
 	}
 	status, data, err := s.exec.Execute(ctx, auth.PrincipalFrom(ctx), api.Call{Method: method, Target: path, Body: body, Node: node})
 	if err != nil {
-		return fmt.Errorf("node %s: %w", name, err)
+		detail := err.Error()
+		if _, ok := errors.AsType[*api.NotRunError](err); ok {
+			detail = "not connected"
+		}
+		return &CallError{Node: name, Detail: detail, Err: err}
 	}
 	if status >= 300 {
 		var p struct {
 			Detail string `json:"detail"`
+			Code   string `json:"code"`
 		}
 		if json.Unmarshal(data, &p) != nil || p.Detail == "" {
 			p.Detail = strings.TrimSpace(string(data))
 		}
-		return &CallError{Node: name, Status: status, Detail: p.Detail}
+		return &CallError{Node: name, Status: status, Code: nodeCode(p.Code), Detail: textx.Clip(p.Detail, 300)}
 	}
 	if out != nil && len(data) > 0 {
-		return json.Unmarshal(data, out)
+		if err := json.Unmarshal(data, out); err != nil {
+			return &CallError{Node: name, Status: status, Detail: "unreadable reply: " + err.Error(), Err: err}
+		}
 	}
 	return nil
 }
@@ -220,9 +246,9 @@ func (s *Service) locate(ctx context.Context, node, instance string) (string, st
 		return found.ID, found.Name, nil
 	}
 	if len(down) > 0 {
-		return "", "", &api.NotRunError{Reason: "instance " + instance + " is on no reachable node; not answering: " + strings.Join(down, ", ")}
+		return "", "", api.NewError(http.StatusBadGateway, "node_unreachable", "instance "+instance+" is on no reachable node; not answering: "+strings.Join(down, ", "))
 	}
-	return "", "", &api.NotRunError{Reason: "instance " + instance + " is on no node"}
+	return "", "", api.NewError(http.StatusNotFound, "instance_not_found", "instance "+instance+" is on no node")
 }
 
 func (s *Service) Remove(ctx context.Context, in ReplRemoveInput) (*ReplRemoved, error) {

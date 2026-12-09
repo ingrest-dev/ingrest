@@ -1,8 +1,10 @@
 package replication
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -26,18 +28,26 @@ type call struct{ node, method, target, body string }
 type fakeExec struct {
 	calls []call
 	fail  map[string]int
+	down  map[string]bool
+	body  string
 	reply map[string]any
 }
 
 func (f *fakeExec) Execute(_ context.Context, _ *auth.Principal, c api.Call) (int, []byte, error) {
 	key := c.Node + " " + c.Method + " " + c.Target
 	f.calls = append(f.calls, call{c.Node, c.Method, c.Target, string(c.Body)})
+	if f.down[c.Node] {
+		return 0, nil, errors.New("tunnel closed")
+	}
 	if st, ok := f.fail[key]; ok {
-		return st, []byte(`{"detail":"boom"}`), nil
+		return st, []byte(cmp.Or(f.body, `{"detail":"boom"}`)), nil
 	}
 	r, ok := f.reply[key]
 	if !ok && c.Method == http.MethodGet {
-		return http.StatusNotFound, []byte(`{"detail":"not found"}`), nil
+		return http.StatusNotFound, []byte(`{"detail":"not found","code":"not_found"}`), nil
+	}
+	if raw, ok := r.(string); ok {
+		return http.StatusOK, []byte(raw), nil
 	}
 	out, _ := json.Marshal(r)
 	return http.StatusOK, out, nil
@@ -58,7 +68,7 @@ func newRig(t *testing.T) (*Service, *fakeExec) {
 	if err := st.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "n2", Name: "second", CreatedAt: time.Now(), Address: "100.64.0.2:42010", Fingerprint: "fp"}); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeExec{fail: map[string]int{}, reply: map[string]any{
+	f := &fakeExec{fail: map[string]int{}, down: map[string]bool{}, reply: map[string]any{
 		"local GET /postgres/" + primID:                              postgres.PgInstance{ID: primID, Name: "main", Major: 17, User: "postgres"},
 		"local GET /postgres/" + primID + "/replication":             postgres.PgReplication{Endpoint: &postgres.PgReplEndpoint{Advertise: "192.0.2.10", Port: 15432, Applied: true}},
 		"n2 POST /postgres/standbys":                                 postgres.PgStandbyPrepared{Instance: repID, CSR: "csr", Source: "198.51.100.4"},
@@ -413,5 +423,88 @@ func TestHostileNodeClaimingInstances(t *testing.T) {
 	out, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: repID})
 	if err != nil || out.LSN != "1/28" || !f.saw("local POST /postgres/"+primID+"/fence") || f.saw("n0 POST /postgres/"+primID+"/fence") {
 		t.Fatalf("promote once the claim is gone: %+v %v", out, err)
+	}
+}
+
+func TestErrorsCarryStatus(t *testing.T) {
+	s, f := newRig(t)
+	const ghost = "01a00000-0000-7000-8000-000000000000"
+	add := func() error {
+		_, err := s.Add(t.Context(), ReplAddInput{PrimaryNode: store.LocalNode, PrimaryInstance: primID, ReplicaNode: "n2", Name: "rep"})
+		return err
+	}
+	failing := func(key string, status int, body string, run func() error) func() error {
+		return func() error {
+			f.fail[key], f.body = status, body
+			defer func() { delete(f.fail, key); f.body = "" }()
+			return run()
+		}
+	}
+	steps := []struct {
+		name string
+		run  func() error
+		want int
+		code string
+	}{
+		{"unknown node", func() error {
+			_, err := s.Add(t.Context(), ReplAddInput{PrimaryNode: "http://www.example.com/", PrimaryInstance: primID, ReplicaNode: "n2", Name: "rep"})
+			return err
+		}, http.StatusNotFound, "node_not_found"},
+		{"unknown instance", func() error {
+			_, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: ghost})
+			return err
+		}, http.StatusNotFound, "instance_not_found"},
+		{"unknown pair", func() error {
+			_, err := s.Remove(t.Context(), ReplRemoveInput{PrimaryInstance: ghost, ReplicaInstance: ghost})
+			return err
+		}, http.StatusNotFound, "instance_not_found"},
+		{"resync of nothing", func() error {
+			return s.Resync(t.Context(), ReplResyncInput{PrimaryInstance: ghost, ReplicaInstance: ghost})
+		}, http.StatusNotFound, "instance_not_found"},
+		{"unknown instance on a named node", func() error {
+			_, err := s.Add(t.Context(), ReplAddInput{PrimaryNode: store.LocalNode, PrimaryInstance: ghost, ReplicaNode: "n2", Name: "rep"})
+			return err
+		}, http.StatusNotFound, "not_found"},
+		{"resync on named nodes", func() error {
+			return s.Resync(t.Context(), ReplResyncInput{PrimaryNode: store.LocalNode, PrimaryInstance: ghost, ReplicaNode: "n2", ReplicaInstance: ghost})
+		}, http.StatusNotFound, "not_found"},
+		{"node refuses", failing("n2 POST /postgres/standbys", http.StatusConflict, `{"detail":"busy","code":"conflict"}`, add), http.StatusConflict, "conflict"},
+		{"node refuses without a code", failing("n2 POST /postgres/standbys", http.StatusUnprocessableEntity, "", add), http.StatusUnprocessableEntity, "node_refused"},
+		{"node denies", failing("n2 POST /postgres/standbys", http.StatusUnauthorized, "", add), http.StatusBadGateway, "node_failed"},
+		{"node fails", failing("n2 POST /postgres/standbys", http.StatusInternalServerError, "", add), http.StatusBadGateway, "node_failed"},
+		{"node offline", failing("n2 POST /postgres/standbys", http.StatusBadGateway, `{"detail":"node second is unreachable"}`, add), http.StatusBadGateway, "node_unreachable"},
+		{"node outdated", failing("n2 POST /postgres/standbys", http.StatusNotFound, "404 page not found", add), http.StatusBadGateway, "node_outdated"},
+		{"node rambles", failing("n2 POST /postgres/standbys", http.StatusConflict, `{"detail":"`+strings.Repeat("x", 1<<20)+`","code":"`+strings.Repeat("c", 1<<10)+`"}`, add), http.StatusConflict, "node_refused"},
+		{"node down", func() error {
+			f.down["n2"] = true
+			defer delete(f.down, "n2")
+			_, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: ghost})
+			return err
+		}, http.StatusBadGateway, "node_unreachable"},
+		{"node not connected", func() error {
+			f.down["n2"] = true
+			defer delete(f.down, "n2")
+			return add()
+		}, http.StatusBadGateway, "node_unreachable"},
+		{"unreadable reply", func() error {
+			key := "n2 POST /postgres/standbys"
+			good := f.reply[key]
+			f.reply[key] = "{not json"
+			defer func() { f.reply[key] = good }()
+			return add()
+		}, http.StatusBadGateway, "node_failed"},
+	}
+	for _, st := range steps {
+		err := replyErr(st.run())
+		var ae *api.Error
+		if !errors.As(err, &ae) {
+			t.Fatalf("%s: %v is no API error", st.name, err)
+		}
+		if ae.Status != st.want || ae.Code != st.code || ae.Detail == "" || len(ae.Detail) > 1000 {
+			t.Fatalf("%s: %d %s %.200q, want %d %.80s", st.name, ae.Status, ae.Code, ae.Detail, st.want, st.code)
+		}
+		if err := add(); err != nil {
+			t.Fatalf("after %s a working pair fails: %v", st.name, err)
+		}
 	}
 }
