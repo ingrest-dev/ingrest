@@ -509,3 +509,20 @@ func TestDockerNukeScriptNeverOutlivesTheSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestAptRunsLeaveServicesRunning(t *testing.T) {
+	t.Setenv("NEEDRESTART_MODE", "a")
+	last := ""
+	for _, v := range hostEnv() {
+		if strings.HasPrefix(v, "NEEDRESTART_MODE=") {
+			last = v
+		}
+	}
+	if last != "NEEDRESTART_MODE=l" {
+		t.Fatalf("host env ends with %q, want list mode", last)
+	}
+	unit := strings.Join(unitArgs("apt-get"), " ")
+	if !strings.Contains(unit, "-E NEEDRESTART_MODE=l") || strings.Contains(unit, "NEEDRESTART_MODE=a") {
+		t.Fatalf("unit args: %s", unit)
+	}
+}

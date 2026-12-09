@@ -121,7 +121,7 @@ func aptConfig() string {
 }
 
 func hostEnv() []string {
-	env := append(os.Environ(), "LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a")
+	env := append(os.Environ(), "LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l")
 	if c := aptConfig(); c != "" {
 		env = append(env, "APT_CONFIG="+c)
 	}
@@ -155,7 +155,7 @@ var proxyVars = []string{"http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", 
 func unitArgs(name string) []string {
 	unit := []string{
 		"--quiet", "--wait", "--collect", "--service-type=exec", "-p", "UMask=0022",
-		"-E", "LANG=C", "-E", "LC_ALL=C", "-E", "DEBIAN_FRONTEND=noninteractive", "-E", "NEEDRESTART_MODE=a",
+		"-E", "LANG=C", "-E", "LC_ALL=C", "-E", "DEBIAN_FRONTEND=noninteractive", "-E", "NEEDRESTART_MODE=l",
 	}
 	if c := aptConfig(); c != "" {
 		unit = append(unit, "-E", "APT_CONFIG="+c)
