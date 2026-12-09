@@ -653,6 +653,16 @@ func (r *rig) wait(j *jobs.Job) *jobs.Job {
 			r.t.Fatal(err)
 		}
 	}
+	var key string
+	if err := r.st.DB.QueryRowContext(r.t.Context(), "SELECT lock_key FROM jobs WHERE id = ?", j.ID).Scan(&key); err != nil {
+		r.t.Fatal(err)
+	}
+	for key != "" && r.runner.Held(key) {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("job %s still holds %s", j.Kind, key)
+		}
+		time.Sleep(time.Millisecond)
+	}
 	return j
 }
 

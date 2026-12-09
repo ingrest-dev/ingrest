@@ -219,8 +219,8 @@ func TestDockerRestartBeforeTheGateCloses(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		defer release()
 		_, err = s.SaveDocker(ctx, in, io.Discard)
+		release()
 		inside <- err
 		return nil, nil
 	}})
