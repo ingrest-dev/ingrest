@@ -69,6 +69,8 @@ http {
     # field: required
     lua_shared_dict ingrest_stats 4m;
     lua_shared_dict ingrest_certs 4m;
+    lua_shared_dict ingrest_bans 16m;
+    lua_shared_dict ingrest_ban_holds 8m;
     # field: locked
     init_by_lua_block {
         require("ingrest.sandbox")
@@ -79,6 +81,7 @@ http {
         require("ingrest.certs").reset()
         require("ingrest.stats").prune(require("ingrest.known"))
         require("ingrest.ja4")
+        require("ingrest.bans")
     }
 {{- if .JA4}}
     ssl_certificate {{.FallbackCert}};
@@ -89,6 +92,7 @@ http {
 {{- end}}
     init_worker_by_lua_block {
         require("ingrest.sandbox").confine()
+        require("ingrest.bans").init_worker("{{.Paths.BansFile}}")
 {{- if .Balancer}}
         require("ingrest.balancer").init_worker("{{.Paths.DiscoveryFile}}")
 {{- end}}

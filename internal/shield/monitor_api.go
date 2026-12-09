@@ -43,7 +43,7 @@ type ShieldOverview struct {
 	Buckets  []ShieldBucket   `json:"buckets" doc:"30-minute buckets, oldest first; empty buckets are omitted"`
 	Totals   ShieldTotals     `json:"totals"`
 	RuleHits []ShieldRuleHits `json:"rule_hits"`
-	Banned   int              `json:"banned" doc:"Addresses currently in the firewall blocklist added by Shield"`
+	Banned   int              `json:"banned" doc:"Addresses currently banned by Shield: firewall blocklist entries plus bans in the web server"`
 	Autoban  Autoban          `json:"autoban"`
 }
 
@@ -57,13 +57,14 @@ type ShieldSource struct {
 }
 
 type ShieldIPInfo struct {
-	IP          string        `json:"ip"`
-	Country     string        `json:"country,omitempty"`
-	ASN         uint32        `json:"asn,omitempty"`
-	Org         string        `json:"org,omitempty"`
-	Allowlisted *ListEntry    `json:"allowlisted,omitempty"`
-	Banned      *ListEntry    `json:"banned,omitempty"`
-	Events      []ShieldEvent `json:"events"`
+	IP          string          `json:"ip"`
+	Country     string          `json:"country,omitempty"`
+	ASN         uint32          `json:"asn,omitempty"`
+	Org         string          `json:"org,omitempty"`
+	Allowlisted *ListEntry      `json:"allowlisted,omitempty"`
+	Banned      *ListEntry      `json:"banned,omitempty"`
+	EdgeBans    []ShieldEdgeBan `json:"edge_bans,omitempty" doc:"Bans in the web server for sites behind a trusted proxy; absent on older nodes"`
+	Events      []ShieldEvent   `json:"events"`
 }
 
 type shieldOverviewIn struct {
@@ -100,6 +101,16 @@ type shieldIPIn struct {
 
 type shieldIPOut struct {
 	Body ShieldIPInfo
+}
+
+type shieldEdgeBansOut struct {
+	Body struct {
+		Items []ShieldEdgeBan `json:"items"`
+	}
+}
+
+type shieldEdgeBanIn struct {
+	ID string `path:"id" maxLength:"64"`
 }
 
 type shieldAutobanOut struct {
@@ -144,6 +155,13 @@ func (m *Monitor) Overview(ctx context.Context, hours int) (*ShieldOverview, err
 				out.Banned++
 			}
 		}
+	}
+	if m.deps.Edge != nil {
+		n, err := m.st.Q.CountActiveEdgeBans(ctx, db.CountActiveEdgeBansParams{NodeID: store.LocalNode, ExpiresAt: m.now()})
+		if err != nil {
+			return nil, err
+		}
+		out.Banned += int(n)
 	}
 	if out.Autoban, err = m.Autoban(ctx); err != nil {
 		return nil, err
@@ -226,6 +244,11 @@ func (m *Monitor) IPInfo(ctx context.Context, raw string) (*ShieldIPInfo, error)
 			}
 		}
 	}
+	if m.deps.Edge != nil {
+		if out.EdgeBans, err = m.deps.Edge.For(ctx, ip); err != nil {
+			return nil, err
+		}
+	}
 	if out.Events, err = m.Events(ctx, shieldEventsIn{IP: out.IP, Limit: 50}); err != nil {
 		return nil, err
 	}
@@ -297,15 +320,42 @@ func RegisterMonitor(r *api.Registry, m *Monitor) {
 		return &shieldAutobanOut{Body: a}, nil
 	})
 
+	if m.deps.Edge != nil {
+		registerEdgeBans(r, m.deps.Edge, tag)
+	}
+
 	api.Register(r, api.Op{
 		ID: "updateShieldAutoban", Method: http.MethodPut, Path: "/shield/autoban", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
 		Summary:     "Change autoban thresholds",
-		Description: "Bans go to the firewall blocklist with a TTL; allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
+		Description: "Bans go to the firewall blocklist with a TTL; an address that came through a trusted proxy (site real IP settings) is banned in the web server instead. Allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
 	}, func(ctx context.Context, in *shieldAutobanIn) (*shieldAutobanOut, error) {
 		if err := m.SetAutoban(ctx, in.Body); err != nil {
 			return nil, apiErr(err)
 		}
 		return &shieldAutobanOut{Body: in.Body}, nil
+	})
+}
+
+func registerEdgeBans(r *api.Registry, e *EdgeBans, tag string) {
+	api.Register(r, api.Op{
+		ID: "listShieldEdgeBans", Method: http.MethodGet, Path: "/shield/edge-bans", Tag: tag, Scope: "shield:read", ReadOnly: true,
+		Summary:     "Active bans in the web server",
+		Description: "Addresses that reached a site through a trusted proxy (real IP from a header) cannot be banned in the firewall; Shield refuses them in the web server on every site with the same real IP settings.",
+	}, func(ctx context.Context, _ *shieldEmpty) (*shieldEdgeBansOut, error) {
+		items, err := e.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &shieldEdgeBansOut{}
+		out.Body.Items = items
+		return out, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "deleteShieldEdgeBan", Method: http.MethodDelete, Path: "/shield/edge-bans/{id}", Tag: tag, Scope: "shield:write", Destructive: true,
+		Sudo: true, Idempotent: true, Summary: "Lift a ban in the web server",
+	}, func(ctx context.Context, in *shieldEdgeBanIn) (*shieldEmpty, error) {
+		return nil, apiErr(e.Unban(ctx, in.ID))
 	})
 }
 

@@ -54,7 +54,7 @@ function kindOf(name: string, kind?: string): HostInterface["kind"] {
   return "physical";
 }
 
-export function hostInterfaces(list: unknown): HostInterface[] {
+function hostInterfaces(list: unknown): HostInterface[] {
   if (!Array.isArray(list)) return [];
   return (list as OldInterface[]).map((i) => ({
     name: i.name,

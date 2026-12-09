@@ -111,7 +111,7 @@ func (q *Queries) GetOAuthClient(ctx context.Context, id string) (OauthClient, e
 }
 
 const getOAuthGrant = `-- name: GetOAuthGrant :one
-SELECT id, client_id, actor, scopes, refresh_hash, token_id, created_at, refreshed_at, expires_at, prev_refresh_hash FROM oauth_grants WHERE id = ?
+SELECT id, client_id, actor, scopes, refresh_hash, token_id, created_at, refreshed_at, expires_at, prev_refresh_hash, sources, blocked_sources FROM oauth_grants WHERE id = ?
 `
 
 func (q *Queries) GetOAuthGrant(ctx context.Context, id string) (OauthGrant, error) {
@@ -128,56 +128,45 @@ func (q *Queries) GetOAuthGrant(ctx context.Context, id string) (OauthGrant, err
 		&i.RefreshedAt,
 		&i.ExpiresAt,
 		&i.PrevRefreshHash,
+		&i.Sources,
+		&i.BlockedSources,
 	)
 	return i, err
 }
 
-const getOAuthGrantByPrevRefresh = `-- name: GetOAuthGrantByPrevRefresh :one
-SELECT id, client_id, actor, scopes, refresh_hash, token_id, created_at, refreshed_at, expires_at, prev_refresh_hash FROM oauth_grants WHERE prev_refresh_hash = ? AND prev_refresh_hash != ''
+const getOAuthRefresh = `-- name: GetOAuthRefresh :one
+SELECT hash, grant_id, created_at, used_at FROM oauth_refresh_tokens WHERE hash = ?
 `
 
-func (q *Queries) GetOAuthGrantByPrevRefresh(ctx context.Context, prevRefreshHash string) (OauthGrant, error) {
-	row := q.db.QueryRowContext(ctx, getOAuthGrantByPrevRefresh, prevRefreshHash)
-	var i OauthGrant
+func (q *Queries) GetOAuthRefresh(ctx context.Context, hash string) (OauthRefreshToken, error) {
+	row := q.db.QueryRowContext(ctx, getOAuthRefresh, hash)
+	var i OauthRefreshToken
 	err := row.Scan(
-		&i.ID,
-		&i.ClientID,
-		&i.Actor,
-		&i.Scopes,
-		&i.RefreshHash,
-		&i.TokenID,
+		&i.Hash,
+		&i.GrantID,
 		&i.CreatedAt,
-		&i.RefreshedAt,
-		&i.ExpiresAt,
-		&i.PrevRefreshHash,
+		&i.UsedAt,
 	)
 	return i, err
 }
 
-const getOAuthGrantByRefresh = `-- name: GetOAuthGrantByRefresh :one
-SELECT id, client_id, actor, scopes, refresh_hash, token_id, created_at, refreshed_at, expires_at, prev_refresh_hash FROM oauth_grants WHERE refresh_hash = ?
+const insertOAuthRefresh = `-- name: InsertOAuthRefresh :exec
+INSERT INTO oauth_refresh_tokens (hash, grant_id, created_at) VALUES (?, ?, ?)
 `
 
-func (q *Queries) GetOAuthGrantByRefresh(ctx context.Context, refreshHash string) (OauthGrant, error) {
-	row := q.db.QueryRowContext(ctx, getOAuthGrantByRefresh, refreshHash)
-	var i OauthGrant
-	err := row.Scan(
-		&i.ID,
-		&i.ClientID,
-		&i.Actor,
-		&i.Scopes,
-		&i.RefreshHash,
-		&i.TokenID,
-		&i.CreatedAt,
-		&i.RefreshedAt,
-		&i.ExpiresAt,
-		&i.PrevRefreshHash,
-	)
-	return i, err
+type InsertOAuthRefreshParams struct {
+	Hash      string
+	GrantID   string
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertOAuthRefresh(ctx context.Context, arg InsertOAuthRefreshParams) error {
+	_, err := q.db.ExecContext(ctx, insertOAuthRefresh, arg.Hash, arg.GrantID, arg.CreatedAt)
+	return err
 }
 
 const listOAuthGrants = `-- name: ListOAuthGrants :many
-SELECT g.id, g.client_id, g.actor, g.scopes, g.refresh_hash, g.token_id, g.created_at, g.refreshed_at, g.expires_at, g.prev_refresh_hash, c.name AS client_name FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id ORDER BY g.created_at DESC
+SELECT g.id, g.client_id, g.actor, g.scopes, g.refresh_hash, g.token_id, g.created_at, g.refreshed_at, g.expires_at, g.prev_refresh_hash, g.sources, g.blocked_sources, c.name AS client_name FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id ORDER BY g.created_at DESC
 `
 
 type ListOAuthGrantsRow struct {
@@ -191,6 +180,8 @@ type ListOAuthGrantsRow struct {
 	RefreshedAt     time.Time
 	ExpiresAt       time.Time
 	PrevRefreshHash string
+	Sources         string
+	BlockedSources  string
 	ClientName      string
 }
 
@@ -214,6 +205,8 @@ func (q *Queries) ListOAuthGrants(ctx context.Context) ([]ListOAuthGrantsRow, er
 			&i.RefreshedAt,
 			&i.ExpiresAt,
 			&i.PrevRefreshHash,
+			&i.Sources,
+			&i.BlockedSources,
 			&i.ClientName,
 		); err != nil {
 			return nil, err
@@ -265,6 +258,15 @@ func (q *Queries) PruneOAuthGrants(ctx context.Context, expiresAt time.Time) ([]
 	return items, nil
 }
 
+const pruneOAuthRefresh = `-- name: PruneOAuthRefresh :exec
+DELETE FROM oauth_refresh_tokens WHERE used_at < ?1
+`
+
+func (q *Queries) PruneOAuthRefresh(ctx context.Context, before sql.NullTime) error {
+	_, err := q.db.ExecContext(ctx, pruneOAuthRefresh, before)
+	return err
+}
+
 const pruneOAuthTokens = `-- name: PruneOAuthTokens :exec
 DELETE FROM api_tokens WHERE grant_id IS NOT NULL AND expires_at < ?
 `
@@ -292,25 +294,23 @@ func (q *Queries) PruneUnusedOAuthClients(ctx context.Context, arg PruneUnusedOA
 	return err
 }
 
-const rotateOAuthGrant = `-- name: RotateOAuthGrant :execrows
-UPDATE oauth_grants SET refresh_hash = ?1, prev_refresh_hash = ?2, token_id = ?3,
-    refreshed_at = ?4, expires_at = ?5
-WHERE id = ?6 AND refresh_hash = ?2
+const refreshOAuthGrant = `-- name: RefreshOAuthGrant :execrows
+UPDATE oauth_grants SET refresh_hash = ?1, token_id = ?2,
+    refreshed_at = ?3, expires_at = ?4
+WHERE id = ?5
 `
 
-type RotateOAuthGrantParams struct {
+type RefreshOAuthGrantParams struct {
 	RefreshHash string
-	OldHash     string
 	TokenID     string
 	RefreshedAt time.Time
 	ExpiresAt   time.Time
 	ID          string
 }
 
-func (q *Queries) RotateOAuthGrant(ctx context.Context, arg RotateOAuthGrantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, rotateOAuthGrant,
+func (q *Queries) RefreshOAuthGrant(ctx context.Context, arg RefreshOAuthGrantParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, refreshOAuthGrant,
 		arg.RefreshHash,
-		arg.OldHash,
 		arg.TokenID,
 		arg.RefreshedAt,
 		arg.ExpiresAt,
@@ -333,5 +333,53 @@ type SetOAuthGrantTokenParams struct {
 
 func (q *Queries) SetOAuthGrantToken(ctx context.Context, arg SetOAuthGrantTokenParams) error {
 	_, err := q.db.ExecContext(ctx, setOAuthGrantToken, arg.TokenID, arg.ID)
+	return err
+}
+
+const trimOAuthRefresh = `-- name: TrimOAuthRefresh :exec
+DELETE FROM oauth_refresh_tokens WHERE oauth_refresh_tokens.grant_id = ?1 AND oauth_refresh_tokens.hash NOT IN (
+    SELECT r.hash FROM oauth_refresh_tokens r WHERE r.grant_id = ?1 ORDER BY r.created_at DESC LIMIT ?2
+)
+`
+
+type TrimOAuthRefreshParams struct {
+	GrantID string
+	Keep    int64
+}
+
+func (q *Queries) TrimOAuthRefresh(ctx context.Context, arg TrimOAuthRefreshParams) error {
+	_, err := q.db.ExecContext(ctx, trimOAuthRefresh, arg.GrantID, arg.Keep)
+	return err
+}
+
+const updateOAuthGrantSources = `-- name: UpdateOAuthGrantSources :execrows
+UPDATE oauth_grants SET sources = ?1, blocked_sources = ?2 WHERE id = ?3
+`
+
+type UpdateOAuthGrantSourcesParams struct {
+	Sources        string
+	BlockedSources string
+	ID             string
+}
+
+func (q *Queries) UpdateOAuthGrantSources(ctx context.Context, arg UpdateOAuthGrantSourcesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateOAuthGrantSources, arg.Sources, arg.BlockedSources, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const useOAuthRefresh = `-- name: UseOAuthRefresh :exec
+UPDATE oauth_refresh_tokens SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL
+`
+
+type UseOAuthRefreshParams struct {
+	UsedAt sql.NullTime
+	Hash   string
+}
+
+func (q *Queries) UseOAuthRefresh(ctx context.Context, arg UseOAuthRefreshParams) error {
+	_, err := q.db.ExecContext(ctx, useOAuthRefresh, arg.UsedAt, arg.Hash)
 	return err
 }

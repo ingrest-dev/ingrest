@@ -14,23 +14,26 @@ import (
 )
 
 type tokenItem struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Prefix       string     `json:"prefix"`
-	Scopes       []string   `json:"scopes"`
-	AllowedCIDRs []string   `json:"allowed_cidrs"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	Grant        string     `json:"-"`
-	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
-	LastUsedIP   string     `json:"last_used_ip,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Prefix         string     `json:"prefix"`
+	Scopes         []string   `json:"scopes"`
+	AllowedCIDRs   []string   `json:"allowed_cidrs" doc:"Deprecated: the same list as sources"`
+	Sources        []string   `json:"sources" doc:"The token works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list"`
+	BlockedSources []string   `json:"blocked_sources" doc:"The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list"`
+	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
+	LastUsedIP     string     `json:"last_used_ip,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 type tokenSpecBody struct {
-	Name         string     `json:"name" minLength:"1" maxLength:"64"`
-	Scopes       []string   `json:"scopes" minItems:"1" maxItems:"100"`
-	AllowedCIDRs []string   `json:"allowed_cidrs,omitempty" maxItems:"50"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	Name           string     `json:"name" minLength:"1" maxLength:"64"`
+	Scopes         []string   `json:"scopes" minItems:"1" maxItems:"100"`
+	AllowedCIDRs   []string   `json:"allowed_cidrs,omitempty" maxItems:"64" doc:"Deprecated: used as sources when sources is absent"`
+	Sources        []string   `json:"sources,omitempty" maxItems:"64" doc:"The token works only from these sources; empty allows any, an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list"`
+	BlockedSources []string   `json:"blocked_sources,omitempty" maxItems:"64" doc:"The token never works from these sources; an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list"`
+	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 }
 
 type tokenCreateIn struct {
@@ -79,7 +82,11 @@ func (b tokenSpecBody) spec(r *api.Registry) (auth.TokenSpec, error) {
 			return auth.TokenSpec{}, api.BadRequest("invalid_scope", "unknown scope "+s)
 		}
 	}
-	return auth.TokenSpec{Name: b.Name, Scopes: b.Scopes, AllowedCIDRs: b.AllowedCIDRs, ExpiresAt: b.ExpiresAt}, nil
+	sources := b.Sources
+	if sources == nil {
+		sources = b.AllowedCIDRs
+	}
+	return auth.TokenSpec{Name: b.Name, Scopes: b.Scopes, Sources: sources, Blocked: b.BlockedSources, ExpiresAt: b.ExpiresAt}, nil
 }
 
 func toWrite(scope string) string {
@@ -93,7 +100,10 @@ func toWrite(scope string) string {
 }
 
 func toTokenItem(t *auth.Token) tokenItem {
-	return tokenItem(*t)
+	return tokenItem{
+		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scopes: t.Scopes, AllowedCIDRs: t.Sources, Sources: t.Sources, BlockedSources: t.Blocked,
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, LastUsedIP: t.LastUsedIP, CreatedAt: t.CreatedAt,
+	}
 }
 
 func apiToken(ctx context.Context, d Deps, id string) (*auth.Token, error) {
@@ -152,6 +162,7 @@ func registerTokens(r *api.Registry, d Deps) {
 			audit.SetTarget(ctx, t.ID)
 			audit.Detail(ctx, "name", t.Name)
 			audit.Detail(ctx, "scopes", t.Scopes)
+			auditSources(ctx, t.Sources, t.Blocked)
 			out := &tokenCreatedOut{}
 			out.Body.Token, out.Body.Item = raw, toTokenItem(t)
 			return out, nil
@@ -182,6 +193,12 @@ func registerTokens(r *api.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
+			if in.Body.Sources == nil && in.Body.AllowedCIDRs == nil {
+				spec.Sources = was.Sources
+			}
+			if in.Body.BlockedSources == nil {
+				spec.Blocked = was.Blocked
+			}
 			t, err := d.Auth.UpdateToken(ctx, in.ID, spec)
 			if err != nil {
 				if errors.Is(err, auth.ErrNotFound) {
@@ -191,6 +208,7 @@ func registerTokens(r *api.Registry, d Deps) {
 			}
 			audit.Detail(ctx, "name", t.Name)
 			audit.Detail(ctx, "scopes", t.Scopes)
+			auditSources(ctx, t.Sources, t.Blocked)
 			audit.Detail(ctx, "added", slices.DeleteFunc(slices.Clone(t.Scopes), func(sc string) bool { return slices.Contains(was.Scopes, sc) }))
 			return &tokenOut{Body: toTokenItem(t)}, nil
 		})
@@ -205,4 +223,13 @@ func registerTokens(r *api.Registry, d Deps) {
 			}
 			return nil, d.Auth.DeleteToken(ctx, in.ID)
 		})
+}
+
+func auditSources(ctx context.Context, sources, blocked []string) {
+	if len(sources) > 0 {
+		audit.Detail(ctx, "sources", sources)
+	}
+	if len(blocked) > 0 {
+		audit.Detail(ctx, "blocked_sources", blocked)
+	}
 }

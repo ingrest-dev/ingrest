@@ -387,6 +387,11 @@ export function stepTone(verdict?: TraceStep["verdict"]) {
   return undefined;
 }
 
+export function callerSource(ip?: string) {
+  if (!ip || ip === "::1" || ip.startsWith("127.") || ip.includes("%")) return "";
+  return ip;
+}
+
 export function sourceLabel(source: string, lists: IpList[] = []) {
   if (!source.startsWith("@list:")) return source;
   const id = source.slice("@list:".length);

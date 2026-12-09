@@ -30,7 +30,7 @@ import (
 
 const (
 	seededKey    = "alerts.seeded"
-	seedVersion  = "26"
+	seedVersion  = "27"
 	probeTimeout = 10 * time.Second
 	probeReuse   = 55 * time.Second
 	meshReuse    = 2 * time.Minute
@@ -232,6 +232,7 @@ func defaultRules() []AlertRuleInput {
 		{Kind: KindPasskeyOff, Severity: SeverityCrit},
 		{Kind: KindAccount, Severity: SeverityWarning},
 		{Kind: KindSSHLogin, Params: AlertRuleParams{Mode: SSHNewIP}, Severity: SeverityWarning},
+		{Kind: KindTokenNewIP, Params: AlertRuleParams{Mode: TokenNewASN}, Severity: SeverityWarning},
 		{Kind: KindTimeSync, Params: AlertRuleParams{Window: 900}, Severity: SeverityWarning},
 		{Kind: KindHostUnits, Params: AlertRuleParams{Window: 120}, Severity: SeverityWarning, Enabled: &off},
 		{Kind: KindPgPool, Params: AlertRuleParams{Threshold: 5, Window: 120}, Severity: SeverityWarning},
@@ -265,6 +266,7 @@ var seedAdded = map[string][]string{
 	"24": {KindSSHLogin},
 	"25": {KindEdgeDenied},
 	"26": {KindCtlOutdated},
+	"27": {KindTokenNewIP},
 }
 
 func seedKey(kind, metric string) string {
@@ -358,7 +360,7 @@ func (s *Service) Evaluate(ctx context.Context) {
 			}
 			continue
 		}
-		if r.Kind == KindLogin || r.Kind == KindMCPApproval || r.Kind == KindReboot || r.Kind == KindPanelCrash || r.Kind == KindConsole || r.Kind == KindAccount || r.Kind == KindSSHLogin {
+		if r.Kind == KindLogin || r.Kind == KindMCPApproval || r.Kind == KindReboot || r.Kind == KindPanelCrash || r.Kind == KindConsole || r.Kind == KindAccount || r.Kind == KindSSHLogin || r.Kind == KindTokenNewIP {
 			continue
 		}
 		found, err := s.evalRule(ctx, r, ec)

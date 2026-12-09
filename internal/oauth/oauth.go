@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -32,6 +34,8 @@ const (
 	codeTTL       = 5 * time.Minute
 	AccessTTL     = time.Hour
 	RefreshTTL    = 30 * 24 * time.Hour
+	RefreshReuse  = 7 * 24 * time.Hour
+	refreshKeep   = 16
 	clientKeep    = 30 * 24 * time.Hour
 	unusedKeep    = 10 * time.Minute
 	maxPending    = 200
@@ -54,6 +58,7 @@ type Deps struct {
 	OnChange    func(op, target string)
 	Consent     func(r *http.Request, path string) string
 	Prefix      func(r *http.Request) string
+	OnRefused   func(grant, name string, ip netip.Addr)
 }
 
 type authRequest struct {
@@ -174,7 +179,7 @@ func (s *Service) serverMetadata(w http.ResponseWriter, r *http.Request) {
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                      []string{"mcp"},
+		"scopes_supported":                      []string{"mcp", "offline_access"},
 	})
 }
 
@@ -456,9 +461,9 @@ func tokenName(client string) string {
 	return "oauth-" + n
 }
 
-func (s *Service) issue(ctx context.Context, grant, clientName string, scopes []string) (string, string, error) {
+func (s *Service) issue(ctx context.Context, grant, clientName string, scopes, sources, blocked []string) (string, string, error) {
 	exp := s.now().Add(AccessTTL)
-	raw, t, err := s.d.Auth.CreateToken(ctx, auth.TokenSpec{Name: tokenName(clientName), Scopes: scopes, ExpiresAt: &exp, Grant: grant})
+	raw, t, err := s.d.Auth.CreateToken(ctx, auth.TokenSpec{Name: tokenName(clientName), Scopes: scopes, Sources: sources, Blocked: blocked, ExpiresAt: &exp, Grant: grant})
 	if err != nil {
 		return "", "", err
 	}
@@ -533,9 +538,12 @@ func (s *Service) exchangeCode(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusInternalServerError, "server_error", "cannot issue a token")
 		return
 	}
-	access, tokenID, err := s.issue(ctx, id, cl.Name, c.Scopes)
+	access, tokenID, err := s.issue(ctx, id, cl.Name, c.Scopes, nil, nil)
 	if err == nil {
 		err = s.d.Store.Q.SetOAuthGrantToken(ctx, db.SetOAuthGrantTokenParams{TokenID: tokenID, ID: id})
+	}
+	if err == nil {
+		err = s.d.Store.Q.InsertOAuthRefresh(ctx, db.InsertOAuthRefreshParams{Hash: hashSecret(refresh), GrantID: id, CreatedAt: now})
 	}
 	if err != nil {
 		_, _ = s.d.Store.Q.DeleteOAuthGrant(ctx, id)
@@ -547,48 +555,77 @@ func (s *Service) exchangeCode(w http.ResponseWriter, r *http.Request) {
 	tokenResponse(w, access, refresh, c.Scopes)
 }
 
+var errStaleRefresh = errors.New("stale refresh token")
+
 func (s *Service) refresh(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	ctx := r.Context()
-	old := hashSecret(f.Get("refresh_token"))
-	g, err := s.d.Store.Q.GetOAuthGrantByRefresh(ctx, old)
-	if errors.Is(err, sql.ErrNoRows) {
-		if reused, perr := s.d.Store.Q.GetOAuthGrantByPrevRefresh(ctx, old); perr == nil {
-			slog.Warn("oauth refresh token reused, revoking the connection", "grant", reused.ID, "client", reused.ClientID)
-			if rerr := s.Revoke(ctx, reused.ID); rerr != nil && !errors.Is(rerr, ErrNoGrant) {
-				slog.Error("oauth revoke reused grant", "err", rerr)
-			}
-		}
+	presented := hashSecret(f.Get("refresh_token"))
+	now := s.now()
+	rt, err := s.d.Store.Q.GetOAuthRefresh(ctx, presented)
+	var g db.OauthGrant
+	if err == nil {
+		g, err = s.d.Store.Q.GetOAuthGrant(ctx, rt.GrantID)
 	}
-	if err != nil || g.ClientID != f.Get("client_id") || s.now().After(g.ExpiresAt) {
+	if err != nil || g.ClientID != f.Get("client_id") || now.After(g.ExpiresAt) || rt.UsedAt.Valid && now.Sub(rt.UsedAt.Time) >= RefreshReuse {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the refresh token is unknown, expired or revoked")
 		return
 	}
+	var sources, blocked []string
+	_ = json.Unmarshal([]byte(g.Sources), &sources)
+	_ = json.Unmarshal([]byte(g.BlockedSources), &blocked)
 	cl, err := s.d.Store.Q.GetOAuthClient(ctx, g.ClientID)
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_client", "unknown client")
 		return
 	}
+	if ip := httpx.ClientIP(ctx); !s.d.Auth.AddrAllowed(sources, blocked, ip) {
+		if s.d.OnRefused != nil {
+			s.d.OnRefused(g.ID, tokenName(cl.Name), ip)
+		}
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "this connection is not allowed from this address")
+		return
+	}
 	var scopes []string
 	_ = json.Unmarshal([]byte(g.Scopes), &scopes)
-	access, tokenID, err := s.issue(ctx, g.ID, cl.Name, scopes)
+	access, tokenID, err := s.issue(ctx, g.ID, cl.Name, scopes, sources, blocked)
 	if err != nil {
 		slog.Error("oauth issue", "err", err)
 		oauthError(w, http.StatusInternalServerError, "server_error", "cannot issue a token")
 		return
 	}
 	refresh := refreshPrefix + randutil.Token(32)
-	now := s.now()
-	n, err := s.d.Store.Q.RotateOAuthGrant(ctx, db.RotateOAuthGrantParams{RefreshHash: hashSecret(refresh), TokenID: tokenID, RefreshedAt: now, ExpiresAt: now.Add(RefreshTTL), ID: g.ID, OldHash: old})
-	if err != nil || n == 0 {
-		_ = s.d.Auth.DeleteToken(ctx, tokenID)
-		oauthError(w, http.StatusBadRequest, "invalid_grant", "the refresh token was already used")
-		return
-	}
-	if g.TokenID != "" {
-		if err := s.d.Auth.DeleteToken(ctx, g.TokenID); err != nil && !errors.Is(err, auth.ErrNotFound) {
-			slog.Warn("oauth drop old token", "err", err)
+	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetOAuthRefresh(ctx, presented); err != nil {
+			return errStaleRefresh
 		}
+		if err := q.UseOAuthRefresh(ctx, db.UseOAuthRefreshParams{UsedAt: store.NullTime(now), Hash: presented}); err != nil {
+			return err
+		}
+		if err := q.InsertOAuthRefresh(ctx, db.InsertOAuthRefreshParams{Hash: hashSecret(refresh), GrantID: g.ID, CreatedAt: now}); err != nil {
+			return err
+		}
+		n, err := q.RefreshOAuthGrant(ctx, db.RefreshOAuthGrantParams{RefreshHash: hashSecret(refresh), TokenID: tokenID, RefreshedAt: now, ExpiresAt: now.Add(RefreshTTL), ID: g.ID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errStaleRefresh
+		}
+		if err := q.SyncGrantTokenSources(ctx, tokenID); err != nil {
+			return err
+		}
+		return q.TrimOAuthRefresh(ctx, db.TrimOAuthRefreshParams{GrantID: g.ID, Keep: refreshKeep})
+	})
+	if err != nil {
+		_ = s.d.Auth.DeleteToken(ctx, tokenID)
+		if errors.Is(err, errStaleRefresh) || errors.Is(err, sql.ErrNoRows) {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "the refresh token is unknown, expired or revoked")
+			return
+		}
+		slog.Error("oauth refresh", "err", err)
+		oauthError(w, http.StatusInternalServerError, "server_error", "cannot issue a token")
+		return
 	}
 	s.changed("oauthGrantRefreshed", g.ID)
 	tokenResponse(w, access, refresh, scopes)
@@ -602,6 +639,8 @@ type Grant struct {
 	CreatedAt   time.Time `json:"created_at"`
 	RefreshedAt time.Time `json:"refreshed_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	Sources     []string  `json:"sources" doc:"The connection works only from these sources; empty allows any"`
+	Blocked     []string  `json:"blocked_sources" doc:"The connection never works from these sources"`
 }
 
 func (s *Service) Grants(ctx context.Context) ([]Grant, error) {
@@ -611,14 +650,55 @@ func (s *Service) Grants(ctx context.Context) ([]Grant, error) {
 	}
 	out := make([]Grant, 0, len(rows))
 	for _, g := range rows {
-		v := Grant{ID: g.ID, ClientName: g.ClientName, Actor: g.Actor, CreatedAt: g.CreatedAt, RefreshedAt: g.RefreshedAt, ExpiresAt: g.ExpiresAt, Scopes: []string{}}
+		v := Grant{ID: g.ID, ClientName: g.ClientName, Actor: g.Actor, CreatedAt: g.CreatedAt, RefreshedAt: g.RefreshedAt, ExpiresAt: g.ExpiresAt, Scopes: []string{}, Sources: []string{}, Blocked: []string{}}
 		_ = json.Unmarshal([]byte(g.Scopes), &v.Scopes)
+		_ = json.Unmarshal([]byte(g.Sources), &v.Sources)
+		_ = json.Unmarshal([]byte(g.BlockedSources), &v.Blocked)
 		out = append(out, v)
 	}
 	return out, nil
 }
 
-var ErrNoGrant = errors.New("connection not found")
+var (
+	ErrNoGrant        = errors.New("connection not found")
+	ErrInvalidSources = errors.New("invalid sources")
+)
+
+func (s *Service) SetSources(ctx context.Context, id string, sources, blocked []string) (*Grant, error) {
+	var err error
+	if sources, err = auth.NormalizeSources(sources); err != nil {
+		return nil, fmt.Errorf("%w: sources: %w", ErrInvalidSources, err)
+	}
+	if blocked, err = auth.NormalizeSources(blocked); err != nil {
+		return nil, fmt.Errorf("%w: blocked_sources: %w", ErrInvalidSources, err)
+	}
+	a, _ := json.Marshal(sources)
+	b, _ := json.Marshal(blocked)
+	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		n, err := q.UpdateOAuthGrantSources(ctx, db.UpdateOAuthGrantSourcesParams{Sources: string(a), BlockedSources: string(b), ID: id})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNoGrant
+		}
+		return q.SetGrantTokenSources(ctx, db.SetGrantTokenSourcesParams{AllowedCidrs: string(a), BlockedSources: string(b), GrantID: sql.NullString{String: id, Valid: true}})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.changed("oauthGrantUpdated", id)
+	list, err := s.Grants(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i], nil
+		}
+	}
+	return nil, ErrNoGrant
+}
 
 func (s *Service) Revoke(ctx context.Context, id string) error {
 	n, err := s.d.Store.Q.DeleteOAuthGrant(ctx, id)
@@ -648,6 +728,7 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) prune(ctx context.Context) {
 	now := s.now()
 	_, _ = s.d.Store.Q.PruneOAuthGrants(ctx, now)
+	_ = s.d.Store.Q.PruneOAuthRefresh(ctx, store.NullTime(now.Add(-RefreshReuse)))
 	_ = s.d.Store.Q.PruneOAuthTokens(ctx, store.NullTime(now))
 	_ = s.d.Store.Q.PruneOAuthClients(ctx, now.Add(-clientKeep))
 	s.mu.Lock()

@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -161,6 +162,9 @@ type Service struct {
 
 	mu               sync.Mutex
 	listsMu          sync.Mutex
+	srcMu            sync.Mutex
+	srcLists         map[string][]netip.Prefix
+	srcAt            time.Time
 	sshMu            sync.Mutex
 	client           *http.Client
 	installs         int
@@ -174,6 +178,7 @@ type Service struct {
 	trial            bool
 	live             *ruleset
 	liveAt           time.Time
+	setsStale        bool
 	earlyProbe       map[string]bool
 	renderedUplinks  []string
 	pendingUplinks   []string
@@ -198,6 +203,7 @@ type Service struct {
 	timer            *time.Timer
 	expired          func()
 	entriesChanged   func(ctx context.Context, set string)
+	entryLifted      func(ctx context.Context, set, cidr string)
 	acmeMu           sync.Mutex
 	acmeOpen         int
 	acmeUntil        time.Time
@@ -214,11 +220,19 @@ func (s *Service) OnExpire(fn func()) { s.expired = fn }
 
 func (s *Service) OnEntriesChange(fn func(ctx context.Context, set string)) { s.entriesChanged = fn }
 
+func (s *Service) OnEntryLifted(fn func(ctx context.Context, set, cidr string)) { s.entryLifted = fn }
+
 func (s *Service) SetFail2ban(fn func(ctx context.Context, ip netip.Addr) string) {
 	s.env.Fail2banJail = fn
 }
 
 func (s *Service) OnConfirm(fn func(ctx context.Context)) { s.confirmed = fn }
+
+func (s *Service) notifyLifted(ctx context.Context, set string, cidr *string, err *error) {
+	if *err == nil && *cidr != "" && s.entryLifted != nil {
+		s.entryLifted(ctx, set, *cidr)
+	}
+}
 
 func (s *Service) notifyEntries(ctx context.Context, set string, err *error) {
 	if *err == nil && s.entriesChanged != nil {
@@ -590,6 +604,7 @@ func (s *Service) install(ctx context.Context, script string) error {
 		}
 	}
 	s.installs++
+	s.setsStale = false
 	if parsed {
 		s.live, s.liveAt = next, s.now()
 	}
@@ -697,7 +712,7 @@ func (s *Service) resyncSets(ctx context.Context, cfg Config) {
 		if d, same := next.resync(s.live); same {
 			_, rerr := s.nft.Run(ctx, d, "-f", "-")
 			if rerr == nil {
-				s.live, s.liveAt = next, s.now()
+				s.live, s.liveAt, s.setsStale = next, s.now(), false
 				return
 			}
 			if ctx.Err() != nil {
@@ -709,7 +724,9 @@ func (s *Service) resyncSets(ctx context.Context, cfg Config) {
 	s.live = nil
 	if err := s.installConfig(ctx, cfg); err != nil {
 		slog.Error("resync firewall sets", "err", err)
+		return
 	}
+	s.setsStale = false
 }
 
 func (s *Service) markDirty(set string) {
@@ -1359,24 +1376,25 @@ func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, calle
 		row.ExpiresAt = store.NullTime(now.Add(in.TTL).UTC().Truncate(time.Second))
 		elem = fmt.Sprintf("%s timeout %ds", cidr, int(in.TTL.Seconds()))
 	}
+	live := s.liveLocked(context.WithoutCancel(ctx))
 	if err := s.st.Q.InsertFirewallEntry(ctx, row); err != nil {
 		if store.IsUniqueViolation(err) {
 			return nil, listed("already in the %s", set)
 		}
 		return nil, err
 	}
-	if s.liveLocked(ctx) {
+	if live {
 		s.markDirty(setName(set, cidr))
 		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, cidr), "{ "+elem+" }"); err != nil {
-			_, derr := s.st.Q.DeleteFirewallEntry(ctx, db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-			return nil, errors.Join(err, derr)
+			_, derr := s.st.Q.DeleteFirewallEntry(context.WithoutCancel(ctx), db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
+			serr := s.syncSet(ctx, set, cidr)
+			if derr == nil {
+				return nil, errors.Join(err, serr)
+			}
+			slog.Error("firewall entry kept after a failed nft add", "set", set, "cidr", cidr, "err", errors.Join(err, derr))
 		}
 	}
-	r, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-	if err != nil {
-		return nil, err
-	}
-	e := entryOut(r)
+	e := entryOut(db.FirewallEntry(row))
 	return &e, nil
 }
 
@@ -1400,6 +1418,8 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 		return nil, invalid("ttl", "must be between 0 and one year")
 	}
 	defer s.notifyEntries(ctx, set, &err)
+	var lifted string
+	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1412,7 +1432,8 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 			return nil, err
 		}
 	}
-	params := db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}
+	now := s.now()
+	params := db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode, Now: store.NullTime(now.UTC())}
 	if in.Comment != nil {
 		params.Comment = *in.Comment
 	}
@@ -1420,30 +1441,41 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	if in.TTL != nil {
 		params.ExpiresAt = sql.NullTime{}
 		if *in.TTL > 0 {
-			params.ExpiresAt = store.NullTime(s.now().Add(*in.TTL).UTC().Truncate(time.Second))
+			params.ExpiresAt = store.NullTime(now.Add(*in.TTL).UTC().Truncate(time.Second))
 			elem = fmt.Sprintf("%s timeout %ds", r.Cidr, int(in.TTL.Seconds()))
 		}
 	}
-	if err := s.st.Q.UpdateFirewallEntry(ctx, params); err != nil {
-		return nil, err
+	live := in.TTL != nil && s.liveLocked(context.WithoutCancel(ctx))
+	if n, err := s.st.Q.UpdateFirewallEntry(ctx, params); err != nil || n == 0 {
+		return nil, cmp.Or(err, ErrNotFound)
 	}
-	if in.TTL != nil && s.liveLocked(ctx) {
+	restore := func() error {
+		ctx := context.WithoutCancel(ctx)
+		n, err := s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode, Now: store.NullTime(now.UTC())})
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
+		return err
+	}
+	if live {
 		name := setName(set, r.Cidr)
-		if err := s.deleteElement(ctx, name, r.Cidr); err != nil {
-			return nil, errors.Join(err, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+		err := s.deleteElement(ctx, name, r.Cidr)
+		if err == nil {
+			_, err = s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }")
 		}
-		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+elem+" }"); err != nil {
-			var aerr error
-			if old, ok := entryElem(r, s.now()); ok {
-				_, aerr = s.nft.Run(ctx, "", "add", "element", "inet", Table, name, "{ "+old+" }")
+		if err != nil {
+			rerr := restore()
+			serr := s.syncSet(ctx, set, r.Cidr)
+			if rerr == nil || errors.Is(rerr, ErrNotFound) {
+				return nil, errors.Join(err, serr)
 			}
-			return nil, errors.Join(err, aerr, s.st.Q.UpdateFirewallEntry(ctx, db.UpdateFirewallEntryParams{Comment: r.Comment, ExpiresAt: r.ExpiresAt, ID: id, NodeID: store.LocalNode}))
+			slog.Error("firewall entry change kept after a failed nft update", "set", set, "cidr", r.Cidr, "err", errors.Join(err, rerr))
 		}
 	}
-	r, err = s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: id, NodeID: store.LocalNode})
-	if err != nil {
-		return nil, err
+	if in.TTL != nil && *in.TTL > 0 && (!r.ExpiresAt.Valid || params.ExpiresAt.Time.Before(r.ExpiresAt.Time)) {
+		lifted = r.Cidr
 	}
+	r.Comment, r.ExpiresAt = params.Comment, params.ExpiresAt
 	e := entryOut(r)
 	return &e, nil
 }
@@ -1466,6 +1498,8 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 		return err
 	}
 	defer s.notifyEntries(ctx, set, &err)
+	var lifted string
+	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.entriesToBoot(ctx, &err)
@@ -1476,31 +1510,40 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 	if err := s.removalAllowed(ctx, r, caller); err != nil {
 		return err
 	}
-	live := s.liveLocked(ctx)
+	live := s.liveLocked(context.WithoutCancel(ctx))
 	if live {
 		if err := s.deleteElement(ctx, setName(set, r.Cidr), r.Cidr); err != nil {
-			return err
+			return errors.Join(err, s.syncSet(ctx, set, r.Cidr))
 		}
 	}
 	if _, err := s.st.Q.DeleteFirewallEntry(ctx, db.DeleteFirewallEntryParams{ID: id, NodeID: store.LocalNode}); err != nil {
 		if live {
-			if elem, ok := entryElem(r, s.now()); ok {
-				_, aerr := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, r.Cidr), "{ "+elem+" }")
-				err = errors.Join(err, aerr)
-			}
+			err = errors.Join(err, s.syncSet(ctx, set, r.Cidr))
 		}
 		return err
 	}
+	lifted = r.Cidr
 	return nil
 }
 
-func entryElem(r db.FirewallEntry, now time.Time) (string, bool) {
-	if !r.ExpiresAt.Valid {
-		return r.Cidr, true
+func (s *Service) syncSet(ctx context.Context, set, cidr string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), nftTimeout)
+	defer cancel()
+	name := setName(set, cidr)
+	s.markDirty(name)
+	now := s.now()
+	entries, err := s.activeEntries(ctx, now)
+	if err == nil {
+		var b strings.Builder
+		fmt.Fprintf(&b, "flush set inet %s %s\n", Table, name)
+		if elems := setElements(entries, set, isV6(cidr), now); len(elems) > 0 {
+			fmt.Fprintf(&b, "add element inet %s %s { %s }\n", Table, name, strings.Join(elems, ", "))
+		}
+		_, err = s.nft.Run(ctx, b.String(), "-f", "-")
 	}
-	left := int(r.ExpiresAt.Time.Sub(now).Seconds())
-	if left <= 0 {
-		return "", false
+	if err != nil {
+		s.setsStale = true
+		slog.Error("resync firewall set after a failed change", "set", name, "err", err)
 	}
-	return fmt.Sprintf("%s timeout %ds", r.Cidr, left), true
+	return err
 }

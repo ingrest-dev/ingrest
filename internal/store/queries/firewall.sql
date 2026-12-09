@@ -33,8 +33,9 @@ DELETE FROM firewall_entries WHERE id = ? AND node_id = ?;
 -- name: PurgeExpiredFirewallEntries :execrows
 DELETE FROM firewall_entries WHERE expires_at IS NOT NULL AND expires_at <= ?;
 
--- name: UpdateFirewallEntry :exec
-UPDATE firewall_entries SET comment = ?, expires_at = ? WHERE id = ? AND node_id = ?;
+-- name: UpdateFirewallEntry :execrows
+UPDATE firewall_entries SET comment = ?, expires_at = ?
+WHERE id = ? AND node_id = ? AND (expires_at IS NULL OR expires_at > sqlc.arg(now));
 
 -- name: AddFirewallCounters :exec
 INSERT INTO firewall_counters (node_id, rule_key, bucket, packets, bytes)

@@ -123,7 +123,7 @@ type ShieldRule struct {
 	Sites      []string          `json:"sites,omitempty" doc:"Site ids the rule applies to; empty means every site with Shield enabled"`
 	Conditions []ShieldCondition `json:"conditions" minItems:"1" maxItems:"8" doc:"All conditions must match"`
 	Action     string            `json:"action" enum:"allow,block,limit,challenge"`
-	Ban        bool              `json:"ban,omitempty" doc:"Also ban the source address in the firewall when the rule blocks"`
+	Ban        bool              `json:"ban,omitempty" doc:"Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy"`
 	Limit      *ShieldLimit      `json:"limit,omitempty" doc:"Required for the limit action"`
 	Orphaned   bool              `json:"orphaned,omitempty" doc:"Every site of this rule was deleted, so it stays off until it gets sites again"`
 }

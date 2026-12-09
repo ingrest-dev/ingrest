@@ -294,4 +294,55 @@ describe("alert sheets", () => {
     expect(sent[1]).toEqual({ mode: "new_ip", except: ["deploy", "10.0.0.0/8"] });
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
+  it("switches between ssh and token address rules with their own modes", async () => {
+    await page.viewport(1440, 900);
+    const sent: AlertRule["params"][] = [];
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+      if (input.method === "POST" && new URL(input.url).pathname.endsWith("/alerts/rules")) {
+        const b = (await input.json()) as AlertRule;
+        sent.push(b.params);
+        return json({ ...b, id: "r1", expression: "token.new_asn" });
+      }
+      return json({ expression: "token.new_asn" });
+    });
+    await using screen = await render(
+      <Harness surface={(p) => <RuleSheet channels={[]} {...p} />} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    const pick = async (search: string, choice: string) => {
+      await userEvent.click(page.getByLabelText(tx("alerts.rule.kind")));
+      await userEvent.fill(page.getByPlaceholder(tx("alerts.rule.kindSearch")), search);
+      await userEvent.click(
+        page.getByRole("option", { name: new RegExp(`^${tx(`alerts.choices.${choice}`)}`) }),
+      );
+      await expect
+        .element(page.getByPlaceholder(tx("alerts.rule.kindSearch")))
+        .not.toBeInTheDocument();
+    };
+    const tags = () =>
+      [...document.querySelectorAll("[data-slot=tags-input] button")].map(
+        (b) => document.getElementById(b.getAttribute("aria-labelledby") ?? "")?.textContent,
+      );
+    const input = () => page.getByLabelText(tx("alerts.rule.sshExcept"));
+    await pick("ssh", "ssh_login");
+    await userEvent.click(page.getByRole("tab", { name: tx("alerts.rule.sshModes.every") }));
+    await userEvent.fill(input(), "deploy");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(tags).toEqual(["deploy"]);
+    await pick("token", "token_new_ip");
+    const mode = (v: string) => page.getByRole("tab", { name: tx(`alerts.rule.tokenModes.${v}`) });
+    await expect.element(mode("new_asn")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(page.getByRole("tab", { name: tx("alerts.rule.sshModes.every") }))
+      .not.toBeInTheDocument();
+    await expect.poll(tags).toEqual([]);
+    await expect.element(page.getByText(tx("alerts.rule.tokenExceptHint"))).toBeVisible();
+    await userEvent.fill(input(), "oauth-codex@10.0.0.0/8");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("button", { name: tx("alerts.rule.create") }));
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ mode: "new_asn", except: ["oauth-codex@10.0.0.0/8"] });
+  });
 });

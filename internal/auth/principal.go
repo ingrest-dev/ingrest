@@ -26,6 +26,7 @@ type Principal struct {
 	Actor     string
 	SessionID string
 	TokenID   string
+	TokenName string
 	Grant     string
 	TokenEnds time.Time
 	CSRFToken string
@@ -33,6 +34,7 @@ type Principal struct {
 	Scopes    []string
 	IP        netip.Addr
 	Remote    bool
+	NewAddr   bool
 }
 
 func (p *Principal) IsSession() bool { return p.SessionID != "" }

@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net"
 	"net/http"
@@ -20,6 +21,8 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/httpx"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func TestBlockedBy(t *testing.T) {
@@ -309,6 +312,243 @@ func TestDeleteEntryKeepsRowWhenNftFails(t *testing.T) {
 	}
 	if list, _ := s.Entries(ctx, SetBlock); len(list) != 1 {
 		t.Fatal("entry removed from the database although nft still has it")
+	}
+}
+
+func changesNFT(cmd string) bool {
+	return !strings.HasPrefix(cmd, "list ") && !strings.HasPrefix(cmd, "-t list ") && !strings.HasPrefix(cmd, "-j ")
+}
+
+func TestEntryEditsStayConsistent(t *testing.T) {
+	nft := &fakeNFT{}
+	s := newService(t, nft)
+	ctx := t.Context()
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	if _, err := s.Apply(ctx, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	var lifted int
+	s.OnEntryLifted(func(context.Context, string, string) { lifted++ })
+	nft.failAfter = "add element"
+	if _, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.10"}, netip.Addr{}); err == nil {
+		t.Fatal("a failed nft add was accepted")
+	}
+	nft.failAfter = ""
+	if list, _ := s.Entries(ctx, SetBlock); len(list) != 0 || nft.has(setName(SetBlock, "203.0.113.10"), "203.0.113.10") {
+		t.Fatalf("a refused add left the entry %v or its element behind", list)
+	}
+	for _, resyncFails := range []bool{false, true} {
+		nft.failOn = "add element"
+		if resyncFails {
+			nft.checkFn = func(script string) ([]byte, error) {
+				if strings.HasPrefix(script, "flush set") {
+					return nil, errors.New("nft busy")
+				}
+				return nil, nil
+			}
+		}
+		if _, err := s.st.DB.ExecContext(ctx, `CREATE TRIGGER keep BEFORE DELETE ON firewall_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.11"}, netip.Addr{})
+		nft.failOn, nft.checkFn = "", nil
+		if _, derr := s.st.DB.ExecContext(ctx, `DROP TRIGGER keep`); derr != nil {
+			t.Fatal(derr)
+		}
+		if err != nil {
+			t.Fatalf("resync fails %v: an add whose rollback failed is stored, so the call must say so: %v", resyncFails, err)
+		}
+		if s.setsStale != resyncFails {
+			t.Fatalf("resync fails %v: sets stale %v", resyncFails, s.setsStale)
+		}
+		s.guard(ctx, 1)
+		if !nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
+			t.Fatalf("resync fails %v: the stored entry is not enforced", resyncFails)
+		}
+		if err := s.DeleteEntry(ctx, SetBlock, kept.ID, Caller{}); err != nil || nft.has(setName(SetBlock, "203.0.113.11"), "203.0.113.11") {
+			t.Fatalf("removing the kept entry: %v", err)
+		}
+	}
+	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9", TTL: time.Hour}, netip.Addr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type state struct {
+		comment string
+		expiry  *time.Time
+		present bool
+	}
+	want := state{expiry: e.ExpiresAt, present: true}
+	ttl := func(d time.Duration) *time.Duration { return &d }
+	text := func(s string) *string { return &s }
+	vanish := func(on bool) {
+		q := `DROP TRIGGER IF EXISTS vanish`
+		if on {
+			q = `CREATE TRIGGER vanish BEFORE UPDATE ON firewall_entries BEGIN SELECT RAISE(IGNORE); END`
+		}
+		if _, err := s.st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail := func(op string, on bool) {
+		q := `DROP TRIGGER IF EXISTS fail_` + op
+		if on {
+			q = `CREATE TRIGGER fail_` + op + ` BEFORE ` + op + ` ON firewall_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+		}
+		if _, err := s.st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := []struct {
+		name, failOn string
+		failAfter    string
+		lostRestore  bool
+		goneRestore  bool
+		resyncFails  bool
+		cancel       bool
+		dbFail       string
+		vanish       bool
+		expire       bool
+		update       *EntryUpdate
+		lift         bool
+		next         func(*state, *Entry)
+	}{
+		{name: "comment only", update: &EntryUpdate{Comment: text("noted")}, next: func(w *state, r *Entry) { w.comment = "noted" }},
+		{name: "shorten, nft delete fails", failOn: "delete element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, nft add fails", failOn: "add element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, row purged meanwhile", vanish: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, request canceled mid-way", cancel: true, update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "shorten, nft delete commits then fails", failAfter: "delete element", update: &EntryUpdate{TTL: ttl(time.Minute)}},
+		{name: "make permanent", update: &EntryUpdate{TTL: ttl(0)}, next: func(w *state, r *Entry) { w.expiry = nil }},
+		{name: "make temporary", update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("back")}, lift: true, next: func(w *state, r *Entry) {
+			w.comment, w.expiry = "back", r.ExpiresAt
+		}},
+		{name: "shorten, rollback write fails", failOn: "add element", lostRestore: true, update: &EntryUpdate{TTL: ttl(30 * time.Minute)}, lift: true, next: func(w *state, r *Entry) {
+			w.expiry = r.ExpiresAt
+		}},
+		{name: "shorten, rollback write and resync fail", failOn: "add element", lostRestore: true, resyncFails: true, update: &EntryUpdate{TTL: ttl(20 * time.Minute)}, lift: true, next: func(w *state, r *Entry) {
+			w.expiry = r.ExpiresAt
+		}},
+		{name: "change ttl, row gone before rollback", failOn: "add element", goneRestore: true, update: &EntryUpdate{TTL: ttl(2 * time.Hour)}},
+		{name: "change ttl, set resync fails", failOn: "add element", resyncFails: true, update: &EntryUpdate{TTL: ttl(3 * time.Hour)}},
+		{name: "extend", update: &EntryUpdate{TTL: ttl(48 * time.Hour)}, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
+		{name: "shorten", update: &EntryUpdate{TTL: ttl(time.Minute)}, lift: true, next: func(w *state, r *Entry) { w.expiry = r.ExpiresAt }},
+		{name: "delete, nft fails", failOn: "delete element"},
+		{name: "delete, nft delete commits then fails", failAfter: "delete element"},
+		{name: "delete, request canceled mid-way", cancel: true},
+		{name: "delete, database fails", dbFail: "DELETE"},
+		{name: "edit after expiry", expire: true, update: &EntryUpdate{TTL: ttl(time.Hour), Comment: text("late")}},
+		{name: "comment after expiry", update: &EntryUpdate{Comment: text("late")}},
+		{name: "delete after expiry", lift: true},
+	}
+	expired := false
+	for _, st := range steps {
+		if st.expire {
+			expired = true
+			s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+		}
+		nft.failOn, nft.failAfter = st.failOn, st.failAfter
+		vanish(st.vanish)
+		if st.dbFail != "" {
+			fail(st.dbFail, true)
+		}
+		sctx, cancel := context.WithCancel(ctx)
+		nft.after = func(cmd string) {
+			if !strings.HasPrefix(cmd, "delete element") {
+				return
+			}
+			switch {
+			case st.cancel:
+				cancel()
+			case st.lostRestore:
+				fail("UPDATE", true)
+			case st.goneRestore:
+				vanish(true)
+			}
+		}
+		if st.resyncFails {
+			nft.checkFn = func(script string) ([]byte, error) {
+				if strings.HasPrefix(script, "flush set") {
+					return nil, errors.New("nft busy")
+				}
+				return nil, nil
+			}
+		}
+		before, calls := lifted, len(nft.calls)
+		var reply *Entry
+		var err error
+		if st.update != nil {
+			reply, err = s.UpdateEntry(sctx, SetBlock, e.ID, *st.update, Caller{})
+		} else {
+			err = s.DeleteEntry(sctx, SetBlock, e.ID, Caller{})
+		}
+		cancel()
+		nft.after, nft.failAfter, nft.checkFn, nft.failOn = nil, "", nil, ""
+		vanish(false)
+		fail("UPDATE", false)
+		if st.dbFail != "" {
+			fail(st.dbFail, false)
+		}
+		if st.resyncFails {
+			if !s.setsStale {
+				t.Fatalf("%s: a failed set resync must be retried", st.name)
+			}
+			s.guard(ctx, 1)
+			if s.setsStale {
+				t.Fatalf("%s: the guard did not resync the sets", st.name)
+			}
+		}
+		missing := st.vanish || expired && st.update != nil
+		ok := err == nil
+		if ok != (st.lostRestore || st.failOn == "" && st.failAfter == "" && !st.cancel && st.dbFail == "" && !missing) {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		if st.goneRestore && errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: an nft failure must not read as not found: %v", st.name, err)
+		}
+		if missing && (!errors.Is(err, ErrNotFound) || slices.ContainsFunc(nft.calls[calls:], changesNFT)) {
+			t.Fatalf("%s: a gone entry must answer not found and leave nft alone: %v %v", st.name, err, nft.calls[calls:])
+		}
+		if ok && st.update == nil {
+			want.present = false
+		} else if ok && st.next != nil {
+			st.next(&want, reply)
+		}
+		if st.goneRestore {
+			row, err := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.expiry = entryOut(row).ExpiresAt
+		}
+		if got := lifted - before; got != map[bool]int{true: 1}[ok && st.lift] {
+			t.Fatalf("%s: lift reported %d times", st.name, got)
+		}
+		active, _ := s.Entries(ctx, SetBlock)
+		if !expired && nft.has(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != (len(active) == 1) {
+			t.Fatalf("%s: nft has the element = %v, active entries %v", st.name, len(active) != 1, active)
+		}
+		if !expired && len(active) == 1 && nft.timeout(setName(SetBlock, "203.0.113.9"), "203.0.113.9") != (active[0].ExpiresAt != nil) {
+			t.Fatalf("%s: nft timeout differs from the stored expiry %+v", st.name, active[0])
+		}
+		row, gerr := s.st.Q.GetFirewallEntry(ctx, db.GetFirewallEntryParams{ID: e.ID, NodeID: store.LocalNode})
+		if !want.present {
+			if !errors.Is(gerr, sql.ErrNoRows) {
+				t.Fatalf("%s: entry still stored: %+v", st.name, row)
+			}
+			continue
+		}
+		if gerr != nil {
+			t.Fatal(gerr)
+		}
+		stored := entryOut(row)
+		if stored.Comment != want.comment || (stored.ExpiresAt == nil) != (want.expiry == nil) || stored.ExpiresAt != nil && !stored.ExpiresAt.Equal(*want.expiry) {
+			t.Fatalf("%s: stored %+v, want %+v", st.name, stored, want)
+		}
+		if ok && st.update != nil && (reply.Comment != stored.Comment || (reply.ExpiresAt == nil) != (stored.ExpiresAt == nil) || reply.ExpiresAt != nil && !reply.ExpiresAt.Equal(*stored.ExpiresAt)) {
+			t.Fatalf("%s: reply %+v differs from the stored entry %+v", st.name, reply, stored)
+		}
 	}
 }
 

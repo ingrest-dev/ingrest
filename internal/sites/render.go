@@ -310,6 +310,14 @@ func (r Renderer) common(list []Site, rids []string) string {
 		w.line(`default "";`)
 		w.close()
 	}
+	w.open("map $ingrest_site %s", edge.BanScopeVar)
+	w.line(`default "";`)
+	for _, s := range list {
+		if scope := BanScope(s.Spec.RealIP); scope != "" && s.Type != TypeStream {
+			w.line("%s %s;", quote(s.Name), scope)
+		}
+	}
+	w.close()
 	w.open("map $ingrest_site $ingrest_request_id")
 	w.line("default $request_id;")
 	for _, name := range rids {
@@ -348,7 +356,7 @@ func (r Renderer) requestMaps(w *writer, s Site) {
 	w.field("spec.request_headers")
 	w.open("geo $realip_remote_addr %s", ridTrustVar(s.Name))
 	w.line("default 0;")
-	for _, c := range realIPRanges(s.Spec.RealIP) {
+	for _, c := range RealIPRanges(s.Spec.RealIP) {
 		w.line("%s 1;", c)
 	}
 	w.close()
@@ -741,6 +749,11 @@ func (r Renderer) http(s Site) string {
 	}
 	for _, l := range guard {
 		w.line("%s", l)
+		if strings.HasPrefix(l, "set $shield ") {
+			for _, b := range edge.BanLines {
+				w.line("%s", b)
+			}
+		}
 	}
 	r.realIP(&w, sp.RealIP)
 	r.logs(&w, s)
@@ -1125,7 +1138,7 @@ func (r Renderer) realIP(w *writer, ri *RealIP) {
 	if ri.Source == "cloudflare" {
 		header = cmp.Or(header, "CF-Connecting-IP")
 	}
-	for _, c := range realIPRanges(ri) {
+	for _, c := range RealIPRanges(ri) {
 		w.line("set_real_ip_from %s;", c)
 	}
 	header = cmp.Or(header, "X-Forwarded-For")
@@ -1135,7 +1148,7 @@ func (r Renderer) realIP(w *writer, ri *RealIP) {
 	}
 }
 
-func realIPRanges(ri *RealIP) []string {
+func RealIPRanges(ri *RealIP) []string {
 	if ri.Source == "cloudflare" {
 		return CloudflareRanges
 	}

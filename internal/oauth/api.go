@@ -45,6 +45,18 @@ type grantIn struct {
 	ID string `path:"id" format:"uuid"`
 }
 
+type grantUpdateIn struct {
+	ID   string `path:"id" format:"uuid"`
+	Body struct {
+		Sources []string `json:"sources" maxItems:"64" doc:"The connection works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list"`
+		Blocked []string `json:"blocked_sources" maxItems:"64" doc:"The connection never works from these sources, even when sources match"`
+	}
+}
+
+type grantOut struct {
+	Body *Grant
+}
+
 func notFound(err error) error {
 	if errors.Is(err, ErrNoRequest) || errors.Is(err, ErrNoGrant) {
 		return api.NewError(http.StatusNotFound, "not_found", err.Error())
@@ -108,6 +120,22 @@ func (s *Service) Register(r *api.Registry) {
 		out := &grantsOut{}
 		out.Body.Items = items
 		return out, nil
+	})
+	api.Register(r, api.Op{
+		ID: "updateOAuthGrant", Method: http.MethodPut, Path: "/oauth/grants/{id}", Tag: tag, SessionOnly: true, Sudo: true, Idempotent: true,
+		Summary: "Limit where an MCP client may connect from",
+	}, func(ctx context.Context, in *grantUpdateIn) (*grantOut, error) {
+		audit.SetTarget(ctx, in.ID)
+		g, err := s.SetSources(ctx, in.ID, in.Body.Sources, in.Body.Blocked)
+		if err != nil {
+			if errors.Is(err, ErrInvalidSources) {
+				return nil, api.BadRequest("invalid_sources", err.Error())
+			}
+			return nil, notFound(err)
+		}
+		audit.Detail(ctx, "sources", g.Sources)
+		audit.Detail(ctx, "blocked_sources", g.Blocked)
+		return &grantOut{Body: g}, nil
 	})
 	api.Register(r, api.Op{
 		ID: "revokeOAuthGrant", Method: http.MethodDelete, Path: "/oauth/grants/{id}", Tag: tag, SessionOnly: true, Sudo: true, Status: http.StatusNoContent,

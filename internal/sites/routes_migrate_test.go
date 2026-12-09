@@ -63,7 +63,7 @@ func TestLegacyRoutesMoveToRaw(t *testing.T) {
 			if len(cfg.Drift) != 0 || len(cfg.Extra) != 0 {
 				t.Fatalf("%s %s: drift %v extra %v\n%s", step, name, cfg.Drift, cfg.Extra, cfg.Content)
 			}
-			want := dematerialize(local(addHiddenGuard(fixtures[name].Content)))
+			want := dematerialize(local(addBanGuard(addHiddenGuard(fixtures[name].Content))))
 			got := staticCharset.ReplaceAllString(dematerialize(strings.TrimSpace(cfg.Content)), "$1")
 			if step == "migrated" && got != want {
 				t.Fatalf("%s %s: file changed\n--- want\n%s\n--- got\n%s", step, name, want, got)

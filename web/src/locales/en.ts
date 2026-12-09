@@ -222,6 +222,11 @@ export default {
       revokeHint:
         "The app tokens stop working right away. To connect again, the app has to sign in again.",
       revoked: "App disconnected",
+      limit: "Limit sources",
+      limitTitle: "Where {{client}} may connect from",
+      limitHint:
+        "Applies at once to the live token and to every renewal. A refused request keeps the connection.",
+      saved: "Sources saved",
     },
   },
   auth: {
@@ -1017,7 +1022,8 @@ export default {
       challengeHint: "Proof-of-work browser check, no captcha",
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
-      banHint: "Closes the connection (444); autoban adds the address to the firewall blocklist",
+      banHint:
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or bans it in the edge on sites behind a proxy",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",
@@ -1129,6 +1135,10 @@ export default {
       banConfirm: "Ban {{ip}}?",
       banConfirmHint:
         "The address goes to the firewall blocklist for 24 hours: all its connections to this server are dropped, including SSH and the panel.",
+      edge: "Web server ban",
+      unbanEdge: "Lift web server ban",
+      edgeSites: "on {{sites}}",
+      edgeUnbanned: "{{ip}} unbanned in the web server",
       asnConfirm: "Block {{asn}}?",
       asnConfirmHint:
         "A Shield rule will block every address of {{org}} on all sites with Shield enabled. Real users from this network will get 403 too.",
@@ -2428,6 +2438,10 @@ export default {
           "The client IP comes from a header, only for requests from the listed proxy addresses.",
       },
       ranges: "Proxy addresses",
+      rangesWide:
+        "Ranges wider than /16 (IPv6: /32): any host inside can send a forged client IP and get it banned on every site that trusts the same proxies.",
+      headerNoBans:
+        "Shield bans client IPs only from CF-Connecting-IP: Cloudflare passes other headers from visitors as they are.",
     },
     acl: {
       allow: "allow",
@@ -2975,7 +2989,9 @@ export default {
       },
       clients: {
         code: "Claude Code",
+        codex: "Codex",
         desktop: "Claude · OAuth",
+        chatgpt: "ChatGPT · OAuth",
         cursor: "Cursor",
         ssh: "SSH · stdio",
         curl: "REST · curl",
@@ -2985,6 +3001,10 @@ export default {
         desktop:
           "Claude Desktop and claude.ai: add a custom connector with this URL; sign-in opens in the browser, no token needed. The URL contains the secret entry path, so give it only to trusted apps.",
         cursor: "A read-only token is enough for diagnostics.",
+        codex:
+          "Codex CLI and app: set INGREST_TOKEN to a token from the Tokens tab. A token never needs a new sign-in, even with several Codex sessions open. Limit where it works from in the token settings.",
+        chatgpt:
+          "Add a custom MCP connector with this URL; sign-in opens in the browser and renews itself. The URL contains the secret entry path, so give it only to trusted apps.",
         ssh: "No token needed: ingrest mcp on the server has full rights over the local socket. --profile and --toolsets work as in the URL.",
         curl: "The same token works for REST. Responses are JSON, errors are RFC 9457.",
       },
@@ -3013,11 +3033,22 @@ export default {
       year: "1 year",
       never: "never",
       keep: "Keep",
-      cidrs: "Allowed IPs",
-      cidrsAny: "any",
       rootWarning:
-        "Write access to Firewall, SSH, System, Panel or Runtime security is root-level. Limit IPs or lifetime.",
+        "Write access to Firewall, SSH, System, Panel or Runtime security is root-level. Limit sources or lifetime.",
       create: "Create token",
+    },
+    sources: {
+      allowed: "Works only from",
+      allowedHint:
+        "Addresses, networks, countries, providers (AS numbers) or firewall source lists. Empty: from anywhere.",
+      anywhere: "anywhere",
+      blocked: "Never from",
+      blockedHint: "Checked first: a match refuses the request even when the list above allows it.",
+      nothing: "nothing blocked",
+      geoMissing:
+        "No GeoIP database: country and provider entries match nothing until it is downloaded, so a token limited by them stops working.",
+      only: "only from",
+      never: "never from",
     },
     tokens: {
       title: "Tokens",
@@ -9021,6 +9052,7 @@ export default {
       passkey_fallback: "Passkeys stopped working",
       ssh_login: "SSH login",
       account_change: "Panel account change",
+      token_new_ip: "Token from a new network",
       time_sync: "Clock not synchronized",
       host_units: "Host service failed",
     },
@@ -9077,6 +9109,8 @@ export default {
       passkey_fallback: "Passkeys stopped working and sign-in fell back to the password",
       ssh_login: "Someone signs in over SSH or at the server console",
       account_change: "Password, TOTP or passkeys changed, or a token with sudo or * issued",
+      token_new_ip:
+        "An API token or OAuth app is used from a network it never used, or from an address its sources refuse",
       time_sync: "NTP has not synchronized the server clock",
       host_units: "A systemd unit on the host failed: docker, the edge, DNS and the rest",
       egress_new: "A workload connects to a new destination",
@@ -9139,6 +9173,7 @@ export default {
       passkey_fallback: "panel sign-in",
       ssh_login: "SSH and console logins",
       account_change: "administrator account",
+      token_new_ip: "API tokens and OAuth apps",
       time_sync: "server clock",
       host_units: "all host units",
     },
@@ -9195,6 +9230,7 @@ export default {
         passkey_fallback: "Security",
         ssh_login: "Logs",
         account_change: "Security",
+        token_new_ip: "Tokens",
         time_sync: "Logs",
         host_units: "Logs",
       },
@@ -9218,6 +9254,9 @@ export default {
       severityRuntime: "Findings of this severity and above: a critical rule skips warnings.",
       sshMode: "Alert on",
       sshModes: { new_ip: "New address", every: "Every login" },
+      tokenModes: { new_asn: "New network (AS)", new_ip: "New address" },
+      tokenExceptHint:
+        "Requests that never alert: a token name, an address or CIDR, or name@CIDR. Refused requests alert anyway unless excepted.",
       sshExcept: "Exceptions",
       sshExceptHint:
         "Logins that never alert: a user, an address or CIDR, or user@CIDR, for example a CI deploy user from its runners.",

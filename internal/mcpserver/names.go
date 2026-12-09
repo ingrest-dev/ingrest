@@ -321,6 +321,8 @@ var toolNames = map[string]string{
 	"listSSHKeys":                      "ssh_list_keys",
 	"listSSHUsers":                     "ssh_list_users",
 	"listShieldEvents":                 "shield_list_events",
+	"listShieldEdgeBans":               "shield_list_edge_bans",
+	"deleteShieldEdgeBan":              "shield_delete_edge_ban",
 	"listShieldTopSources":             "shield_list_top_sources",
 	"listSiteRecommendations":          "sites_list_recommendations",
 	"listSiteTraffic":                  "sites_list_traffic",

@@ -68,3 +68,20 @@ ON CONFLICT (username, ip) DO NOTHING;
 
 -- name: PruneSSHKnown :exec
 DELETE FROM ssh_known WHERE last_seen_at < sqlc.arg(before);
+
+-- name: TouchAPIKnown :execrows
+UPDATE api_known SET last_seen_at = CASE WHEN last_seen_at < sqlc.arg(at) THEN sqlc.arg(at) ELSE last_seen_at END, asn = sqlc.arg(asn)
+WHERE cred = sqlc.arg(cred) AND net = sqlc.arg(net);
+
+-- name: InsertAPIKnown :execrows
+INSERT INTO api_known (cred, net, asn, first_seen_at, last_seen_at) VALUES (sqlc.arg(cred), sqlc.arg(net), sqlc.arg(asn), sqlc.arg(at), sqlc.arg(at))
+ON CONFLICT (cred, net) DO NOTHING;
+
+-- name: CountAPIKnown :one
+SELECT count(*) FROM api_known WHERE cred = ?;
+
+-- name: CountAPIKnownASN :one
+SELECT count(*) FROM api_known WHERE cred = ? AND asn = ?;
+
+-- name: PruneAPIKnown :exec
+DELETE FROM api_known WHERE last_seen_at < sqlc.arg(before);

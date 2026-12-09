@@ -71,7 +71,7 @@ func TestRenderWAF(t *testing.T) {
 	if !strings.Contains(http, "modsecurity_rules_file /v/@version@/waf/modsecurity.conf;") {
 		t.Fatalf("http:\n%s", http)
 	}
-	if got := strings.Join(g.Server(shop), "\n"); got != "set $shield \"\";\nmodsecurity on;\nmodsecurity_transaction_id \"shop:$request_id\";" {
+	if got := strings.Join(g.Server(shop), "\n"); got != "set $shield \"\";\nmodsecurity on;\nmodsecurity_transaction_id \"shop:$request_id:$realip_remote_addr\";" {
 		t.Fatalf("server:\n%s", got)
 	}
 	if len(g.Server(off)) != 0 {

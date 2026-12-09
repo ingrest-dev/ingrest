@@ -15,7 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ingrest-dev/ingrest/internal/config"
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/randutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -28,25 +28,56 @@ var (
 	scopeRe         = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]{0,31}:(read|write)|\*:(read|write)|mcp:destructive|sudo)$`)
 )
 
+const maxSources = 64
+
 type TokenSpec struct {
-	Name         string
-	Scopes       []string
-	AllowedCIDRs []string
-	ExpiresAt    *time.Time
-	Grant        string
+	Name      string
+	Scopes    []string
+	Sources   []string
+	Blocked   []string
+	ExpiresAt *time.Time
+	Grant     string
 }
 
 type Token struct {
-	ID           string
-	Name         string
-	Prefix       string
-	Scopes       []string
-	AllowedCIDRs []string
-	ExpiresAt    *time.Time
-	Grant        string
-	LastUsedAt   *time.Time
-	LastUsedIP   string
-	CreatedAt    time.Time
+	ID         string
+	Name       string
+	Prefix     string
+	Scopes     []string
+	Sources    []string
+	Blocked    []string
+	ExpiresAt  *time.Time
+	Grant      string
+	LastUsedAt *time.Time
+	LastUsedIP string
+	CreatedAt  time.Time
+}
+
+type RefusedError struct {
+	TokenID string
+	Name    string
+	Grant   string
+}
+
+func (e *RefusedError) Error() string { return ErrTokenInvalid.Error() }
+
+func (e *RefusedError) Is(target error) bool { return target == ErrTokenInvalid }
+
+func NormalizeSources(list []string) ([]string, error) {
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		n, err := netmatch.Normalize(e)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	if len(out) > maxSources {
+		return nil, fmt.Errorf("at most %d sources", maxSources)
+	}
+	return out, nil
 }
 
 func (spec *TokenSpec) normalize() error {
@@ -62,15 +93,13 @@ func (spec *TokenSpec) normalize() error {
 			return fmt.Errorf("invalid scope %q", s)
 		}
 	}
-	cidrs := make([]string, 0, len(spec.AllowedCIDRs))
-	for _, c := range spec.AllowedCIDRs {
-		p, err := config.ParsePrefix(c)
-		if err != nil {
-			return err
-		}
-		cidrs = append(cidrs, p.String())
+	var err error
+	if spec.Sources, err = NormalizeSources(spec.Sources); err != nil {
+		return err
 	}
-	spec.AllowedCIDRs = cidrs
+	if spec.Blocked, err = NormalizeSources(spec.Blocked); err != nil {
+		return err
+	}
 	if spec.ExpiresAt != nil {
 		t := spec.ExpiresAt.UTC().Truncate(time.Second)
 		if !t.After(store.Now()) {
@@ -87,19 +116,21 @@ func (s *Service) CreateToken(ctx context.Context, spec TokenSpec) (string, *Tok
 	}
 	raw := TokenPrefix + randutil.Token(32)
 	scopes, _ := json.Marshal(spec.Scopes)
-	cidrs, _ := json.Marshal(spec.AllowedCIDRs)
+	cidrs, _ := json.Marshal(spec.Sources)
+	blocked, _ := json.Marshal(spec.Blocked)
 	now := store.Now()
 	id := uuid.Must(uuid.NewV7()).String()
 	err := s.st.Q.CreateAPIToken(ctx, db.CreateAPITokenParams{
-		ID:           id,
-		Name:         spec.Name,
-		Prefix:       raw[:len(TokenPrefix)+6],
-		TokenHash:    hashToken(raw),
-		Scopes:       string(scopes),
-		AllowedCidrs: string(cidrs),
-		ExpiresAt:    nullTimePtr(spec.ExpiresAt),
-		GrantID:      nullString(spec.Grant),
-		CreatedAt:    now,
+		ID:             id,
+		Name:           spec.Name,
+		Prefix:         raw[:len(TokenPrefix)+6],
+		TokenHash:      hashToken(raw),
+		Scopes:         string(scopes),
+		AllowedCidrs:   string(cidrs),
+		BlockedSources: string(blocked),
+		ExpiresAt:      nullTimePtr(spec.ExpiresAt),
+		GrantID:        nullString(spec.Grant),
+		CreatedAt:      now,
 	})
 	if err != nil {
 		return "", nil, err
@@ -137,9 +168,11 @@ func (s *Service) UpdateToken(ctx context.Context, id string, spec TokenSpec) (*
 		return nil, err
 	}
 	scopes, _ := json.Marshal(spec.Scopes)
-	cidrs, _ := json.Marshal(spec.AllowedCIDRs)
+	cidrs, _ := json.Marshal(spec.Sources)
+	blocked, _ := json.Marshal(spec.Blocked)
 	n, err := s.st.Q.UpdateAPIToken(ctx, db.UpdateAPITokenParams{
-		Name: spec.Name, Scopes: string(scopes), AllowedCidrs: string(cidrs), ExpiresAt: nullTimePtr(spec.ExpiresAt), ID: id,
+		Name: spec.Name, Scopes: string(scopes), AllowedCidrs: string(cidrs), BlockedSources: string(blocked),
+		ExpiresAt: nullTimePtr(spec.ExpiresAt), ID: id,
 	})
 	if err != nil {
 		return nil, err
@@ -180,10 +213,16 @@ func (s *Service) TokenPrincipal(ctx context.Context, raw string, ip netip.Addr)
 	if t.ExpiresAt != nil && now.After(*t.ExpiresAt) {
 		return nil, ErrTokenInvalid
 	}
-	if len(t.AllowedCIDRs) > 0 && !addrAllowed(ip, t.AllowedCIDRs) {
-		return nil, ErrTokenInvalid
+	if !s.AddrAllowed(t.Sources, t.Blocked, ip) {
+		return nil, &RefusedError{TokenID: t.ID, Name: t.Name, Grant: t.Grant}
 	}
-	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= s.touchGap || t.LastUsedIP != ip.String() {
+	moved := t.LastUsedIP != ip.String()
+	cred := t.ID
+	if t.Grant != "" {
+		cred = t.Grant
+	}
+	_, reported := s.reported.LoadOrStore(cred, struct{}{})
+	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= s.touchGap || moved {
 		err := s.st.Q.TouchAPIToken(ctx, db.TouchAPITokenParams{
 			LastUsedAt: store.NullTime(now), LastUsedIP: nullString(ip.String()), ID: t.ID,
 		})
@@ -191,7 +230,7 @@ func (s *Service) TokenPrincipal(ctx context.Context, raw string, ip netip.Addr)
 			return nil, err
 		}
 	}
-	p := &Principal{Source: SourceToken, Actor: "token:" + t.Name, TokenID: t.ID, Grant: t.Grant, Scopes: t.Scopes, IP: ip}
+	p := &Principal{Source: SourceToken, Actor: "token:" + t.Name, TokenID: t.ID, TokenName: t.Name, Grant: t.Grant, Scopes: t.Scopes, IP: ip, NewAddr: moved || !reported}
 	if t.ExpiresAt != nil {
 		p.TokenEnds = *t.ExpiresAt
 	}
@@ -207,7 +246,7 @@ func (s *Service) TokenActive(ctx context.Context, p *Principal) bool {
 	if err != nil || t.ExpiresAt != nil && store.Now().After(*t.ExpiresAt) {
 		return false
 	}
-	if len(t.AllowedCIDRs) > 0 && !addrAllowed(p.IP, t.AllowedCIDRs) {
+	if !s.AddrAllowed(t.Sources, t.Blocked, p.IP) {
 		return false
 	}
 	return slices.Equal(slices.Sorted(slices.Values(t.Scopes)), slices.Sorted(slices.Values(p.Scopes)))
@@ -218,15 +257,20 @@ func (s *Service) GrantActive(ctx context.Context, id string) bool {
 	return err == nil && store.Now().Before(g.ExpiresAt)
 }
 
-func addrAllowed(ip netip.Addr, cidrs []string) bool {
-	ip = ip.Unmap()
-	for _, c := range cidrs {
-		p, err := netip.ParsePrefix(c)
-		if err == nil && p.Contains(ip) {
-			return true
-		}
+func (s *Service) SetSourceResolver(r netmatch.Resolver) { s.sources.Store(&r) }
+
+func (s *Service) AddrAllowed(allow, blocked []string, ip netip.Addr) bool {
+	if len(allow) == 0 && len(blocked) == 0 {
+		return true
 	}
-	return false
+	var r netmatch.Resolver
+	if p := s.sources.Load(); p != nil {
+		r = *p
+	}
+	if len(blocked) > 0 && netmatch.Match(blocked, ip, r) {
+		return false
+	}
+	return len(allow) == 0 || netmatch.Match(allow, ip, r)
 }
 
 func tokenFromRow(r db.APIToken) (*Token, error) {
@@ -234,7 +278,10 @@ func tokenFromRow(r db.APIToken) (*Token, error) {
 	if err := json.Unmarshal([]byte(r.Scopes), &t.Scopes); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(r.AllowedCidrs), &t.AllowedCIDRs); err != nil {
+	if err := json.Unmarshal([]byte(r.AllowedCidrs), &t.Sources); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(r.BlockedSources), &t.Blocked); err != nil {
 		return nil, err
 	}
 	if r.ExpiresAt.Valid {

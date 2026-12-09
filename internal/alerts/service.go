@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/cron"
+	"github.com/ingrest-dev/ingrest/internal/geoip"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -221,6 +223,7 @@ type Deps struct {
 	ClockSynced      func(ctx context.Context) (bool, error)
 	FailedUnits      func(ctx context.Context) ([]UnitTarget, error)
 	SSHKeyName       func(user, fingerprint string) (name string, found bool)
+	GeoIP            func(ip netip.Addr) geoip.Info
 	Timezone         func() string
 	Hostname         func() string
 	ProbeHost        string
@@ -238,6 +241,7 @@ type Service struct {
 	now        func() time.Time
 	mu         sync.Mutex
 	since      map[string]time.Time
+	refused    map[string]time.Time
 	probes     map[string]probeResult
 	wake       chan struct{}
 	tick       *tickCache

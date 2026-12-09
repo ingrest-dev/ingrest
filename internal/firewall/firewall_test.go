@@ -35,15 +35,23 @@ type fakeNFT struct {
 	listErr   bool
 	dockerNft bool
 	fulls     int
+	after     func(cmd string)
+	failAfter string
 }
 
 func (f *fakeNFT) Available() bool { return true }
 
-func (f *fakeNFT) Run(_ context.Context, stdin string, args ...string) ([]byte, error) {
+func (f *fakeNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := strings.Join(args, " ")
 	f.calls = append(f.calls, cmd)
+	if f.after != nil {
+		defer f.after(cmd)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch {
 	case cmd == "-c -f -" && f.checkFn != nil:
 		return f.checkFn(stdin)
@@ -96,7 +104,32 @@ func (f *fakeNFT) Run(_ context.Context, stdin string, args ...string) ([]byte, 
 	if len(args) == 6 && args[1] == "element" && args[3] == Table && strings.HasPrefix(f.loaded, resetScript()+"table") {
 		f.loaded = f.element(args[0], args[4], strings.TrimSuffix(strings.TrimPrefix(args[5], "{ "), " }"))
 	}
+	if f.failAfter != "" && strings.HasPrefix(cmd, f.failAfter) {
+		return nil, errors.New("nft killed after its commit")
+	}
 	return nil, nil
+}
+
+func (f *fakeNFT) has(set, cidr string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rs, _, _ := parseScript(f.loaded)
+	o, ok := rs.find(set)
+	return ok && slices.ContainsFunc(strings.Split(o.elems, ","), func(e string) bool {
+		fields := strings.Fields(e)
+		return len(fields) > 0 && fields[0] == cidr
+	})
+}
+
+func (f *fakeNFT) timeout(set, cidr string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rs, _, _ := parseScript(f.loaded)
+	o, _ := rs.find(set)
+	return slices.ContainsFunc(strings.Split(o.elems, ","), func(e string) bool {
+		fields := strings.Fields(e)
+		return len(fields) > 1 && fields[0] == cidr && fields[1] == "timeout"
+	})
 }
 
 func (f *fakeNFT) element(op, set, elem string) string {
@@ -619,7 +652,7 @@ var nftExtrasRe = regexp.MustCompile(`counter | comment "[^"]*"`)
 func plainNFT(s string) string { return nftExtrasRe.ReplaceAllString(s, "") }
 
 func TestBanEscalation(t *testing.T) {
-	if escalated(time.Hour, 1) != time.Hour || escalated(time.Hour, 3) != 4*time.Hour || escalated(24*time.Hour, 10) != maxBanTTL || escalated(60*24*time.Hour, 2) != 60*24*time.Hour {
+	if Escalated(time.Hour, 1) != time.Hour || Escalated(time.Hour, 3) != 4*time.Hour || Escalated(24*time.Hour, 10) != maxBanTTL || Escalated(60*24*time.Hour, 2) != 60*24*time.Hour {
 		t.Fatal("escalated")
 	}
 	s := newService(t, &fakeNFT{})
@@ -1049,9 +1082,11 @@ func TestEssentialsOrder(t *testing.T) {
 func TestEntryChangesNotify(t *testing.T) {
 	s := newService(t, &fakeNFT{})
 	ctx := t.Context()
-	var sets []string
+	var sets, removed []string
 	s.OnEntriesChange(func(_ context.Context, set string) { sets = append(sets, set) })
-	if _, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9"}, netip.Addr{}); err != nil {
+	s.OnEntryLifted(func(_ context.Context, set, cidr string) { removed = append(removed, set+" "+cidr) })
+	e, err := s.AddEntry(ctx, SetBlock, EntryInput{CIDR: "203.0.113.9"}, netip.Addr{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(sets) != 1 || sets[0] != SetBlock {
@@ -1062,6 +1097,43 @@ func TestEntryChangesNotify(t *testing.T) {
 	}
 	if len(sets) != 1 {
 		t.Fatalf("a refused change notified: %v", sets)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("removal reported on add: %v", removed)
+	}
+	ttl := func(d time.Duration) *time.Duration { return &d }
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(0)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("a permanent entry was reported lifted: %v", removed)
+	}
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(time.Hour)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "blocklist 203.0.113.9" {
+		t.Fatalf("a permanent entry made temporary must be reported lifted: %v", removed)
+	}
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(48 * time.Hour)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 1 {
+		t.Fatalf("an extended entry was reported lifted: %v", removed)
+	}
+	if _, err := s.UpdateEntry(ctx, SetBlock, e.ID, EntryUpdate{TTL: ttl(time.Second)}, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(removed, ",") != "blocklist 203.0.113.9,blocklist 203.0.113.9" {
+		t.Fatalf("a shortened entry must be reported lifted: %v", removed)
+	}
+	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}); err == nil {
+		t.Fatal("second delete accepted")
+	}
+	if len(removed) != 3 || len(sets) != 6 {
+		t.Fatalf("after delete: removed %v, sets %v", removed, sets)
 	}
 }
 
@@ -1181,10 +1253,10 @@ func TestBanIPv6Prefix(t *testing.T) {
 func TestPrefixBanHonoursNarrowerExceptions(t *testing.T) {
 	s := newService(t, &fakeNFT{})
 	cfg := Config{Exceptions: []string{"2001:db8:1:2::5", "@country:aq"}}
-	if !s.exceptedNet(t.Context(), cfg, netip.MustParsePrefix("2001:db8:1:2::/64")) {
+	if !exceptedIn(cfg, s.exceptionLists(t.Context(), cfg), netip.MustParsePrefix("2001:db8:1:2::/64")) {
 		t.Fatal("a /64 ban would cover an excepted address")
 	}
-	if s.exceptedNet(t.Context(), cfg, netip.MustParsePrefix("2001:db8:1:3::/64")) {
+	if exceptedIn(cfg, s.exceptionLists(t.Context(), cfg), netip.MustParsePrefix("2001:db8:1:3::/64")) {
 		t.Fatal("an unrelated /64 is excepted")
 	}
 }

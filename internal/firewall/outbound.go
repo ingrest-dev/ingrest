@@ -13,11 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 )
 
 const (
 	maxOutbound  = 200
-	listPrefix   = "@list:"
+	listPrefix   = netmatch.ListPrefix
 	chainOutFwd  = "outbound_forward"
 	chainOutHost = "outbound_host"
 

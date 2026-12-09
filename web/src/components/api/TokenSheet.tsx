@@ -75,6 +75,7 @@ import {
 } from "./scopes";
 import { tx } from "@/i18n";
 import { Chip } from "@/components/kit/chip";
+import SourcesFields from "@/components/api/SourcesFields";
 
 const AREA_ICONS: Record<string, ElementType> = {
   ai: Sparkles,
@@ -136,7 +137,8 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
     destructive: false,
     sudo: false,
     expires: 90,
-    cidrs: "",
+    sources: [] as string[],
+    blocked: [] as string[],
   });
   const { busy, errors, message, run, clear } = useSubmit();
   const [secret, setSecret] = useState("");
@@ -151,7 +153,8 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
         destructive: initial.includes(DESTRUCTIVE),
         sudo: initial.includes(SUDO),
         expires: tk ? -1 : 90,
-        cidrs: (tk?.allowed_cidrs ?? []).join(", "),
+        sources: tk?.sources ?? tk?.allowed_cidrs ?? [],
+        blocked: tk?.blocked_sources ?? [],
       });
     });
     clear();
@@ -227,7 +230,8 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
     const body = {
       name: form.name.trim(),
       scopes: selected,
-      allowed_cidrs: form.cidrs.split(/[\s,]+/).filter(Boolean),
+      sources: form.sources,
+      blocked_sources: form.blocked,
       expires_at: expiresAt(form.expires, token?.expires_at),
     };
     await run(async () => {
@@ -423,27 +427,27 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                     options={expiries}
                   />
                 </div>
-                <Field
-                  data-invalid={!!errors.allowed_cidrs || undefined}
-                  className="min-w-[180px] flex-1 gap-1.5"
-                >
-                  <FieldLabel htmlFor="tk-cidrs" className="text-sm">
-                    {t("apiPage.token.cidrs")}
-                  </FieldLabel>
-                  <Input
-                    className="font-mono"
-                    id="tk-cidrs"
-                    value={form.cidrs}
-                    onChange={(e) =>
-                      updateForm((d) => {
-                        d.cidrs = e.target.value;
-                      })
-                    }
-                    placeholder={t("apiPage.token.cidrsAny")}
-                  />
-                  {errors.allowed_cidrs ? <FieldError>{errors.allowed_cidrs}</FieldError> : null}
-                </Field>
               </div>
+              <SourcesFields
+                id="tk"
+                enabled={open}
+                sources={form.sources}
+                blocked={form.blocked}
+                onSourcesChange={(v) =>
+                  updateForm((d) => {
+                    d.sources = v;
+                  })
+                }
+                onBlockedChange={(v) =>
+                  updateForm((d) => {
+                    d.blocked = v;
+                  })
+                }
+                errors={{
+                  sources: errors.sources || errors.allowed_cidrs,
+                  blocked: errors.blocked_sources,
+                }}
+              />
               {wide ? (
                 <Alert variant="warning">
                   <TriangleAlert />

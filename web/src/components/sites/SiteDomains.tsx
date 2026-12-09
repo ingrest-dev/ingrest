@@ -26,6 +26,12 @@ import {
 import { queries } from "@/queries";
 
 type Props = Record<string, never>;
+function wideRange(range: string): boolean {
+  const [addr, bits] = range.split("/");
+  if (bits === undefined) return false;
+  return Number(bits) < (addr.includes(":") ? 32 : 16);
+}
+
 export default function SiteDomains(_props: Props) {
   const { t } = useTranslation();
   const { draft, setDraft, errors } = useSiteEditor();
@@ -101,6 +107,12 @@ export default function SiteDomains(_props: Props) {
         };
     });
   const ranges = spec.real_ip?.ranges ?? [];
+  const wideRanges = ranges.some(wideRange);
+  const header = spec.real_ip?.header ?? "";
+  const headerNoBans =
+    spec.real_ip?.source === "cloudflare" &&
+    header !== "" &&
+    header.toLowerCase() !== "cf-connecting-ip";
   const setRanges = (v: string[]) =>
     edit((sp) => {
       sp.real_ip!.ranges = v;
@@ -237,6 +249,9 @@ export default function SiteDomains(_props: Props) {
                       ))}
                       <TagsInputInput placeholder="10.0.0.0/8" />
                     </TagsInput>
+                    {wideRanges && (
+                      <FieldDescription>{t("sites.network.rangesWide")}</FieldDescription>
+                    )}
                     {err("spec.real_ip.ranges") && (
                       <FieldError>{err("spec.real_ip.ranges")}</FieldError>
                     )}
@@ -260,6 +275,9 @@ export default function SiteDomains(_props: Props) {
                       spec.real_ip.source === "cloudflare" ? "CF-Connecting-IP" : "X-Forwarded-For"
                     }
                   />
+                  {headerNoBans && (
+                    <FieldDescription>{t("sites.network.headerNoBans")}</FieldDescription>
+                  )}
                   {err("spec.real_ip.header") && (
                     <FieldError>{err("spec.real_ip.header")}</FieldError>
                   )}

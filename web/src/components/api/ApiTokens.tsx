@@ -5,6 +5,7 @@ import { Ban, Info, Pencil } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteToken, type TokenItem } from "@/api/gen";
 import { scopeTone } from "@/components/api/scopes";
+import { useSourcesSummary } from "@/components/api/sources";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import EmptyRow from "@/components/EmptyRow";
 import { ErrorAlert } from "@/components/kit/alert";
@@ -36,6 +37,7 @@ export default function ApiTokens({ onEdit }: Props) {
   const qc = useQueryClient();
   const list = useQuery(queries.tokens());
   const items = list.data ?? [];
+  const summary = useSourcesSummary();
   const [toRevoke, setToRevoke] = useState<TokenItem | null>(null);
   const [busy, setBusy] = useState(false);
   function stale(tk: TokenItem) {
@@ -132,9 +134,9 @@ export default function ApiTokens({ onEdit }: Props) {
                         </span>
                       ))}
                     </div>
-                    {tk.allowed_cidrs.length ? (
+                    {tk.sources.length || tk.blocked_sources.length ? (
                       <div className="text-muted-foreground mt-1 truncate font-mono text-xs">
-                        {tk.allowed_cidrs.join(", ")}
+                        {summary(tk.sources, tk.blocked_sources)}
                       </div>
                     ) : null}
                   </TableCell>

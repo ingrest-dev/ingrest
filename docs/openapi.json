@@ -996,7 +996,8 @@
               "account_change",
               "ssh_login",
               "edge_denied",
-              "controller_outdated"
+              "controller_outdated",
+              "token_new_ip"
             ],
             "type": "string"
           },
@@ -1097,7 +1098,8 @@
               "account_change",
               "ssh_login",
               "edge_denied",
-              "controller_outdated"
+              "controller_outdated",
+              "token_new_ip"
             ],
             "type": "string"
           },
@@ -1128,7 +1130,7 @@
         "additionalProperties": false,
         "properties": {
           "except": {
-            "description": "ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR",
+            "description": "ssh_login: logins that never alert: a user name, an address or CIDR, or user@CIDR. token_new_ip: a token name, an address or CIDR, or name@CIDR",
             "items": {
               "type": "string"
             },
@@ -1155,10 +1157,11 @@
             "type": "string"
           },
           "mode": {
-            "description": "ssh_login: new_ip alerts on the first login of a user from an address, every on each login",
+            "description": "ssh_login: new_ip alerts on the first login of a user from an address, every on each login. token_new_ip: new_asn (default) alerts when a token or OAuth connection is used from a network (AS) it never used, new_ip on every new address (IPv6 by /64)",
             "enum": [
               "new_ip",
-              "every"
+              "every",
+              "new_asn"
             ],
             "type": "string"
           },
@@ -11116,6 +11119,13 @@
           "actor": {
             "type": "string"
           },
+          "blocked_sources": {
+            "description": "The connection never works from these sources",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "client_name": {
             "type": "string"
           },
@@ -11139,6 +11149,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "The connection works only from these sources; empty allows any",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -11148,7 +11165,35 @@
           "scopes",
           "created_at",
           "refreshed_at",
-          "expires_at"
+          "expires_at",
+          "sources",
+          "blocked_sources"
+        ],
+        "type": "object"
+      },
+      "GrantUpdateInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_sources": {
+            "description": "The connection never works from these sources, even when sources match",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "sources": {
+            "description": "The connection works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "blocked_sources"
         ],
         "type": "object"
       },
@@ -24842,6 +24887,69 @@
         ],
         "type": "object"
       },
+      "ShieldEdgeBan": {
+        "additionalProperties": false,
+        "properties": {
+          "banned_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cidr": {
+            "type": "string"
+          },
+          "count": {
+            "description": "Bans of this address within 30 days",
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "description": "Trust source the address came through; the ban applies on every site with the same real IP settings",
+            "type": "string"
+          },
+          "sites": {
+            "description": "Sites that trust this source and refuse the address",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "cidr",
+          "count",
+          "sites",
+          "expires_at",
+          "banned_at"
+        ],
+        "type": "object"
+      },
+      "ShieldEdgeBansOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShieldEdgeBan"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ShieldEvent": {
         "additionalProperties": false,
         "properties": {
@@ -24971,6 +25079,13 @@
           "country": {
             "type": "string"
           },
+          "edge_bans": {
+            "description": "Bans in the web server for sites behind a trusted proxy; absent on older nodes",
+            "items": {
+              "$ref": "#/components/schemas/ShieldEdgeBan"
+            },
+            "type": "array"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/ShieldEvent"
@@ -25052,7 +25167,7 @@
             "$ref": "#/components/schemas/Autoban"
           },
           "banned": {
-            "description": "Addresses currently in the firewall blocklist added by Shield",
+            "description": "Addresses currently banned by Shield: firewall blocklist entries plus bans in the web server",
             "format": "int64",
             "type": "integer"
           },
@@ -25173,7 +25288,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address in the firewall when the rule blocks",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
             "type": "boolean"
           },
           "conditions": {
@@ -25269,7 +25384,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address in the firewall when the rule blocks",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
             "type": "boolean"
           },
           "conditions": {
@@ -28277,6 +28392,14 @@
         "additionalProperties": false,
         "properties": {
           "allowed_cidrs": {
+            "description": "Deprecated: the same list as sources",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blocked_sources": {
+            "description": "The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
             "items": {
               "type": "string"
             },
@@ -28311,6 +28434,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "The token works only from these sources; empty allows any. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -28319,6 +28449,8 @@
           "prefix",
           "scopes",
           "allowed_cidrs",
+          "sources",
+          "blocked_sources",
           "created_at"
         ],
         "type": "object"
@@ -28327,10 +28459,19 @@
         "additionalProperties": false,
         "properties": {
           "allowed_cidrs": {
+            "description": "Deprecated: used as sources when sources is absent",
             "items": {
               "type": "string"
             },
-            "maxItems": 50,
+            "maxItems": 64,
+            "type": "array"
+          },
+          "blocked_sources": {
+            "description": "The token never works from these sources; an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
             "type": "array"
           },
           "expires_at": {
@@ -28348,6 +28489,14 @@
             },
             "maxItems": 100,
             "minItems": 1,
+            "type": "array"
+          },
+          "sources": {
+            "description": "The token works only from these sources; empty allows any, an update without it keeps them. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
             "type": "array"
           }
         },
@@ -47944,6 +48093,68 @@
         "x-ingrest-scope": "",
         "x-ingrest-session": true,
         "x-ingrest-sudo": true
+      },
+      "put": {
+        "operationId": "updateOAuthGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantUpdateInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Limit where an MCP client may connect from",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
       }
     },
     "/oauth/requests/{id}": {
@@ -56406,7 +56617,7 @@
         "x-ingrest-sudo": false
       },
       "put": {
-        "description": "Bans go to the firewall blocklist with a TTL; allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
+        "description": "Bans go to the firewall blocklist with a TTL; an address that came through a trusted proxy (site real IP settings) is banned in the web server instead. Allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
         "operationId": "updateShieldAutoban",
         "requestBody": {
           "content": {
@@ -56621,6 +56832,103 @@
         "x-ingrest-scope": "shield:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
+      }
+    },
+    "/shield/edge-bans": {
+      "get": {
+        "description": "Addresses that reached a site through a trusted proxy (real IP from a header) cannot be banned in the firewall; Shield refuses them in the web server on every site with the same real IP settings.",
+        "operationId": "listShieldEdgeBans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShieldEdgeBansOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Active bans in the web server",
+        "tags": [
+          "Shield"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "shield:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/shield/edge-bans/{id}": {
+      "delete": {
+        "operationId": "deleteShieldEdgeBan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lift a ban in the web server",
+        "tags": [
+          "Shield"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "shield:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
       }
     },
     "/shield/events": {

@@ -187,8 +187,8 @@ func TestFlow(t *testing.T) {
 	if access2 == "" || access2 == access || tok2["refresh_token"] == refresh {
 		t.Fatalf("refresh %v", tok2)
 	}
-	if _, err := as.TokenPrincipal(ctx, access, netip.MustParseAddr("127.0.0.1")); err == nil {
-		t.Fatal("old access token still works")
+	if _, err := as.TokenPrincipal(ctx, access, netip.MustParseAddr("127.0.0.1")); err != nil {
+		t.Fatalf("another process may still hold the old access token until it expires: %v", err)
 	}
 	grants, err := s.Grants(ctx)
 	if err != nil || len(grants) != 1 || grants[0].ClientName != "Claude Code" || grants[0].Actor != "admin" {
@@ -197,14 +197,25 @@ func TestFlow(t *testing.T) {
 	if p2, err := as.TokenPrincipal(ctx, access2, netip.MustParseAddr("127.0.0.1")); err != nil || p.Grant == "" || p2.Grant != p.Grant || p2.Grant != grants[0].ID {
 		t.Fatalf("tokens must stay bound to the grant: %q %q %v", p.Grant, grants[0].ID, err)
 	}
+	if w := call(t, h, http.MethodPost, entry+"/oauth/token", "application/x-www-form-urlencoded", rf.Encode()); w.Code != http.StatusOK {
+		t.Fatalf("a client that lost the refresh reply must get another pair: %d %s", w.Code, w.Body)
+	}
+	if grants, _ := s.Grants(ctx); len(grants) != 1 {
+		t.Fatal("a reused refresh token must keep the connection")
+	}
+	if _, err := as.TokenPrincipal(ctx, access2, netip.MustParseAddr("127.0.0.1")); err != nil {
+		t.Fatalf("a reused refresh token must not end the other chain: %v", err)
+	}
+	if err := s.Revoke(ctx, grants[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []string{access, access2} {
+		if _, err := as.TokenPrincipal(ctx, old, netip.MustParseAddr("127.0.0.1")); err == nil {
+			t.Fatal("access token of a revoked grant still works")
+		}
+	}
 	if w := call(t, h, http.MethodPost, entry+"/oauth/token", "application/x-www-form-urlencoded", rf.Encode()); w.Code != http.StatusBadRequest {
-		t.Fatalf("refresh reuse %d", w.Code)
-	}
-	if grants, _ := s.Grants(ctx); len(grants) != 0 {
-		t.Fatal("a reused refresh token must revoke the connection")
-	}
-	if _, err := as.TokenPrincipal(ctx, access2, netip.MustParseAddr("127.0.0.1")); err == nil {
-		t.Fatal("access token of a reused grant still works")
+		t.Fatalf("refresh of a revoked grant %d", w.Code)
 	}
 
 	redirect, _ = s.Decide(mustRequest(t, h, q), "admin", sess, true, ScopesFor(AccessRead, false, false))
@@ -332,7 +343,7 @@ func TestRevokeDropsEveryTokenOfTheGrant(t *testing.T) {
 		_, err := as.TokenPrincipal(ctx, raw, ip)
 		return err == nil
 	}
-	if _, _, err := s.issue(ctx, "missing", "Claude", []string{"*:read"}); err == nil {
+	if _, _, err := s.issue(ctx, "missing", "Claude", []string{"*:read"}, nil, nil); err == nil {
 		t.Fatal("a token must not exist without its grant")
 	}
 	for _, how := range []string{"revoke", "prune", "client"} {
@@ -349,14 +360,14 @@ func TestRevokeDropsEveryTokenOfTheGrant(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, tokenID, err := s.issue(ctx, grant, "Claude", []string{"*:read"})
+		current, tokenID, err := s.issue(ctx, grant, "Claude", []string{"*:read"}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := s.d.Store.Q.SetOAuthGrantToken(ctx, db.SetOAuthGrantTokenParams{TokenID: tokenID, ID: grant}); err != nil {
 			t.Fatal(err)
 		}
-		inFlight, _, err := s.issue(ctx, grant, "Claude", []string{"*:read"})
+		inFlight, _, err := s.issue(ctx, grant, "Claude", []string{"*:read"}, nil, nil)
 		if err != nil || !works(current) || !works(inFlight) {
 			t.Fatalf("%s: tokens before removal: %v", how, err)
 		}
@@ -398,7 +409,7 @@ func TestPruneDropsExpiredOAuthTokens(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, liveID, err := s.issue(ctx, "live", "Claude", []string{"*:read"})
+	_, liveID, err := s.issue(ctx, "live", "Claude", []string{"*:read"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

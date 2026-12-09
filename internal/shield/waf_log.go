@@ -54,10 +54,11 @@ func (m *Monitor) handleWAF(line []byte) {
 		return
 	}
 	t := a.Transaction
-	site, _, ok := strings.Cut(t.UniqueID, ":")
+	site, rest, ok := strings.Cut(t.UniqueID, ":")
 	if !ok || site == "" {
 		return
 	}
+	_, peer, _ := strings.Cut(rest, ":")
 	ip, err := netip.ParseAddr(t.ClientIP)
 	if err != nil {
 		return
@@ -103,7 +104,14 @@ func (m *Monitor) handleWAF(line []byte) {
 		Host: textx.Cut(header(t.Request.Headers, "Host"), 255), Method: textx.Cut(t.Request.Method, 16), URI: textx.Cut(t.Request.URI, 1024),
 		UserAgent: textx.Cut(header(t.Request.Headers, "User-Agent"), 512), Status: t.Response.Code, Detail: textx.Cut(strings.Join(lines, "\n"), 1024),
 	})
-	if blocked {
-		m.trigger(ip, "blocks", m.settings.Blocks, "blocked requests")
+	if !blocked {
+		return
+	}
+	scope := m.scopes[site]
+	if peer != "" {
+		scope = m.banScope(site, peer, t.ClientIP)
+	}
+	if scope != "-" {
+		m.trigger(ip, scope, "blocks", m.settings.Blocks, "blocked requests")
 	}
 }

@@ -12,20 +12,21 @@ import (
 )
 
 const createAPIToken = `-- name: CreateAPIToken :exec
-INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, grant_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, blocked_sources, expires_at, grant_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAPITokenParams struct {
-	ID           string
-	Name         string
-	Prefix       string
-	TokenHash    []byte
-	Scopes       string
-	AllowedCidrs string
-	ExpiresAt    sql.NullTime
-	GrantID      sql.NullString
-	CreatedAt    time.Time
+	ID             string
+	Name           string
+	Prefix         string
+	TokenHash      []byte
+	Scopes         string
+	AllowedCidrs   string
+	BlockedSources string
+	ExpiresAt      sql.NullTime
+	GrantID        sql.NullString
+	CreatedAt      time.Time
 }
 
 func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) error {
@@ -36,6 +37,7 @@ func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) 
 		arg.TokenHash,
 		arg.Scopes,
 		arg.AllowedCidrs,
+		arg.BlockedSources,
 		arg.ExpiresAt,
 		arg.GrantID,
 		arg.CreatedAt,
@@ -65,7 +67,7 @@ func (q *Queries) DeleteAllAPITokens(ctx context.Context) error {
 }
 
 const getAPIToken = `-- name: GetAPIToken :one
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id FROM api_tokens WHERE id = ?
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE id = ?
 `
 
 func (q *Queries) GetAPIToken(ctx context.Context, id string) (APIToken, error) {
@@ -83,12 +85,13 @@ func (q *Queries) GetAPIToken(ctx context.Context, id string) (APIToken, error) 
 		&i.LastUsedIP,
 		&i.CreatedAt,
 		&i.GrantID,
+		&i.BlockedSources,
 	)
 	return i, err
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id FROM api_tokens WHERE token_hash = ?
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE token_hash = ?
 `
 
 func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (APIToken, error) {
@@ -106,12 +109,13 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (APIT
 		&i.LastUsedIP,
 		&i.CreatedAt,
 		&i.GrantID,
+		&i.BlockedSources,
 	)
 	return i, err
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id FROM api_tokens WHERE grant_id IS NULL ORDER BY created_at DESC
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE grant_id IS NULL ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
@@ -135,6 +139,7 @@ func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
 			&i.LastUsedIP,
 			&i.CreatedAt,
 			&i.GrantID,
+			&i.BlockedSources,
 		); err != nil {
 			return nil, err
 		}
@@ -147,6 +152,33 @@ func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setGrantTokenSources = `-- name: SetGrantTokenSources :exec
+UPDATE api_tokens SET allowed_cidrs = ?1, blocked_sources = ?2 WHERE grant_id = ?3
+`
+
+type SetGrantTokenSourcesParams struct {
+	AllowedCidrs   string
+	BlockedSources string
+	GrantID        sql.NullString
+}
+
+func (q *Queries) SetGrantTokenSources(ctx context.Context, arg SetGrantTokenSourcesParams) error {
+	_, err := q.db.ExecContext(ctx, setGrantTokenSources, arg.AllowedCidrs, arg.BlockedSources, arg.GrantID)
+	return err
+}
+
+const syncGrantTokenSources = `-- name: SyncGrantTokenSources :exec
+UPDATE api_tokens SET
+  allowed_cidrs = (SELECT g.sources FROM oauth_grants g WHERE g.id = api_tokens.grant_id),
+  blocked_sources = (SELECT g.blocked_sources FROM oauth_grants g WHERE g.id = api_tokens.grant_id)
+WHERE api_tokens.id = ?1 AND api_tokens.grant_id IS NOT NULL
+`
+
+func (q *Queries) SyncGrantTokenSources(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, syncGrantTokenSources, id)
+	return err
 }
 
 const touchAPIToken = `-- name: TouchAPIToken :exec
@@ -165,15 +197,16 @@ func (q *Queries) TouchAPIToken(ctx context.Context, arg TouchAPITokenParams) er
 }
 
 const updateAPIToken = `-- name: UpdateAPIToken :execrows
-UPDATE api_tokens SET name = ?, scopes = ?, allowed_cidrs = ?, expires_at = ? WHERE id = ? AND grant_id IS NULL
+UPDATE api_tokens SET name = ?, scopes = ?, allowed_cidrs = ?, blocked_sources = ?, expires_at = ? WHERE id = ? AND grant_id IS NULL
 `
 
 type UpdateAPITokenParams struct {
-	Name         string
-	Scopes       string
-	AllowedCidrs string
-	ExpiresAt    sql.NullTime
-	ID           string
+	Name           string
+	Scopes         string
+	AllowedCidrs   string
+	BlockedSources string
+	ExpiresAt      sql.NullTime
+	ID             string
 }
 
 func (q *Queries) UpdateAPIToken(ctx context.Context, arg UpdateAPITokenParams) (int64, error) {
@@ -181,6 +214,7 @@ func (q *Queries) UpdateAPIToken(ctx context.Context, arg UpdateAPITokenParams) 
 		arg.Name,
 		arg.Scopes,
 		arg.AllowedCidrs,
+		arg.BlockedSources,
 		arg.ExpiresAt,
 		arg.ID,
 	)

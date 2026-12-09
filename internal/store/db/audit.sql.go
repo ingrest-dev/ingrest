@@ -10,6 +10,33 @@ import (
 	"time"
 )
 
+const countAPIKnown = `-- name: CountAPIKnown :one
+SELECT count(*) FROM api_known WHERE cred = ?
+`
+
+func (q *Queries) CountAPIKnown(ctx context.Context, cred string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAPIKnown, cred)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countAPIKnownASN = `-- name: CountAPIKnownASN :one
+SELECT count(*) FROM api_known WHERE cred = ? AND asn = ?
+`
+
+type CountAPIKnownASNParams struct {
+	Cred string
+	Asn  int64
+}
+
+func (q *Queries) CountAPIKnownASN(ctx context.Context, arg CountAPIKnownASNParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAPIKnownASN, arg.Cred, arg.Asn)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAuditEntry = `-- name: CreateAuditEntry :exec
 INSERT INTO audit_log (id, created_at, source, actor, ip, operation, target, status, details, prev_hash, hash)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -44,6 +71,31 @@ func (q *Queries) CreateAuditEntry(ctx context.Context, arg CreateAuditEntryPara
 		arg.Hash,
 	)
 	return err
+}
+
+const insertAPIKnown = `-- name: InsertAPIKnown :execrows
+INSERT INTO api_known (cred, net, asn, first_seen_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?4)
+ON CONFLICT (cred, net) DO NOTHING
+`
+
+type InsertAPIKnownParams struct {
+	Cred string
+	Net  string
+	Asn  int64
+	At   time.Time
+}
+
+func (q *Queries) InsertAPIKnown(ctx context.Context, arg InsertAPIKnownParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAPIKnown,
+		arg.Cred,
+		arg.Net,
+		arg.Asn,
+		arg.At,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertSSHKnown = `-- name: InsertSSHKnown :exec
@@ -426,6 +478,15 @@ func (q *Queries) ListConsoleResets(ctx context.Context, afterID string) ([]Audi
 	return items, nil
 }
 
+const pruneAPIKnown = `-- name: PruneAPIKnown :exec
+DELETE FROM api_known WHERE last_seen_at < ?1
+`
+
+func (q *Queries) PruneAPIKnown(ctx context.Context, before time.Time) error {
+	_, err := q.db.ExecContext(ctx, pruneAPIKnown, before)
+	return err
+}
+
 const pruneSSHKnown = `-- name: PruneSSHKnown :exec
 DELETE FROM ssh_known WHERE last_seen_at < ?1
 `
@@ -433,6 +494,31 @@ DELETE FROM ssh_known WHERE last_seen_at < ?1
 func (q *Queries) PruneSSHKnown(ctx context.Context, before time.Time) error {
 	_, err := q.db.ExecContext(ctx, pruneSSHKnown, before)
 	return err
+}
+
+const touchAPIKnown = `-- name: TouchAPIKnown :execrows
+UPDATE api_known SET last_seen_at = CASE WHEN last_seen_at < ?1 THEN ?1 ELSE last_seen_at END, asn = ?2
+WHERE cred = ?3 AND net = ?4
+`
+
+type TouchAPIKnownParams struct {
+	At   time.Time
+	Asn  int64
+	Cred string
+	Net  string
+}
+
+func (q *Queries) TouchAPIKnown(ctx context.Context, arg TouchAPIKnownParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchAPIKnown,
+		arg.At,
+		arg.Asn,
+		arg.Cred,
+		arg.Net,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const touchSSHKnown = `-- name: TouchSSHKnown :execrows

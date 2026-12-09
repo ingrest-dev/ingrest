@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mesh"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 	"github.com/ingrest-dev/ingrest/internal/netifs"
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/node"
 	"github.com/ingrest-dev/ingrest/internal/notices"
 	"github.com/ingrest-dev/ingrest/internal/oauth"
@@ -220,7 +222,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Jobs:          a.Jobs,
 		Broker:        broker,
 		SessionCookie: server.SessionCookie,
-		OnLogin:       a.loginAlert,
+		OnLogin:       a.onLogin,
 	})
 	a.Regs = registries.NewService(st, box)
 	registries.Register(a.Server.Registry(), a.Regs)
@@ -342,7 +344,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.SSH.OnChange(func(ctx context.Context) error {
 		return errors.Join(a.FW.Refresh(ctx), a.Fail2ban.Refresh(ctx))
 	})
-	a.Sites.OnChange(a.FW.Refresh)
+	a.Sites.OnChange(func(ctx context.Context) error {
+		if a.Monitor != nil {
+			a.Monitor.RefreshScopes(ctx)
+		}
+		return a.FW.Refresh(ctx)
+	})
 	a.Edge.SetProxyNeed(a.Sites.EdgeProxyNeeded)
 	if os.Geteuid() == 0 {
 		a.Sites.OnProxyNeed(a.Edge.SyncProxy)
@@ -371,6 +378,9 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		if set != firewall.SetAllow {
 			return
 		}
+		if a.Monitor != nil {
+			a.Monitor.RefreshProtected(ctx)
+		}
 		if err := a.Shield.Refresh(ctx, "shield: allowlist changed"); err != nil {
 			slog.Error("refresh shield after allowlist change", "err", err)
 		}
@@ -378,11 +388,22 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			slog.Error("refresh fail2ban after allowlist change", "err", err)
 		}
 	})
+	a.FW.OnEntryLifted(func(_ context.Context, set, cidr string) {
+		if set == firewall.SetBlock && a.Monitor != nil {
+			a.Monitor.Forget(cidr)
+		}
+	})
 	var trustedBots atomic.Bool
 	trustedBots.Store(a.FW.TrustedBotsOn(ctx))
 	a.FW.OnConfirm(func(ctx context.Context) {
 		if err := a.Fail2ban.Refresh(ctx); err != nil {
 			slog.Error("refresh fail2ban after firewall change", "err", err)
+		}
+		if a.Monitor != nil {
+			a.Monitor.RefreshProtected(ctx)
+			if err := a.Monitor.LiftExempt(ctx); err != nil {
+				slog.Error("lift excepted edge bans", "err", err)
+			}
 		}
 		if on := a.FW.TrustedBotsOn(ctx); trustedBots.Swap(on) != on {
 			if err := a.Shield.TrustedBotsChanged(ctx); err != nil {
@@ -424,6 +445,11 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Lists:     a.firewallLists,
 		Ban:       a.ban,
 		Protected: a.protected,
+		Scopes:    a.banScopes,
+		Edge: shield.NewEdgeBans(shield.EdgeDeps{
+			Store: st, File: ap.BansFile(), GID: a.Edge.WorkerGID, Scopes: a.banScopes,
+			Exempt: a.FW.Exempt, Exceptions: a.FW.BanExceptions,
+		}),
 		OnRequest: a.Metrics.Request,
 		OnAccess:  a.Analytics.Record,
 		ProbeUA:   alerts.ProbeUA,
@@ -717,7 +743,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Store: st, Box: box, Metrics: a.Metrics, Sites: a.alertSites, Certs: a.alertCerts, Containers: a.alertContainers,
 		Backups: a.Backups.Health, Cron: a.Cron.Failing, Autobans: a.autobans, Timezone: cron.Timezone, Hostname: hostsys.LiveHostname,
 		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Controllers: a.alertControllers, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
-		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName,
+		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName, GeoIP: a.GeoIP.Lookup,
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Alerts", Target: target, Scope: "alerts:read"})
 		},
@@ -784,6 +810,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	a.Server.SetNodeRouter(a.Controller.Proxy)
+	a.Server.SetTokenSeen(a.onTokenSeen)
+	a.Auth.SetSourceResolver(netmatch.Resolver{Lookup: a.geoLookup, List: a.FW.SourceList})
 	a.Nodes.OnRename(func(ctx context.Context) {
 		if err := a.Controller.Reload(context.WithoutCancel(ctx)); err != nil {
 			slog.Warn("reload nodes", "err", err)
@@ -806,6 +834,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Server.Mount("/mcp", a.MCP.HTTPHandler())
 	a.OAuth = oauth.New(oauth.Deps{Store: st, Auth: a.Auth, EntryPath: cfg.EntryPath, EnterCookie: a.Server.EnterCookie, Consent: a.consentURL, Prefix: a.oauthPrefix, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "MCP", Target: target})
+	}, OnRefused: func(grant, name string, ip netip.Addr) {
+		a.onTokenSeen(server.TokenUse{Name: name, Grant: grant, IP: ip, MCP: true, Refused: true})
 	}})
 	a.OAuth.Register(a.Server.Registry())
 	a.Server.MountPrefixed(a.OAuth.Routes)
@@ -1188,6 +1218,40 @@ func (a *App) firewallLists(ctx context.Context) ([]shield.ListEntry, error) {
 	return out, nil
 }
 
+func (a *App) banScopes(ctx context.Context) (map[string]string, error) {
+	list, err := a.Sites.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, s := range list {
+		if scope := sites.BanScope(s.Spec.RealIP); scope != "" && s.Type != sites.TypeStream {
+			out[s.Name] = scope
+		}
+	}
+	return out, nil
+}
+
+func proxyRanges(list []sites.Site) []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range list {
+		if s.Spec.RealIP == nil {
+			continue
+		}
+		for _, r := range sites.RealIPRanges(s.Spec.RealIP) {
+			if p, err := netip.ParsePrefix(r); err == nil {
+				out = append(out, p.Masked())
+			} else if ip, err := netip.ParseAddr(r); err == nil {
+				out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Prefix) int {
+		return cmp.Or(a.Addr().Compare(b.Addr()), cmp.Compare(a.Bits(), b.Bits()))
+	})
+	return slices.Compact(out)
+}
+
 func (a *App) ban(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error) {
 	res, err := a.FW.Ban(ctx, firewall.BanInput{IP: ip, TTL: ttl, Reason: reason, Source: "shield", Escalate: escalate})
 	if err == nil {
@@ -1242,7 +1306,11 @@ func (a *App) protected(ctx context.Context) ([]netip.Prefix, error) {
 	for _, h := range hostres.GlobalAddrs(nil) {
 		out = append(out, netip.PrefixFrom(h.Addr, h.Addr.BitLen()))
 	}
-	return append(out, exceptions...), nil
+	list, err := a.Sites.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(out, exceptions, proxyRanges(list)), nil
 }
 
 func (a *App) peerPorts(ctx context.Context) []firewall.PeerPort {

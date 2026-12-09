@@ -121,3 +121,75 @@ it("site access: addresses from the host or typed, private network, public, afte
     }
   }
 });
+
+it("real client IP: ban trust hints follow each edit", async () => {
+  await using screen = await render(<Harness />);
+  const root = screen.container;
+  const wide = /Ranges wider than \/16/;
+  const header = /Shield bans client IPs only from CF-Connecting-IP/;
+  const ranges = () => page.getByPlaceholder("10.0.0.0/8");
+  const steps: [string, () => Promise<unknown>, { wide: boolean; header: boolean }][] = [
+    [
+      "cloudflare",
+      () => userEvent.click(page.getByRole("tab", { name: "Cloudflare" })),
+      { wide: false, header: false },
+    ],
+    [
+      "cloudflare with X-Real-IP",
+      () => userEvent.fill(page.getByRole("textbox", { name: "real_ip_header" }), "X-Real-IP"),
+      { wide: false, header: true },
+    ],
+    [
+      "cloudflare header in other case",
+      () =>
+        userEvent.fill(page.getByRole("textbox", { name: "real_ip_header" }), "cf-connecting-ip"),
+      { wide: false, header: false },
+    ],
+    [
+      "own proxy",
+      () => userEvent.click(page.getByRole("tab", { name: "Own proxy" })),
+      { wide: false, header: false },
+    ],
+    [
+      "narrow ranges",
+      async () => {
+        await userEvent.click(ranges());
+        await userEvent.keyboard("10.1.0.0/16{Enter}192.0.2.7{Enter}");
+      },
+      { wide: false, header: false },
+    ],
+    [
+      "wide IPv4",
+      async () => {
+        await userEvent.click(ranges());
+        await userEvent.keyboard("10.0.0.0/8{Enter}");
+      },
+      { wide: true, header: false },
+    ],
+    [
+      "wide range removed",
+      () => userEvent.click(page.getByRole("button", { name: /10\.0\.0\.0\/8/ })),
+      { wide: false, header: false },
+    ],
+    [
+      "wide IPv6",
+      async () => {
+        await userEvent.click(ranges());
+        await userEvent.keyboard("2001:db8::/24{Enter}");
+      },
+      { wide: true, header: false },
+    ],
+    [
+      "direct",
+      () => userEvent.click(page.getByRole("tab", { name: "Direct" })),
+      { wide: false, header: false },
+    ],
+  ];
+  for (const [name, act, want] of steps) {
+    await act();
+    await vi.waitFor(() => {
+      expect(wide.test(root.textContent ?? ""), `${name}: wide ranges hint`).toBe(want.wide);
+      expect(header.test(root.textContent ?? ""), `${name}: header hint`).toBe(want.header);
+    });
+  }
+});

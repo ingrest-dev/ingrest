@@ -28,16 +28,6 @@ func (s *Service) checkPeers(ctx context.Context, cfg Config) error {
 	return invalid(field, "%s keeps port %d open only to its replicas: remove the replication endpoint first", peers[0].Name, peers[0].Port)
 }
 
-func (s *Service) isPeer(ctx context.Context, ip netip.Addr) bool {
-	ip = ip.Unmap()
-	for _, p := range s.peerPorts(ctx) {
-		if slices.ContainsFunc(p.Sources, func(a netip.Addr) bool { return a.Unmap() == ip }) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Service) PeerAddrs(ctx context.Context) []netip.Addr {
 	var out []netip.Addr
 	for _, p := range s.peerPorts(ctx) {

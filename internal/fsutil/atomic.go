@@ -2,7 +2,9 @@ package fsutil
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -45,4 +47,43 @@ func SyncDir(dir string) error {
 		return err
 	}
 	return errors.Join(d.Sync(), d.Close())
+}
+
+func EnsureDirIn(root *os.Root, name string, mode os.FileMode, gid int) error {
+	if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
+		if err := root.Remove(name); err != nil {
+			return err
+		}
+	}
+	if err := root.MkdirAll(name, mode); err != nil {
+		return err
+	}
+	if fi, err := root.Lstat(name); err != nil {
+		return err
+	} else if !fi.IsDir() {
+		return fmt.Errorf("%s: not a directory", filepath.Join(root.Name(), name))
+	}
+	if err := root.Chmod(name, mode); err != nil {
+		return err
+	}
+	if gid >= 0 {
+		return root.Lchown(name, 0, gid)
+	}
+	return nil
+}
+
+func WriteIfChangedIn(root *os.Root, name string, data []byte, perm os.FileMode) (bool, error) {
+	if old, err := root.ReadFile(name); err == nil && bytes.Equal(old, data) {
+		return false, nil
+	}
+	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+rand.Text())
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return true, err
+	}
+	defer func() { _ = root.Remove(tmp) }()
+	if err := WriteSynced(f, data, perm); err != nil {
+		return true, err
+	}
+	return true, root.Rename(tmp, name)
 }

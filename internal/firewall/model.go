@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
@@ -20,8 +21,8 @@ const (
 	SetAllow = "allowlist"
 	SetBlock = "blocklist"
 
-	countryPrefix = "@country:"
-	asnPrefix     = "@asn:"
+	countryPrefix = netmatch.CountryPrefix
+	asnPrefix     = netmatch.ASNPrefix
 	listSource    = "source"
 
 	maxRules         = 500
@@ -204,50 +205,10 @@ func normalizeSource(s string) (string, error) {
 	case "@" + SetAllow, "@" + SetBlock:
 		return s, nil
 	}
-	if id, ok := strings.CutPrefix(s, listPrefix); ok {
-		if _, err := uuid.Parse(id); err != nil {
-			return "", fmt.Errorf("%q: use @list: with the id of a list", s)
-		}
-		return s, nil
-	}
-	if num, ok := strings.CutPrefix(strings.ToLower(s), asnPrefix); ok {
-		n, err := strconv.ParseUint(strings.TrimPrefix(num, "as"), 10, 32)
-		if err != nil || n == 0 {
-			return "", fmt.Errorf("%q: use @asn: with an AS number", s)
-		}
-		return asnPrefix + strconv.FormatUint(n, 10), nil
-	}
-	if code, ok := strings.CutPrefix(strings.ToLower(s), countryPrefix); ok {
-		code = strings.ToUpper(code)
-		if !countryRe.MatchString(code) {
-			return "", fmt.Errorf("%q: use @country: with a two-letter ISO code", s)
-		}
-		return countryPrefix + code, nil
-	}
-	return normalizeCIDR(s)
+	return netmatch.Normalize(s)
 }
 
-func normalizeCIDR(s string) (string, error) {
-	if strings.Contains(s, "/") {
-		p, err := netip.ParsePrefix(s)
-		if err != nil {
-			return "", fmt.Errorf("%q is not an IP address or CIDR", s)
-		}
-		p = p.Masked()
-		if p.Addr().Is4In6() {
-			return "", fmt.Errorf("%q: use a plain IPv4 CIDR", s)
-		}
-		if p.IsSingleIP() {
-			return p.Addr().String(), nil
-		}
-		return p.String(), nil
-	}
-	a, err := netip.ParseAddr(s)
-	if err != nil || a.Zone() != "" {
-		return "", fmt.Errorf("%q is not an IP address or CIDR", s)
-	}
-	return a.Unmap().String(), nil
-}
+func normalizeCIDR(s string) (string, error) { return netmatch.NormalizeCIDR(s) }
 
 func normalizeEntry(f string, seen map[string]bool, id, comment *string, iface string) error {
 	if *id == "" || seen[*id] {

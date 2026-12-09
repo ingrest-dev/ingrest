@@ -12,7 +12,7 @@ import { formatBytes } from "@/components/containers/ctr";
 import { notifyError, notifySuccess } from "@/composables/feedback";
 import { isSudoCanceled, withSudo } from "@/composables/sudo";
 
-export function purgeItems(p: Purge) {
+function purgeItems(p: Purge) {
   const items = [
     {
       icon: Database,

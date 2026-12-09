@@ -1,6 +1,6 @@
 entries:
   - name: postgres-18
-    image: docker.io/library/postgres:18.7-alpine3.24
+    image: docker.io/library/postgres:18.7-alpine3.25
   - name: pgbouncer
     image: ghcr.io/cloudnative-pg/pgbouncer:1.26.1-202611251233-trixie
   - name: tetragon
@@ -8,7 +8,7 @@ entries:
   - name: buildkit
     image: docker.io/moby/buildkit:v0.35.1
   - name: railpack
-    image: ghcr.io/railwayapp/railpack-frontend:v0.45.0
+    image: ghcr.io/railwayapp/railpack-frontend:v0.46.0
   - name: trivy
     image: ghcr.io/aquasecurity/trivy:0.77.0
   - name: restic

@@ -12,7 +12,7 @@ import { usePublicOrigin } from "@/composables/publicOrigin";
 import { queries } from "@/queries";
 import { writeText } from "@/composables/feedback";
 
-type Client = "code" | "desktop" | "cursor" | "ssh" | "curl";
+type Client = "code" | "codex" | "desktop" | "chatgpt" | "cursor" | "ssh" | "curl";
 type Props = Record<string, never>;
 export default function McpConnect(_props: Props) {
   const { t } = useTranslation();
@@ -53,7 +53,9 @@ export default function McpConnect(_props: Props) {
       value: api,
     },
   ].filter((x) => x.value);
-  const clients = (["code", "desktop", "cursor", "ssh", "curl"] as Client[]).map((v) => ({
+  const clients = (
+    ["code", "codex", "desktop", "chatgpt", "cursor", "ssh", "curl"] as Client[]
+  ).map((v) => ({
     value: v,
     label: t(`apiPage.mcp.clients.${v}`),
   }));
@@ -65,6 +67,18 @@ export default function McpConnect(_props: Props) {
           `  ${url}?profile=full \\`,
           `  --header "Authorization: Bearer $INGREST_TOKEN"`,
         ];
+      case "codex":
+        return [
+          "# ~/.codex/config.toml",
+          "[mcp_servers.ingrest]",
+          `url = "${url}"`,
+          'bearer_token_env_var = "INGREST_TOKEN"',
+          "",
+          "# OAuth sign-in instead of a token: codex mcp login ingrest",
+          `# url = "${oauthUrl || url}"`,
+        ];
+      case "chatgpt":
+        return [`# ChatGPT: Settings → Connectors → Create (custom MCP, OAuth)`, oauthUrl || url];
       case "desktop":
         return [
           `# Claude Desktop, claude.ai: Settings → Connectors → Add custom connector`,
@@ -154,7 +168,7 @@ export default function McpConnect(_props: Props) {
             </div>
             <CodeView
               text={snippet.join("\n")}
-              language={client === "cursor" ? "javascript" : "bash"}
+              language={client === "cursor" ? "javascript" : client === "codex" ? "ini" : "bash"}
               lineNumbers={false}
               maxHeight="none"
               className="bg-muted/50 flex-1 rounded-none border-0"

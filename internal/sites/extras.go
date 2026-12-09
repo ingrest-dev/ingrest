@@ -2,7 +2,9 @@ package sites
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"path/filepath"
@@ -385,4 +387,34 @@ func PasswordMatches(hash, password string) bool {
 		return ok && subtle.ConstantTimeCompare([]byte(sha512CryptSalt([]byte(password), []byte(salt))), []byte(hash)) == 1
 	}
 	return hashRe.MatchString(hash) && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+}
+
+func BanScope(ri *RealIP) string {
+	if ri == nil {
+		return ""
+	}
+	source, header := "cloudflare", strings.ToLower(cmp.Or(ri.Header, "X-Forwarded-For"))
+	if ri.Source == "cloudflare" {
+		if ri.Header != "" && !strings.EqualFold(ri.Header, "CF-Connecting-IP") {
+			return ""
+		}
+		header = "cf-connecting-ip"
+	} else {
+		ranges := make([]string, 0, len(ri.Ranges))
+		for _, r := range ri.Ranges {
+			p, err := netip.ParsePrefix(r)
+			if err != nil {
+				a, ok := plainAddr(r)
+				if !ok {
+					return ""
+				}
+				p = netip.PrefixFrom(a, a.BitLen())
+			}
+			ranges = append(ranges, p.Masked().String())
+		}
+		slices.Sort(ranges)
+		source = strings.Join(slices.Compact(ranges), ",")
+	}
+	sum := sha256.Sum256([]byte(source + "|" + header))
+	return hex.EncodeToString(sum[:16])
 }

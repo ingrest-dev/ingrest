@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 	"testing"
 
@@ -255,5 +256,22 @@ func TestReservedSiteNamesFailBeforeSites(t *testing.T) {
 	}
 	if list, err := a.Sites.List(ctx); err != nil || slices.ContainsFunc(list, func(s sites.Site) bool { return !sites.IsPanelSite(s.Name) }) {
 		t.Fatalf("sites %v %v", list, err)
+	}
+}
+
+func TestProxyRangesAreProtected(t *testing.T) {
+	cf := proxySite("a.example.com")
+	cf.Spec.RealIP = &sites.RealIP{Source: "cloudflare"}
+	cf2 := cf
+	custom := proxySite("b.example.com")
+	custom.Spec.RealIP = &sites.RealIP{Source: "custom", Ranges: []string{"192.0.2.10", "10.0.0.0/8", "2001:db8::/32"}}
+	got := proxyRanges([]sites.Site{proxySite("c.example.com"), cf, custom, cf2})
+	for _, want := range []string{"192.0.2.10/32", "10.0.0.0/8", "2001:db8::/32", "173.245.48.0/20"} {
+		if !slices.Contains(got, netip.MustParsePrefix(want)) {
+			t.Fatalf("trusted proxy %s must never be banned: %v", want, got)
+		}
+	}
+	if len(got) != len(sites.CloudflareRanges)+3 {
+		t.Fatalf("each proxy range once: %v", got)
 	}
 }
