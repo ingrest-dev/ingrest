@@ -1,12 +1,18 @@
 package replication
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"time"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 type addIn struct {
@@ -47,7 +53,7 @@ func Register(r *api.Registry, svc *Service) {
 		audit.SetTarget(ctx, in.Body.Name)
 		out, err := svc.Add(ctx, in.Body)
 		if err != nil {
-			return nil, err
+			return nil, replyErr(err)
 		}
 		audit.Detail(ctx, "primary", in.Body.PrimaryInstance)
 		audit.Detail(ctx, "node", in.Body.ReplicaNode)
@@ -63,7 +69,7 @@ func Register(r *api.Registry, svc *Service) {
 		audit.SetTarget(ctx, in.Body.ReplicaInstance)
 		out, err := svc.Remove(ctx, in.Body)
 		if err != nil {
-			return nil, err
+			return nil, replyErr(err)
 		}
 		return &removeOut{Body: *out}, nil
 	})
@@ -74,7 +80,7 @@ func Register(r *api.Registry, svc *Service) {
 		Description: "Runs on the controller after the admin password of the primary changed: the standby has the same catalog and needs it.",
 	}, func(ctx context.Context, in *resyncIn) (*struct{}, error) {
 		audit.SetTarget(ctx, in.Body.ReplicaInstance)
-		return nil, svc.Resync(ctx, in.Body)
+		return nil, replyErr(svc.Resync(ctx, in.Body))
 	})
 
 	api.Register(r, api.Op{
@@ -85,10 +91,28 @@ func Register(r *api.Registry, svc *Service) {
 		audit.SetTarget(ctx, in.Body.ReplicaInstance)
 		out, err := svc.Promote(ctx, in.Body)
 		if err != nil {
-			return nil, err
+			return nil, replyErr(err)
 		}
 		audit.Detail(ctx, "job", out.JobID)
 		audit.Detail(ctx, "lsn", out.LSN)
 		return &promoteOut{Body: *out}, nil
 	})
+}
+
+func replyErr(err error) error {
+	var se huma.StatusError
+	var ce *CallError
+	if err == nil || errors.As(err, &se) || !errors.As(err, &ce) {
+		return err
+	}
+	msg := textx.Clip(err.Error(), 1000)
+	switch {
+	case ce.outdated():
+		return api.NewError(http.StatusBadGateway, "node_outdated", msg)
+	case slices.Contains([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}, ce.Status):
+		return api.NewError(ce.Status, cmp.Or(ce.Code, "node_refused"), msg)
+	case slices.Contains([]int{0, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, ce.Status):
+		return api.NewError(http.StatusBadGateway, "node_unreachable", msg)
+	}
+	return api.NewError(http.StatusBadGateway, "node_failed", msg)
 }
