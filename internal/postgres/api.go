@@ -267,11 +267,14 @@ func apiErr(err error) error {
 	var se *SQLError
 	var ee *ExecError
 	var st *StartError
+	var md *MissingDBError
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrNotFound):
 		return api.NotFound()
+	case errors.As(err, &md):
+		return api.NewError(http.StatusNotFound, "not_found", md.Error())
 	case errors.As(err, &fe):
 		return api.Invalid("invalid", "body."+fe.Field, fe.Msg, fe.Error())
 	case errors.Is(err, ErrStandby):
@@ -286,6 +289,8 @@ func apiErr(err error) error {
 		return api.Conflict("conflict", err.Error())
 	case errors.As(err, &st):
 		return api.Conflict("start_failed", st.Error())
+	case errors.As(err, &ce) && ce.stopped():
+		return api.Conflict("conflict", ErrStopped.Error())
 	case errors.As(err, &ce):
 		return api.NewError(http.StatusBadGateway, "unreachable", ce.Error())
 	case errors.As(err, &ee):

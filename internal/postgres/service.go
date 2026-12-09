@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/components"
+	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 
 	"github.com/ingrest-dev/ingrest/internal/metrics"
@@ -29,7 +30,6 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/engine"
-	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
 	"github.com/ingrest-dev/ingrest/internal/randutil"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
@@ -187,7 +187,7 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)
 	if err != nil {
-		return nil, connFailure(err, dbname, func() bool { return s.down(ctx, r) })
+		return nil, connFailure(err, func() bool { return s.down(ctx, r) })
 	}
 	return conn, nil
 }
@@ -196,27 +196,50 @@ func (s *Service) down(ctx context.Context, r db.PgInstance) bool {
 	if r.Kind != KindManaged {
 		return false
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	st, err := s.containerState(ctx, r)
 	return err == nil && (st == nil || !st.Running)
 }
 
-func connFailure(err error, dbname string, down func() bool) error {
-	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
-		if pe.Code == "3D000" {
-			return fielderr.New(ErrMissing, "database", "database %s does not exist", dbname)
-		}
+func connFailure(err error, down func() bool) error {
+	if _, ok := errors.AsType[*pgconn.PgError](err); ok {
 		return &ConnError{Err: err}
 	}
-	if down() {
-		return ErrStopped
-	}
-	return &ConnError{Err: err}
+	return &ConnError{Err: err, down: down}
 }
 
-type ConnError struct{ Err error }
+type ConnError struct {
+	Err  error
+	down func() bool
+}
 
 func (e *ConnError) Error() string { return "cannot connect: " + e.Err.Error() }
 func (e *ConnError) Unwrap() error { return e.Err }
+
+func (e *ConnError) stopped() bool { return e.down != nil && e.down() }
+
+type MissingDBError struct {
+	Name string
+	Err  error
+}
+
+func (e *MissingDBError) Error() string   { return "database " + e.Name + " does not exist" }
+func (e *MissingDBError) Unwrap() []error { return []error{ErrMissing, e.Err} }
+
+func missingDB(err error, name string) error {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == "3D000" && name != "" {
+		return &MissingDBError{Name: name, Err: pe}
+	}
+	return err
+}
+
+func maintenanceDB(err error, name string) error {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == "3D000" {
+		return fielderr.New(pe, "dbname", "database %s does not exist", name)
+	}
+	return err
+}
 
 func closeConn(c *pgx.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -235,7 +258,7 @@ func (s *Service) with(ctx context.Context, id, dbname string, fn func(conn *pgx
 func (s *Service) withRow(ctx context.Context, r db.PgInstance, dbname string, fn func(conn *pgx.Conn) error) error {
 	conn, err := s.connect(ctx, r, dbname)
 	if err != nil {
-		return err
+		return missingDB(err, dbname)
 	}
 	defer closeConn(conn)
 	return fn(conn)
@@ -461,7 +484,7 @@ func (s *Service) Connect(ctx context.Context, in PgConnectInput) (*PgInstance, 
 	}
 	conn, err := s.connect(ctx, r, "")
 	if err != nil {
-		return nil, err
+		return nil, maintenanceDB(err, r.Dbname)
 	}
 	var num int
 	err = conn.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&num)
@@ -525,7 +548,7 @@ func (s *Service) Update(ctx context.Context, id string, in PgConnectInput) (*Pg
 	}
 	conn, err := s.connect(ctx, r, "")
 	if err != nil {
-		return nil, err
+		return nil, maintenanceDB(err, r.Dbname)
 	}
 	closeConn(conn)
 	if err := unique(s.deps.Store.Q.UpdatePgInstance(ctx, db.UpdatePgInstanceParams{Name: r.Name, Major: r.Major, Image: "", Host: r.Host, Port: r.Port, Username: r.Username, Password: r.Password, Sslmode: r.Sslmode, Dbname: r.Dbname, UpdatedAt: store.Now(), ID: id})); err != nil {
