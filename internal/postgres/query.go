@@ -491,7 +491,7 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	defer cancel()
 	conn, err := s.connect(ctx, r, database)
 	if err != nil {
-		return nil, err
+		return nil, missingDB(err, database)
 	}
 	limitBody(conn)
 	finished := false

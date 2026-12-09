@@ -275,7 +275,9 @@ func (s *Service) PrepareDrop(ctx context.Context, id, database string, dump boo
 	if database == r.Dbname {
 		return nil, invalid("database", "the maintenance database cannot be dropped")
 	}
-	if _, err := s.databaseExists(ctx, r, database); err != nil {
+	if _, err := s.databaseExists(ctx, r, database); errors.Is(err, ErrMissing) {
+		return nil, &MissingDBError{Name: database, Err: err}
+	} else if err != nil {
 		return nil, err
 	}
 	err = s.with(ctx, id, "", func(conn *pgx.Conn, _ db.PgInstance) error {

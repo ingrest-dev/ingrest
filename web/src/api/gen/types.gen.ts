@@ -15524,8 +15524,10 @@ export type ExportAuditResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Blob | File;
 };
+
+export type ExportAuditResponse = ExportAuditResponses[keyof ExportAuditResponses];
 
 export type VerifyAuditData = {
     body?: never;
@@ -15797,8 +15799,10 @@ export type ExportBackupKeysResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: string;
 };
+
+export type ExportBackupKeysResponse = ExportBackupKeysResponses[keyof ExportBackupKeysResponses];
 
 export type ListBackupProvidersData = {
     body?: never;
@@ -16220,8 +16224,10 @@ export type DownloadBackupItemResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Blob | File;
 };
+
+export type DownloadBackupItemResponse = DownloadBackupItemResponses[keyof DownloadBackupItemResponses];
 
 export type ExportBackupStorageAccessData = {
     body?: never;
@@ -16243,8 +16249,10 @@ export type ExportBackupStorageAccessResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: string;
 };
+
+export type ExportBackupStorageAccessResponse = ExportBackupStorageAccessResponses[keyof ExportBackupStorageAccessResponses];
 
 export type CreateBackupStorageData = {
     body: BackupStorageInput;
@@ -18561,8 +18569,10 @@ export type DownloadFileResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Blob | File;
 };
+
+export type DownloadFileResponse = DownloadFileResponses[keyof DownloadFileResponses];
 
 export type ExtractArchiveData = {
     body: FileExtractInBody;
@@ -20338,8 +20348,10 @@ export type DownloadLogsResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: string;
 };
+
+export type DownloadLogsResponse = DownloadLogsResponses[keyof DownloadLogsResponses];
 
 export type GetLogStorageData = {
     body?: never;
@@ -20723,8 +20735,10 @@ export type GetPrometheusMetricsResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: string;
 };
+
+export type GetPrometheusMetricsResponse = GetPrometheusMetricsResponses[keyof GetPrometheusMetricsResponses];
 
 export type GetSiteMetricsData = {
     body?: never;
@@ -22403,8 +22417,10 @@ export type DownloadPgDumpResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Blob | File;
 };
+
+export type DownloadPgDumpResponse = DownloadPgDumpResponses[keyof DownloadPgDumpResponses];
 
 export type PreparePgStandbyData = {
     body: PgStandbyInput;

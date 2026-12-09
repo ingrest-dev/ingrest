@@ -23,7 +23,7 @@ func TestPrepareSnapshot(t *testing.T) {
 	s := h.MCP(t)
 	useTrivy(t, s)
 	mcpJob(t, s, call(t, s, "vulns_scan", nil))
-	h.Run(t, "mkdir -p /root/cache && tar -C /opt/ingrest/data -cf "+dataCache+" tools vulns/cache")
+	h.Run(t, "mkdir -p /root/cache && cd /opt/ingrest/data && rm -f "+dataCache+" && m=$(ls -d tools vulns/cache 2>/dev/null; true) && if [ -n \"$m\" ]; then tar -cf "+dataCache+" $m; fi")
 	image := strings.TrimSpace(h.Run(t, `docker inspect ingrest-edge --format '{{.Config.Image}}'`))
 	h.Run(t, "docker save "+image+" -o /root/edge.tar")
 	h.Run(t, "ingrest uninstall --purge --yes")

@@ -437,7 +437,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "downloadFile", Method: http.MethodGet, Path: "/files/download", Tag: tag, Scope: "files:read", ReadOnly: true, NoMCP: true,
+		ID: "downloadFile", Produces: []string{"application/octet-stream"}, Method: http.MethodGet, Path: "/files/download", Tag: tag, Scope: "files:read", ReadOnly: true, NoMCP: true,
 		Summary:     "Download a file, or a directory as tar.gz",
 		Description: "Outside sites, logs and web server configs, and for .env files and /proc, /sys, /dev, the caller needs sudo; such downloads are audited. Directory archives skip .env files without sudo and panel data always. Single panel data files: a browser session in sudo or the local socket only.",
 	}, func(ctx context.Context, in *filePathIn) (*huma.StreamResponse, error) {
@@ -454,7 +454,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 			}
 			hc.SetHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 			if f == nil {
-				hc.SetHeader("Content-Type", "application/gzip")
+				hc.SetHeader("Content-Type", "application/octet-stream")
 				bw := bufio.NewWriterSize(hc.BodyWriter(), 64<<10)
 				_ = svc.WriteTarGz(ctx, bw, real, sudo)
 				_ = bw.Flush()

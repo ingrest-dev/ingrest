@@ -569,7 +569,7 @@ func TestPublicEdgeOnlyStartsClosed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := New(cfg, a, box, audit.NewRecorder(st), fstest.MapFS{"index.html": {Data: []byte("ui")}})
+		s, err := New(cfg, a, box, audit.NewRecorder(st), fstest.MapFS{"index.html": {Data: []byte("<head>ui")}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -17,7 +17,7 @@ export default async function setup() {
   await page.goto(process.env.INGREST_ENTRY!);
   await page.getByRole("textbox", { name: "Username" }).fill(process.env.INGREST_USER!);
   await page.getByRole("textbox", { name: "Password" }).fill(process.env.INGREST_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const code = page.locator("input[autocomplete=one-time-code]");
   const asked = await Promise.race([
     code.waitFor({ state: "attached", timeout: 10_000 }).then(() => true),

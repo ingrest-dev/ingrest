@@ -138,7 +138,7 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "downloadLogs", Method: http.MethodGet, Path: "/logs/download", Tag: tag, Scope: "logs:read", ReadOnly: true, NoMCP: true,
+		ID: "downloadLogs", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/logs/download", Tag: tag, Scope: "logs:read", ReadOnly: true, NoMCP: true,
 		Summary: "Download matching log lines",
 	}, func(ctx context.Context, in *logsDownloadIn) (*huma.StreamResponse, error) {
 		now := svc.d.Now().UTC()

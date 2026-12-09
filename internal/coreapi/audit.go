@@ -85,7 +85,7 @@ func registerAudit(r *api.Registry, d Deps) {
 		return &auditVerifyOut{Body: v}, nil
 	})
 	api.Register(r, api.Op{
-		ID: "exportAudit", Method: http.MethodGet, Path: "/audit/export", Tag: "Audit", Scope: "audit:read", ReadOnly: true, NoMCP: true,
+		ID: "exportAudit", Produces: []string{"text/csv", "application/jsonl"}, Method: http.MethodGet, Path: "/audit/export", Tag: "Audit", Scope: "audit:read", ReadOnly: true, NoMCP: true,
 		Summary: "Download the audit log with its hash chain",
 	}, func(ctx context.Context, in *auditExportIn) (*huma.StreamResponse, error) {
 		from, to := in.From, in.To
