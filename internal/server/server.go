@@ -293,7 +293,7 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, uploadsPrefix) {
 			lim = s.uploads
 		}
-		if !lim.Allow(httpx.LimitAddr(httpx.ClientIP(r.Context()))) {
+		if !s.limitOK(lim, httpx.ClientIP(r.Context())) {
 			switch {
 			case s.mayAnswer(r):
 				tooMany(w, r)

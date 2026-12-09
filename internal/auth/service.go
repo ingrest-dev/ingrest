@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -78,7 +79,15 @@ func NewService(cfg *config.Config, st *store.Store, box *secrets.Box) (*Service
 		pending:  map[string]*challenge{},
 		touchGap: time.Minute,
 	}
+	s.limiter.exempt = func(a netip.Addr) bool { return cfg.Dev.RateExempt(a) }
 	return s, nil
+}
+
+func (s *Service) RateExempt(ip netip.Addr) bool { return s.cfg.Dev.RateExempt(ip) }
+
+func (s *Service) rateExempt(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	return err == nil && s.cfg.Dev.RateExempt(a)
 }
 
 func (s *Service) SetPasskeyOrigins(f func(context.Context) []string) { s.origins = f }

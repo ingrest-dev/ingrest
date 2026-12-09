@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/httpx/httpxtest"
 )
 
@@ -120,5 +121,31 @@ func TestIPLimiterKeepsDeniedBucketsWhileOthersCanGo(t *testing.T) {
 		if n := len(l.clients); n > maxIPBuckets {
 			t.Fatalf("step %d: %d buckets over the cap %d", i, n, maxIPBuckets)
 		}
+	}
+}
+
+func TestRateLimitExemptAddresses(t *testing.T) {
+	s := &Server{cfg: &config.Config{Dev: config.Dev{RateLimitExempt: []string{"192.168.1.241", "fd00::5"}}}}
+	l := newIPLimiter(0.0001, 1)
+	exempt := func(step string) {
+		t.Helper()
+		for _, addr := range []string{"192.168.1.241", "fd00::5"} {
+			for range 50 {
+				if !s.limitOK(l, netip.MustParseAddr(addr)) {
+					t.Fatalf("%s: %s limited", step, addr)
+				}
+			}
+		}
+	}
+	exempt("start")
+	for _, addr := range []string{"192.168.1.242", "fd00::6"} {
+		ip := netip.MustParseAddr(addr)
+		if !s.limitOK(l, ip) {
+			t.Fatalf("%s: first request refused: exempt traffic used its bucket", addr)
+		}
+		if s.limitOK(l, ip) {
+			t.Fatalf("%s skipped the limit", addr)
+		}
+		exempt("after " + addr + " is limited")
 	}
 }

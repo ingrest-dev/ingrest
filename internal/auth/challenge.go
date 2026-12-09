@@ -15,6 +15,7 @@ const (
 	maxPendingChallenges = 1000
 	maxChallengesPerIP   = 10
 	maxAnonChallenges    = 200
+	maxExemptChallenges  = 1000
 )
 
 type challengeKind int
@@ -41,6 +42,7 @@ type challenge struct {
 	password   bool
 	knownID    string
 	bound      bool
+	exempt     bool
 	webauthn   *webauthn.SessionData
 }
 
@@ -53,12 +55,17 @@ func (s *Service) newChallenge(c *challenge) string {
 			delete(s.pending, id)
 		}
 	}
-	bucket := httpx.LimitKey(c.ip)
-	s.dropOldest(maxChallengesPerIP, func(p *challenge) bool { return httpx.LimitKey(p.ip) == bucket })
-	if c.kind == kindPasskeyLogin && !c.bound {
-		s.dropOldest(maxAnonChallenges, func(p *challenge) bool { return p.kind == kindPasskeyLogin && !p.bound })
+	c.exempt = s.rateExempt(c.ip)
+	if c.exempt {
+		s.dropOldest(maxExemptChallenges, func(p *challenge) bool { return p.exempt && p.ip == c.ip })
+	} else {
+		bucket := httpx.LimitKey(c.ip)
+		s.dropOldest(maxChallengesPerIP, func(p *challenge) bool { return !p.exempt && httpx.LimitKey(p.ip) == bucket })
+		if c.kind == kindPasskeyLogin && !c.bound {
+			s.dropOldest(maxAnonChallenges, func(p *challenge) bool { return !p.exempt && p.kind == kindPasskeyLogin && !p.bound })
+		}
+		s.dropOldest(maxPendingChallenges, func(p *challenge) bool { return !p.exempt })
 	}
-	s.dropOldest(maxPendingChallenges, func(*challenge) bool { return true })
 	c.id = randutil.Token(24)
 	c.expires = now.Add(challengeTTL)
 	s.pending[c.id] = c

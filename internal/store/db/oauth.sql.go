@@ -12,7 +12,7 @@ import (
 )
 
 const countOAuthClients = `-- name: CountOAuthClients :one
-SELECT count(*) FROM oauth_clients
+SELECT count(*) FROM oauth_clients WHERE id NOT LIKE 'scan-%'
 `
 
 func (q *Queries) CountOAuthClients(ctx context.Context) (int64, error) {
@@ -279,7 +279,7 @@ func (q *Queries) PruneOAuthTokens(ctx context.Context, expiresAt sql.NullTime) 
 const pruneUnusedOAuthClients = `-- name: PruneUnusedOAuthClients :exec
 DELETE FROM oauth_clients WHERE id IN (
     SELECT c.id FROM oauth_clients c
-    WHERE c.created_at < ?1 AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
+    WHERE c.created_at < ?1 AND c.id NOT LIKE 'scan-%' AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
     ORDER BY c.created_at LIMIT ?2
 )
 `
@@ -349,6 +349,17 @@ type TrimOAuthRefreshParams struct {
 
 func (q *Queries) TrimOAuthRefresh(ctx context.Context, arg TrimOAuthRefreshParams) error {
 	_, err := q.db.ExecContext(ctx, trimOAuthRefresh, arg.GrantID, arg.Keep)
+	return err
+}
+
+const trimScanOAuthClients = `-- name: TrimScanOAuthClients :exec
+DELETE FROM oauth_clients WHERE id LIKE 'scan-%'
+    AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id)
+    AND id NOT IN (SELECT id FROM oauth_clients WHERE id LIKE 'scan-%' ORDER BY created_at DESC, id DESC LIMIT ?1)
+`
+
+func (q *Queries) TrimScanOAuthClients(ctx context.Context, keep int64) error {
+	_, err := q.db.ExecContext(ctx, trimScanOAuthClients, keep)
 	return err
 }
 

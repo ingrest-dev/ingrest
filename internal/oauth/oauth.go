@@ -42,6 +42,8 @@ const (
 	maxClients    = 500
 	maxPerIP      = 20
 	maxRegIPs     = 4096
+	maxExempt     = 1000
+	scanClient    = "scan-"
 	maxRedirects  = 10
 	refreshPrefix = "igr_"
 	AccessRead    = "read"
@@ -72,6 +74,7 @@ type authRequest struct {
 	Scope       string
 	IP          string
 	Expires     time.Time
+	exempt      bool
 }
 
 type authCode struct {
@@ -233,12 +236,15 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) {
 	name = textx.Cut(name, 64)
 	ctx := r.Context()
 	ip := clientKey(r)
+	exempt := s.d.Auth.RateExempt(httpx.ClientIP(ctx))
 	s.mu.Lock()
 	s.sweep(s.now())
-	_, known := s.regs[ip]
-	busy := len(s.regs[ip]) >= maxPerIP || !known && len(s.regs) >= maxRegIPs
-	if !busy {
-		s.regs[ip] = append(s.regs[ip], s.now())
+	var busy bool
+	if !exempt {
+		_, known := s.regs[ip]
+		if busy = len(s.regs[ip]) >= maxPerIP || !known && len(s.regs) >= maxRegIPs; !busy {
+			s.regs[ip] = append(s.regs[ip], s.now())
+		}
 	}
 	s.mu.Unlock()
 	if busy {
@@ -246,22 +252,32 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.d.Store.Q.PruneOAuthClients(ctx, s.now().Add(-clientKeep))
-	n, err := s.d.Store.Q.CountOAuthClients(ctx)
-	if err == nil && n >= maxClients {
-		_ = s.d.Store.Q.PruneUnusedOAuthClients(ctx, db.PruneUnusedOAuthClientsParams{Before: s.now().Add(-unusedKeep), N: n - maxClients + 1})
-		n, err = s.d.Store.Q.CountOAuthClients(ctx)
-	}
-	if err != nil || n >= maxClients {
-		oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "too many registered clients")
-		return
+	if !exempt {
+		n, err := s.d.Store.Q.CountOAuthClients(ctx)
+		if err == nil && n >= maxClients {
+			_ = s.d.Store.Q.PruneUnusedOAuthClients(ctx, db.PruneUnusedOAuthClientsParams{Before: s.now().Add(-unusedKeep), N: n - maxClients + 1})
+			n, err = s.d.Store.Q.CountOAuthClients(ctx)
+		}
+		if err != nil || n >= maxClients {
+			oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "too many registered clients")
+			return
+		}
 	}
 	id := uuid.Must(uuid.NewV7()).String()
+	if exempt {
+		id = scanClient + id
+	}
 	uris, _ := json.Marshal(in.RedirectURIs)
 	now := s.now()
 	if err := s.d.Store.Q.CreateOAuthClient(ctx, db.CreateOAuthClientParams{ID: id, Name: name, RedirectUris: string(uris), CreatedAt: now}); err != nil {
 		slog.Error("oauth register", "err", err)
 		oauthError(w, http.StatusInternalServerError, "server_error", "cannot register the client")
 		return
+	}
+	if exempt {
+		if err := s.d.Store.Q.TrimScanOAuthClients(ctx, maxExempt); err != nil {
+			slog.Warn("oauth: trim scanner clients", "err", err)
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"client_id":                  id,
@@ -334,16 +350,35 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 	req := &authRequest{
 		ID: randutil.Token(16), ClientID: c.ID, ClientName: c.Name, RedirectURI: redirect, RedirectSet: q.Get("redirect_uri") != "",
 		Challenge: q.Get("code_challenge"), State: q.Get("state"), Scope: q.Get("scope"), IP: clientKey(r), Expires: now.Add(requestTTL),
+		exempt: s.d.Auth.RateExempt(httpx.ClientIP(r.Context())),
+	}
+	if req.exempt {
+		req.IP = httpx.ClientIP(r.Context()).Unmap().String()
 	}
 	s.mu.Lock()
 	s.sweep(now)
-	mine := 0
+	total, mine, held := 0, 0, 0
+	var oldest *authRequest
 	for _, p := range s.requests {
+		if p.exempt {
+			if p.IP != req.IP {
+				continue
+			}
+			held++
+			if oldest == nil || p.Expires.Before(oldest.Expires) {
+				oldest = p
+			}
+			continue
+		}
+		total++
 		if p.IP == req.IP {
 			mine++
 		}
 	}
-	if len(s.requests) >= maxPending || mine >= maxPerIP {
+	if req.exempt && held >= maxExempt {
+		delete(s.requests, oldest.ID)
+	}
+	if !req.exempt && (total >= maxPending || mine >= maxPerIP) {
 		s.mu.Unlock()
 		fail("temporarily_unavailable", "too many pending sign-ins")
 		return

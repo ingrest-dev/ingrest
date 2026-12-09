@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +36,7 @@ type Limiter struct {
 	free    int
 	maxLock time.Duration
 	lastGC  time.Time
+	exempt  func(netip.Addr) bool
 }
 
 func NewLimiter() *Limiter {
@@ -44,7 +47,21 @@ func newLimiter(free int, maxLock time.Duration) *Limiter {
 	return &Limiter{state: map[string]*failureState{}, now: time.Now, free: free, maxLock: maxLock}
 }
 
+func (l *Limiter) skip(key string) bool {
+	if l.exempt == nil {
+		return false
+	}
+	if i := strings.LastIndexByte(key, '|'); i >= 0 {
+		key = key[i+1:]
+	}
+	a, err := netip.ParseAddr(key)
+	return err == nil && l.exempt(a)
+}
+
 func (l *Limiter) Blocked(key string) time.Duration {
+	if l.skip(key) {
+		return 0
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	s, ok := l.state[httpx.LimitKey(key)]
@@ -95,6 +112,9 @@ func (l *Limiter) Begin(key string) (func(failed bool), *LockedError) {
 }
 
 func (l *Limiter) Fail(key string) int {
+	if l.skip(key) {
+		return 0
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.failLocked(httpx.LimitKey(key))

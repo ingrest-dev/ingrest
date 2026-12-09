@@ -71,6 +71,29 @@ type Dev struct {
 	InsecureSkip2FA bool          `yaml:"insecure_skip_2fa,omitempty"`
 	FirewallConfirm time.Duration `yaml:"firewall_confirm,omitempty"`
 	OutboundFlush   time.Duration `yaml:"outbound_flush,omitempty"`
+	RateLimitExempt []string      `yaml:"rate_limit_exempt,omitempty"`
+}
+
+func (d Dev) RateExempt(a netip.Addr) bool {
+	if len(d.RateLimitExempt) == 0 || !a.IsValid() {
+		return false
+	}
+	a = a.Unmap()
+	for _, s := range d.RateLimitExempt {
+		if e, err := netip.ParseAddr(s); err == nil && e.Unmap() == a {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) trustedProxy(a netip.Addr) bool {
+	for _, s := range c.TrustedProxies {
+		if p, err := ParsePrefix(s); err == nil && p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 type Config struct {
@@ -183,6 +206,16 @@ func (c *Config) Validate() error {
 	for _, s := range append(append([]string{}, c.AllowIPs...), c.TrustedProxies...) {
 		if _, err := ParsePrefix(s); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	for _, s := range c.Dev.RateLimitExempt {
+		a, err := netip.ParseAddr(s)
+		a = a.Unmap()
+		switch {
+		case err != nil || a.Zone() != "" || !a.IsPrivate():
+			errs = append(errs, fmt.Errorf("dev.rate_limit_exempt: %q must be a single private address", s))
+		case c.trustedProxy(a):
+			errs = append(errs, fmt.Errorf("dev.rate_limit_exempt: %q is a trusted proxy: every client behind it would skip the limits", s))
 		}
 	}
 	for _, o := range c.Origins {
