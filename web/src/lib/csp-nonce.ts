@@ -1,9 +1,11 @@
-const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
+export const cspNonce = document.querySelector<HTMLMetaElement>(
+  'meta[property="csp-nonce"]',
+)?.nonce;
 
-if (nonce) {
+if (cspNonce) {
   const stamp = (el: Element) => {
     if (el.localName === "style" && (el instanceof HTMLElement || el instanceof SVGElement)) {
-      el.nonce = nonce;
+      el.nonce = cspNonce;
     }
     return el;
   };
