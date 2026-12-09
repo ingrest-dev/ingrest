@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -268,6 +269,7 @@ func apiErr(err error) error {
 	var ee *ExecError
 	var st *StartError
 	var md *MissingDBError
+	var pe *pgconn.PgError
 	switch {
 	case err == nil:
 		return nil
@@ -297,6 +299,8 @@ func apiErr(err error) error {
 		return api.Conflict("sql_failed", ee.Error())
 	case errors.As(err, &se):
 		return api.BadRequest("sql", se.Error())
+	case errors.As(err, &pe) && pe.Code == "22021":
+		return api.BadRequest("invalid_text", "PostgreSQL refused a byte in the text: "+pe.Message)
 	}
 	return err
 }
