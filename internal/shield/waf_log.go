@@ -110,6 +110,8 @@ func (m *Monitor) handleWAF(line []byte) {
 	scope := m.scopes[site]
 	if peer != "" {
 		scope = m.banScope(site, peer, t.ClientIP)
+	} else if !m.scoped {
+		scope = "-"
 	}
 	if scope != "-" {
 		m.trigger(ip, scope, "blocks", m.settings.Blocks, "blocked requests")
