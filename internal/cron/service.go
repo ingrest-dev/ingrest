@@ -512,12 +512,16 @@ func (s *Service) execute(runID string, r db.CronJob, sp CronSpec, env []envvars
 	canceled := a.canceled
 	a.finished = true
 	s.mu.Unlock()
+	interrupted := ctx.Err()
+	if err == nil && code == 0 && sp.Kind != "reboot" {
+		interrupted = nil
+	}
 	switch {
 	case canceled:
 		status, msg = "canceled", "canceled"
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(interrupted, context.DeadlineExceeded):
 		status, msg = "timeout", "timed out after "+(time.Duration(sp.Timeout)*time.Second).String()
-	case ctx.Err() != nil:
+	case interrupted != nil:
 		status, msg = "failed", "interrupted by a panel shutdown"
 	case err != nil:
 		status, msg = "failed", err.Error()
@@ -525,7 +529,7 @@ func (s *Service) execute(runID string, r db.CronJob, sp CronSpec, env []envvars
 		status, msg = "failed", "exit status "+itoa(code)
 	}
 	exit := sql.NullInt64{}
-	if sp.Kind != "http" && sp.Kind != "reboot" && code >= 0 && !canceled && ctx.Err() == nil && (err == nil || code != 0) {
+	if sp.Kind != "http" && sp.Kind != "reboot" && code >= 0 && !canceled && interrupted == nil && (err == nil || code != 0) {
 		exit = sql.NullInt64{Int64: int64(code), Valid: true}
 	}
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

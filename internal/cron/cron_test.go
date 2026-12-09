@@ -46,7 +46,10 @@ func wait(t *testing.T, s *Service, id string) *CronRun {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Status != "running" {
+		s.mu.Lock()
+		active := s.runs[id] != nil
+		s.mu.Unlock()
+		if r.Status != "running" && !active {
 			return r
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -412,5 +415,63 @@ func TestCancelAgreesWithTheRecordedStatus(t *testing.T) {
 		if _, err := s.Cancel(ctx, id); !errors.Is(err, ErrFinished) {
 			t.Fatalf("cancel after the end: %v", err)
 		}
+	}
+}
+
+func TestWorkThatEndsAtTheDeadlineKeepsItsResult(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	var result error
+	s.deps.Cleanup = func(ctx context.Context, _ []string, out io.Writer) error {
+		<-ctx.Done()
+		_, _ = io.WriteString(out, "freed 1 MiB\n")
+		return result
+	}
+	j, err := s.Create(ctx, CronInput{Name: "clean", Spec: CronSpec{Kind: "cleanup", Schedule: "@daily", Tasks: []string{"journal"}, Timeout: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		result error
+		status string
+	}{{nil, "succeeded"}, {context.DeadlineExceeded, "timeout"}, {nil, "succeeded"}} {
+		result = c.result
+		id, _, err := s.Trigger(ctx, j.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := wait(t, s, id); r.Status != c.status || !strings.Contains(*r.Output, "freed") {
+			t.Fatalf("returned %v: %+v", c.result, r)
+		}
+	}
+}
+
+func TestRebootCutByAShutdownDoesNotReboot(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	base, shutdown := context.WithCancel(ctx)
+	defer shutdown()
+	s.mu.Lock()
+	s.base = base
+	s.mu.Unlock()
+	decided := make(chan bool, 1)
+	s.deps.Reboot = func(_ context.Context, _ RebootRun, out io.Writer) (func(ok bool), error) {
+		_, _ = io.WriteString(out, "Rebooting now.\n")
+		shutdown()
+		return func(ok bool) { decided <- ok }, nil
+	}
+	j, err := s.Create(ctx, CronInput{Name: "reboot", Spec: CronSpec{Kind: "reboot", Schedule: "30 4 * * 0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := s.Trigger(ctx, j.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := wait(t, s, id); r.Status != "failed" || !strings.Contains(r.Error, "shutdown") {
+		t.Fatalf("%+v", r)
+	}
+	if <-decided {
+		t.Fatal("reboot went ahead during a shutdown")
 	}
 }
