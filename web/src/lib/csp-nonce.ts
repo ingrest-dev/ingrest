@@ -1,26 +1,23 @@
 const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
 
 if (nonce) {
-  const create = Document.prototype.createElement;
-  Document.prototype.createElement = function (
-    this: Document,
-    tag: string,
-    options?: ElementCreationOptions,
-  ) {
-    const el = create.call(this, tag, options);
-    if (tag.toLowerCase() === "style") el.nonce = nonce;
+  const stamp = (el: Element) => {
+    if (el.localName === "style" && (el instanceof HTMLElement || el instanceof SVGElement)) {
+      el.nonce = nonce;
+    }
     return el;
-  } as typeof Document.prototype.createElement;
-
-  const createNS = Document.prototype.createElementNS;
-  Document.prototype.createElementNS = function (
-    this: Document,
-    ns: string | null,
-    name: string,
-    options?: string | ElementCreationOptions,
-  ) {
-    const el = createNS.call(this, ns, name, options as ElementCreationOptions);
-    if (el.localName === "style" && "nonce" in el) (el as HTMLElement | SVGElement).nonce = nonce;
-    return el;
-  } as typeof Document.prototype.createElementNS;
+  };
+  const proto = Document.prototype;
+  proto.createElement = new Proxy(
+    Reflect.get(proto, "createElement") as Document["createElement"],
+    {
+      apply: (create, self, args) => stamp(Reflect.apply(create, self, args) as Element),
+    },
+  );
+  proto.createElementNS = new Proxy(
+    Reflect.get(proto, "createElementNS") as Document["createElementNS"],
+    {
+      apply: (create, self, args) => stamp(Reflect.apply(create, self, args) as Element),
+    },
+  );
 }
