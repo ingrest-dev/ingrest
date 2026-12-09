@@ -187,14 +187,28 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)
 	if err != nil {
-		return nil, connFailure(err, dbname)
+		return nil, connFailure(err, dbname, func() bool { return s.down(ctx, r) })
 	}
 	return conn, nil
 }
 
-func connFailure(err error, dbname string) error {
-	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == "3D000" {
-		return fielderr.New(ErrMissing, "database", "database %s does not exist", dbname)
+func (s *Service) down(ctx context.Context, r db.PgInstance) bool {
+	if r.Kind != KindManaged {
+		return false
+	}
+	st, err := s.containerState(ctx, r)
+	return err == nil && (st == nil || !st.Running)
+}
+
+func connFailure(err error, dbname string, down func() bool) error {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
+		if pe.Code == "3D000" {
+			return fielderr.New(ErrMissing, "database", "database %s does not exist", dbname)
+		}
+		return &ConnError{Err: err}
+	}
+	if down() {
+		return ErrStopped
 	}
 	return &ConnError{Err: err}
 }
