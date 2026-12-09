@@ -29,6 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { describeError, fieldErrors, notifySuccess } from "@/composables/feedback";
 import { currentLocale, tx } from "@/i18n";
 import { RowButton } from "@/components/kit/row-button";
+import { cspNonce } from "@/lib/csp-nonce";
 
 type Code = "503" | "502" | "404" | "421" | "403" | "pow";
 type Props = Record<string, never>;
@@ -128,7 +129,9 @@ export default function WebServerStubs(_props: Props) {
     placeholderData: (prev) => prev,
     retry: false,
   });
-  const srcdoc = preview.data?.replace(/<meta http-equiv="refresh"[^>]*>/i, "");
+  const srcdoc = preview.data
+    ?.replace(/<meta http-equiv="refresh"[^>]*>/i, "")
+    .replace(/<style\b/gi, cspNonce ? `<style nonce="${cspNonce}"` : "<style");
   async function seedHtml(next: EdgeStub) {
     if (next.mode !== "html" || next.html) return;
     const own = saved?.mode === "html" ? saved.html : undefined;
