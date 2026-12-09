@@ -312,6 +312,16 @@ func TestEdgeBanWAFAndLimit(t *testing.T) {
 	if _, ok := r.snapshot(t).Bans["cf|22267fe6"]; !ok {
 		t.Fatalf("an old transaction id without the peer keeps the site scope: %v", r.snapshot(t).Bans)
 	}
+	r.scopes["legacy"] = "-"
+	r.m.RefreshScopes(t.Context())
+	waf("legacy", "203.0.113.42", "")
+	if len(r.fwBans) != 1 || len(r.snapshot(t).Bans) != 3 {
+		t.Fatalf("an old transaction id on a proxied site without a ban scope must ban nothing: %v fw %v", r.snapshot(t).Bans, r.fwBans)
+	}
+	waf("legacy", "203.0.113.43", "203.0.113.43")
+	if !slices.Equal(r.fwBans, []string{"203.0.113.40", "203.0.113.43"}) {
+		t.Fatalf("a direct client of a proxied site without a ban scope goes to the firewall: %v", r.fwBans)
+	}
 	r.check(t, "waf direct")
 
 	full := len(r.active(t))

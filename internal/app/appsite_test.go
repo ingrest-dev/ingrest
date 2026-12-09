@@ -275,3 +275,22 @@ func TestProxyRangesAreProtected(t *testing.T) {
 		t.Fatalf("each proxy range once: %v", got)
 	}
 }
+
+func TestProxiedSitesWithoutBanScope(t *testing.T) {
+	cf := proxySite("a.example.com")
+	cf.Spec.RealIP = &sites.RealIP{Source: "cloudflare"}
+	realIP := proxySite("b.example.com")
+	realIP.Spec.RealIP = &sites.RealIP{Source: "cloudflare", Header: "X-Real-IP"}
+	direct := proxySite("d.example.com")
+	cf.Name, realIP.Name, direct.Name = "cf", "real", "direct"
+	got := siteScopes([]sites.Site{cf, realIP, direct})
+	if got[cf.Name] != sites.BanScope(cf.Spec.RealIP) || got[cf.Name] == "" {
+		t.Fatalf("a site with a ban scope keeps it: %v", got)
+	}
+	if got[realIP.Name] != "-" {
+		t.Fatalf("a proxied site without a ban scope must never ban header addresses in the firewall: %v", got)
+	}
+	if _, ok := got[direct.Name]; ok || len(got) != 2 {
+		t.Fatalf("sites without trusted proxies have no scope: %v", got)
+	}
+}

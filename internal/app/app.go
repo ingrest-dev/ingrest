@@ -1223,13 +1223,22 @@ func (a *App) banScopes(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return siteScopes(list), nil
+}
+
+func siteScopes(list []sites.Site) map[string]string {
 	out := map[string]string{}
 	for _, s := range list {
-		if scope := sites.BanScope(s.Spec.RealIP); scope != "" && s.Type != sites.TypeStream {
+		if s.Type == sites.TypeStream {
+			continue
+		}
+		if scope := sites.BanScope(s.Spec.RealIP); scope != "" {
 			out[s.Name] = scope
+		} else if s.Spec.RealIP != nil && len(sites.RealIPRanges(s.Spec.RealIP)) > 0 {
+			out[s.Name] = "-"
 		}
 	}
-	return out, nil
+	return out
 }
 
 func proxyRanges(list []sites.Site) []netip.Prefix {
