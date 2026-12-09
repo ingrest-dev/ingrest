@@ -1,12 +1,15 @@
 package server
 
 import (
+	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
@@ -14,9 +17,16 @@ import (
 
 const maxAsset = 64 << 20
 
-const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-	"font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; " +
-	"form-action 'self' https://github.com; object-src 'none'"
+const spaCSPRest = "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; " +
+	"frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'"
+
+const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self'; " + spaCSPRest
+
+func pageCSP(nonce string) string {
+	n := "'nonce-" + nonce + "'"
+	return "default-src 'self'; script-src 'self'; style-src 'self' " + n + "; style-src-elem 'self' " + n +
+		"; style-src-attr 'unsafe-inline'; " + spaCSPRest
+}
 
 func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
@@ -35,11 +45,13 @@ func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if name == "index.html" {
+		s.page(w)
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", spaCSP)
-	if name == "index.html" {
-		h.Set("Cache-Control", "no-cache")
-	} else if strings.HasPrefix(name, "assets/") {
+	if strings.HasPrefix(name, "assets/") {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
 	ctype := mime.TypeByExtension(path.Ext(name))
@@ -74,6 +86,41 @@ func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	_, _ = io.Copy(w, f)
+}
+
+func (s *Server) page(w http.ResponseWriter) {
+	html, err := s.asset("index.html")
+	if err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "UI is not built")
+		return
+	}
+	nonce := rand.Text()
+	meta := []byte(`<meta name="csp-nonce" content="` + nonce + `">`)
+	if i := bytes.Index(html, []byte("<head>")); i >= 0 {
+		html = slices.Insert(html, i+len("<head>"), meta...)
+	} else {
+		html = append(meta, html...)
+	}
+	h := w.Header()
+	h.Set("Content-Security-Policy", pageCSP(nonce))
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(html)
+}
+
+func (s *Server) asset(name string) ([]byte, error) {
+	if f, err := s.ui.Open(name + ".gz"); err == nil {
+		defer f.Close()
+		z, err := gzip.NewReader(f)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = z.Close() }()
+		return io.ReadAll(io.LimitReader(z, maxAsset))
+	}
+	return fs.ReadFile(s.ui, name)
 }
 
 func acceptsGzip(r *http.Request) bool {
