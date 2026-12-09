@@ -43,6 +43,10 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 		{"/assets/app.js", "", 200, "", "code"},
 		{"/assets/font.woff", "gzip", 200, "", "font"},
 		{"/assets/gone.js", "gzip", 404, "", ""},
+		{"/api", "", 404, "", ""},
+		{"/api/123", "", 404, "", ""},
+		{"/api/v2/sites", "", 404, "", ""},
+		{"/apis", "", 200, "", "<html>"},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, c.path, nil)

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/ingrest-dev/ingrest/internal/api"
 )
 
 const maxAsset = 64 << 20
@@ -18,6 +20,10 @@ const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-
 
 func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name == "api" || strings.HasPrefix(name, "api/") {
+		writeProblem(w, api.NotFound())
+		return
+	}
 	if name == "" || !strings.Contains(path.Base(name), ".") {
 		name = "index.html"
 	}
