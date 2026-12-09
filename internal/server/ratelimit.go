@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/ingrest-dev/ingrest/internal/httpx"
 )
 
 var maxIPBuckets = 65536
@@ -21,6 +23,10 @@ type ipLimiter struct {
 type ipBucket struct {
 	lim  *rate.Limiter
 	seen time.Time
+}
+
+func (s *Server) limitOK(l *ipLimiter, ip netip.Addr) bool {
+	return s.cfg.Dev.RateExempt(ip) || l.Allow(httpx.LimitAddr(ip))
 }
 
 func newIPLimiter(perSecond float64, burst int) *ipLimiter {

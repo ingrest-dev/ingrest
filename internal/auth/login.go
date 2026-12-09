@@ -44,6 +44,12 @@ const (
 )
 
 func (s *Service) attempt(ip string, mode attemptMode) (func(failed bool), error) {
+	if s.rateExempt(ip) {
+		if d := s.account.Blocked(accountKey); mode == enforceAccount && d > 0 {
+			return nil, &LockedError{RetryAfter: d}
+		}
+		return func(bool) {}, nil
+	}
 	ipDone, locked := s.limiter.Begin(ip)
 	if locked != nil {
 		return nil, locked
@@ -71,6 +77,12 @@ func (s *Service) attempt(ip string, mode attemptMode) (func(failed bool), error
 }
 
 func (s *Service) sudoAttempt(ip, sessionID string) (func(failed bool), error) {
+	if s.rateExempt(ip) {
+		if d := s.account.Blocked("sudo|" + sessionID); d > 0 {
+			return nil, &LockedError{RetryAfter: d}
+		}
+		return func(bool) {}, nil
+	}
 	done, err := s.attempt(ip, countAccount)
 	if err != nil {
 		return nil, err
@@ -303,7 +315,9 @@ func (s *Service) completeLogin(ctx context.Context, c *challenge, ip, userAgent
 	if err != nil {
 		return nil, err
 	}
-	s.limiter.Reset(ip)
-	s.account.Reset(accountKey)
+	if !s.rateExempt(ip) {
+		s.limiter.Reset(ip)
+		s.account.Reset(accountKey)
+	}
 	return &LoginResult{Session: sess}, nil
 }

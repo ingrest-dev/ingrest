@@ -203,6 +203,9 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	if cfg.Dev.FirewallConfirm > 0 || cfg.Dev.OutboundFlush > 0 {
 		slog.Warn("dev timers are on: firewall confirmation and outbound flush do not use their production values")
 	}
+	if len(cfg.Dev.RateLimitExempt) > 0 {
+		slog.Warn("dev.rate_limit_exempt is set: these addresses skip per-address request, sign-in and OAuth limits (an account lock still applies); never use this in production", "addrs", cfg.Dev.RateLimitExempt)
+	}
 	if cfg.Dev.InsecureSkip2FA {
 		slog.Warn("dev.insecure_skip_2fa is on: sign-in and sudo do not ask for a second factor; never use this in production")
 	}

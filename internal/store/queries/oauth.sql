@@ -5,7 +5,12 @@ INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES (?, ?, ?,
 SELECT * FROM oauth_clients WHERE id = ?;
 
 -- name: CountOAuthClients :one
-SELECT count(*) FROM oauth_clients;
+SELECT count(*) FROM oauth_clients WHERE id NOT LIKE 'scan-%';
+
+-- name: TrimScanOAuthClients :exec
+DELETE FROM oauth_clients WHERE id LIKE 'scan-%'
+    AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id)
+    AND id NOT IN (SELECT id FROM oauth_clients WHERE id LIKE 'scan-%' ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(keep));
 
 -- name: PruneOAuthClients :exec
 DELETE FROM oauth_clients WHERE oauth_clients.created_at < sqlc.arg(before) AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id);
@@ -63,6 +68,6 @@ DELETE FROM oauth_grants;
 -- name: PruneUnusedOAuthClients :exec
 DELETE FROM oauth_clients WHERE id IN (
     SELECT c.id FROM oauth_clients c
-    WHERE c.created_at < sqlc.arg(before) AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
+    WHERE c.created_at < sqlc.arg(before) AND c.id NOT LIKE 'scan-%' AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
     ORDER BY c.created_at LIMIT sqlc.arg(n)
 );

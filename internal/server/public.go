@@ -267,7 +267,7 @@ func (s *Server) PublicHandler() http.Handler {
 	r.Use(securityHeaders)
 	limit := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !s.pub.limiter.Allow(httpx.LimitAddr(httpx.ClientIP(r.Context()))) {
+			if !s.limitOK(s.pub.limiter, httpx.ClientIP(r.Context())) {
 				tooMany(w, r)
 				return
 			}
