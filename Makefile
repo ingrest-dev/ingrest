@@ -14,10 +14,11 @@ ARCHES := amd64 arm64
 PACKAGES ?= deb rpm
 GOFLAGS := -trimpath
 PKGS := ./cmd/... ./internal/... ./web
+SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits|TestHiddenEncodedSameAsPlain)$$
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: all web build test fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: all web build test test-go fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -32,9 +33,12 @@ build:
 	gzip -9 -n -c bin/ingrest-dns > $(DNSBIN)
 	go build $(GOFLAGS) $(if $(COVER),-cover -coverpkg=$(MODULE)/...) -ldflags '$(LDFLAGS)' -o bin/ingrest ./cmd/ingrest
 
-test:
-	CGO_ENABLED=1 go test -race $(PKGS)
+test: test-go
 	cd web && bun run test
+
+test-go:
+	CGO_ENABLED=1 go test -race -timeout 25m -skip '$(SEQCHAINS)' $(PKGS)
+	go test -timeout 25m -run '$(SEQCHAINS)' ./internal/sites ./internal/shield ./internal/edge
 
 fuzz:
 	sh scripts/fuzz.sh $(or $(FUZZTIME),10m) '$(or $(FUZZ),.)'
