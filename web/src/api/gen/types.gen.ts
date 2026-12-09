@@ -15799,7 +15799,7 @@ export type ExportBackupKeysResponses = {
     /**
      * OK
      */
-    200: Blob | File;
+    200: string;
 };
 
 export type ExportBackupKeysResponse = ExportBackupKeysResponses[keyof ExportBackupKeysResponses];
@@ -16249,7 +16249,7 @@ export type ExportBackupStorageAccessResponses = {
     /**
      * OK
      */
-    200: Blob | File;
+    200: string;
 };
 
 export type ExportBackupStorageAccessResponse = ExportBackupStorageAccessResponses[keyof ExportBackupStorageAccessResponses];
@@ -20348,7 +20348,7 @@ export type DownloadLogsResponses = {
     /**
      * OK
      */
-    200: Blob | File;
+    200: string;
 };
 
 export type DownloadLogsResponse = DownloadLogsResponses[keyof DownloadLogsResponses];
@@ -20735,7 +20735,7 @@ export type GetPrometheusMetricsResponses = {
     /**
      * OK
      */
-    200: Blob | File;
+    200: string;
 };
 
 export type GetPrometheusMetricsResponse = GetPrometheusMetricsResponses[keyof GetPrometheusMetricsResponses];

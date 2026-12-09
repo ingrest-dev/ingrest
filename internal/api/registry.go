@@ -175,7 +175,11 @@ func (r *Registry) operation(op *Op) huma.Operation {
 	if len(op.Produces) > 0 {
 		content := map[string]*huma.MediaType{}
 		for _, ct := range op.Produces {
-			content[ct] = &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
+			schema := &huma.Schema{Type: huma.TypeString, Format: "binary"}
+			if strings.HasPrefix(ct, "text/") {
+				schema = &huma.Schema{Type: huma.TypeString}
+			}
+			content[ct] = &huma.MediaType{Schema: schema}
 		}
 		hop.Responses = map[string]*huma.Response{strconv.Itoa(cmp.Or(op.Status, http.StatusOK)): {Content: content}}
 	}

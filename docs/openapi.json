@@ -35993,8 +35993,6 @@
               },
               "text/csv": {
                 "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -36524,8 +36522,6 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -37551,8 +37547,6 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -46559,8 +46553,6 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -47335,8 +47327,6 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
                   "type": "string"
                 }
               }

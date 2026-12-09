@@ -50,4 +50,10 @@ func TestStreamedOpDeclaresMediaTypes(t *testing.T) {
 	if len(content) != 2 || content["text/csv"] == nil || content["application/gzip"] == nil {
 		t.Fatalf("200 content: %v", slices.Collect(maps.Keys(content)))
 	}
+	if s := content["text/csv"].Schema; s.Type != huma.TypeString || s.Format != "" {
+		t.Fatalf("text/csv schema %s/%s, want a plain string", s.Type, s.Format)
+	}
+	if s := content["application/gzip"].Schema; s.Type != huma.TypeString || s.Format != "binary" {
+		t.Fatalf("application/gzip schema %s/%s, want binary", s.Type, s.Format)
+	}
 }
