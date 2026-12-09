@@ -275,21 +275,44 @@ func TestEdgeBanForProxiedAddresses(t *testing.T) {
 	r.check(t, "autoban off")
 }
 
+func (r *edgeRig) waf(site, ip, peer string) {
+	id := site + ":1"
+	if peer != "" {
+		id += ":" + peer
+	}
+	line := fmt.Appendf(nil, `{"transaction":{"client_ip":"%s","time_stamp":"Tue Dec  8 01:30:00 2026","unique_id":"%s","request":{"method":"GET","uri":"/x","headers":{}},"response":{"http_code":403},"messages":[{"message":"m","details":{"ruleId":"930100"}}]}}`, ip, id)
+	for range 3 {
+		r.m.handleWAF(line)
+		r.drain()
+	}
+}
+
+func TestOldWAFIDsWaitForSiteScopes(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	scopes := r.m.deps.Scopes
+	r.m.deps.Scopes = func(context.Context) (map[string]string, error) { return nil, errors.New("sites unavailable") }
+	r.m.scopes, r.m.scoped = nil, false
+	r.m.RefreshScopes(t.Context())
+	r.waf("landing", "198.51.100.1", "")
+	if len(r.fwBans) != 0 || len(r.snapshot(t).Bans) != 0 {
+		t.Fatalf("an old transaction id before the site scopes load must ban nothing: %v fw %v", r.snapshot(t).Bans, r.fwBans)
+	}
+	r.m.deps.Scopes = scopes
+	r.m.RefreshScopes(t.Context())
+	r.waf("shop", "203.0.113.50", "")
+	if !slices.Equal(r.fwBans, []string{"203.0.113.50"}) {
+		t.Fatalf("an old transaction id on a direct site bans in the firewall once the scopes load: %v", r.fwBans)
+	}
+	r.waf("landing", "198.51.100.1", "")
+	if _, ok := r.snapshot(t).Bans["cf|c6336401"]; !ok || len(r.fwBans) != 1 {
+		t.Fatalf("an old transaction id on a proxied site bans in its scope: %v fw %v", r.snapshot(t).Bans, r.fwBans)
+	}
+	r.check(t, "old ids")
+}
+
 func TestEdgeBanWAFAndLimit(t *testing.T) {
 	r := newEdgeRig(t.TempDir(), storetest.Open(t))
-	audit := func(site, ip, peer string) []byte {
-		id := site + ":1"
-		if peer != "" {
-			id += ":" + peer
-		}
-		return fmt.Appendf(nil, `{"transaction":{"client_ip":"%s","time_stamp":"Tue Dec  8 01:30:00 2026","unique_id":"%s","request":{"method":"GET","uri":"/x","headers":{}},"response":{"http_code":403},"messages":[{"message":"m","details":{"ruleId":"930100"}}]}}`, ip, id)
-	}
-	waf := func(site, ip, peer string) {
-		for range 3 {
-			r.m.handleWAF(audit(site, ip, peer))
-			r.drain()
-		}
-	}
+	waf := func(site, ip, peer string) { r.waf(site, ip, peer) }
 	waf("landing", "34.38.127.224", "162.158.1.2")
 	if _, ok := r.snapshot(t).Bans["cf|22267fe0"]; !ok || len(r.fwBans) != 0 {
 		t.Fatalf("WAF blocks on a proxied site must ban in the edge: %v fw %v", r.snapshot(t).Bans, r.fwBans)

@@ -200,6 +200,7 @@ type Monitor struct {
 	protected  []netip.Prefix
 	guarded    bool
 	scopes     map[string]string
+	scoped     bool
 	stats      map[time.Time]*stats
 	hits       map[hitKey]int64
 	pending    []ShieldEvent
@@ -230,6 +231,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		banned:   map[string]time.Time{},
 		bans:     make(chan banRequest, 256),
 		scopes:   map[string]string{},
+		scoped:   deps.Scopes == nil,
 		guarded:  deps.Protected == nil,
 	}
 	if deps.Edge != nil {
@@ -281,7 +283,7 @@ func (m *Monitor) RefreshScopes(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
-	m.scopes = scopes
+	m.scopes, m.scoped = scopes, true
 	m.mu.Unlock()
 }
 
