@@ -116,7 +116,7 @@ func TestVulnsLifecycle(t *testing.T) {
 	}
 
 	h.Run(t, "docker load -q -i /root/trivy-image.tar >/dev/null && rm /root/trivy-image.tar")
-	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache+" vulns/cache")
+	h.Run(t, "test ! -f "+dataCache+" || ! tar -tf "+dataCache+" vulns/cache >/dev/null 2>&1 || tar -C /opt/ingrest/data -xf "+dataCache+" vulns/cache")
 	h.API(t, "PUT", "/vulns/sources", trivySources(false), nil)
 	h.Job(t, "POST", "/vulns/scan", nil)
 	st = h.vulnStatus(t)
