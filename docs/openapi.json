@@ -37500,13 +37500,6 @@
         "responses": {
           "200": {
             "content": {
-              "application/gzip": {
-                "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
               "application/octet-stream": {
                 "schema": {
                   "contentMediaType": "application/octet-stream",
@@ -42600,13 +42593,6 @@
         "responses": {
           "200": {
             "content": {
-              "application/gzip": {
-                "schema": {
-                  "contentMediaType": "application/octet-stream",
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
               "application/octet-stream": {
                 "schema": {
                   "contentMediaType": "application/octet-stream",

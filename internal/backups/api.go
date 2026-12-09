@@ -488,7 +488,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	})
 
 	api.Register(r, api.Op{
-		ID: "downloadBackupItem", Produces: []string{"application/octet-stream", "application/gzip"}, Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/download", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true, NoMCP: true,
+		ID: "downloadBackupItem", Produces: []string{"application/octet-stream"}, Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/download", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true, NoMCP: true,
 		Summary:     "Download one item of a snapshot",
 		Description: "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. Always audited.",
 	}, func(ctx context.Context, in *backupDownloadIn) (*huma.StreamResponse, error) {
@@ -503,11 +503,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
 			hc.SetHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name}))
 			hc.SetHeader("Cache-Control", "no-store")
+			hc.SetHeader("Content-Type", "application/octet-stream")
 			if d.File {
-				hc.SetHeader("Content-Type", "application/octet-stream")
 				hc.SetHeader("Content-Length", strconv.FormatInt(d.Size, 10))
-			} else {
-				hc.SetHeader("Content-Type", "application/gzip")
 			}
 			bw := bufio.NewWriterSize(hc.BodyWriter(), 256<<10)
 			if err := d.Write(ctx, bw); err != nil {
