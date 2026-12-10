@@ -315,10 +315,10 @@ func readerErr(err error) error {
 	return fmt.Errorf("prepare the read role: %w", sqlErr(err))
 }
 
-func readerConnErr(r db.PgInstance, err error) error {
+func readerConnErr(r db.PgInstance, err error, probe func() error) error {
 	var pe *pgconn.PgError
 	if !errors.As(err, &pe) {
-		return &ConnError{Err: err}
+		return connFailure(err, probe)
 	}
 	switch pe.Code {
 	case "53300":
@@ -329,7 +329,7 @@ func readerConnErr(r db.PgInstance, err error) error {
 		}
 		return &SQLError{Msg: fmt.Sprintf("pg_hba.conf has no rule for %s; add one for the panel address", readerRole)}
 	}
-	return &ConnError{Err: err}
+	return connFailure(err, probe)
 }
 
 func (s *Service) readerConn(ctx context.Context, r db.PgInstance, database string) (*pgx.Conn, error) {
@@ -354,7 +354,7 @@ func (s *Service) readerConn(ctx context.Context, r db.PgInstance, database stri
 	cfg.RuntimeParams["statement_timeout"] = strconv.FormatInt((queryTimeout + time.Second).Milliseconds(), 10)
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
-		return nil, readerConnErr(r, err)
+		return nil, readerConnErr(r, err, func() error { return s.connState(ctx, r) })
 	}
 	limitBody(conn)
 	return conn, nil
@@ -408,6 +408,7 @@ func (s *Service) Query(ctx context.Context, id, database string, in PgQueryInpu
 	if err != nil {
 		return nil, err
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	conn, err := s.readerConn(ctx, r, database)
@@ -422,14 +423,20 @@ func (s *Service) Query(ctx context.Context, id, database string, in PgQueryInpu
 			s.terminate(r, database, readerRole, pid)
 		}
 	}()
+	fail := func(err, shown error) error {
+		finished = serverAnswered(err)
+		if lostOn(ctx, conn, err) {
+			return s.connLost(parent, r, shown)
+		}
+		return shown
+	}
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, sqlErr(err)
+		return nil, fail(err, sqlErr(err))
 	}
 	rows, err := tx.Query(ctx, in.SQL, pgx.QueryResultFormats{pgx.TextFormatCode})
 	if err != nil {
-		finished = serverAnswered(err)
-		return nil, querySQLErr(err)
+		return nil, fail(err, querySQLErr(err))
 	}
 	defer rows.Close()
 	limit := rowLimit(in.MaxRows)
@@ -442,8 +449,7 @@ func (s *Service) Query(ctx context.Context, id, database string, in PgQueryInpu
 		}
 	}
 	if err := rows.Err(); err != nil {
-		finished = serverAnswered(err)
-		return nil, querySQLErr(err)
+		return nil, fail(err, querySQLErr(err))
 	}
 	finished = true
 	out.Tag = rows.CommandTag().String()
@@ -483,6 +489,7 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	if err != nil {
 		return nil, err
 	}
+	parent := ctx
 	seconds := in.Timeout
 	if seconds < 1 {
 		seconds = defaultExecTime
@@ -505,6 +512,14 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	limit := rowLimit(in.MaxRows)
 	budget := maxQueryBytes
 	out := &PgExecResult{Results: []PgResult{}}
+	fail := func(err error) error {
+		finished = serverAnswered(err)
+		shown := execErr(err, out, seconds)
+		if lostOn(ctx, conn, err) {
+			return s.connLost(parent, r, shown)
+		}
+		return shown
+	}
 	res := conn.PgConn().Exec(ctx, in.SQL)
 	defer func() { _ = res.Close() }()
 	for res.NextResult() {
@@ -515,15 +530,13 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 		}
 		tag, err := rr.Close()
 		if err != nil {
-			finished = serverAnswered(err)
-			return nil, execErr(err, out, seconds)
+			return nil, fail(err)
 		}
 		cur.Tag = tag.String()
 		out.Results = append(out.Results, cur)
 	}
 	if err := res.Close(); err != nil {
-		finished = serverAnswered(err)
-		return nil, execErr(err, out, seconds)
+		return nil, fail(err)
 	}
 	finished = true
 	return out, nil

@@ -187,7 +187,7 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)
 	if err != nil {
-		return nil, connFailure(err, func() bool { return s.down(ctx, r) })
+		return nil, connFailure(err, func() error { return s.connState(ctx, r) })
 	}
 	return conn, nil
 }
@@ -202,22 +202,48 @@ func (s *Service) down(ctx context.Context, r db.PgInstance) bool {
 	return err == nil && (st == nil || !st.Running)
 }
 
-func connFailure(err error, down func() bool) error {
-	if _, ok := errors.AsType[*pgconn.PgError](err); ok {
+func (s *Service) connState(ctx context.Context, r db.PgInstance) error {
+	if r.Kind != KindManaged {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	switch {
+	case s.down(ctx, r):
+		return ErrStopped
+	case s.busy(ctx, r.ID, r.Name):
+		return ErrJobActive
+	}
+	return nil
+}
+
+func connFailure(err error, probe func() error) error {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && !strings.HasPrefix(pe.Code, "57P") {
 		return &ConnError{Err: err}
 	}
-	return &ConnError{Err: err, down: down}
+	return &ConnError{Err: err, probe: probe}
 }
 
 type ConnError struct {
-	Err  error
-	down func() bool
+	Err   error
+	Lost  bool
+	probe func() error
 }
 
-func (e *ConnError) Error() string { return "cannot connect: " + e.Err.Error() }
+func (e *ConnError) Error() string {
+	if e.Lost {
+		return "connection lost: " + e.Err.Error()
+	}
+	return "cannot connect: " + e.Err.Error()
+}
 func (e *ConnError) Unwrap() error { return e.Err }
 
-func (e *ConnError) stopped() bool { return e.down != nil && e.down() }
+func (e *ConnError) state() error {
+	if e.probe == nil {
+		return nil
+	}
+	return e.probe()
+}
 
 type MissingDBError struct {
 	Name string
@@ -261,7 +287,32 @@ func (s *Service) withRow(ctx context.Context, r db.PgInstance, dbname string, f
 		return missingDB(err, dbname)
 	}
 	defer closeConn(conn)
-	return fn(conn)
+	err = fn(conn)
+	if lostOn(ctx, conn, err) {
+		return s.connLost(ctx, r, err)
+	}
+	return err
+}
+
+func lostOn(ctx context.Context, conn *pgx.Conn, err error) bool {
+	return err != nil && conn.IsClosed() && ctx.Err() == nil && lostConn(err)
+}
+
+func (s *Service) connLost(ctx context.Context, r db.PgInstance, err error) error {
+	return &ConnError{Err: err, Lost: true, probe: func() error { return s.connState(ctx, r) }}
+}
+
+func lostConn(err error) bool {
+	if tooLarge(err) {
+		return false
+	}
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return strings.HasPrefix(pe.Code, "57P")
+	}
+	if se, ok := errors.AsType[*SQLError](err); ok {
+		return strings.HasPrefix(se.Code, "57P")
+	}
+	return true
 }
 
 func (s *Service) List(ctx context.Context) ([]PgInstance, error) {

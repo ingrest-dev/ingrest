@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
 )
 
@@ -328,4 +330,43 @@ func TestReadersAreCounted(t *testing.T) {
 	if busy == 0 {
 		t.Fatal("no call hit the limit")
 	}
+}
+
+func TestConsoleLostConnection(t *testing.T) {
+	l := live(t)
+	sleep := fmt.Sprintf("SELECT pg_sleep(30) /* %s */", l.db)
+	for _, c := range []struct {
+		name string
+		call func(ctx context.Context) error
+	}{
+		{"query", func(ctx context.Context) error {
+			_, err := l.svc.Query(ctx, l.id, l.db, PgQueryInput{SQL: sleep})
+			return err
+		}},
+		{"execute", func(ctx context.Context) error {
+			_, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: sleep, Timeout: 60})
+			return err
+		}},
+	} {
+		done := make(chan error, 1)
+		go func() { done <- c.call(t.Context()) }()
+		killed := 0
+		for range 100 {
+			if err := l.conn.QueryRow(t.Context(), "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE query = $1 AND pid <> pg_backend_pid()", sleep).Scan(&killed); err != nil {
+				t.Fatal(err)
+			}
+			if killed > 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if killed == 0 {
+			t.Fatalf("%s: backend never showed up", c.name)
+		}
+		var ae *api.Error
+		if err := <-done; !errors.As(apiErr(err), &ae) || ae.Status != http.StatusBadGateway || !strings.HasPrefix(ae.Detail, "connection lost: ") {
+			t.Fatalf("%s: %v, want 502 connection lost", c.name, err)
+		}
+	}
+	l.query(t, "SELECT 1")
 }
