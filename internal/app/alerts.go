@@ -30,12 +30,12 @@ import (
 
 func (a *App) onLogin(ip, userAgent string, newIP bool) {
 	if a.Monitor != nil {
-		go a.Monitor.RefreshProtected(context.Background())
+		a.async.Go(a.Monitor.RefreshProtected)
 	}
 	if a.Alerts == nil || !newIP {
 		return
 	}
-	go a.Alerts.Login(context.Background(), ip, userAgent, newIP)
+	a.async.Go(func(ctx context.Context) { a.Alerts.Login(ctx, ip, userAgent, newIP) })
 }
 
 func (a *App) onTokenSeen(u server.TokenUse) {
@@ -46,11 +46,11 @@ func (a *App) onTokenSeen(u server.TokenUse) {
 	if u.Grant != "" {
 		cred = u.Grant
 	}
-	go func() {
-		if err := a.Alerts.TokenSeen(context.Background(), alerts.TokenUse{Cred: cred, Name: u.Name, Grant: u.Grant != "", MCP: u.MCP, Refused: u.Refused, IP: u.IP}); err != nil {
+	a.async.Go(func(ctx context.Context) {
+		if err := a.Alerts.TokenSeen(ctx, alerts.TokenUse{Cred: cred, Name: u.Name, Grant: u.Grant != "", MCP: u.MCP, Refused: u.Refused, IP: u.IP}); err != nil {
 			slog.Warn("token address", "token", u.Name, "err", err)
 		}
-	}()
+	})
 }
 
 func (a *App) geoLookup(ip netip.Addr) (string, uint32) {
