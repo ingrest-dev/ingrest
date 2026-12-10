@@ -106,6 +106,7 @@ type App struct {
 	keptAllow  *httpx.PrefixSet
 	keptIPs    []string
 	flushers   sync.WaitGroup
+	async      background
 	libUpdates reuse[[]alerts.LibraryUpdate]
 	ctrUpdates reuse[[]alerts.ContainerUpdate]
 	Drift      *drift.Board
@@ -641,7 +642,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.Vulns.Register(a.Jobs)
 	vulns.Register(a.Server.Registry(), a.Vulns)
-	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { go a.OS.ApplyHold(context.Background()) }, OnChange: func(op, target string) {
+	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { a.async.Go(func() { a.OS.ApplyHold(context.Background()) }) }, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "Cron", Target: target, Scope: "cron:read"})
 	}})
 	cron.Register(a.Server.Registry(), a.Cron)
@@ -727,7 +728,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		hub.Publish(api.Change{Op: "installRuntime", Tag: "Container runtimes", Scope: "system:read"})
 	}})
 	runtimes.Register(a.Server.Registry(), a.Runtimes, a.Jobs, func() {
-		go func() { _, _ = a.OS.Check(context.Background()) }()
+		a.async.Go(func() { _, _ = a.OS.Check(context.Background()) })
 	})
 	a.Host = hostsys.New(hostsys.Deps{Engines: a.hostEngines, Jobs: a.hostJobs, Sites: a.hostSites, OnChange: func(op string) {
 		hub.Publish(api.Change{Op: op, Tag: "Host", Scope: "system:read"})
@@ -758,12 +759,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Crash = crash.NewService(crash.Deps{
 		Store: st, Dir: filepath.Join(cfg.Paths.Data, "crashes"), Current: crash.Current(), Host: a.crashHost(local),
 		Notify: func(ctx context.Context, e crash.CrashEntry) {
-			go func() {
+			a.async.Go(func() {
 				defer crash.Recover("alerts.crash", nil)
 				nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
 				defer cancel()
 				a.Alerts.Crash(nctx, alerts.CrashNotice{ID: e.ID, Kind: e.Kind, Source: e.Source, Message: e.Message})
-			}()
+			})
 		},
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Panel", Target: target, Scope: "panel:read"})
@@ -1014,7 +1015,9 @@ func (a *App) meshAddrs(ctx context.Context, changed []string) {
 }
 
 func (a *App) Close() error {
-	if !waitGroup(&a.flushers, flushWait) {
+	end, async := time.Now().Add(flushWait), a.async.stop()
+	flushed := waitGroup(&a.flushers, flushWait)
+	if !waitGroup(async, time.Until(end)) || !flushed {
 		slog.Warn("panel stop: loops still saving after the wait, closing the database")
 	}
 	if a.Term != nil {
