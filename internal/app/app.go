@@ -1017,10 +1017,11 @@ func (a *App) meshAddrs(ctx context.Context, changed []string) {
 func (a *App) Close() error {
 	end, async := time.Now().Add(flushWait), a.async.stop()
 	flushed := waitGroup(&a.flushers, flushWait)
-	settled := waitGroup(async, time.Until(end))
+	settled := waitGroup(async, time.Until(end)-abortWait)
 	if !settled {
+		slog.Warn("panel stop: cancelling background alert and update tasks")
 		a.async.abort()
-		settled = waitGroup(async, abortWait)
+		settled = waitGroup(async, time.Until(end))
 	}
 	if !settled || !flushed {
 		slog.Warn("panel stop: loops still saving after the wait, closing the database")

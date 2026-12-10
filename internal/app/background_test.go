@@ -10,19 +10,23 @@ import (
 func TestBackgroundStopWaitsAbortCancels(t *testing.T) {
 	var b background
 	var done, cancelled atomic.Int32
-	release := make(chan struct{})
+	release, finished := make(chan struct{}), make(chan struct{})
 	b.Go(func(ctx context.Context) {
+		defer close(finished)
 		<-release
 		if ctx.Err() == nil {
 			done.Add(1)
 		}
 	})
 	b.Go(func(ctx context.Context) { <-ctx.Done(); cancelled.Add(1) })
-	b.Go(func(context.Context) { done.Add(1) })
+	quick := make(chan struct{})
+	b.Go(func(context.Context) { done.Add(1); close(quick) })
 	wg := b.stop()
 	b.Go(func(context.Context) { done.Add(100) })
 	close(release)
-	if waitGroup(wg, 100*time.Millisecond) {
+	<-finished
+	<-quick
+	if waitGroup(wg, 50*time.Millisecond) {
 		t.Fatal("stop cancelled a task that waits on its context")
 	}
 	if n := done.Load(); n != 2 {
