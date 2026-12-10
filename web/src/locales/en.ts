@@ -2773,7 +2773,7 @@ export default {
       http3Hint: "QUIC on UDP 443.",
       http3Off: "QUIC is off in the web server settings, so 443/udp stays closed.",
       http3OffLink: "Turn it on",
-      hstsHint: "Browsers use HTTPS only for a year.",
+      hstsHint: "Browsers use HTTPS only for two years.",
       names: "Names",
       issuer: "Issuer",
       expires: "Expires",

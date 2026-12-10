@@ -21,6 +21,7 @@ function read(): Stored | null {
 }
 
 export function clearPersisted() {
+  for (const queryKey of PERSISTED) queryClient.removeQueries({ queryKey, exact: true });
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
