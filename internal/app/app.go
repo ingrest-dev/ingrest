@@ -642,7 +642,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.Vulns.Register(a.Jobs)
 	vulns.Register(a.Server.Registry(), a.Vulns)
-	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { a.async.Go(func() { a.OS.ApplyHold(context.Background()) }) }, OnChange: func(op, target string) {
+	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { a.async.Go(func(ctx context.Context) { a.OS.ApplyHold(ctx) }) }, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "Cron", Target: target, Scope: "cron:read"})
 	}})
 	cron.Register(a.Server.Registry(), a.Cron)
@@ -728,7 +728,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		hub.Publish(api.Change{Op: "installRuntime", Tag: "Container runtimes", Scope: "system:read"})
 	}})
 	runtimes.Register(a.Server.Registry(), a.Runtimes, a.Jobs, func() {
-		a.async.Go(func() { _, _ = a.OS.Check(context.Background()) })
+		a.async.Go(func(ctx context.Context) { _, _ = a.OS.Check(ctx) })
 	})
 	a.Host = hostsys.New(hostsys.Deps{Engines: a.hostEngines, Jobs: a.hostJobs, Sites: a.hostSites, OnChange: func(op string) {
 		hub.Publish(api.Change{Op: op, Tag: "Host", Scope: "system:read"})
@@ -758,10 +758,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	alerts.Register(a.Server.Registry(), a.Alerts)
 	a.Crash = crash.NewService(crash.Deps{
 		Store: st, Dir: filepath.Join(cfg.Paths.Data, "crashes"), Current: crash.Current(), Host: a.crashHost(local),
-		Notify: func(ctx context.Context, e crash.CrashEntry) {
-			a.async.Go(func() {
+		Notify: func(_ context.Context, e crash.CrashEntry) {
+			a.async.Go(func(ctx context.Context) {
 				defer crash.Recover("alerts.crash", nil)
-				nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
+				nctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 				defer cancel()
 				a.Alerts.Crash(nctx, alerts.CrashNotice{ID: e.ID, Kind: e.Kind, Source: e.Source, Message: e.Message})
 			})
