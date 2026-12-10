@@ -291,9 +291,13 @@ func apiErr(err error) error {
 		return api.Conflict("conflict", err.Error())
 	case errors.As(err, &st):
 		return api.Conflict("start_failed", st.Error())
-	case errors.As(err, &ce) && ce.stopped():
-		return api.Conflict("conflict", ErrStopped.Error())
 	case errors.As(err, &ce):
+		if why := ce.state(); why != nil {
+			if ce.Lost {
+				return api.Conflict("conflict", why.Error()+"; "+ce.Error())
+			}
+			return api.Conflict("conflict", why.Error())
+		}
 		return api.NewError(http.StatusBadGateway, "unreachable", ce.Error())
 	case errors.As(err, &ee):
 		return api.Conflict("sql_failed", ee.Error())

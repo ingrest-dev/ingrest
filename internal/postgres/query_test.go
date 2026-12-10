@@ -103,13 +103,13 @@ func TestReaderConnErrors(t *testing.T) {
 		{"28000", KindManaged, "apply the access preset", false},
 		{"28000", KindExternal, "add one for the panel", false},
 	} {
-		err := readerConnErr(db.PgInstance{Kind: tc.kind}, fmt.Errorf("connect: %w", &pgconn.PgError{Code: tc.code}))
+		err := readerConnErr(db.PgInstance{Kind: tc.kind}, fmt.Errorf("connect: %w", &pgconn.PgError{Code: tc.code}), nil)
 		if !strings.Contains(err.Error(), tc.want) || errors.Is(err, ErrBusy) != tc.busy {
 			t.Fatalf("%s: %v", tc.code, err)
 		}
 	}
 	var ce *ConnError
-	if !errors.As(readerConnErr(db.PgInstance{}, errors.New("refused")), &ce) {
+	if !errors.As(readerConnErr(db.PgInstance{}, errors.New("refused"), nil), &ce) {
 		t.Fatal("a network failure stays a connection error")
 	}
 }
