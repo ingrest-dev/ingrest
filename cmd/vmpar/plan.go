@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"io"
@@ -34,11 +35,18 @@ func discover(dir string) ([]vmTest, error) {
 	if err != nil {
 		return nil, err
 	}
+	ctx := build.Default
+	ctx.BuildTags = []string{"vm"}
 	fset := token.NewFileSet()
 	calls := map[string]map[string]bool{}
 	tinyEnv := map[string]bool{}
 	var tests []string
 	for _, f := range files {
+		if ok, err := ctx.MatchFile(dir, filepath.Base(f)); err != nil {
+			return nil, err
+		} else if !ok {
+			continue
+		}
 		file, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err

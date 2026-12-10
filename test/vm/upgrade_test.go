@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/agent"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
@@ -37,9 +39,9 @@ func buildAt(t *testing.T, commit string) string {
 	return binary
 }
 
-func lastRelease(t *testing.T) string {
+func lastTag(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "git", "-C", "../..", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD^").Output()
+	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", "../..", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"}, append(args, "HEAD^")...)...).Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && (strings.Contains(string(exit.Stderr), "No tags can describe") || strings.Contains(string(exit.Stderr), "No names found")) {
 		t.Skipf("no earlier release to upgrade from: %s", strings.TrimSpace(string(exit.Stderr)))
 	}
@@ -49,11 +51,39 @@ func lastRelease(t *testing.T) string {
 	return strings.TrimSpace(string(out))
 }
 
+func lastStable(t *testing.T) string { return lastTag(t, "--exclude", "v*-*") }
+
+var apiLevelLine = regexp.MustCompile(`(?m)^\s*APILevel\s*=\s*(\d+)`)
+
+func lastReleaseBehind(t *testing.T) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "git", "-C", "../..", "tag", "--sort=-v:refname", "--merged", "HEAD^", "v[0-9]*").Output()
+	if err != nil {
+		t.Fatalf("git tag: %v", err)
+	}
+	for tag := range strings.FieldsSeq(string(out)) {
+		src, err := exec.CommandContext(t.Context(), "git", "-C", "../..", "show", tag+":internal/agent/compat.go").Output()
+		level := 0
+		if err == nil {
+			m := apiLevelLine.FindSubmatch(src)
+			if m == nil {
+				t.Fatalf("%s: no APILevel in internal/agent/compat.go", tag)
+			}
+			level, _ = strconv.Atoi(string(m[1]))
+		}
+		if level < agent.APILevel {
+			return tag
+		}
+	}
+	t.Skipf("no release below API level %d", agent.APILevel)
+	return ""
+}
+
 func TestUpgrade(t *testing.T) {
 	const site = "http://upgrade.test.lan/"
 	commit := os.Getenv("VM_BASE_COMMIT")
 	if commit == "" {
-		commit = lastRelease(t)
+		commit = lastStable(t)
 	}
 	base := buildAt(t, commit)
 	h := Ready(t)
@@ -98,7 +128,7 @@ func TestUpgrade(t *testing.T) {
 	}
 	check()
 	stub := h.Outside(t, site+"zz-missing").Body
-	phpID := h.upgradePHP(t)
+	phpID, oldGen := h.upgradePHP(t)
 
 	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()
@@ -113,7 +143,7 @@ func TestUpgrade(t *testing.T) {
 
 	h.afterUpgrade(t)
 	check()
-	h.checkUpgradePHP(t, phpID)
+	h.checkUpgradePHP(t, phpID, oldGen)
 	after := h.Outside(t, site+"zz-missing")
 	if after.Body == "" || (stub != "" && !strings.Contains(after.Body, "404")) {
 		t.Fatalf("stub page after the upgrade: %q", after.Body)
@@ -132,7 +162,7 @@ const (
 		"        fastcgi_param SCRIPT_FILENAME /var/www/html/index.php;\n        fastcgi_param REQUEST_METHOD $request_method;\n    }\n"
 )
 
-func (h *Host) upgradePHP(t *testing.T) string {
+func (h *Host) upgradePHP(t *testing.T) (string, bool) {
 	t.Helper()
 	h.WriteFile(t, "/srv/sites/upphp/public/index.php", "<?php echo \"php-ok\\n\";\n")
 	h.Run(t, "docker rm -f up-fpm >/dev/null 2>&1; docker run -d --name up-fpm -p 127.0.0.1:19902:9000 -v /srv/sites/upphp/public:/var/www/html:ro "+fpmImage+" >/dev/null")
@@ -158,13 +188,18 @@ func (h *Host) upgradePHP(t *testing.T) string {
 	h.API(t, "PUT", "/sites/"+id+"/conf", map[string]any{"conf": conf[:at] + upgradeOwnPHP + conf[at:], "base_updated_at": updated}, nil)
 	h.waitBody(t, upgradePHPHost, "/index.php", "php-ok")
 	h.waitBody(t, upgradePHPHost, "/api.php", "php-ok")
-	if n := strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf)); n != "2" {
-		t.Fatalf("before the upgrade: %s keep_conn lines, want the generated one and the own one\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+	switch n := strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf)); n {
+	case "2":
+		return id, true
+	case "1":
+		return id, false
+	default:
+		t.Fatalf("before the upgrade: %s keep_conn lines, want the own one and maybe a generated one\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+		return "", false
 	}
-	return id
 }
 
-func (h *Host) checkUpgradePHP(t *testing.T, id string) {
+func (h *Host) checkUpgradePHP(t *testing.T, id string, oldGen bool) {
 	t.Helper()
 	var config struct {
 		Drift           []string `json:"drift"`
@@ -174,13 +209,15 @@ func (h *Host) checkUpgradePHP(t *testing.T, id string) {
 		return strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf+" || true"))
 	}
 	h.API(t, "GET", "/sites/"+id+"/config", nil, &config)
-	if !config.GeneratorUpdate || len(config.Drift) > 0 {
-		t.Fatalf("after the upgrade: generator update %v drift %v, want the update offered", config.GeneratorUpdate, config.Drift)
+	if config.GeneratorUpdate != oldGen || len(config.Drift) > 0 {
+		t.Fatalf("after the upgrade: generator update %v drift %v, want update offered %v", config.GeneratorUpdate, config.Drift, oldGen)
 	}
-	if n := keepConn(); n != "2" {
-		t.Fatalf("the upgrade changed keep_conn lines before the generator update: %s\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+	if oldGen {
+		if n := keepConn(); n != "2" {
+			t.Fatalf("the upgrade changed keep_conn lines before the generator update: %s\n%s", n, h.Run(t, "cat "+upgradePHPConf))
+		}
+		h.API(t, "POST", "/sites/"+id+"/generator-update", nil, nil)
 	}
-	h.API(t, "POST", "/sites/"+id+"/generator-update", nil, nil)
 	end := time.Now().Add(time.Minute)
 	for keepConn() != "1" {
 		if time.Now().After(end) {
