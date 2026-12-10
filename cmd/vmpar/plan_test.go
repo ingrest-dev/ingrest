@@ -44,11 +44,18 @@ func TestDiscoverSortsTestsByHosts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "harness.go"), []byte(helper), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for name, tag := range map[string]string{"tagged_test.go": "vm", "dast_test.go": "vm && dast", "other_test.go": "!vm"} {
+		test := "Test" + strings.TrimSuffix(strings.ToUpper(name[:1])+name[1:], "_test.go")
+		src := "//go:build " + tag + "\n\npackage vm\n\nimport \"testing\"\n\nfunc " + test + "(t *testing.T) {}\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got, err := discover(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []vmTest{{"TestDirect", twoHost}, {"TestSingle", single}, {"TestThroughMethod", twoHost}, {"TestTinyVPS", tiny}}
+	want := []vmTest{{"TestDirect", twoHost}, {"TestSingle", single}, {"TestTagged", single}, {"TestThroughMethod", twoHost}, {"TestTinyVPS", tiny}}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)
 	}

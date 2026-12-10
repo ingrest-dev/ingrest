@@ -149,7 +149,7 @@ func (h *Host) setPanelFamily(t *testing.T, family string) {
 }
 
 func TestMultiNodeVersions(t *testing.T) {
-	release := lastRelease(t)
+	release := lastReleaseBehind(t)
 	old := buildAt(t, release)
 	b := secondBare(t)
 	b.InstallBinary(t, old)
@@ -170,6 +170,7 @@ func TestMultiNodeVersions(t *testing.T) {
 	})
 
 	t.Run("node updated before its controller", func(t *testing.T) {
+		b.Run(t, "systemctl stop ingrest && rm -rf /root/older-db && mkdir /root/older-db && cp -a /opt/ingrest/data/ingrest.db* /root/older-db/")
 		b.swapBinary(t, env(t, "VM_BINARY"))
 		b.afterUpgrade(t)
 		if c := b.controllerSeen(t, true); *c.APILevel != 0 {
@@ -229,6 +230,7 @@ func TestMultiNodeVersions(t *testing.T) {
 	})
 
 	t.Run("older node", func(t *testing.T) {
+		b.Run(t, "systemctl stop ingrest && rm -f /opt/ingrest/data/ingrest.db* && cp -a /root/older-db/. /opt/ingrest/data/")
 		b.swapBinary(t, old)
 		a.nodeCompat(t, nodeID, "behind")
 		var access map[string]json.RawMessage
