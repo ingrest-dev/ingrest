@@ -1,7 +1,8 @@
 # Ingrest
 
-A server panel in one binary with a web UI. It runs sites on nginx, Docker containers, PostgreSQL, backups and the
-firewall on Debian or Ubuntu, scans what is running for vulnerabilities and keeps the server updated by your rules.
+A self-hosted server panel for Debian and Ubuntu that keeps the server patched. It scans what actually runs for
+vulnerabilities, updates the OS, nginx, PostgreSQL, containers and itself by your rules with health checks and
+rollback, and runs sites, Docker apps, PostgreSQL, backups and the firewall. One Go binary with a web UI.
 
 [Website](https://ingrest.com) · [Docs](https://ingrest.com/docs/) · [Screens](https://ingrest.com/docs/about/screens/) ·
 [Releases](https://github.com/ingrest-dev/ingrest/releases) · [Security](SECURITY.md)
@@ -25,7 +26,52 @@ curl -fsSL https://github.com/ingrest-dev/ingrest/releases/latest/download/insta
 ```
 
 The installer prints one-time links for creating the administrator. Options, what the installer changes and how to
-uninstall: [Install](https://ingrest.com/docs/start/install/).
+uninstall: [Install](https://ingrest.com/docs/start/install/). It checks the minisign signature of the release
+before the checksum. On a new server it upgrades system packages first (`INGREST_UPGRADE=0` skips that); run again
+over an installed panel, it leaves them as they are.
+
+## Why it exists
+
+I wrote Ingrest for my own servers. Since I moved them to it, I worry about them a lot less: I see who scans them and
+what gets blocked, I get site traffic from the server logs without any JS on the sites, and I set the nftables
+firewall by hand and trust it: a change that cuts my access comes back on its own unless I confirm it. The web server
+runs in its own locked-down container, so a hole in nginx should not become a hole in the server.
+
+It runs my servers now. I depend on it every day, so I will keep maintaining it whether or not it gets popular.
+
+## Status
+
+The public history starts at 0.2.0 (December 3, 2026); about
+2,700 commits were made in a private repository before that. I maintain it alone and write it with Claude.
+
+It is built so that the panel cannot take the server down with it:
+
+- **The panel is not in the data path.** Sites are served by the nginx edge (its own container and systemd units),
+  apps and PostgreSQL run as Docker containers, and firewall rules, once you turn the firewall on, stay loaded in
+  nftables and come back at boot. If the panel crashes or is stopped, they keep running; a VM test kills the panel
+  and checks that the site still serves ([`TestPanelCrash`](test/vm/failure_test.go)). While it is down,
+  certificate renewal, scheduled backups, WAL archiving, alerts and updates wait for it.
+- **Nothing is locked in.** Backups are restic repositories and WAL-G archives; the Backups page exports their keys
+  for the stock `restic` and `wal-g` tools. Site configs are plain nginx files in `/opt/ingrest/edge/conf/current/`,
+  stacks are `compose.yml` files in `/srv/stacks/`. `ingrest uninstall --keep-web` removes the panel and leaves the
+  web server serving your sites.
+- **After install, nothing updates without your rule.** Every area defaults to notify, panel updates included.
+
+| Risk | What limits it | What you do |
+| --- | --- | --- |
+| One maintainer, a young public history | The panel is not in the data path and nothing is locked in (above). No account, licence check or telemetry; it does not need ingrest.com to run. | Read the way out below. |
+| No external audit yet | 120 VM scenario tests before each release, an authorization contract test over every API operation, an internal security review ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
+| A bad update | Nothing updates without your rule; the panel, nginx, PostgreSQL and containers update with health checks and rollback. OS packages have no rollback. | Keep updates on notify until you have seen a few. |
+| Runs as root | After install the panel listens on two random ports, the UI behind a random path. The firewall, other servers, runtime security and vulnerability scans stay off until you turn them on. nginx runs in its own container under AppArmor. | Turn on only what you use. |
+
+If I stop maintaining it, nothing switches off. Release manifests do not expire: without new releases the panel keeps
+running the version you have. The way out stays the same: `ingrest uninstall --keep-web` keeps the sites serving from
+the same nginx container (the firewall and certificate renewal go with the panel), apps stay compose projects, backups
+open with the stock `restic` and `wal-g`. The code is AGPL-3.0.
+
+A good fit now: servers you run yourself, from a VPS with a few sites to a small fleet. Not yet a fit: a contract
+that needs a vendor SLA or an external audit, or a team that needs several admin accounts (the panel has one
+administrator plus scoped API tokens).
 
 ## Security
 
@@ -35,16 +81,58 @@ terminal, other servers), how the web server is confined and how updates are ver
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
-## How it is built
+What leaves the server: no telemetry, no account, no licence check. On its own the panel only fetches: the signed
+release channels from GitHub every hour, the GeoIP database, and the latest Docker version. Requests carry the
+User-Agent `ingrest/<version>` and nothing about your server. Vulnerability scanning, the WAF rule set and
+certificates fetch more once you turn them on: [Security model](https://ingrest.com/docs/about/security-model/).
 
-Ingrest is written by one author with Claude. About 2,700 commits were made in a private repository; the public
-history starts at 0.2.0.
+## Verify a release
 
-- Every change lands with tests; fixes replay edit sequences from the UI and check invariants after each step.
-- 2,700 Go tests and 22 fuzz targets; about 950 web unit and browser tests.
-- 120 scenario tests on disposable VMs before each release: install, update and rollback, firewall, multi-node,
-  backups and restores, the web server under AppArmor, browser flows on a real panel.
-- A security review of every area before the public release; CodeQL on every change, dependency scans every 6 hours.
+The panel checks every update against a signed manifest on its own. To check a download by hand:
+
+```sh
+base=https://github.com/ingrest-dev/ingrest/releases/latest/download
+curl -fsSLO "$base/checksums.txt" -O "$base/checksums.txt.minisig" -O "$base/ingrest_linux_amd64"
+minisign -Vm checksums.txt -P RWRjzrUpILsuewiyHaOtSk94R2TK6TLOkvbnmSQVxRaYQhlhztqQq10f
+sha256sum -c --ignore-missing checksums.txt
+```
+
+The installer runs the same check with `openssl`, so `minisign` is not needed on the server:
+[`scripts/install.sh`](scripts/install.sh).
+
+## How it is tested
+
+- 2,900 Go tests run with the race detector on every change, plus 22 fuzz targets and property tests; about 900 web
+  unit and browser test cases. Fixes replay edit sequences from the UI and check invariants after each step.
+- 120 scenario tests on disposable VMs ([`test/vm`](test/vm), `make vmtest`) before each release: install, upgrade, panel
+  self-update and the rollback of a release that never starts, reboot, chaos (panel killed, Docker down, disk full,
+  a crash during deploy or backup), backup restore on a fresh VM, multi-node, replicas, the WAF, the web server under
+  AppArmor, browser flows on a real panel.
+- Supply chain: images are pinned by digest and tools by a per-arch checksum
+  ([`internal/components/channel.go`](internal/components/channel.go) rejects anything else), the release channel
+  is signed with minisign, and a panel update is verified before it is installed.
+- An authorization contract test runs every API operation with wrong, narrow and exact rights; mutation testing
+  of auth, server, firewall and multi-node code. Details and coverage numbers: [docs/testing.md](docs/testing.md).
+- A security review of seven areas by threat model before the public release, each fix with a test that replays
+  the attack. It is internal, done with AI agents, not an independent audit:
+  [docs/security-review.md](docs/security-review.md). CodeQL on every change, dependency scans every 6 hours.
+- Dynamic scans of a live panel and its sites (December 2026): OWASP ZAP over every API operation with four kinds of
+  credentials and through the UI, nuclei and a leak probe against Laravel, WordPress and SPA sites with Shield off and
+  on, over HTTP and HTTPS. Every alert, informational ones included, is fixed or has a written reason:
+  [docs/dast](docs/dast/README.md).
+
+## Check it yourself
+
+These run in under a minute with Go 1.27 after `go mod download`, no VMs needed:
+
+```sh
+# every API operation and MCP tool with no, wrong, narrow and exact rights
+go test ./internal/app -run 'TestEveryOperationKeepsItsAuthContract|TestEveryMCPToolNeedsTheRightsOfItsOperation'
+# the installer refuses a tampered checksum file, a foreign key and an edited signature
+go test ./cmd/release -run TestInstaller
+# random sequences of firewall edits; the loaded ruleset must equal a fresh render after each step
+go test ./internal/firewall -run TestFirewallRandomEdits
+```
 
 ## What it manages
 
