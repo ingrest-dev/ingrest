@@ -74,6 +74,23 @@ type Dev struct {
 	RateLimitExempt []string      `yaml:"rate_limit_exempt,omitempty"`
 }
 
+func (d Dev) Set() []string {
+	var on []string
+	if d.InsecureSkip2FA {
+		on = append(on, "insecure_skip_2fa")
+	}
+	if len(d.RateLimitExempt) > 0 {
+		on = append(on, "rate_limit_exempt")
+	}
+	if d.FirewallConfirm > 0 {
+		on = append(on, "firewall_confirm")
+	}
+	if d.OutboundFlush > 0 {
+		on = append(on, "outbound_flush")
+	}
+	return on
+}
+
 func (d Dev) RateExempt(a netip.Addr) bool {
 	if len(d.RateLimitExempt) == 0 || !a.IsValid() {
 		return false

@@ -9269,6 +9269,7 @@ export default {
       dns_entropy: "Случайные DNS-имена",
       reboot: "Перезагрузка по расписанию",
       panel_crash: "Падение панели",
+      dev_settings: "Тестовые настройки",
       console_reset: "Сброс из консоли сервера",
       passkey_fallback: "Ключи доступа не работают",
       ssh_login: "Вход по SSH",
@@ -9349,6 +9350,8 @@ export default {
         "На контроллере Ingrest старее, чем на этом сервере, и его изменения отклоняются",
       mesh_peer: "Пир приватной сети ушёл в офлайн",
       panel_crash: "Панель восстановилась после падения",
+      dev_settings:
+        "В конфиге панели есть тестовые настройки, ослабляющие ограничения входа или таймеры",
       mcp_approval: "AI-агент ждёт одобрения вызова инструмента",
     },
     scopes: {
@@ -9390,6 +9393,7 @@ export default {
       dns_entropy: "все источники",
       reboot: "cron-задача «Перезагрузка»",
       panel_crash: "эта панель",
+      dev_settings: "эта панель",
       console_reset: "сбросы через ingrest CLI",
       passkey_fallback: "вход в панель",
       ssh_login: "входы по SSH и в консоль",

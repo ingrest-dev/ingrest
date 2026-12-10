@@ -101,7 +101,7 @@ func Register(r *api.Registry, svc *Service) {
 	api.Register(r, api.Op{
 		ID: "getPanelDoctor", Method: http.MethodGet, Path: "/panel/doctor", Tag: tag, Scope: "panel:read", Sudo: true, ReadOnly: true,
 		Summary:     "Check the panel and the host",
-		Description: "Same checks as `ingrest doctor`: configuration, keys, TLS, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.",
+		Description: "Same checks as `ingrest doctor`: configuration, keys, TLS, test settings under `dev`, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.",
 	}, func(ctx context.Context, _ *struct{}) (*doctorOut, error) {
 		out := &doctorOut{}
 		out.Body.Items = svc.doctor(ctx)
