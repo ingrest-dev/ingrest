@@ -1341,11 +1341,11 @@ func (s *Service) evalDevSettings(ec evalCtx) ([]finding, error) {
 	if s.deps.DevSettings == nil {
 		return nil, errNotReady
 	}
-	on := s.deps.DevSettings()
-	if len(on) == 0 {
-		return []finding{}, nil
+	out := []finding{}
+	for _, name := range s.deps.DevSettings() {
+		out = append(out, finding{Key: "dev." + name, Title: tr(ec.lang, "dev_settings.title", "dev."+name), Detail: tr(ec.lang, "dev_settings.detail", tr(ec.lang, "dev_settings."+name))})
 	}
-	return []finding{{Key: "dev", Title: tr(ec.lang, "dev_settings.title"), Detail: tr(ec.lang, "dev_settings.detail", "dev."+strings.Join(on, ", dev."))}}, nil
+	return out, nil
 }
 
 func (s *Service) evalOSUpdates(ctx context.Context, r AlertRule, ec evalCtx) ([]finding, error) {

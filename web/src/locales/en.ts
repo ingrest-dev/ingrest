@@ -9129,7 +9129,8 @@ export default {
         "The controller runs an older Ingrest than this server and its changes are refused",
       mesh_peer: "A private network peer goes offline",
       panel_crash: "The panel recovered from a crash",
-      dev_settings: "The panel config has test settings that weaken sign-in limits or timers",
+      dev_settings:
+        "The panel config has a test setting: no second factor, no request limits or test timers",
       mcp_approval: "An AI agent waits for approval of a tool call",
     },
     scopes: {

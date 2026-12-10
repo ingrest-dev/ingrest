@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 )
@@ -19,28 +20,52 @@ func TestDevSettingsSequence(t *testing.T) {
 	if _, err := s.CreateRule(ctx, AlertRuleInput{Kind: KindDevSettings, Severity: SeverityCrit, Channels: []string{ch.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	step := func(name, wantDetail string, wantSent int) {
+	step := func(name string, wantTitles []string, wantSent int) {
 		t.Helper()
 		now = now.Add(time.Minute)
 		s.Evaluate(ctx)
 		f, _, _ := s.Incidents(ctx, 20)
-		switch {
-		case wantDetail == "" && len(f) != 0:
-			t.Fatalf("%s: firing %+v", name, f)
-		case wantDetail != "" && (len(f) != 1 || f[0].Title != "Test settings are on" || f[0].Detail != wantDetail):
-			t.Fatalf("%s: firing %+v, want %q", name, f, wantDetail)
+		var titles []string
+		for _, i := range f {
+			titles = append(titles, i.Title)
+			if i.Detail[0] == '.' {
+				t.Fatalf("%s: detail %q", name, i.Detail)
+			}
+		}
+		slices.Sort(titles)
+		if !slices.Equal(titles, wantTitles) {
+			t.Fatalf("%s: firing %q, want %q", name, titles, wantTitles)
 		}
 		if got := h.events(); len(got) != wantSent {
 			t.Fatalf("%s: sent %d, want %d", name, len(got), wantSent)
 		}
 	}
-	timers := "dev.firewall_confirm, dev.outbound_flush in /opt/ingrest/etc/config.yaml: they weaken sign-in limits or timers and are only for tests; remove them and restart the panel"
-	step("no test settings", "", 0)
-	on = []string{"firewall_confirm", "outbound_flush"}
-	step("timers on", timers, 1)
-	step("still on", timers, 1)
-	on = nil
-	step("removed", "", 2)
+	flush := "Test setting dev.outbound_flush is on"
+	twoFA := "Test setting dev.insecure_skip_2fa is on"
+	step("no test settings", nil, 0)
+	on = []string{"outbound_flush"}
+	step("timer on", []string{flush}, 1)
+	f, _, _ := s.Incidents(ctx, 20)
+	if want := "Outbound connection data is flushed on a test timer. It is only for tests: remove it from the panel config (/opt/ingrest/etc/config.yaml by default) and restart the panel"; f[0].Detail != want {
+		t.Fatalf("detail %q", f[0].Detail)
+	}
+	step("still on", []string{flush}, 1)
+	on = []string{"insecure_skip_2fa", "outbound_flush"}
+	step("second factor off as well", []string{twoFA, flush}, 2)
 	on = []string{"insecure_skip_2fa"}
-	step("second factor off", "dev.insecure_skip_2fa in /opt/ingrest/etc/config.yaml: they weaken sign-in limits or timers and are only for tests; remove them and restart the panel", 3)
+	step("timer removed", []string{twoFA}, 3)
+	on = nil
+	step("all removed", nil, 4)
+	on = []string{"insecure_skip_2fa", "rate_limit_exempt", "firewall_confirm", "outbound_flush"}
+	step("every setting", []string{"Test setting dev.firewall_confirm is on", twoFA, flush, "Test setting dev.rate_limit_exempt is on"}, 8)
+}
+
+func TestDevSettingsMessages(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		for _, name := range []string{"insecure_skip_2fa", "rate_limit_exempt", "firewall_confirm", "outbound_flush"} {
+			if key := "dev_settings." + name; catalog[lang][key] == "" {
+				t.Errorf("%s: no text for %s", lang, key)
+			}
+		}
+	}
 }
