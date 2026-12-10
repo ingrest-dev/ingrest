@@ -89,8 +89,9 @@ command for each that rolls it back to a clean snapshot:
 make dast HOST=root@<panel-vm> HOST2=root@<scanner-vm> RESET='<rollback panel-vm>' RESET2='<rollback scanner-vm>'
 ```
 
-Reports land in `dast.local/`; the run takes about 1.5 hours. The scanners, templates and images are downloaded
-during the run and checked by sha256 or image digest. In the published reports the lab addresses and object ids are
+Reports land in `dast.local/`; the run takes about 1.5 hours. Everything is downloaded during the run: the nuclei
+binary and templates are checked against pinned sha256 sums, ZAP and the app images (PHP, WordPress, MariaDB,
+Composer) are pinned by digest. In the published reports the lab addresses and object ids are
 replaced with placeholders (`<panel-ip>`, `<scanner-ip>`, `<lan-ip>`, `<id>`).
 
 ## What the scans found

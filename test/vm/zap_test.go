@@ -396,8 +396,8 @@ func (s *Host) zapSpec(t *testing.T, name, server string, z *zapIDs, exclude map
 							} else {
 								sch["default"] = v
 							}
+							m["example"] = sch["default"]
 						}
-						m["example"] = m["schema"].(map[string]any)["default"]
 					}
 				}
 			}
@@ -1203,7 +1203,9 @@ const zapVerifier = "dBjftJeZ4CVP-mJ92K9WlRpWDGpDOM6wkuxqSmfX6Cg"
 
 func (h *Host) zapSleeper(t *testing.T) {
 	t.Helper()
-	h.Run(t, "c=$(docker ps --format '{{.Names}}' | grep -m1 zpg); docker exec -d -u postgres $c psql -c 'select pg_sleep(100000)'; sleep 2")
+	if _, err := h.Try("c=$(docker ps --format '{{.Names}}' | grep -m1 zpg) && docker exec -d -u postgres $c psql -c 'select pg_sleep(100000)' && sleep 2"); err != nil {
+		t.Logf("SEED pg_sleep: no zpg container: %v", err)
+	}
 }
 
 func (h *Host) zapSeedNodes(t *testing.T, scanner *Host) {

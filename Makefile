@@ -77,9 +77,9 @@ DAST ?= TestLeakProbe TestNucleiScan TestWordPressScan TestZAPMCP TestZAPPanel
 DAST_OUT ?= dast.local
 
 dast: vm-env build
-	mkdir -p $(DAST_OUT)
-	fail=0; for t in $(DAST); do $(VMENV) LEAK_REPORT=$(CURDIR)/$(DAST_OUT)/leaks.md NUCLEI_REPORT=$(CURDIR)/$(DAST_OUT)/nuclei.md \
-		WP_REPORT=$(CURDIR)/$(DAST_OUT)/wordpress.md ZAP_REPORT=$(CURDIR)/$(DAST_OUT)/zap.md \
+	$(if $(HOST2),,$(error set HOST2: the scanner VM))mkdir -p $(DAST_OUT)
+	fail=0; for t in $(DAST); do $(VMENV) LEAK_REPORT=$(abspath $(DAST_OUT))/leaks.md NUCLEI_REPORT=$(abspath $(DAST_OUT))/nuclei.md \
+		WP_REPORT=$(abspath $(DAST_OUT))/wordpress.md ZAP_REPORT=$(abspath $(DAST_OUT))/zap.md \
 		go test -tags 'vm dast' -v -count=1 -timeout 300m -run "^$$t\$$" ./test/vm > $(DAST_OUT)/$$t.log 2>&1 || { echo "$$t failed: $(DAST_OUT)/$$t.log"; fail=1; }; done; exit $$fail
 
 vmready: vm-snapshot-env build

@@ -47,6 +47,7 @@ var nucleiAccepted = map[string]string{}
 
 const (
 	nucleiTemplates  = "v10.5.4"
+	nucleiTplSHA256  = "403b5f3f23386ff59f044f374206125f75d8f777af844c53af12e498a8dc88e2"
 	nucleiAppHeaders = "depends on what the site loads, so a default would break sites: the site form has presets for Content-Security-Policy and Permissions-Policy, the others go in as own headers"
 	nucleiDetect     = "detection only: the template names software or a service it recognized"
 	nucleiWPCore     = "WordPress core, not the panel: "
@@ -107,7 +108,7 @@ func nucleiInfo(f nucleiFinding) (string, bool) {
 	if check, ok := nucleiInfoCheck[f.ID]; ok && (len(f.Extracted) == 0 || slices.ContainsFunc(f.Extracted, func(v string) bool { return !check(f, v) })) {
 		return "", false
 	}
-	if f.Matcher == "strict-transport-security" && strings.HasPrefix(f.Host, "https://") {
+	if (f.Matcher == "strict-transport-security" || f.ID == "cookies-without-secure") && strings.HasPrefix(f.Host, "https://") {
 		return "", false
 	}
 	if why, ok := nucleiInfoWhy[f.ID+":"+f.Matcher]; ok && f.Matcher != "" {
@@ -203,7 +204,11 @@ func (s *Host) nucleiInstall(t *testing.T, target *Host, hosts []string) (string
 	s.Run(t, "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unzip >/dev/null")
 	s.Run(t, fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s/tpl && cd %[1]s && curl -fsSL -o nuclei.zip %[2]s && echo '%[3]s  nuclei.zip' | sha256sum -c - >/dev/null && unzip -q nuclei.zip nuclei",
 		nucleiDir, nucleiURL, nucleiSHA256))
-	tplSHA := strings.Fields(s.Run(t, fmt.Sprintf("cd %[1]s && curl -fsSL -o tpl.tar.gz https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/%[2]s.tar.gz && tar -C tpl --strip-components=1 -xzf tpl.tar.gz && sha256sum tpl.tar.gz", nucleiDir, tag)))[0]
+	tplSHA := strings.Fields(s.Run(t, fmt.Sprintf("cd %[1]s && curl -fsSL -o tpl.tar.gz https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/%[2]s.tar.gz && sha256sum tpl.tar.gz", nucleiDir, tag)))[0]
+	if tag == nucleiTemplates && tplSHA != nucleiTplSHA256 {
+		t.Fatalf("templates %s: sha256 %s, want %s", tag, tplSHA, nucleiTplSHA256)
+	}
+	s.Run(t, fmt.Sprintf("cd %s && tar -C tpl --strip-components=1 -xzf tpl.tar.gz", nucleiDir))
 	s.Run(t, fmt.Sprintf("echo '%s %s' >> /etc/hosts", target.IP, strings.Join(hosts, " ")))
 	var targets strings.Builder
 	for _, h := range hosts {

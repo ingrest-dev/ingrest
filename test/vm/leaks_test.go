@@ -47,6 +47,8 @@ var agentFiles = []string{
 	"/.amazonq/rules/a.md", "/.specstory/history/a.md", "/.goosehints", "/.vscode/mcp.json",
 }
 
+var leakRoutes = []string{"/artisan"}
+
 func withAgents(list []bait) []bait {
 	for _, p := range agentFiles {
 		list = append(list, bait{p, baitAgent})
@@ -570,7 +572,7 @@ func checkLeaks(t *testing.T, label string, s leakSite, x *leakSummary) {
 		if tech == "trailing slash" {
 			var bare []string
 			for id := range x.bypass[tech] {
-				if _, p, _ := strings.Cut(id, ":"); !strings.Contains(path.Base(p), ".") {
+				if _, p, _ := strings.Cut(id, ":"); x.proxied && slices.Contains(leakRoutes, p) {
 					bare = append(bare, id)
 					x.accepted = append(x.accepted, id)
 					delete(x.bypass[tech], id)
