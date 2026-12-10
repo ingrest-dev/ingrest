@@ -30,8 +30,13 @@ func (b *background) stop() *sync.WaitGroup {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.closed = true
+	return &b.wg
+}
+
+func (b *background) abort() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.cancel != nil {
 		b.cancel()
 	}
-	return &b.wg
 }

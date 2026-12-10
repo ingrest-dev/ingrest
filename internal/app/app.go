@@ -1017,7 +1017,12 @@ func (a *App) meshAddrs(ctx context.Context, changed []string) {
 func (a *App) Close() error {
 	end, async := time.Now().Add(flushWait), a.async.stop()
 	flushed := waitGroup(&a.flushers, flushWait)
-	if !waitGroup(async, time.Until(end)) || !flushed {
+	settled := waitGroup(async, time.Until(end))
+	if !settled {
+		a.async.abort()
+		settled = waitGroup(async, abortWait)
+	}
+	if !settled || !flushed {
 		slog.Warn("panel stop: loops still saving after the wait, closing the database")
 	}
 	if a.Term != nil {
@@ -1029,7 +1034,10 @@ func (a *App) Close() error {
 	return a.Store.Close()
 }
 
-const flushWait = 10 * time.Second
+const (
+	flushWait = 10 * time.Second
+	abortWait = time.Second
+)
 
 func waitGroup(wg *sync.WaitGroup, limit time.Duration) bool {
 	done := make(chan struct{})
