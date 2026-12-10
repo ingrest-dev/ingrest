@@ -939,7 +939,7 @@
     },
     {
       "name": "golang.org/x/crypto",
-      "version": "v0.59.0",
+      "version": "v0.61.0",
       "spdx": "BSD-3-Clause",
       "license": "22975ebe4136"
     },
@@ -951,7 +951,7 @@
     },
     {
       "name": "golang.org/x/net",
-      "version": "v0.63.0",
+      "version": "v0.65.0",
       "spdx": "BSD-3-Clause",
       "license": "22975ebe4136"
     },
@@ -969,19 +969,19 @@
     },
     {
       "name": "golang.org/x/sys",
-      "version": "v0.50.0",
+      "version": "v0.51.0",
       "spdx": "BSD-3-Clause",
       "license": "22975ebe4136"
     },
     {
       "name": "golang.org/x/term",
-      "version": "v0.48.0",
+      "version": "v0.49.0",
       "spdx": "BSD-3-Clause",
       "license": "22975ebe4136"
     },
     {
       "name": "golang.org/x/text",
-      "version": "v0.44.0",
+      "version": "v0.45.0",
       "spdx": "BSD-3-Clause",
       "license": "22975ebe4136"
     },
