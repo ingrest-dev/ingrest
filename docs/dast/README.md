@@ -18,6 +18,11 @@ raised it. A reason that stops matching (another value, another path) fails the 
 | [nuclei, WordPress](2026-12-10/wordpress.md) | a WordPress site on the web server, Shield off, on, WAF | 55,582 | 0 |
 | [Leak probe](2026-12-10/leaks.md) | secret, agent and source files in site folders | 30,273 | 0 |
 
+Who may call what is checked on every change, apart from these scans, by a contract test
+([`contract_test.go`](../../internal/app/contract_test.go)): every API operation is called with no credentials, an
+unrelated scope, the read scope on a write, no sudo and a session without a CSRF token; every MCP tool is offered only
+with the rights of its operation.
+
 ## What runs
 
 ### ZAP
@@ -45,6 +50,10 @@ The panel's request limits and sign-in lockout are off for the scanner's address
 (`dev.rate_limit_exempt`), otherwise most answers would be 429. Both limits have their own tests.
 
 ### MCP
+
+Every MCP tool except `mcp_whoami` and `mcp_get_plan`, which show the connection's own rights and plans, is an API
+operation called through the same scope, sudo and audit checks. MCP needs a token; destructive tools also need the
+separate `mcp:destructive` scope, without it they only preview with `dry_run` or stay hidden.
 
 With a read-only token the MCP server shows 197 of 506 tools; the other 309 are refused when called by name. With a
 write token without the destructive scope it shows 287: the 14 destructive tools among them only preview with
@@ -98,7 +107,7 @@ replaced with placeholders (`<panel-ip>`, `<scanner-ip>`, `<lan-ip>`, `<id>`).
 
 Fixed before this run, each with a test, all in 0.2.1:
 
-- PHP source sent as text when a static site's root held PHP files: static sites now answer 404 to `.php`, `.phtml`,
+- PHP source sent as text when a static site's root held PHP files (found by our leak probe): static sites now answer 404 to `.php`, `.phtml`,
   `.phar` and `.phps` paths (an SPA gets its page) ([#49](https://github.com/ingrest-dev/ingrest/pull/49)).
 - Build configs (`vite.config.js`, `webpack.config.js`, `tsconfig.json` and others) served from a project root: now
   hidden ([#44](https://github.com/ingrest-dev/ingrest/pull/44)).
