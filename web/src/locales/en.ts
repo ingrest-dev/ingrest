@@ -9130,7 +9130,7 @@ export default {
       mesh_peer: "A private network peer goes offline",
       panel_crash: "The panel recovered from a crash",
       dev_settings:
-        "The panel config has a test setting: no second factor, no request limits or test timers",
+        "The panel config has a test setting: no second factor, no request limits for listed addresses or test timers",
       mcp_approval: "An AI agent waits for approval of a tool call",
     },
     scopes: {
