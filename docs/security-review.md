@@ -40,8 +40,3 @@ Findings not fixed yet are tracked privately until they are, as [SECURITY.md](..
 
 - Dynamic scans (DAST) of a live panel and its sites with OWASP ZAP, nuclei and a leak probe; what they found is
   fixed: [dast/README.md](dast/README.md).
-
-## Not done yet
-
-- A second pass by models of other vendors.
-- An independent audit.
