@@ -78,6 +78,21 @@ Six sites: static sites with the root on a Laravel and an SPA project and on an 
 to a backend that serves any file (one decodes the path once, one twice), and a PHP-FPM site. A file counts as
 leaked when its content comes back. Run with the defaults and again with the dotfiles group of the hidden list off.
 
+## Run it yourself
+
+The scans are Go tests behind the `dast` build tag: [`zap_test.go`](../../test/vm/zap_test.go),
+[`nuclei_test.go`](../../test/vm/nuclei_test.go), [`wordpress_test.go`](../../test/vm/wordpress_test.go),
+[`leaks_test.go`](../../test/vm/leaks_test.go). They need two disposable Debian 13 VMs reachable as root over SSH and a
+command for each that rolls it back to a clean snapshot:
+
+```sh
+make dast HOST=root@<panel-vm> HOST2=root@<scanner-vm> RESET='<rollback panel-vm>' RESET2='<rollback scanner-vm>'
+```
+
+Reports land in `dast.local/`; the run takes about 1.5 hours. The scanners, templates and images are downloaded
+during the run and checked by sha256 or image digest. In the published reports the lab addresses and object ids are
+replaced with placeholders (`<panel-ip>`, `<scanner-ip>`, `<lan-ip>`, `<id>`).
+
 ## What the scans found
 
 Fixed before this run, each with a test:

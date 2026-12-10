@@ -17,7 +17,7 @@ laravel/laravel 13.11.0 with laravel/framework 13.46.0 and `APP_DEBUG=true` on `
 | Mode | User-Agent | Requests | Errors | Took | Ban | Above info | Open |
 |---|---|---:|---:|---:|---|---:|---:|
 | Shield off | nuclei default | 74077 | 368 | 2m37s | none | 0 | 0 |
-| Shield presets, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 74076 | 17056 | 2m35s | after 3s (shield: rule 01a2607a-7ecc-7c74-bcef-3d2241964d58) | 0 | 0 |
+| Shield presets, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 74076 | 17056 | 2m35s | after 3s (shield: rule <id>) | 0 | 0 |
 | WAF block, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 74077 | 368 | 2m36s | none | 0 | 0 |
 | HTTPS, HSTS on, Shield off | nuclei default | 74121 | 240 | 2m36s | none | 4 | 0 |
 

@@ -30,7 +30,7 @@ WordPress 7.1.5 (`wordpress:7.1.5-php8.5-fpm-alpine@sha256:7d161794e2fec88472eaa
 | Mode | User-Agent | Requests | Errors | Took | Ban | Above info | Open |
 |---|---|---:|---:|---:|---|---:|---:|
 | Shield off | nuclei default | 18531 | 92 | 2m30s | none | 1 | 0 |
-| Shield presets, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 18519 | 1936 | 48s | after 8s (shield: rule 01a25fbb-1f59-7695-85d0-810e9a9c5646) | 0 | 0 |
+| Shield presets, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 18519 | 1936 | 48s | after 8s (shield: rule <id>) | 0 | 0 |
 | WAF block, browser UA | Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 | 18531 | 92 | 1m26s | none | 1 | 0 |
 
 ### Shield off
