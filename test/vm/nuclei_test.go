@@ -590,7 +590,11 @@ func (r nucleiReport) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## nuclei scan\n\nStarted %s. nuclei v%s (sha256 `%s`), templates %s (tarball sha256 `%s`), all `http/` templates except\n",
 		r.started.UTC().Format(time.RFC3339), nucleiVersion, nucleiSHA256, r.tag, r.tplSHA)
-	fmt.Fprintf(&b, "fuzzing, osint, credential-stuffing, token-spray and tags dos, fuzz, intrusive; 400 rps, no interactsh. CRS %s.\nThe HTTPS pass adds the `ssl/` templates; its certificate is self-signed, as the test domains have no public DNS for ACME.\nPass/fail: any finding, info included, without a written reason why it is not one.\n\n", cmp.Or(r.crs, "?"))
+	fmt.Fprintf(&b, "fuzzing, osint, credential-stuffing, token-spray and tags dos, fuzz, intrusive; 400 rps, no interactsh. CRS %s.\n", cmp.Or(r.crs, "?"))
+	if slices.ContainsFunc(r.passes, func(p nucleiPass) bool { return strings.HasPrefix(p.mode, "HTTPS") }) {
+		b.WriteString("The HTTPS pass adds the `ssl/` templates; its certificate is self-signed, as the test domains have no public DNS for ACME.\n")
+	}
+	b.WriteString("Pass/fail: any finding, info included, without a written reason why it is not one.\n\n")
 	b.WriteString(r.setup)
 	b.WriteString("\n| Mode | User-Agent | Requests | Errors | Took | Ban | Above info | Open |\n|---|---|---:|---:|---:|---|---:|---:|\n")
 	for _, p := range r.passes {
