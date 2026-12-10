@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/edge"
@@ -83,11 +84,55 @@ func addBanGuard(text string) string {
 	return strings.Join(out, "\n")
 }
 
+var (
+	staticTryFiles = regexp.MustCompile(`^[ \t]*try_files \$uri \$uri/ (?:=404|/index\.html);$`)
+	staticField    = regexp.MustCompile(`^# field: spec\.(?:static|locations\[\d+\]\.path)$`)
+)
+
+func staticHeads(bases ...string) []string {
+	var heads []string
+	for _, base := range bases {
+		marked := false
+		for l := range strings.SplitSeq(base, "\n") {
+			t := strings.TrimSpace(l)
+			if marked && strings.HasPrefix(t, "location ") && !slices.Contains(heads, t) {
+				heads = append(heads, t)
+			}
+			marked = staticField.MatchString(t)
+		}
+	}
+	return heads
+}
+
+func addPHPGuard(text string, heads []string) string {
+	if text == "" || len(heads) == 0 || strings.Contains(text, phpSourceGuard) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines)+3*len(heads))
+	block := ""
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+		switch {
+		case block == "" && slices.Contains(heads, t):
+			block = indent + "}"
+		case block != "" && l == block:
+			block = ""
+		case block != "" && staticTryFiles.MatchString(l):
+			out = append(out, indent+phpSourceGuard+" {", indent+"    "+phpGuardAction(strings.HasSuffix(l, "/index.html;")), indent+"}")
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
 func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 	old := cmp.Or(generatedSoftware(f.Base), generatedSoftware(f.GenFrom))
 	up := func(s string) string { return replaceSoftware(s, old) }
 	if !strings.Contains(f.Base, "# field: spec.custom") {
-		hidden, ban := !strings.Contains(f.Base, edge.HiddenVar), !strings.Contains(f.Base, edge.BanVar)
+		hidden, ban, php := !strings.Contains(f.Base, edge.HiddenVar), !strings.Contains(f.Base, edge.BanVar), !strings.Contains(f.Base, phpSourceGuard)
+		heads := staticHeads(f.Base, f.GenFrom)
 		up = func(s string) string {
 			s = replaceSoftware(s, old)
 			if hidden {
@@ -95,6 +140,9 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 			}
 			if ban {
 				s = addBanGuard(s)
+			}
+			if php {
+				s = addPHPGuard(s, heads)
 			}
 			for _, l := range edge.OldBanLines {
 				s = strings.ReplaceAll(s, l, edge.BanLines[1])

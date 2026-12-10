@@ -994,6 +994,22 @@ func tuning(w *writer, kind string, t ProxyTuning) {
 	}
 }
 
+const phpSourceGuard = `if ($uri ~* "\.(?:php[0-9]?|phtml|phar|phps)$")`
+
+func phpGuardAction(spa bool) string {
+	if spa {
+		return "rewrite ^ /index.html last;"
+	}
+	return "return 404;"
+}
+
+func serveFiles(w *writer, spa bool) {
+	w.open("%s", phpSourceGuard)
+	w.line("%s", phpGuardAction(spa))
+	w.close()
+	w.line("%s", tryFiles(spa))
+}
+
 func tryFiles(spa bool) string {
 	if spa {
 		return "try_files $uri $uri/ /index.html;"
@@ -1029,7 +1045,7 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 		if mark {
 			staticMark(w, s)
 		}
-		w.line("%s", tryFiles(sp.Static.SPA))
+		serveFiles(w, sp.Static.SPA)
 		if sp.Static.Listing {
 			w.line("autoindex on;")
 		}

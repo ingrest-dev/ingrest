@@ -125,7 +125,7 @@ func (r Renderer) legacyText(s Site, l legacyLocation) string {
 		if l.Root != "" || s.Type != TypeStatic {
 			w.line("root %s;", r.root(s, l.Root))
 		}
-		w.line("%s", tryFiles(l.SPA))
+		serveFiles(&w, l.SPA)
 	case "redirect":
 		w.line("return %d %s;", cmp.Or(l.Status, 301), quote(l.URL))
 	case "return":
