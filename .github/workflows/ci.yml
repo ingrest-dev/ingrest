@@ -87,7 +87,7 @@ jobs:
       - run: make check-gen
       - run: make apicheck
       - run: golangci-lint run ./cmd/... ./internal/... ./web
-      - run: golangci-lint run --build-tags vm ./test/...
+      - run: golangci-lint run --build-tags vm,dast ./test/...
       - run: make test-go
 
   web:

@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: all web build test test-go fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: dast all web build test test-go fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -73,6 +73,15 @@ vmtest-par: vm-env build
 	$(if $(COVER),mkdir -p $(COVERDIR)/vm-$(STAMP) && git rev-parse --short HEAD > $(COVERDIR)/vm-$(STAMP)/COMMIT)
 	$(VMENV) go run ./cmd/vmpar -run '$(RUN)' -vms '$(VMS)' $(if $(PLAN),-plan)
 
+DAST ?= TestLeakProbe TestNucleiScan TestWordPressScan TestZAPMCP TestZAPPanel
+DAST_OUT ?= dast.local
+
+dast: vm-env build
+	$(if $(HOST2),,$(error set HOST2: the scanner VM))mkdir -p $(DAST_OUT)
+	fail=0; for t in $(DAST); do $(VMENV) LEAK_REPORT=$(abspath $(DAST_OUT))/leaks.md NUCLEI_REPORT=$(abspath $(DAST_OUT))/nuclei.md \
+		WP_REPORT=$(abspath $(DAST_OUT))/wordpress.md ZAP_REPORT=$(abspath $(DAST_OUT))/zap.md \
+		go test -tags 'vm dast' -v -count=1 -timeout 300m -run "^$$t\$$" ./test/vm > $(DAST_OUT)/$$t.log 2>&1 || { echo "$$t failed: $(DAST_OUT)/$$t.log"; fail=1; }; done; exit $$fail
+
 vmready: vm-snapshot-env build
 	VM_PREPARE=1 VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_SNAPSHOT_CMD='$(call inroot,$(SNAPSHOT))' VM_BINARY=$(CURDIR)/bin/ingrest go test -tags vm -v -count=1 -timeout 30m -run '^TestPrepareSnapshot$$' ./test/vm
 
@@ -88,7 +97,7 @@ apicheck:
 
 lint: check-gen apicheck
 	golangci-lint run $(PKGS)
-	golangci-lint run --build-tags vm ./test/...
+	golangci-lint run --build-tags vm,dast ./test/...
 	cd web && bun run lint
 
 quality:
