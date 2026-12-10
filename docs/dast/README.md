@@ -90,7 +90,7 @@ make dast HOST=root@<panel-vm> HOST2=root@<scanner-vm> RESET='<rollback panel-vm
 ```
 
 Reports land in `dast.local/`; the run takes about 1.5 hours. Everything is downloaded during the run: the nuclei
-binary and templates are checked against pinned sha256 sums, ZAP and the app images (PHP, WordPress, MariaDB,
+binary and the pinned templates release are checked against sha256 sums, ZAP and the app images (PHP, WordPress, MariaDB,
 Composer) are pinned by digest. In the published reports the lab addresses and object ids are
 replaced with placeholders (`<panel-ip>`, `<scanner-ip>`, `<lan-ip>`, `<id>`).
 
