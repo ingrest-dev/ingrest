@@ -116,7 +116,7 @@ The installer runs the same check with `openssl`, so `minisign` is not needed on
 - A security review of seven areas by threat model before the public release, each fix with a test that replays
   the attack. It is internal, done with AI agents, not an independent audit:
   [docs/security-review.md](docs/security-review.md). CodeQL on every change, dependency scans every 6 hours.
-- Dynamic scans of a live panel and its sites (December 2026): OWASP ZAP over every API operation with four kinds of
+- Dynamic scans of a live panel and its sites (release 0.2.1, December 2026): OWASP ZAP over every API operation with four kinds of
   credentials and through the UI, nuclei and a leak probe against Laravel, WordPress and SPA sites with Shield off and
   on, over HTTP and HTTPS. Every alert, informational ones included, is fixed or has a written reason:
   [docs/dast](docs/dast/README.md).

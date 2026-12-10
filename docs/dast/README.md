@@ -1,8 +1,8 @@
 # Dynamic scans (DAST)
 
 Scanners run against a live panel and the sites it serves, on two disposable VMs: one runs the panel, the other the
-scanners. Last run: **December 10, 2026**, development build `0.2.1-beta.3.dev.11` (Debian 13, kernel 6.12, Docker
-29.10, web server nginx 1.31.10). Full reports: [2026-12-10/](2026-12-10/).
+scanners. Last run: **December 10, 2026**, release `0.2.1`, the published binary (Debian 13, kernel 6.12, Docker 29.10, web
+server nginx 1.31.10). Full reports: [2026-12-10/](2026-12-10/).
 
 **Rule:** a run passes only when every alert and every finding, informational ones included, is either fixed or has a
 written reason why it is not a finding. The reasons are in the reports next to each alert, with the request that
@@ -12,10 +12,10 @@ raised it. A reason that stops matching (another value, another path) fails the 
 
 | Scan | Target | Requests | Open |
 | --- | --- | ---: | ---: |
-| [OWASP ZAP](2026-12-10/zap.md) | the panel: every API operation with four kinds of credentials, the signed-in UI | 289,126 | 0 |
+| [OWASP ZAP](2026-12-10/zap.md) | the panel: every API operation with four kinds of credentials, the signed-in UI | 288,843 | 0 |
 | [ZAP, MCP](#mcp) | the MCP server's 506 tools with a read-only and a write token | | 0 |
 | [nuclei](2026-12-10/nuclei.md) | Laravel and SPA sites on the web server, Shield off, on, WAF, HTTPS | 296,351 | 0 |
-| [nuclei, WordPress](2026-12-10/wordpress.md) | a WordPress site on the web server, Shield off, on, WAF | 55,581 | 0 |
+| [nuclei, WordPress](2026-12-10/wordpress.md) | a WordPress site on the web server, Shield off, on, WAF | 55,582 | 0 |
 | [Leak probe](2026-12-10/leaks.md) | secret, agent and source files in site folders | 30,273 | 0 |
 
 ## What runs
@@ -96,19 +96,20 @@ replaced with placeholders (`<panel-ip>`, `<scanner-ip>`, `<lan-ip>`, `<id>`).
 
 ## What the scans found
 
-Fixed before this run, each with a test:
+Fixed before this run, each with a test, all in 0.2.1:
 
 - PHP source sent as text when a static site's root held PHP files: static sites now answer 404 to `.php`, `.phtml`,
-  `.phar` and `.phps` paths (an SPA gets its page).
+  `.phar` and `.phps` paths (an SPA gets its page) ([#49](https://github.com/ingrest-dev/ingrest/pull/49)).
 - Build configs (`vite.config.js`, `webpack.config.js`, `tsconfig.json` and others) served from a project root: now
   hidden ([#44](https://github.com/ingrest-dev/ingrest/pull/44)).
 - Answers of 500 to invalid input: replication calls ([#47](https://github.com/ingrest-dev/ingrest/pull/47)),
   NUL bytes in PostgreSQL names ([#48](https://github.com/ingrest-dev/ingrest/pull/48)), PostgreSQL calls while a job
-  holds the instance or its server restarts mid-request (now 409 with the reason, or 502).
+  holds the instance or its server restarts mid-request (now 409 with the reason, or 502,
+  [#50](https://github.com/ingrest-dev/ingrest/pull/50)).
 - The UI's Content-Security-Policy allowed any inline `<style>`: style elements now need a per-page nonce (style
   attributes stay allowed); unknown `/api/` paths answered with the UI page instead of a JSON 404 ([#40](https://github.com/ingrest-dev/ingrest/pull/40)).
 - The UI kept the cached account and server summary in browser storage after the session ended on the server: now
-  cleared at once.
+  cleared at once ([#51](https://github.com/ingrest-dev/ingrest/pull/51)).
 
 ## Not covered
 

@@ -1,6 +1,6 @@
 # Leak probe
 
-Started 2026-12-10T11:18:35Z. Raw HTTP/1.1 requests, 50 path variants per file plus the absolute form.
+Started 2026-12-10T19:03:19Z. Raw HTTP/1.1 requests, 50 path variants per file plus the absolute form.
 
 Each site's web root is on the project folder (or its `dist`), the way a wrong root exposes a whole project. Not hidden and Bypassed count secret and agent files answered with their content; PHP source served counts `.php` files answered as text from disk; Code served lists code that is not a secret, each with the reason. Not hidden, Bypassed, PHP source served and PHP ran fail the test, so do errors above 1 % of the requests.
 
