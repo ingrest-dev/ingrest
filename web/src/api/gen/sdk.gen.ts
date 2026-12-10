@@ -4963,7 +4963,7 @@ export const getCrash = <ThrowOnError extends boolean = true>(options: Options<G
 /**
  * Check the panel and the host
  *
- * Same checks as `ingrest doctor`: configuration, keys, TLS, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.
+ * Same checks as `ingrest doctor`: configuration, keys, TLS, test settings under `dev`, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.
  */
 export const getPanelDoctor = <ThrowOnError extends boolean = true>(options?: Options<GetPanelDoctorData, ThrowOnError>): RequestResult<GetPanelDoctorResponses, GetPanelDoctorErrors, ThrowOnError> => (options?.client ?? client).get<GetPanelDoctorResponses, GetPanelDoctorErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

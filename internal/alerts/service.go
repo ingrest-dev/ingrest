@@ -206,6 +206,7 @@ type Deps struct {
 	MeshPeers        func(ctx context.Context) ([]MeshPeerTarget, error)
 	Nodes            func(ctx context.Context) ([]NodeTarget, error)
 	Controllers      func(ctx context.Context) ([]ControllerTarget, error)
+	DevSettings      func() []string
 	Upstreams        func(ctx context.Context) ([]UpstreamTarget, error)
 	PgPools          func(ctx context.Context) ([]PgPoolTarget, error)
 	PgReplicas       func(ctx context.Context) ([]PgReplicaTarget, error)

@@ -62,6 +62,7 @@ const (
 	KindSSHLogin    = "ssh_login"
 	KindEdgeDenied  = "edge_denied"
 	KindCtlOutdated = "controller_outdated"
+	KindDevSettings = "dev_settings"
 	KindTokenNewIP  = "token_new_ip"
 	SeverityInfo    = "info"
 	SeverityWarning = "warning"
@@ -79,7 +80,7 @@ const (
 )
 
 var (
-	Kinds      = []string{KindMetric, KindDisk, KindCert, KindSiteDown, KindSite5xx, KindSiteP95, KindNewCountry, KindRestarts, KindUnhealthy, KindOOM, KindBackup, KindCron, KindDeploy, KindLogin, KindAutoban, KindProcess, KindMeshPeer, KindNodeOffline, KindUpstream, KindOSUpdates, KindLibrary, KindMCPApproval, KindVuln, KindVulnAction, KindDrift, KindEgressNew, KindEgressNoDNS, KindEgressBlock, KindDNSNXDomain, KindDNSEntropy, KindReboot, KindPgPool, KindPgReplLag, KindRuntime, KindPanelCrash, KindConsole, KindPasskeyOff, KindCtrUpdates, KindTimeSync, KindHostUnits, KindAccount, KindSSHLogin, KindEdgeDenied, KindCtlOutdated, KindTokenNewIP}
+	Kinds      = []string{KindMetric, KindDisk, KindCert, KindSiteDown, KindSite5xx, KindSiteP95, KindNewCountry, KindRestarts, KindUnhealthy, KindOOM, KindBackup, KindCron, KindDeploy, KindLogin, KindAutoban, KindProcess, KindMeshPeer, KindNodeOffline, KindUpstream, KindOSUpdates, KindLibrary, KindMCPApproval, KindVuln, KindVulnAction, KindDrift, KindEgressNew, KindEgressNoDNS, KindEgressBlock, KindDNSNXDomain, KindDNSEntropy, KindReboot, KindPgPool, KindPgReplLag, KindRuntime, KindPanelCrash, KindConsole, KindPasskeyOff, KindCtrUpdates, KindTimeSync, KindHostUnits, KindAccount, KindSSHLogin, KindEdgeDenied, KindCtlOutdated, KindTokenNewIP, KindDevSettings}
 	Severities = []string{SeverityInfo, SeverityWarning, SeverityCrit}
 	Metrics    = []string{"cpu", "iowait", "load1", "load15", "mem", "swap", "net_rx", "net_tx", "disk_read", "disk_write", "http_req", "http_5xx", "conntrack"}
 	clockRe    = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -102,7 +103,7 @@ type AlertRuleParams struct {
 type AlertRule struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name,omitempty" doc:"Empty uses the default name of the kind"`
-	Kind         string          `json:"kind" enum:"metric,disk,cert,site_down,site_5xx,site_p95,new_country,container_restarts,container_unhealthy,container_oom,backup,cron,deploy,login,autoban,process,mesh_peer,node_offline,upstream_health,os_updates,library_updates,mcp_approval,vuln,vuln_action,drift,egress_new,egress_no_dns,egress_block,dns_nxdomain,dns_entropy,reboot,pg_pool_wait,pg_repl_lag,runtime,panel_crash,console_reset,passkey_fallback,container_updates,time_sync,host_units,account_change,ssh_login,edge_denied,controller_outdated,token_new_ip"`
+	Kind         string          `json:"kind" enum:"metric,disk,cert,site_down,site_5xx,site_p95,new_country,container_restarts,container_unhealthy,container_oom,backup,cron,deploy,login,autoban,process,mesh_peer,node_offline,upstream_health,os_updates,library_updates,mcp_approval,vuln,vuln_action,drift,egress_new,egress_no_dns,egress_block,dns_nxdomain,dns_entropy,reboot,pg_pool_wait,pg_repl_lag,runtime,panel_crash,console_reset,passkey_fallback,container_updates,time_sync,host_units,account_change,ssh_login,edge_denied,controller_outdated,token_new_ip,dev_settings"`
 	Params       AlertRuleParams `json:"params"`
 	Severity     string          `json:"severity" enum:"info,warning,critical"`
 	Channels     []string        `json:"channels" doc:"Channel ids this rule sends to, on top of channels subscribed to its severity"`
@@ -116,7 +117,7 @@ type AlertRule struct {
 
 type AlertRuleInput struct {
 	Name         string          `json:"name,omitempty" maxLength:"100"`
-	Kind         string          `json:"kind" enum:"metric,disk,cert,site_down,site_5xx,site_p95,new_country,container_restarts,container_unhealthy,container_oom,backup,cron,deploy,login,autoban,process,mesh_peer,node_offline,upstream_health,os_updates,library_updates,mcp_approval,vuln,vuln_action,drift,egress_new,egress_no_dns,egress_block,dns_nxdomain,dns_entropy,reboot,pg_pool_wait,pg_repl_lag,runtime,panel_crash,console_reset,passkey_fallback,container_updates,time_sync,host_units,account_change,ssh_login,edge_denied,controller_outdated,token_new_ip"`
+	Kind         string          `json:"kind" enum:"metric,disk,cert,site_down,site_5xx,site_p95,new_country,container_restarts,container_unhealthy,container_oom,backup,cron,deploy,login,autoban,process,mesh_peer,node_offline,upstream_health,os_updates,library_updates,mcp_approval,vuln,vuln_action,drift,egress_new,egress_no_dns,egress_block,dns_nxdomain,dns_entropy,reboot,pg_pool_wait,pg_repl_lag,runtime,panel_crash,console_reset,passkey_fallback,container_updates,time_sync,host_units,account_change,ssh_login,edge_denied,controller_outdated,token_new_ip,dev_settings"`
 	Params       AlertRuleParams `json:"params"`
 	Severity     string          `json:"severity" enum:"info,warning,critical"`
 	Channels     []string        `json:"channels,omitempty" maxItems:"20"`
@@ -346,7 +347,7 @@ func normalizeRule(in *AlertRuleInput, channels map[string]bool) error {
 			return invalid("params.threshold", "between 1 and 100000 bans")
 		}
 		keep.Threshold = float64(int(p.Threshold))
-	case KindLogin, KindMCPApproval, KindReboot, KindPanelCrash, KindConsole, KindPasskeyOff, KindAccount, KindCtlOutdated:
+	case KindLogin, KindMCPApproval, KindReboot, KindPanelCrash, KindConsole, KindPasskeyOff, KindAccount, KindCtlOutdated, KindDevSettings:
 		keep.Target = ""
 	case KindTimeSync:
 		if p.Window < 60 || p.Window > 3600 {
@@ -502,6 +503,8 @@ func expression(kind string, p AlertRuleParams) string {
 		return "passkey.fallback"
 	case KindCtlOutdated:
 		return "controller.api_level < node.api_level"
+	case KindDevSettings:
+		return "config.dev != {}"
 	case KindAutoban:
 		return fmt.Sprintf("autoban > %s / 1h", num(p.Threshold))
 	case KindProcess:

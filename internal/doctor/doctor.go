@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
@@ -41,6 +42,7 @@ func Run(ctx context.Context, cfg *config.Config) []Check {
 		checkUser(),
 		checkMasterKey(cfg),
 		checkCert(cfg.TLS.Cert),
+		checkDev(cfg.Dev),
 	}
 	results = append(results, checkDatabase(ctx, cfg)...)
 	return append(results,
@@ -51,6 +53,14 @@ func Run(ctx context.Context, cfg *config.Config) []Check {
 		checkEdge(ctx, cfg),
 		checkBinary("nftables", "nft"),
 	)
+}
+
+func checkDev(d config.Dev) Check {
+	on := d.Set()
+	if len(on) == 0 {
+		return Check{"dev", StatusOK, "no test settings"}
+	}
+	return Check{"dev", StatusWarn, "test settings on, never use them in production: dev." + strings.Join(on, ", dev.")}
 }
 
 func checkUser() Check {
