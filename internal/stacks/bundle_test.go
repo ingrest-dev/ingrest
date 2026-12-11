@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -202,6 +203,8 @@ func TestRetagEditsTheFileThatSetsTheImage(t *testing.T) {
 
 type fakeContainer struct {
 	project, service, dir, files, env, hash string
+	name, state, number                     string
+	aliases                                 []string
 	created                                 int64
 	oneoff                                  bool
 	nets                                    []string
@@ -248,6 +251,20 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename") {
+			id := strings.TrimSuffix(r.URL.Path, "/rename")
+			for _, c := range *list {
+				if c.name == r.URL.Query().Get("name") {
+					http.Error(w, `{"message":"name in use"}`, http.StatusConflict)
+					return
+				}
+			}
+			fakeRemoved.Lock()
+			fakeRemoved.ids = append(fakeRemoved.ids, "rename:"+id[strings.LastIndex(id, "/")+1:]+"="+r.URL.Query().Get("name"))
+			fakeRemoved.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/") {
 			fakeRemoved.Lock()
 			fakeRemoved.ids = append(fakeRemoved.ids, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
@@ -269,17 +286,30 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 			return
 		}
 		fakeLists.Add(1)
+		var want string
+		if f := r.URL.Query().Get("filters"); f != "" {
+			var fs map[string]map[string]bool
+			_ = json.Unmarshal([]byte(f), &fs)
+			for l := range fs["label"] {
+				if v, ok := strings.CutPrefix(l, LabelProject+"="); ok {
+					want = v
+				}
+			}
+		}
 		out := []map[string]any{}
 		for i, c := range *list {
+			if want != "" && c.project != want {
+				continue
+			}
 			nets := map[string]any{}
 			for _, n := range c.nets {
 				nets[n] = map[string]any{}
 			}
 			out = append(out, map[string]any{
 				"NetworkSettings": map[string]any{"Networks": nets},
-				"Id":              strings.Repeat(string(rune('a'+i)), 12), "Names": []string{"/" + c.project + "-" + c.service + "-1"},
-				"State": "running", "Status": "Up", "Image": "img", "Created": c.created,
-				"Labels": map[string]string{LabelProject: c.project, LabelService: c.service, LabelWorkdir: c.dir, LabelConfigFiles: c.files, LabelEnvFiles: c.env, LabelConfigHash: c.hash, LabelOneoff: map[bool]string{true: "True", false: "False"}[c.oneoff]},
+				"Id":              strings.Repeat(string(rune('a'+i)), 12), "Names": append(slices.Clone(c.aliases), "/"+cmp.Or(c.name, c.project+"-"+c.service+"-1")),
+				"State": cmp.Or(c.state, "running"), "Status": "Up", "Image": "img", "Created": c.created,
+				"Labels": map[string]string{LabelProject: c.project, LabelService: c.service, LabelWorkdir: c.dir, LabelConfigFiles: c.files, LabelEnvFiles: c.env, LabelConfigHash: c.hash, LabelOneoff: map[bool]string{true: "True", false: "False"}[c.oneoff], labelNumber: cmp.Or(c.number, "1")},
 			})
 		}
 		_ = json.NewEncoder(w).Encode(out)

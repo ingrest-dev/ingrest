@@ -847,6 +847,15 @@ func (s *Service) compose(ctx context.Context, row db.Stack, out io.Writer, args
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == "up" {
+		named := map[string]string{}
+		if p, _, ok := s.validOnDisk(ctx, row); ok {
+			for name, sv := range p.Services {
+				named[name] = sv.ContainerName
+			}
+		}
+		dropInterrupted(ctx, out, rt, row, named)
+	}
 	return s.deps.Tool.Run(ctx, s.invocation(row, rt.Socket(), auths, cred, args, out))
 }
 
