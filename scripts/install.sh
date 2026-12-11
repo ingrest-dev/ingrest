@@ -182,4 +182,6 @@ if [ -e /var/run/reboot-required ] || { [ -n "$kernel" ] && [ "$kernel" != "$(un
 	echo "install: a reboot is pending (a new kernel or libc); reboot when convenient" >&2
 fi
 echo
+echo "Agent skills for Claude Code, Codex and other agents: https://github.com/ingrest-dev/skills"
+echo
 "$BIN" init --config "$CONFIG"
