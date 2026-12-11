@@ -30,7 +30,7 @@ import (
 
 const (
 	seededKey    = "alerts.seeded"
-	seedVersion  = "27"
+	seedVersion  = "28"
 	probeTimeout = 10 * time.Second
 	probeReuse   = 55 * time.Second
 	meshReuse    = 2 * time.Minute
@@ -211,6 +211,7 @@ func defaultRules() []AlertRuleInput {
 		{Kind: KindMeshPeer, Params: AlertRuleParams{Window: 300}, Severity: SeverityWarning},
 		{Kind: KindNodeOffline, Params: AlertRuleParams{Window: 300}, Severity: SeverityWarning},
 		{Kind: KindCtlOutdated, Severity: SeverityWarning},
+		{Kind: KindDevSettings, Severity: SeverityCrit},
 		{Kind: KindUpstream, Params: AlertRuleParams{Window: 60}, Severity: SeverityWarning},
 		{Kind: KindOSUpdates, Severity: SeverityInfo},
 		{Kind: KindLibrary, Severity: SeverityInfo},
@@ -267,6 +268,7 @@ var seedAdded = map[string][]string{
 	"25": {KindEdgeDenied},
 	"26": {KindCtlOutdated},
 	"27": {KindTokenNewIP},
+	"28": {KindDevSettings},
 }
 
 func seedKey(kind, metric string) string {
@@ -783,6 +785,8 @@ func (s *Service) evalRule(ctx context.Context, r AlertRule, ec evalCtx) ([]find
 		return s.evalPasskeyOff(ctx, ec)
 	case KindCtlOutdated:
 		return s.evalCtlOutdated(ctx, ec)
+	case KindDevSettings:
+		return s.evalDevSettings(ec)
 	case KindOSUpdates:
 		return s.evalOSUpdates(ctx, r, ec)
 	case KindLibrary:
@@ -1329,6 +1333,17 @@ func (s *Service) evalCtlOutdated(ctx context.Context, ec evalCtx) ([]finding, e
 			runs = tr(ec.lang, "controller_outdated.unknown")
 		}
 		out = append(out, finding{Key: c.ID, Title: tr(ec.lang, "controller_outdated.title", c.Name), Detail: tr(ec.lang, "controller_outdated.detail", runs, c.Node), Link: "/nodes"})
+	}
+	return out, nil
+}
+
+func (s *Service) evalDevSettings(ec evalCtx) ([]finding, error) {
+	if s.deps.DevSettings == nil {
+		return nil, errNotReady
+	}
+	out := []finding{}
+	for _, name := range s.deps.DevSettings() {
+		out = append(out, finding{Key: "dev." + name, Title: tr(ec.lang, "dev_settings.title", "dev."+name), Detail: tr(ec.lang, "dev_settings.detail", tr(ec.lang, "dev_settings."+name))})
 	}
 	return out, nil
 }

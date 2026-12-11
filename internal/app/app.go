@@ -106,6 +106,7 @@ type App struct {
 	keptAllow  *httpx.PrefixSet
 	keptIPs    []string
 	flushers   sync.WaitGroup
+	async      background
 	libUpdates reuse[[]alerts.LibraryUpdate]
 	ctrUpdates reuse[[]alerts.ContainerUpdate]
 	Drift      *drift.Board
@@ -641,7 +642,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.Vulns.Register(a.Jobs)
 	vulns.Register(a.Server.Registry(), a.Vulns)
-	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { go a.OS.ApplyHold(context.Background()) }, OnChange: func(op, target string) {
+	a.Cron = cron.NewService(cron.Deps{Store: st, Box: box, Containers: a.Ctrs, Backups: a.Backups, Cleanup: a.cronCleanup, Reboot: a.cronReboot, AIReport: aiReport{a}, Edited: func() { a.async.Go(func(ctx context.Context) { a.OS.ApplyHold(ctx) }) }, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "Cron", Target: target, Scope: "cron:read"})
 	}})
 	cron.Register(a.Server.Registry(), a.Cron)
@@ -727,7 +728,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		hub.Publish(api.Change{Op: "installRuntime", Tag: "Container runtimes", Scope: "system:read"})
 	}})
 	runtimes.Register(a.Server.Registry(), a.Runtimes, a.Jobs, func() {
-		go func() { _, _ = a.OS.Check(context.Background()) }()
+		a.async.Go(func(ctx context.Context) { _, _ = a.OS.Check(ctx) })
 	})
 	a.Host = hostsys.New(hostsys.Deps{Engines: a.hostEngines, Jobs: a.hostJobs, Sites: a.hostSites, OnChange: func(op string) {
 		hub.Publish(api.Change{Op: op, Tag: "Host", Scope: "system:read"})
@@ -745,7 +746,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Alerts = alerts.NewService(alerts.Deps{
 		Store: st, Box: box, Metrics: a.Metrics, Sites: a.alertSites, Certs: a.alertCerts, Containers: a.alertContainers,
 		Backups: a.Backups.Health, Cron: a.Cron.Failing, Autobans: a.autobans, Timezone: cron.Timezone, Hostname: hostsys.LiveHostname,
-		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Controllers: a.alertControllers, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
+		Processes: a.alertProcesses, MeshPeers: a.alertMeshPeers, Nodes: a.alertNodes, Controllers: a.alertControllers, DevSettings: a.Config.Dev.Set, Upstreams: a.alertUpstreams, PgPools: a.alertPgPools, PgReplicas: a.alertPgReplicas, OSUpdates: a.alertOSUpdates, LibraryUpdates: a.alertLibraryUpdates, ContainerUpdates: a.alertContainerUpdates, Deploys: a.alertDeploys, Vulns: a.alertVulns, NewCountries: a.alertNewCountries, Drift: a.Drift.List, Egress: a.egressFindings, Runtime: a.runtimeFindings, EdgeDenials: a.edgeDenials, PasskeyFallback: a.Auth.PasskeyFallback,
 		ClockSynced: func(context.Context) (bool, error) { return hostsys.ClockSynced() }, FailedUnits: alertFailedUnits, SSHKeyName: a.sshKeyName, GeoIP: a.GeoIP.Lookup,
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Alerts", Target: target, Scope: "alerts:read"})
@@ -757,13 +758,13 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	alerts.Register(a.Server.Registry(), a.Alerts)
 	a.Crash = crash.NewService(crash.Deps{
 		Store: st, Dir: filepath.Join(cfg.Paths.Data, "crashes"), Current: crash.Current(), Host: a.crashHost(local),
-		Notify: func(ctx context.Context, e crash.CrashEntry) {
-			go func() {
+		Notify: func(_ context.Context, e crash.CrashEntry) {
+			a.async.Go(func(ctx context.Context) {
 				defer crash.Recover("alerts.crash", nil)
-				nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
+				nctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 				defer cancel()
 				a.Alerts.Crash(nctx, alerts.CrashNotice{ID: e.ID, Kind: e.Kind, Source: e.Source, Message: e.Message})
-			}()
+			})
 		},
 		OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Panel", Target: target, Scope: "panel:read"})
@@ -1014,7 +1015,15 @@ func (a *App) meshAddrs(ctx context.Context, changed []string) {
 }
 
 func (a *App) Close() error {
-	if !waitGroup(&a.flushers, flushWait) {
+	end, async := time.Now().Add(flushWait), a.async.stop()
+	flushed := waitGroup(&a.flushers, flushWait)
+	settled := waitGroup(async, time.Until(end)-abortWait)
+	if !settled {
+		slog.Warn("panel stop: cancelling background alert and update tasks")
+		a.async.abort()
+		settled = waitGroup(async, time.Until(end))
+	}
+	if !settled || !flushed {
 		slog.Warn("panel stop: loops still saving after the wait, closing the database")
 	}
 	if a.Term != nil {
@@ -1026,7 +1035,10 @@ func (a *App) Close() error {
 	return a.Store.Close()
 }
 
-const flushWait = 10 * time.Second
+const (
+	flushWait = 10 * time.Second
+	abortWait = time.Second
+)
 
 func waitGroup(wg *sync.WaitGroup, limit time.Duration) bool {
 	done := make(chan struct{})

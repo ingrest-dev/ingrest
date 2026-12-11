@@ -9048,6 +9048,7 @@ export default {
       dns_entropy: "Random-looking DNS names",
       reboot: "Scheduled reboot",
       panel_crash: "Panel crash",
+      dev_settings: "Test settings on",
       console_reset: "Reset from the server console",
       passkey_fallback: "Passkeys stopped working",
       ssh_login: "SSH login",
@@ -9128,6 +9129,8 @@ export default {
         "The controller runs an older Ingrest than this server and its changes are refused",
       mesh_peer: "A private network peer goes offline",
       panel_crash: "The panel recovered from a crash",
+      dev_settings:
+        "The panel config has a test setting: no second factor, no request limits for listed addresses or test timers",
       mcp_approval: "An AI agent waits for approval of a tool call",
     },
     scopes: {
@@ -9169,6 +9172,7 @@ export default {
       dns_entropy: "all workloads",
       reboot: "cron job “Reboot”",
       panel_crash: "this panel",
+      dev_settings: "this panel",
       console_reset: "ingrest CLI resets",
       passkey_fallback: "panel sign-in",
       ssh_login: "SSH and console logins",

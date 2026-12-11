@@ -68,6 +68,9 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - POST /alerts/rules removed the enum value `token_new_ip` of the request property `kind`
 - PUT /alerts/rules/{id} removed the enum value `new_asn` of the request property `params/mode`
 - PUT /alerts/rules/{id} removed the enum value `token_new_ip` of the request property `kind`
+- POST /alerts/rules/preview removed the enum value `dev_settings` of the request property `kind`
+- POST /alerts/rules removed the enum value `dev_settings` of the request property `kind`
+- PUT /alerts/rules/{id} removed the enum value `dev_settings` of the request property `kind`
 
 ## Not forwarded
 

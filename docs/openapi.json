@@ -997,7 +997,8 @@
               "ssh_login",
               "edge_denied",
               "controller_outdated",
-              "token_new_ip"
+              "token_new_ip",
+              "dev_settings"
             ],
             "type": "string"
           },
@@ -1099,7 +1100,8 @@
               "ssh_login",
               "edge_denied",
               "controller_outdated",
-              "token_new_ip"
+              "token_new_ip",
+              "dev_settings"
             ],
             "type": "string"
           },
@@ -50145,7 +50147,7 @@
     },
     "/panel/doctor": {
       "get": {
-        "description": "Same checks as `ingrest doctor`: configuration, keys, TLS, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.",
+        "description": "Same checks as `ingrest doctor`: configuration, keys, TLS, test settings under `dev`, database, service, listen address, container runtime, web server and nftables. A failing check is reported with status fail, the call itself succeeds. Results are kept for 30 seconds, a run stops after 20.",
         "operationId": "getPanelDoctor",
         "responses": {
           "200": {

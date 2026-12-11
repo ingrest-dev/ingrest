@@ -49,6 +49,7 @@ export type Choice =
   | "dns_entropy"
   | "reboot"
   | "panel_crash"
+  | "dev_settings"
   | "console_reset"
   | "passkey_fallback"
   | "container_updates"
@@ -142,7 +143,7 @@ export const kindGroups: [KindGroup, Choice[]][] = [
   ["outbound", ["egress_new", "egress_no_dns", "egress_block", "dns_nxdomain", "dns_entropy"]],
   ["updates", ["os_updates", "library_updates", "container_updates", "vuln", "vuln_action"]],
   ["nodes", ["node_offline", "controller_outdated", "mesh_peer"]],
-  ["panel", ["panel_crash", "mcp_approval"]],
+  ["panel", ["panel_crash", "dev_settings", "mcp_approval"]],
 ];
 
 export const metricUnits: Record<string, string> = {
@@ -219,6 +220,7 @@ export const kindDefaults: Record<Choice, Defaults> = {
   dns_entropy: { severity: "warning" },
   reboot: { severity: "warning" },
   panel_crash: { severity: "warning" },
+  dev_settings: { severity: "critical" },
   console_reset: { severity: "critical" },
   passkey_fallback: { severity: "critical" },
   time_sync: { window: 900, severity: "warning" },
