@@ -315,7 +315,7 @@ func fieldAt(f SiteFile, line int) string {
 	if n == nil {
 		return ""
 	}
-	if b := nginxconf.BaseOf(cf, bf, n); b != nil {
+	if b := nginxconf.Locate(bf, cf.Path(n)); b != nil {
 		return bf.Tag(b)
 	}
 	return "conf"

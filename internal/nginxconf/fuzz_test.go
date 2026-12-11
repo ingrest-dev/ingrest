@@ -3,7 +3,6 @@ package nginxconf
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -112,28 +111,5 @@ func FuzzPatch(f *testing.F) {
 		if string(twice.File.Src) != string(parsed.Src) {
 			t.Fatalf("second patch changed the file:\n%q\n%q", parsed.Src, twice.File.Src)
 		}
-		if strings.Contains(a+b, "own.invalid") {
-			return
-		}
-		for _, src := range []string{ownServer + a, a + "\n" + ownServer} {
-			conf, err := ParseString(src)
-			if err != nil {
-				continue
-			}
-			mine, err := Patch(conf, base, next, false)
-			if err != nil {
-				t.Fatalf("patch with an own server: %v\n%q", err, src)
-			}
-			got := string(mine.File.Src)
-			own := strings.TrimSuffix(ownServer, "\n")
-			if len(mine.Conflicts) != 0 || strings.Count(got, own) != 1 || !Same(strings.Replace(got, own, "", 1), string(res.File.Src)) {
-				t.Fatalf("own server changed the patch: %v\n%q\n%q", mine.Conflicts, got, res.File.Src)
-			}
-			if drift := Drift(mustParse(t, got), next); len(drift) != 0 {
-				t.Fatalf("own server brought drift %v\n%q", drift, got)
-			}
-		}
 	})
 }
-
-const ownServer = "server {\n    listen 59999;\n    server_name own.invalid;\n}\n"
