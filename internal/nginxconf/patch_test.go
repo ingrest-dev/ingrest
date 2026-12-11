@@ -245,7 +245,28 @@ func TestPatchCases(t *testing.T) {
 			conf: "server{0;0{}}",
 			base: "server{0;0{}}",
 			next: "server{1;0;0{}}",
-			want: "server{\n1;\n0;0{}}",
+			want: "server{\n    1;\n    0;0{}}",
+		},
+		{
+			name: "insert after the last child of a one-line block closes it on its own line",
+			conf: "http {\n    server { a 1; }\n}\n",
+			base: "http {\n    server { a 1; }\n}\n",
+			next: "http {\n    server { a 1; b 2; }\n}\n",
+			want: "http {\n    server { a 1;\n        b 2;\n    }\n}\n",
+		},
+		{
+			name: "insert between children of a one-line block",
+			conf: "server { a 1; c 3; }\n",
+			base: "server { a 1; c 3; }\n",
+			next: "server { a 1; b 2; c 3; }\n",
+			want: "server { a 1;\n    b 2;\n    c 3; }\n",
+		},
+		{
+			name: "multi-line Lua string keeps its lines when indented",
+			conf: "http {\n}\n",
+			base: "http {\n}\n",
+			next: "http {\n    content_by_lua_block {\n        ngx.say([[\nline\n  two]], \"a\\\nb\")\n    }\n}\n",
+			want: "http {\n    content_by_lua_block {\n        ngx.say([[\nline\n  two]], \"a\\\nb\")\n    }\n}\n",
 		},
 		{
 			name: "insert into an empty file",
@@ -461,5 +482,37 @@ func TestOneLineBlockEditSequence(t *testing.T) {
 	nb, err := ParseString(held.Base.String())
 	if err != nil || Locate(nb, []string{"server", "b"}) == nil || Locate(nb, []string{"server", "c"}) == nil {
 		t.Fatalf("held delete broke the base: %v\n%s", err, held.Base)
+	}
+}
+
+func TestHashNamesAndTrailingCommentEditSequence(t *testing.T) {
+	steps := []string{
+		"",
+		"a 1;\na 2;\na#1 3;\n",
+		"a 1;\na#1 3;\n",
+		"a 1;\na#1 4;\nb\\#2 5;\n",
+		"a#1 4;\nb\\#2 5;\nb#2 6;\n",
+		"",
+		"c 7;\n",
+	}
+	conf := mustParse(t, "# note")
+	base := steps[0]
+	for i, next := range steps[1:] {
+		res, err := PatchHold(conf, mustParse(t, base), mustParse(t, next), false)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got := res.File.String()
+		parsed, err := ParseString(got)
+		if err != nil {
+			t.Fatalf("step %d: patched file does not parse: %v\n%s", i, err, got)
+		}
+		if len(res.Conflicts) > 0 || !Same(got, next) || len(parsed.Comments) != 1 {
+			t.Fatalf("step %d: conflicts %v, comment or render lost\n%q\n--- render\n%q", i, res.Conflicts, got, next)
+		}
+		if d := Drift(parsed, res.Base); len(d) > 0 {
+			t.Fatalf("step %d: drift %v\n%s", i, d, got)
+		}
+		conf, base = parsed, res.Base.String()
 	}
 }

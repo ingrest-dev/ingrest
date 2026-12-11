@@ -56,13 +56,17 @@ func (f *File) childIndent(parent *Node) string {
 	} else {
 		children = parent.Block
 	}
-	if len(children) > 0 {
+	if len(children) > 0 && (parent == nil || f.startsLine(children[0])) {
 		return f.Indent(children[0])
 	}
 	if parent == nil {
 		return ""
 	}
 	return f.Indent(parent) + indentUnit
+}
+
+func (f *File) startsLine(n *Node) bool {
+	return strings.TrimLeft(string(f.Src[f.lineStart(n.Start):n.Start]), " \t") == ""
 }
 
 func reindent(text, indent string) string {
@@ -99,6 +103,9 @@ func (f *File) quotedLines(nodes []*Node) map[int]bool {
 		}
 		return true
 	})
+	for _, s := range f.luaStrs {
+		mark(s[0], s[1])
+	}
 	return out
 }
 
@@ -136,36 +143,32 @@ func (f *File) setRaw(n *Node, raws []string) (*File, error) {
 
 func (f *File) Insert(parent, after *Node, text string) (*File, error) {
 	indent := f.childIndent(parent)
-	if after != nil {
+	if after != nil && f.startsLine(after) {
 		indent = f.Indent(after)
 	}
 	body := reindent(text, indent)
+	var pos int
 	switch {
 	case after != nil:
-		pos := after.End
-		if f.restOfLineBlank(pos) {
-			pos = f.lineEnd(pos)
-		}
-		ins := "\n" + indent + body
-		if !f.restOfLineBlank(pos) {
-			ins += "\n" + indent
-		}
-		return f.Splice(pos, pos, ins)
+		pos = after.End
 	case parent == nil:
 		return f.Splice(0, 0, body+"\n")
-	}
-	pos := parent.Open + 1
-	if f.restOfLineBlank(pos) {
-		pos = f.lineEnd(pos)
+	default:
+		pos = parent.Open + 1
 	}
 	ins := "\n" + indent + body
-	if f.lineStart(parent.Close) <= pos && strings.TrimSpace(string(f.Src[pos:parent.Close])) == "" {
-		return f.Splice(pos, parent.Close, ins+"\n"+f.Indent(parent))
+	if f.restOfLineBlank(pos) {
+		pos = f.lineEnd(pos)
+		return f.Splice(pos, pos, ins)
 	}
-	if !f.restOfLineBlank(pos) {
-		ins += "\n" + indent
+	end := pos
+	for end < len(f.Src) && (f.Src[end] == ' ' || f.Src[end] == '\t') {
+		end++
 	}
-	return f.Splice(pos, pos, ins)
+	if parent != nil && end == parent.Close {
+		return f.Splice(pos, end, ins+"\n"+f.Indent(parent))
+	}
+	return f.Splice(pos, end, ins+"\n"+indent)
 }
 
 func (f *File) Append(parent *Node, text string) (*File, error) {
