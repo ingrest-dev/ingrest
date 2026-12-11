@@ -203,7 +203,7 @@ func TestRetagEditsTheFileThatSetsTheImage(t *testing.T) {
 
 type fakeContainer struct {
 	project, service, dir, files, env, hash string
-	name, state, number                     string
+	name, state, number, replace            string
 	aliases                                 []string
 	created                                 int64
 	oneoff                                  bool
@@ -309,7 +309,7 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 				"NetworkSettings": map[string]any{"Networks": nets},
 				"Id":              strings.Repeat(string(rune('a'+i)), 12), "Names": append(slices.Clone(c.aliases), "/"+cmp.Or(c.name, c.project+"-"+c.service+"-1")),
 				"State": cmp.Or(c.state, "running"), "Status": "Up", "Image": "img", "Created": c.created,
-				"Labels": map[string]string{LabelProject: c.project, LabelService: c.service, LabelWorkdir: c.dir, LabelConfigFiles: c.files, LabelEnvFiles: c.env, LabelConfigHash: c.hash, LabelOneoff: map[bool]string{true: "True", false: "False"}[c.oneoff], labelNumber: cmp.Or(c.number, "1")},
+				"Labels": map[string]string{LabelProject: c.project, LabelService: c.service, LabelWorkdir: c.dir, LabelConfigFiles: c.files, LabelEnvFiles: c.env, LabelConfigHash: c.hash, LabelOneoff: map[bool]string{true: "True", false: "False"}[c.oneoff], labelNumber: cmp.Or(c.number, "1"), labelReplace: c.replace},
 			})
 		}
 		_ = json.NewEncoder(w).Encode(out)
