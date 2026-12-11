@@ -146,7 +146,11 @@ func (f *File) Insert(parent, after *Node, text string) (*File, error) {
 		if f.restOfLineBlank(pos) {
 			pos = f.lineEnd(pos)
 		}
-		return f.Splice(pos, pos, "\n"+indent+body)
+		ins := "\n" + indent + body
+		if !f.restOfLineBlank(pos) {
+			ins += "\n" + indent
+		}
+		return f.Splice(pos, pos, ins)
 	case parent == nil:
 		return f.Splice(0, 0, body+"\n")
 	}

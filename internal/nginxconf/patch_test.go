@@ -418,3 +418,48 @@ func TestLimitReqKeyedByZone(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOneLineBlockEditSequence(t *testing.T) {
+	const hand = "hand 1;"
+	steps := []string{
+		"server { # field: t\n a 1; b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 3; # field: t\n b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 4; # field: t\n b 2; }\n",
+		"server { # field: u\n c 4; # field: t\n b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 4; # field: t\n b 2; d \"x\ny\"; }\n",
+		"server { # field: t\n b 2; d \"x\ny\"; }\n",
+	}
+	conf := mustParse(t, "server { a 1; "+hand+" b 2; }\n")
+	base := steps[0]
+	for i, next := range steps[1:] {
+		res, err := PatchHold(conf, mustParse(t, base), mustParse(t, next), false)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got := res.File.String()
+		parsed, err := ParseString(got)
+		if err != nil {
+			t.Fatalf("step %d: patched file does not parse: %v\n%s", i, err, got)
+		}
+		if len(res.Conflicts) > 0 || !strings.Contains(got, hand) {
+			t.Fatalf("step %d: conflicts %v or hand line lost\n%s", i, res.Conflicts, got)
+		}
+		if !Same(strings.Replace(got, hand, "", 1), next) {
+			t.Fatalf("step %d: file does not follow the render\n%s\n--- render\n%s", i, got, StripMarkers(next))
+		}
+		if d := Drift(parsed, res.Base); len(d) > 0 {
+			t.Fatalf("step %d: drift %v\n%s", i, d, got)
+		}
+		conf, base = parsed, res.Base.String()
+	}
+	held, err := PatchHold(mustParse(t, "server { a 1; c 9; b 2; }\n"),
+		mustParse(t, "server { # field: t\n a 1; # field: u\n c 3; # field: t\n b 2; }\n"),
+		mustParse(t, "server { # field: t\n a 1; b 2; }\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb, err := ParseString(held.Base.String())
+	if err != nil || Locate(nb, []string{"server", "b"}) == nil || Locate(nb, []string{"server", "c"}) == nil {
+		t.Fatalf("held delete broke the base: %v\n%s", err, held.Base)
+	}
+}
