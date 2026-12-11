@@ -153,6 +153,7 @@ type TestError struct {
 func (e *TestError) Error() string { return "nft rejected the ruleset: " + e.Output }
 
 type Service struct {
+	sockets    func() ([]socket, error)
 	st         *store.Store
 	nft        NFT
 	env        Env
@@ -257,7 +258,7 @@ func (s *Service) activeEntries(ctx context.Context, now time.Time) ([]entry, er
 }
 
 func NewService(st *store.Store, nft NFT, env Env) *Service {
-	return &Service{workloads: make(chan struct{}, 1), dropWake: make(chan struct{}, 1), listen: listenNflog, st: st, nft: nft, env: env, now: time.Now, window: ConfirmWindow, bootDelay: bootDelay, trustedURL: TrustedBotsURL, netSeen: map[string]bool{}, netRepaired: map[string]time.Time{}, netFixed: map[string]bool{}}
+	return &Service{workloads: make(chan struct{}, 1), dropWake: make(chan struct{}, 1), listen: listenNflog, sockets: hostSockets, st: st, nft: nft, env: env, now: time.Now, window: ConfirmWindow, bootDelay: bootDelay, trustedURL: TrustedBotsURL, netSeen: map[string]bool{}, netRepaired: map[string]time.Time{}, netFixed: map[string]bool{}}
 }
 
 func (s *Service) load(ctx context.Context) (Config, *Pending, error) {
