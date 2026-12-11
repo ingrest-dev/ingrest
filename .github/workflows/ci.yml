@@ -16,7 +16,7 @@ env:
   GOTELEMETRY: "off"
   DO_NOT_TRACK: "1"
   BUN_VERSION: 1.4.5
-  SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' }}
+  SAVE_CACHE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/next') || github.head_ref == 'perf/tests' }}
 
 jobs:
   changes:
