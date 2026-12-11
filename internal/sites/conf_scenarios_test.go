@@ -39,6 +39,7 @@ type confScene struct {
 	t   sceneT
 	svc *Service
 	ctx context.Context
+	own string
 }
 
 func newScene(t *testing.T) *confScene {
@@ -199,14 +200,25 @@ func (c *confScene) checkHand(id, name string) {
 	if !strings.Contains(f.Conf, handEdit) {
 		c.t.Fatalf("hand edit lost:\n%s", f.Conf)
 	}
-	if !nginxconf.Same(strings.Replace(f.Conf, handEdit, "", 1), f.Base) {
+	conf := f.Conf
+	if c.own != "" {
+		if strings.Count(conf, c.own) != 1 {
+			c.t.Fatalf("own server changed:\n%s", conf)
+		}
+		conf = strings.Replace(conf, c.own, "", 1)
+	}
+	if !nginxconf.Same(strings.Replace(conf, handEdit, "", 1), f.Base) {
 		c.t.Fatalf("file does not follow the settings:\n--- conf\n%s\n--- render\n%s", f.Conf, nginxconf.StripMarkers(f.Base))
 	}
 	if issues := nginxconf.Validate(parsed(c.t, f.Conf), nginxconf.CtxHTTP, nginxconf.Default()); len(issues) > 0 {
 		c.t.Fatalf("%v\n%s", issues, f.Conf)
 	}
-	if cfg := c.config(id); len(cfg.Drift) > 0 {
+	cfg := c.config(id)
+	if len(cfg.Drift) > 0 {
 		c.t.Fatalf("drift %v", cfg.Drift)
+	}
+	if c.own != "" && !slices.ContainsFunc(cfg.Extra, func(e nginxconf.Item) bool { return e.Text == "server" }) {
+		c.t.Fatalf("own server not listed as extra: %v", cfg.Extra)
 	}
 	site, _ := c.svc.Get(c.ctx, id)
 	if !site.Enabled {

@@ -126,7 +126,7 @@ location /b;
 	}
 }
 
-func mustParse(t *testing.T, src string) *File {
+func mustParse(t testing.TB, src string) *File {
 	t.Helper()
 	f, err := ParseString(src)
 	if err != nil {

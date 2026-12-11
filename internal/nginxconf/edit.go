@@ -66,13 +66,40 @@ func (f *File) childIndent(parent *Node) string {
 }
 
 func reindent(text, indent string) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	for i := 1; i < len(lines); i++ {
-		if lines[i] != "" {
-			lines[i] = indent + lines[i]
+	text = strings.TrimRight(text, "\n")
+	var quoted map[int]bool
+	if f, err := ParseString(text); err == nil {
+		quoted = f.quotedLines(f.Nodes)
+	}
+	lines := strings.Split(text, "\n")
+	pos := 0
+	for i, l := range lines {
+		start := pos
+		pos += len(l) + 1
+		if i > 0 && l != "" && !quoted[start] {
+			lines[i] = indent + l
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (f *File) quotedLines(nodes []*Node) map[int]bool {
+	out := map[int]bool{}
+	mark := func(start, end int) {
+		for i := start; i < end; i++ {
+			if f.Src[i] == '\n' {
+				out[i+1] = true
+			}
+		}
+	}
+	Walk(nodes, func(n *Node) bool {
+		mark(n.Start, n.NameEnd)
+		for _, a := range n.Args {
+			mark(a.Start, a.End)
+		}
+		return true
+	})
+	return out
 }
 
 func (f *File) restOfLineBlank(pos int) bool {
@@ -127,13 +154,12 @@ func (f *File) Insert(parent, after *Node, text string) (*File, error) {
 	if f.restOfLineBlank(pos) {
 		pos = f.lineEnd(pos)
 	}
-	closeOnLine := f.lineStart(parent.Close) <= pos
 	ins := "\n" + indent + body
-	if closeOnLine {
-		ins += "\n" + f.Indent(parent)
-		if parent.Close != pos {
-			return f.Splice(pos, parent.Close, ins)
-		}
+	if f.lineStart(parent.Close) <= pos && strings.TrimSpace(string(f.Src[pos:parent.Close])) == "" {
+		return f.Splice(pos, parent.Close, ins+"\n"+f.Indent(parent))
+	}
+	if !f.restOfLineBlank(pos) {
+		ins += "\n" + indent
 	}
 	return f.Splice(pos, pos, ins)
 }
@@ -147,7 +173,11 @@ func (f *File) Append(parent *Node, text string) (*File, error) {
 	}
 	if len(children) == 0 {
 		if parent == nil {
-			return f.Splice(len(f.Src), len(f.Src), strings.TrimRight(text, "\n")+"\n")
+			text = strings.TrimRight(text, "\n") + "\n"
+			if len(f.Src) > 0 && f.Src[len(f.Src)-1] != '\n' {
+				text = "\n" + text
+			}
+			return f.Splice(len(f.Src), len(f.Src), text)
 		}
 		return f.Insert(parent, nil, text)
 	}

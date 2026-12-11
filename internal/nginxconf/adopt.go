@@ -89,9 +89,10 @@ func summary(n *Node) string {
 
 func Extra(conf, base *File) []Item {
 	var out []Item
+	pr := newPairing(conf, base)
 	var walk func(path []string, list []*Node)
 	walk = func(path []string, list []*Node) {
-		for i, k := range keys(list) {
+		for i, k := range pr.keysOf(path, list) {
 			n := list[i]
 			p := append(slices.Clone(path), k)
 			b := Locate(base, p)
@@ -118,6 +119,7 @@ type Change struct {
 
 func Changes(conf, base *File) []Change {
 	var out []Change
+	pr := newPairing(conf, base)
 	var gone func(list []*Node)
 	gone = func(list []*Node) {
 		for _, n := range list {
@@ -132,7 +134,7 @@ func Changes(conf, base *File) []Change {
 		for i, k := range keys(list) {
 			n := list[i]
 			p := append(slices.Clone(path), k)
-			c := Locate(conf, p)
+			c := pr.locate(conf, p)
 			switch {
 			case c == nil:
 				out = append(out, Change{Tag: base.Tag(n), Text: summary(n), Missing: true})

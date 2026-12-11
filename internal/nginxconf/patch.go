@@ -32,6 +32,8 @@ func baseKey(n *Node) string {
 		return "server" + serverRole(n)
 	case n.Name == "server" && len(vals) > 0:
 		return "server " + vals[0]
+	case n.Name == "server":
+		return "server;"
 	case n.Name == "more_set_headers" && len(vals) > 0:
 		name, _, _ := strings.Cut(vals[len(vals)-1], ":")
 		return n.Name + " " + strings.ToLower(name)
@@ -75,11 +77,13 @@ func httpsRedirect(server *Node) bool {
 	return (code == "301" || code == "302" || code == "307" || code == "308") && strings.HasPrefix(ret.Args[1].Value, "https://")
 }
 
+var keyEscape = strings.NewReplacer(`\`, `\\`, "#", `\#`)
+
 func keys(nodes []*Node) []string {
 	out := make([]string, len(nodes))
 	seen := map[string]int{}
 	for i, n := range nodes {
-		k := baseKey(n)
+		k := keyEscape.Replace(baseKey(n))
 		if c := seen[k]; c > 0 {
 			out[i] = fmt.Sprintf("%s#%d", k, c)
 		} else {
@@ -174,13 +178,25 @@ func (f *File) Tag(n *Node) string {
 
 func (f *File) NodeText(n *Node) string {
 	indent := f.Indent(n)
+	marker := map[int]bool{}
+	for _, cm := range f.Comments {
+		if cm.Start > n.Start && cm.Start < n.End && strings.HasPrefix(cm.Text, Marker) {
+			marker[cm.Start] = true
+		}
+	}
+	quoted := f.quotedLines([]*Node{n})
 	lines := strings.Split(string(f.Src[n.Start:n.End]), "\n")
 	out := lines[:1]
+	pos := n.Start + len(lines[0]) + 1
 	for _, l := range lines[1:] {
-		if strings.HasPrefix(strings.TrimSpace(l), Marker) {
-			continue
+		start, at := pos, pos+len(l)-len(strings.TrimLeft(l, " \t"))
+		pos += len(l) + 1
+		switch {
+		case quoted[start]:
+			out = append(out, l)
+		case !marker[at]:
+			out = append(out, strings.TrimPrefix(l, indent))
 		}
-		out = append(out, strings.TrimPrefix(l, indent))
 	}
 	return strings.Join(out, "\n")
 }
@@ -213,8 +229,10 @@ type op struct {
 	to    *Node
 }
 
-func diff(base, next *File, path []string, a, b []*Node, ops *[]op) {
-	ka, kb := keys(a), keys(b)
+func plainKeys(_ []string, list []*Node) []string { return keys(list) }
+
+func diff(base, next *File, path []string, a, b []*Node, ops *[]op, keysA func(path []string, list []*Node) []string) {
+	ka, kb := keysA(path, a), keys(b)
 	first := make(map[string]int, len(ka))
 	for i, k := range slices.Backward(ka) {
 		first[k] = i
@@ -238,7 +256,7 @@ func diff(base, next *File, path []string, a, b []*Node, ops *[]op) {
 		switch {
 		case Equal(old, n, base.Src, next.Src):
 		case old.HasBlock && n.HasBlock && !old.Lua && !n.Lua && slices.Equal(old.Values(), n.Values()):
-			diff(base, next, p, old.Block, n.Block, ops)
+			diff(base, next, p, old.Block, n.Block, ops, keysA)
 		case !old.HasBlock && !n.HasBlock:
 			*ops = append(*ops, op{kind: opSet, path: p, from: old, to: n})
 		default:
@@ -268,9 +286,18 @@ func PatchHold(conf, base, next *File, force bool) (PatchResult, error) {
 
 func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 	var ops []op
-	diff(base, next, nil, base.Nodes, next.Nodes, &ops)
+	diff(base, next, nil, base.Nodes, next.Nodes, &ops, plainKeys)
+	p := newPairing(conf, base, next)
 	res := PatchResult{File: conf, Base: next}
 	var held []op
+	frozen := map[string]bool{}
+	clash := func(f *File, o op, parentPath []string) bool {
+		if force || !p.clash(f, parentPath, o.to) {
+			return false
+		}
+		frozen[listID(parentPath)] = true
+		return true
+	}
 	conflict := func(o op) {
 		tag := ""
 		if o.to != nil {
@@ -292,11 +319,14 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 	var err error
 	f := conf
 	for _, o := range ops {
-		cur := Locate(f, o.path)
+		var ins []string
+		cur := p.locate(f, o.path)
 		switch o.kind {
 		case opDelete:
 			switch {
 			case cur == nil:
+			case isServer(o.from) && frozen[listID(o.path[:len(o.path)-1])]:
+				conflict(o)
 			case Equal(cur, o.from, f.Src, base.Src) || force:
 				f, err = f.Delete(cur)
 			default:
@@ -305,10 +335,12 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 		case opSet, opReplace:
 			switch {
 			case cur == nil && force:
-				f, err = place(f, next, o.path)
+				f, ins, err = place(f, next, o.path, p.locate)
 			case cur == nil:
 				conflict(o)
 			case Equal(cur, o.to, f.Src, next.Src):
+			case clash(f, o, o.path[:len(o.path)-1]):
+				conflict(o)
 			case Equal(cur, o.from, f.Src, base.Src) && o.kind == opSet:
 				raws := make([]string, len(o.to.Args))
 				for i, a := range o.to.Args {
@@ -328,15 +360,19 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 				f, err = f.Replace(cur, next.NodeText(o.to))
 			case cur != nil:
 				conflict(o)
-			case len(parentPath) > 0 && Locate(f, parentPath) == nil && !force:
+			case len(parentPath) > 0 && p.locate(f, parentPath) == nil && !force:
+				conflict(o)
+			case clash(f, o, parentPath):
 				conflict(o)
 			default:
-				f, err = place(f, next, o.path)
+				f, ins, err = place(f, next, o.path, p.locate)
 			}
 		}
 		if err != nil {
 			return res, err
 		}
+		p.sync(f)
+		p.placed(ins)
 	}
 	res.File = f
 	for _, o := range held {
@@ -362,12 +398,14 @@ func unapplied(nb, base *File, o op) (*File, error) {
 }
 
 func Rebase(conf, next *File, take func(tag string) bool) (*File, error) {
+	p := newPairing(conf, next)
 	var ops []op
-	diff(conf, next, nil, conf.Nodes, next.Nodes, &ops)
+	diff(conf, next, nil, conf.Nodes, next.Nodes, &ops, p.keysOf)
 	f := conf
 	var err error
 	for _, o := range ops {
-		cur := Locate(f, o.path)
+		var ins []string
+		cur := p.locate(f, o.path)
 		switch o.kind {
 		case opSet, opReplace:
 			if cur != nil && take(next.Tag(o.to)) {
@@ -375,26 +413,29 @@ func Rebase(conf, next *File, take func(tag string) bool) (*File, error) {
 			}
 		case opInsert:
 			if cur == nil && take(next.Tag(o.to)) {
-				f, err = place(f, next, o.path)
+				f, ins, err = place(f, next, o.path, p.locate)
 			}
 		}
 		if err != nil {
 			return f, err
 		}
+		p.sync(f)
+		p.placed(ins)
 	}
 	return f, nil
 }
 
-func place(f, next *File, path []string) (*File, error) {
+func place(f, next *File, path []string, loc locator) (*File, []string, error) {
 	k := len(path) - 1
-	for k > 0 && Locate(f, path[:k]) == nil {
+	for k > 0 && loc(f, path[:k]) == nil {
 		k--
 	}
 	node := Locate(next, path[:k+1])
-	if node == nil || Locate(f, path[:k+1]) != nil {
-		return f, nil
+	if node == nil || loc(f, path[:k+1]) != nil {
+		return f, nil, nil
 	}
-	return insertLike(f, path[:k], next, node)
+	out, err := insertLike(f, path[:k], next, node, loc)
+	return out, path[:k+1], err
 }
 
 func keep(nb, base *File, o op) (*File, error) {
@@ -407,7 +448,7 @@ func keep(nb, base *File, o op) (*File, error) {
 	}
 	text := base.NodeText(o.from)
 	tag := base.Tag(o.from)
-	after, ok := anchor(nb, parent, parentPath, base, o.from)
+	after, ok := anchor(nb, parent, parentPath, base, o.from, Locate)
 	list := children(nb, parent)
 	var following *Node
 	switch {
@@ -433,30 +474,30 @@ func keep(nb, base *File, o op) (*File, error) {
 	return nb.Insert(parent, after, text)
 }
 
-func insertLike(f *File, parentPath []string, src *File, node *Node) (*File, error) {
+func insertLike(f *File, parentPath []string, src *File, node *Node, loc locator) (*File, error) {
 	var parent *Node
 	if len(parentPath) > 0 {
-		parent = Locate(f, parentPath)
+		parent = loc(f, parentPath)
 	}
-	after, ok := anchor(f, parent, parentPath, src, node)
+	after, ok := anchor(f, parent, parentPath, src, node, loc)
 	if !ok {
 		return f.Append(parent, src.NodeText(node))
 	}
 	return f.Insert(parent, after, src.NodeText(node))
 }
 
-func anchor(f *File, parent *Node, parentPath []string, src *File, node *Node) (*Node, bool) {
+func anchor(f *File, parent *Node, parentPath []string, src *File, node *Node, loc locator) (*Node, bool) {
 	siblings := children(src, node.Parent)
 	ks := keys(siblings)
 	i := slices.Index(siblings, node)
 	for j := i - 1; j >= 0; j-- {
-		if n := Locate(f, append(slices.Clone(parentPath), ks[j])); n != nil {
+		if n := loc(f, append(slices.Clone(parentPath), ks[j])); n != nil {
 			return n, true
 		}
 	}
 	list := children(f, parent)
 	for j := i + 1; j < len(siblings); j++ {
-		n := Locate(f, append(slices.Clone(parentPath), ks[j]))
+		n := loc(f, append(slices.Clone(parentPath), ks[j]))
 		if n == nil {
 			continue
 		}

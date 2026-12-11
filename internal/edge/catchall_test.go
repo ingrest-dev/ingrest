@@ -22,7 +22,10 @@ type checkT interface {
 	Fatalf(format string, args ...any)
 }
 
-const handLine = "    merge_slashes off;\n"
+const (
+	handLine         = "    merge_slashes off;\n"
+	ownDefaultServer = "    server {\n        listen 8080 default_server;\n        return 444;\n    }\n"
+)
 
 func (r *applyRig) use(t checkT, b Bundle) {
 	t.Helper()
@@ -271,6 +274,7 @@ type mainMachine struct {
 	b    Bundle
 	n    int
 	hand string
+	text string
 	seen map[string]seenState
 }
 
@@ -400,7 +404,7 @@ func (m *mainMachine) actions() map[string]func(*rapid.T) {
 			}
 		},
 		"": func(t *rapid.T) {
-			m.r.checkMain(t, m.b, handLine)
+			m.r.checkMain(t, m.b, m.text)
 			m.remember(t)
 		},
 	}
@@ -409,13 +413,16 @@ func (m *mainMachine) actions() map[string]func(*rapid.T) {
 func TestMainConfRandomEdits(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		r := newApplyRig(t)
-		m := &mainMachine{r: r, b: bundleOf("server {\n}\n"), seen: map[string]seenState{}}
+		m := &mainMachine{r: r, b: bundleOf("server {\n}\n"), seen: map[string]seenState{}, text: handLine}
+		if rapid.Bool().Draw(rt, "own default server") {
+			m.text += ownDefaultServer
+		}
 		m.apply(rt)
 		c, err := r.m.Conf(rt.Context())
 		if err != nil {
 			rt.Fatal(err)
 		}
-		if _, err := r.m.SetConf(rt.Context(), strings.Replace(c.Content, "http {\n", "http {\n"+handLine, 1), c.Base, Meta{Actor: "t"}, false, false); err != nil {
+		if _, err := r.m.SetConf(rt.Context(), strings.Replace(c.Content, "http {\n", "http {\n"+m.text, 1), c.Base, Meta{Actor: "t"}, false, false); err != nil {
 			rt.Fatal(err)
 		}
 		m.hand = r.m.CurrentVersion()

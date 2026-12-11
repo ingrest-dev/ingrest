@@ -308,6 +308,8 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 	}
 }
 
+const ownServer = "server {\n    listen 8081;\n    location / {\n        return 204;\n    }\n}\n"
+
 func TestConfRandomEdits(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		c := newScene(t)
@@ -315,6 +317,19 @@ func TestConfRandomEdits(t *testing.T) {
 		id := c.create(proxySite("app", "example.com"))
 		c.hand(id, "    server_name example.com;\n", "    server_name example.com;\n"+handEdit)
 		c.checkHand(id, "app")
+		if own := rapid.SampledFrom([]string{"", "before", "after"}).Draw(rt, "own server"); own != "" {
+			c.own = ownServer
+			conf := c.config(id).Content
+			if own == "before" {
+				conf = ownServer + conf
+			} else {
+				conf += ownServer
+			}
+			if _, err := c.svc.SetConf(c.ctx, id, conf, sudoOpts); err != nil {
+				rt.Fatal(err)
+			}
+			c.checkHand(id, "app")
+		}
 		m := &editMachine{c: c, id: id, hand: c.svc.edge.CurrentVersion()}
 		rt.Repeat(m.actions())
 	})
