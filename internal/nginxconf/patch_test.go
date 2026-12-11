@@ -220,6 +220,55 @@ func TestPatchCases(t *testing.T) {
 			want: "server {\n    rewrite ^ /x;\n    return 444;\n}\n",
 		},
 		{
+			name: "insert after a trailing comment without a newline",
+			conf: "# note",
+			base: "",
+			next: "a 1;\n",
+			want: "# note\na 1;\n",
+		},
+		{
+			name: "a name with a hash never takes the key of a twin",
+			conf: "a;\na;\na#1;\n",
+			base: "a;\na;\na#1;\n",
+			next: "",
+			want: "",
+		},
+		{
+			name: "multi-line quoted value keeps its lines when indented",
+			conf: "http {\n    a 1;\n}\n",
+			base: "http {\n    a 1;\n}\n",
+			next: "http {\n    a 1;\n    return 200 \"x\ny\";\n}\n",
+			want: "http {\n    a 1;\n    return 200 \"x\ny\";\n}\n",
+		},
+		{
+			name: "insert at the start of a one-line block keeps its children",
+			conf: "server{0;0{}}",
+			base: "server{0;0{}}",
+			next: "server{1;0;0{}}",
+			want: "server{\n    1;\n    0;0{}}",
+		},
+		{
+			name: "insert after the last child of a one-line block closes it on its own line",
+			conf: "http {\n    server { a 1; }\n}\n",
+			base: "http {\n    server { a 1; }\n}\n",
+			next: "http {\n    server { a 1; b 2; }\n}\n",
+			want: "http {\n    server { a 1;\n        b 2;\n    }\n}\n",
+		},
+		{
+			name: "insert between children of a one-line block",
+			conf: "server { a 1; c 3; }\n",
+			base: "server { a 1; c 3; }\n",
+			next: "server { a 1; b 2; c 3; }\n",
+			want: "server { a 1;\n    b 2;\n    c 3; }\n",
+		},
+		{
+			name: "multi-line Lua string keeps its lines when indented",
+			conf: "http {\n}\n",
+			base: "http {\n}\n",
+			next: "http {\n    content_by_lua_block {\n        ngx.say([[\nline\n  two]], \"a\\\nb\")\n    }\n}\n",
+			want: "http {\n    content_by_lua_block {\n        ngx.say([[\nline\n  two]], \"a\\\nb\")\n    }\n}\n",
+		},
+		{
 			name: "insert into an empty file",
 			conf: "",
 			base: "",
@@ -388,5 +437,82 @@ func TestLimitReqKeyedByZone(t *testing.T) {
 	}
 	if got := res.File.String(); strings.Contains(got, "sh_a") || !strings.Contains(got, "zone=sh_b burst=50") {
 		t.Fatal(got)
+	}
+}
+
+func TestOneLineBlockEditSequence(t *testing.T) {
+	const hand = "hand 1;"
+	steps := []string{
+		"server { # field: t\n a 1; b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 3; # field: t\n b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 4; # field: t\n b 2; }\n",
+		"server { # field: u\n c 4; # field: t\n b 2; }\n",
+		"server { # field: t\n a 1; # field: u\n c 4; # field: t\n b 2; d \"x\ny\"; }\n",
+		"server { # field: t\n b 2; d \"x\ny\"; }\n",
+	}
+	conf := mustParse(t, "server { a 1; "+hand+" b 2; }\n")
+	base := steps[0]
+	for i, next := range steps[1:] {
+		res, err := PatchHold(conf, mustParse(t, base), mustParse(t, next), false)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got := res.File.String()
+		parsed, err := ParseString(got)
+		if err != nil {
+			t.Fatalf("step %d: patched file does not parse: %v\n%s", i, err, got)
+		}
+		if len(res.Conflicts) > 0 || !strings.Contains(got, hand) {
+			t.Fatalf("step %d: conflicts %v or hand line lost\n%s", i, res.Conflicts, got)
+		}
+		if !Same(strings.Replace(got, hand, "", 1), next) {
+			t.Fatalf("step %d: file does not follow the render\n%s\n--- render\n%s", i, got, StripMarkers(next))
+		}
+		if d := Drift(parsed, res.Base); len(d) > 0 {
+			t.Fatalf("step %d: drift %v\n%s", i, d, got)
+		}
+		conf, base = parsed, res.Base.String()
+	}
+	held, err := PatchHold(mustParse(t, "server { a 1; c 9; b 2; }\n"),
+		mustParse(t, "server { # field: t\n a 1; # field: u\n c 3; # field: t\n b 2; }\n"),
+		mustParse(t, "server { # field: t\n a 1; b 2; }\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb, err := ParseString(held.Base.String())
+	if err != nil || Locate(nb, []string{"server", "b"}) == nil || Locate(nb, []string{"server", "c"}) == nil {
+		t.Fatalf("held delete broke the base: %v\n%s", err, held.Base)
+	}
+}
+
+func TestHashNamesAndTrailingCommentEditSequence(t *testing.T) {
+	steps := []string{
+		"",
+		"a 1;\na 2;\na#1 3;\n",
+		"a 1;\na#1 3;\n",
+		"a 1;\na#1 4;\nb\\#2 5;\n",
+		"a#1 4;\nb\\#2 5;\nb#2 6;\n",
+		"",
+		"c 7;\n",
+	}
+	conf := mustParse(t, "# note")
+	base := steps[0]
+	for i, next := range steps[1:] {
+		res, err := PatchHold(conf, mustParse(t, base), mustParse(t, next), false)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got := res.File.String()
+		parsed, err := ParseString(got)
+		if err != nil {
+			t.Fatalf("step %d: patched file does not parse: %v\n%s", i, err, got)
+		}
+		if len(res.Conflicts) > 0 || !Same(got, next) || len(parsed.Comments) != 1 {
+			t.Fatalf("step %d: conflicts %v, comment or render lost\n%q\n--- render\n%q", i, res.Conflicts, got, next)
+		}
+		if d := Drift(parsed, res.Base); len(d) > 0 {
+			t.Fatalf("step %d: drift %v\n%s", i, d, got)
+		}
+		conf, base = parsed, res.Base.String()
 	}
 }

@@ -75,11 +75,13 @@ func httpsRedirect(server *Node) bool {
 	return (code == "301" || code == "302" || code == "307" || code == "308") && strings.HasPrefix(ret.Args[1].Value, "https://")
 }
 
+var keyEscape = strings.NewReplacer(`\`, `\\`, "#", `\#`)
+
 func keys(nodes []*Node) []string {
 	out := make([]string, len(nodes))
 	seen := map[string]int{}
 	for i, n := range nodes {
-		k := baseKey(n)
+		k := keyEscape.Replace(baseKey(n))
 		if c := seen[k]; c > 0 {
 			out[i] = fmt.Sprintf("%s#%d", k, c)
 		} else {
@@ -174,13 +176,25 @@ func (f *File) Tag(n *Node) string {
 
 func (f *File) NodeText(n *Node) string {
 	indent := f.Indent(n)
+	marker := map[int]bool{}
+	for _, cm := range f.Comments {
+		if cm.Start > n.Start && cm.Start < n.End && strings.HasPrefix(cm.Text, Marker) {
+			marker[cm.Start] = true
+		}
+	}
+	quoted := f.quotedLines([]*Node{n})
 	lines := strings.Split(string(f.Src[n.Start:n.End]), "\n")
 	out := lines[:1]
+	pos := n.Start + len(lines[0]) + 1
 	for _, l := range lines[1:] {
-		if strings.HasPrefix(strings.TrimSpace(l), Marker) {
-			continue
+		start, at := pos, pos+len(l)-len(strings.TrimLeft(l, " \t"))
+		pos += len(l) + 1
+		switch {
+		case quoted[start]:
+			out = append(out, l)
+		case !marker[at]:
+			out = append(out, strings.TrimPrefix(l, indent))
 		}
-		out = append(out, strings.TrimPrefix(l, indent))
 	}
 	return strings.Join(out, "\n")
 }

@@ -33,6 +33,7 @@ type File struct {
 	Nodes    []*Node
 	Comments []Comment
 	lines    []int
+	luaStrs  [][2]int
 }
 
 const maxDepth = 64
@@ -69,7 +70,7 @@ func Parse(src []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &File{Src: src, Nodes: nodes, Comments: p.comments, lines: p.lines}, nil
+	return &File{Src: src, Nodes: nodes, Comments: p.comments, lines: p.lines, luaStrs: p.lx.strs}, nil
 }
 
 func ParseString(s string) (*File, error) { return Parse([]byte(s)) }
