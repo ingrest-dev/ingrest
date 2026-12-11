@@ -847,6 +847,17 @@ func (s *Service) compose(ctx context.Context, row db.Stack, out io.Writer, args
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == "up" {
+		stops := map[string]time.Duration{}
+		if p, _, ok := s.validOnDisk(ctx, row); ok {
+			for name, sv := range p.Services {
+				if sv.StopGracePeriod != nil {
+					stops[name] = time.Duration(*sv.StopGracePeriod)
+				}
+			}
+		}
+		dropInterrupted(ctx, out, rt, row, stops)
+	}
 	return s.deps.Tool.Run(ctx, s.invocation(row, rt.Socket(), auths, cred, args, out))
 }
 
