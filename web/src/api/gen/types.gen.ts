@@ -11807,6 +11807,10 @@ export type SystemTask = {
     next_run?: string;
     pausable: boolean;
     paused: boolean;
+    /**
+     * A manual run is requested and has not started yet
+     */
+    queued?: boolean;
     running: boolean;
     /**
      * When the task next does real work (a renewal, a download, a release check); runs before that only check whether it is due

@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -68,7 +69,7 @@ func (s *Service) walStageAt(v storageView, sub string) *walStage {
 		ledger: s.backupsDir(walLedgerRoot, v.id, strings.ReplaceAll(sub, "/", "_")+".json"),
 		remote: rcloneRoot(v) + strings.Trim(sub, "/"),
 		rel:    strings.Trim(sub, "/"),
-		settle: walSettle,
+		settle: cmp.Or(s.settle, walSettle),
 	}
 }
 

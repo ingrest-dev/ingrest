@@ -24,7 +24,7 @@ const backupMarker = "-ingrest-old-"
 
 func (s *Service) RecoverTask(locks *jobs.Runner) systasks.Task {
 	started := time.Now()
-	return systasks.Task{Key: "containers.recover", Every: time.Minute, Run: func(ctx context.Context, _ bool) error {
+	return systasks.Task{Key: "containers.recover", Every: cmp.Or(s.recovery, time.Minute), Run: func(ctx context.Context, _ bool) error {
 		if left := s.recoverPass(ctx, locks, started); left > 0 {
 			return fmt.Errorf("%d containers left by an interrupted update or recreate are not restored yet", left)
 		}

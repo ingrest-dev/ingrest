@@ -201,9 +201,6 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		st.Close()
 		return nil, err
 	}
-	if cfg.Dev.FirewallConfirm > 0 || cfg.Dev.OutboundFlush > 0 {
-		slog.Warn("dev timers are on: firewall confirmation and outbound flush do not use their production values")
-	}
 	if len(cfg.Dev.RateLimitExempt) > 0 {
 		slog.Warn("dev.rate_limit_exempt is set: these addresses skip per-address request, sign-in and OAuth limits (an account lock still applies); never use this in production", "addrs", cfg.Dev.RateLimitExempt)
 	}
@@ -687,8 +684,6 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			hub.Publish(api.Change{Op: op, Tag: "Outbound", Scope: "egress:read"})
 		},
 	})
-	a.Egress.SetFlushInterval(cfg.Dev.OutboundFlush)
-	a.FW.SetConfirmWindow(cfg.Dev.FirewallConfirm)
 	egress.Register(a.Server.Registry(), a.Egress)
 	a.Guard = guard.NewService(guard.Deps{
 		Store: st, Runner: a.Jobs, Drift: a.Drift, Data: cfg.Paths.Data, Panel: panelBinary(), Docker: guard.DockerOf(a.Engines), Host: guard.OSHost{},
@@ -774,6 +769,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.AIEvents = a.newAIEvents()
 	aievents.Register(a.Server.Registry(), a.AIEvents)
 	a.Reboot = a.newReboot()
+	a.applyDevTimers(cfg.Dev)
 	a.FW.OnExpire(func() {
 		hub.Publish(api.Change{Op: "expireFirewallChange", Tag: "Firewall", Scope: "firewall:write"})
 	})
@@ -955,7 +951,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.Cron.Run(ctx)
 	go a.Backups.Run(ctx)
 	go a.PG.RunPitr(ctx)
-	go a.Sys.Loop(ctx, systasks.Task{Key: "postgres.drift", Every: postgres.DriftEvery, Run: a.PG.Drift})
+	go a.Sys.Loop(ctx, systasks.Task{Key: "postgres.drift", Every: a.PG.DriftInterval(), Run: a.PG.Drift})
 	go func() {
 		if err := a.PG.EnsureShutdownUnit(ctx); err != nil {
 			slog.Warn("postgres shutdown unit", "err", err)

@@ -30,7 +30,7 @@ func (h *Host) dropLines(t *testing.T, ip string) []firewallDropLine {
 
 func (h *Host) waitDropLines(t *testing.T, ip string, port int) []firewallDropLine {
 	t.Helper()
-	deadline := time.Now().Add(150 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	var all []firewallDropLine
 	for {
 		all = h.dropLines(t, ip)
@@ -41,7 +41,7 @@ func (h *Host) waitDropLines(t *testing.T, ip string, port int) []firewallDropLi
 		if time.Now().After(deadline) {
 			t.Fatalf("no drop recorded for %s to port %d: %+v", ip, port, all)
 		}
-		time.Sleep(5 * time.Second)
+		time.Sleep(2 * time.Second)
 	}
 }
 

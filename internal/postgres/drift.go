@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -223,7 +224,7 @@ func (s *Service) replicaDrift(r db.PgInstance, rows []db.PgReplica, slots map[s
 			s.deps.Drift.Clear(key)
 		default:
 			since, _ := s.slotDown.LoadOrStore(row.ID, s.now())
-			if s.now().Sub(since.(time.Time)) >= replicaDownWait {
+			if s.now().Sub(since.(time.Time)) >= cmp.Or(s.downWait, replicaDownWait) {
 				it.Code = "pg_replica_down"
 				s.deps.Drift.Set(it)
 			}

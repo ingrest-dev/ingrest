@@ -249,6 +249,7 @@ type Service struct {
 	mesh       memo[[]MeshPeerTarget]
 	meshAt     time.Time
 	retry      time.Duration
+	every      time.Duration
 
 	aiWait   time.Duration
 	aiCtx    context.Context
@@ -270,6 +271,14 @@ func NewService(deps Deps) *Service {
 	}
 	return &Service{seeded: make(chan struct{}), deps: deps, send: newSender(), now: func() time.Time { return time.Now().UTC() }, since: map[string]time.Time{}, probes: map[string]probeResult{}, wake: make(chan struct{}, 1), retry: retryWait, aiWait: aiWaitDefault, thinking: map[string]bool{}}
 }
+
+func (s *Service) SetEvalInterval(d time.Duration) {
+	if d > 0 {
+		s.every = d
+	}
+}
+
+func (s *Service) evalEvery() time.Duration { return cmp.Or(s.every, evalInterval) }
 
 func (s *Service) changed(op, target string) {
 	if s.deps.OnChange != nil {

@@ -312,3 +312,45 @@ func TestRebootAbortedAfterTheRun(t *testing.T) {
 		t.Fatalf("output %q", r.output("run1"))
 	}
 }
+
+func TestRebootDevWaits(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		unit, back     time.Duration
+		wantAt, wantBk time.Duration
+	}{
+		{"production", 0, 0, 2 * time.Minute, ReturnWait},
+		{"dev", 5 * time.Second, 30 * time.Second, 10 * time.Second, 30 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.s.SetWaits(c.unit, c.back)
+			r.addRun("run1")
+			start := r.now
+			var out strings.Builder
+			after, err := r.s.Run(t.Context(), Params{RunID: "run1", JobID: "job", Lead: 2}, &out)
+			if err != nil || after == nil {
+				t.Fatalf("run: %v", err)
+			}
+			plan := r.notices[0]
+			if plan.At.Sub(start) != c.wantAt || r.now.Sub(start) != c.wantAt {
+				t.Fatalf("reboot at +%s after +%s, want +%s", plan.At.Sub(start), r.now.Sub(start), c.wantAt)
+			}
+			if want := c.wantAt + BusyWait + c.wantBk + reportSlack; plan.ReportBy.Sub(start) != want {
+				t.Fatalf("report by +%s, want +%s", plan.ReportBy.Sub(start), want)
+			}
+			after(true)
+			r.step()
+			r.boot = "boot-2"
+			r.running = []string{"ingrest-pg-main"}
+			back := r.now
+			r.s.Resume(t.Context())
+			if waited := r.now.Sub(back); waited < c.wantBk || waited > c.wantBk+settleEvery {
+				t.Fatalf("settled for %s, want about %s", waited, c.wantBk)
+			}
+			if o := r.output("run1"); !strings.Contains(o, "Not running: kuma") {
+				t.Fatalf("run output %q", o)
+			}
+		})
+	}
+}

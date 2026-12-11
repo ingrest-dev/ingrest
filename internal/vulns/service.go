@@ -80,8 +80,11 @@ type Service struct {
 	respondMu sync.Mutex
 	wake      chan struct{}
 	every     time.Duration
+	keepDB    bool
 	dirty     atomic.Bool
 }
+
+func (s *Service) SetKeepDB(on bool) { s.keepDB = on }
 
 func NewService(d Deps) *Service {
 	if d.AI != nil {
@@ -534,6 +537,9 @@ func (s *Service) refreshDB(ctx context.Context, t *trivy, st scanState, repos [
 	check := VulnSourceCheck{At: &now}
 	meta, err := t.dbMeta()
 	missing := err != nil
+	if s.keepDB && !missing {
+		return meta, "", check
+	}
 	if cur, err := s.state(ctx); err == nil && cur.DBDigest != "" {
 		st.DBDigest = cur.DBDigest
 	}

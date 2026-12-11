@@ -75,6 +75,8 @@ type Service struct {
 	free     func(path string) (int64, error)
 	wake     chan struct{}
 	delay    []time.Duration
+	sshWait  time.Duration
+	settle   time.Duration
 	homes    sync.Map
 	stageMu  sync.Map
 	statusMu sync.Mutex
@@ -94,6 +96,28 @@ type Service struct {
 
 func NewService(deps Deps) *Service {
 	return &Service{deps: deps, now: time.Now, free: freeBytes, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+}
+
+func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
+	if retry > 0 {
+		for i := range s.delay {
+			s.delay[i] = retry
+		}
+	}
+	if ssh > 0 {
+		s.sshWait = ssh
+	}
+	if walSettle > 0 {
+		s.settle = walSettle
+	}
+}
+
+func (s *Service) sshTimeouts() string {
+	connect, alive := 20, 30
+	if n := int(s.sshWait.Seconds()); n > 0 {
+		connect, alive = n, n
+	}
+	return "-o ConnectTimeout=" + strconv.Itoa(connect) + " -o ServerAliveInterval=" + strconv.Itoa(alive)
 }
 
 const (
