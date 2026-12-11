@@ -1045,17 +1045,18 @@ func TestSweepInterruptedWork(t *testing.T) {
 	tmp := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", ".tmp-3")
 	keep := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", "3")
 	detect := filepath.Join(r.svc.deps.Data, "detect-1")
+	stage := filepath.Join(r.svc.deps.Data, ".detect-1.clone-2", ".git")
 	r.svc.deps.AppsRoot = filepath.Join(t.TempDir(), "apps")
 	composeTmp := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", ".4-aaaaaaa")
 	composeKeep := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", "3-bbbbbbb")
 	shared := filepath.Join(r.svc.deps.AppsRoot, "shop", "shared", ".env")
-	for _, p := range []string{builds, tmp, keep, detect, composeTmp, composeKeep, shared} {
+	for _, p := range []string{builds, tmp, keep, detect, stage, composeTmp, composeKeep, shared} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.svc.sweepWork(t.Context())
-	for _, p := range []string{builds, tmp, detect, composeTmp} {
+	for _, p := range []string{builds, tmp, detect, filepath.Dir(stage), composeTmp} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s left", p)
 		}

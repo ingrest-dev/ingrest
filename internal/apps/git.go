@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -285,12 +286,86 @@ func watchTree(c *object.Commit, watched []string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+var checkouts sync.WaitGroup
+
 func Checkout(ctx context.Context, dir string, src AppSource, ref string, cred *Credentials, progress io.Writer) (*Commit, error) {
 	am, err := cred.auth(src)
 	if err != nil {
 		return nil, err
 	}
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return nil, err
+	}
+	stage, err := os.MkdirTemp(parent, "."+filepath.Base(dir)+".clone-")
+	if err != nil {
+		return nil, err
+	}
+	c, err := owned(ctx, &checkouts, func() (*Commit, error) {
+		return checkout(ctx, stage, src, ref, am, progress)
+	}, func() { _ = os.RemoveAll(stage) })
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, gitErr(ctx.Err())
+		}
+		return nil, err
+	}
+	if err := place(stage, dir); err != nil {
+		_ = os.RemoveAll(stage)
+		return nil, err
+	}
+	return c, nil
+}
+
+func owned[T any](ctx context.Context, wg *sync.WaitGroup, work func() (T, error), drop func()) (T, error) {
+	type result struct {
+		value T
+		err   error
+	}
+	var mu sync.Mutex
+	abandoned := false
+	done := make(chan result, 1)
+	wg.Go(func() {
+		v, err := work()
+		mu.Lock()
+		lost := err != nil || abandoned
+		done <- result{v, err}
+		mu.Unlock()
+		if lost {
+			drop()
+		}
+	})
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+	}
+	mu.Lock()
+	abandoned = true
+	finished := false
+	select {
+	case r := <-done:
+		finished = r.err == nil
+	default:
+	}
+	mu.Unlock()
+	if finished {
+		drop()
+	}
+	var zero T
+	return zero, ctx.Err()
+}
+
+func place(stage, dir string) error {
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Rename(stage, dir)
+}
+
+func checkout(ctx context.Context, dir string, src AppSource, ref string, am transport.AuthMethod, progress io.Writer) (*Commit, error) {
 	var repo *git.Repository
+	var err error
 	if strings.HasPrefix(ref, "refs/") {
 		repo, err = fetchRef(ctx, dir, src.URL, plumbing.ReferenceName(ref), am, progress)
 	} else {
@@ -348,10 +423,8 @@ func cloneRef(ctx context.Context, dir string, src AppSource, ref string, am tra
 			}
 		}
 		var repo *git.Repository
-		repo, err = await.Do(ctx, func() (*git.Repository, error) {
-			return git.PlainCloneContext(ctx, dir, false, &git.CloneOptions{
-				URL: src.URL, Auth: am, ReferenceName: name, SingleBranch: true, Depth: 1, Tags: git.NoTags, RecurseSubmodules: git.NoRecurseSubmodules, Progress: progress,
-			})
+		repo, err = git.PlainCloneContext(ctx, dir, false, &git.CloneOptions{
+			URL: src.URL, Auth: am, ReferenceName: name, SingleBranch: true, Depth: 1, Tags: git.NoTags, RecurseSubmodules: git.NoRecurseSubmodules, Progress: progress,
 		})
 		if err == nil {
 			return repo, nil
@@ -397,11 +470,9 @@ func fetchRef(ctx context.Context, dir, url string, ref plumbing.ReferenceName, 
 		return nil, err
 	}
 	local := plumbing.NewBranchReferenceName("preview")
-	err = await.Run(ctx, func() error {
-		return repo.FetchContext(ctx, &git.FetchOptions{
-			RemoteName: "origin", Auth: am, Depth: 1, Tags: git.NoTags, Progress: progress,
-			RefSpecs: []config.RefSpec{config.RefSpec("+" + ref.String() + ":" + local.String())},
-		})
+	err = repo.FetchContext(ctx, &git.FetchOptions{
+		RemoteName: "origin", Auth: am, Depth: 1, Tags: git.NoTags, Progress: progress,
+		RefSpecs: []config.RefSpec{config.RefSpec("+" + ref.String() + ":" + local.String())},
 	})
 	if err != nil {
 		return nil, err
@@ -422,7 +493,7 @@ const (
 )
 
 func updateSubmodule(ctx context.Context, sm *git.Submodule, opts *git.SubmoduleUpdateOptions) error {
-	return await.Run(ctx, func() error { return sm.UpdateContext(ctx, opts) })
+	return sm.UpdateContext(ctx, opts)
 }
 
 func updateSubmodules(ctx context.Context, repo *git.Repository, remote string, am transport.AuthMethod, depth int) error {
