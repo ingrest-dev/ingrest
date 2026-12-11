@@ -343,12 +343,19 @@ func startControllerWith(t testing.TB, st *store.Store, onChange func(op, target
 		stop()
 		<-done
 	})
-	port := int(netip.MustParseAddrPort(freeAddr(t)).Port())
-	if _, err := ctl.SetEndpoint(t.Context(), NodeEndpoint{Enabled: true, Port: port, Host: "127.0.0.1"}); err != nil {
-		t.Fatal(err)
+	for range 5 {
+		port := int(netip.MustParseAddrPort(freeAddr(t)).Port())
+		if _, err := ctl.SetEndpoint(t.Context(), NodeEndpoint{Enabled: true, Port: port, Host: "127.0.0.1"}); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if ctl.EndpointStatus(t.Context()).Listening {
+				return ctl, port
+			}
+		}
 	}
-	waitFor(t, "endpoint", func() bool { return ctl.EndpointStatus(t.Context()).Listening })
-	return ctl, port
+	t.Fatal("the endpoint never listened: every free port was taken before it bound")
+	return nil, 0
 }
 
 func startAgent(t *testing.T, st *store.Store, dir string, inner http.Handler) *Agent {
