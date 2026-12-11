@@ -7164,7 +7164,7 @@ export default {
     reconnect: {
       open: "Reconnect",
       title: "Reconnect {{name}}",
-      hint: "For a server whose agent was reinstalled or lost this panel. The code keeps the node, its name and its place in lists.",
+      hint: "For a server whose agent was reinstalled or lost this panel. The code keeps the node, its name and its place in lists. The code is refused and used up while the node is connected or within 3 minutes after it went offline, and while another code moves it or within 3 minutes after that: stop its old agent first and wait. Within 3 minutes after this panel starts, turns on its node endpoint or changes its port the code is refused but stays valid: run it again later.",
     },
     join: {
       title: "Join code for {{name}}",
