@@ -117,7 +117,7 @@ func (h *Host) previousRelease(t *testing.T) (map[string]any, bool) {
 
 func (h *Host) waitConfirmed(t *testing.T, from, installed string) {
 	t.Helper()
-	end := time.Now().Add(2 * time.Minute)
+	end := time.Now().Add(time.Minute)
 	for {
 		p, ok := h.previousRelease(t)
 		if ok && p["confirmed"] == true && p["version"] == from && p["installed"] == installed && !h.guardArmed() {
@@ -274,7 +274,7 @@ func TestPanelSelfUpdate(t *testing.T) {
 	}
 	h.Run(t, "systemd-run --unit=vmtest-lock --collect flock /opt/ingrest/data/updates/.lock sleep 20")
 	h.Run(t, "sleep 1; systemctl start ingrest-update-guard.service")
-	h.waitVersion(t, base, 4*time.Minute)
+	h.waitVersion(t, base, 90*time.Second)
 	if out := h.Run(t, "journalctl -u ingrest-update-guard --no-pager"); !strings.Contains(out, "a panel update is running") {
 		t.Fatalf("the guard did not meet the held lock first:\n%s", out)
 	}

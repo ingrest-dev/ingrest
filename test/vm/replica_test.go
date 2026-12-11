@@ -4,6 +4,7 @@ package vm
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -244,7 +245,8 @@ func TestPostgresFailover(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("the controller did not fence the old primary when its node came back")
 		}
-		time.Sleep(5 * time.Second)
+		a.runTask(t, "postgres.fence_old", time.Minute)
+		time.Sleep(3 * time.Second)
 	}
 }
 
@@ -278,8 +280,41 @@ func (h *Host) waitIncident(t *testing.T, limit time.Duration, what string, want
 		if time.Now().After(end) {
 			t.Fatalf("%s: not within %s, firing %+v", what, limit, list)
 		}
-		time.Sleep(10 * time.Second)
+		time.Sleep(3 * time.Second)
 	}
+}
+
+func (h *Host) tuneRule(t *testing.T, kind string, params map[string]any) {
+	t.Helper()
+	type rule struct {
+		ID           string         `json:"id"`
+		Name         string         `json:"name"`
+		Kind         string         `json:"kind"`
+		Params       map[string]any `json:"params"`
+		Severity     string         `json:"severity"`
+		Channels     []string       `json:"channels"`
+		ChannelsOnly bool           `json:"channels_only"`
+	}
+	var out struct {
+		Rules []rule `json:"rules"`
+	}
+	h.API(t, "GET", "/alerts", nil, &out)
+	i := slices.IndexFunc(out.Rules, func(r rule) bool { return r.Kind == kind })
+	if i < 0 {
+		t.Fatalf("no %s rule", kind)
+	}
+	r := out.Rules[i]
+	body := func(p map[string]any) map[string]any {
+		b := map[string]any{"name": r.Name, "kind": r.Kind, "params": p, "severity": r.Severity, "channels_only": r.ChannelsOnly}
+		if len(r.Channels) > 0 {
+			b["channels"] = r.Channels
+		}
+		return b
+	}
+	tuned := maps.Clone(r.Params)
+	maps.Copy(tuned, params)
+	h.API(t, "PUT", "/alerts/rules/"+r.ID, body(tuned), nil)
+	t.Cleanup(func() { _, _, _ = h.Request("PUT", "/alerts/rules/"+r.ID, body(r.Params)) })
 }
 
 func TestPostgresReplicaAlerts(t *testing.T) {
@@ -303,6 +338,7 @@ func TestPostgresReplicaAlerts(t *testing.T) {
 		_, _ = b.Try("docker unpause ingrest-pg-rep")
 		_, _, _ = a.Request("POST", "/replication/remove", map[string]any{"primary_instance": p.ID, "replica_instance": r.ID})
 	})
+	a.tuneRule(t, "pg_repl_lag", map[string]any{"threshold": 5, "window": 10})
 	isLag := func(f alertIncident) bool { return f.RuleKind == "pg_repl_lag" && f.Key == "prim/"+rid }
 	isDown := func(f alertIncident) bool { return f.RuleKind == "drift" && f.Key == "pg.repl."+rid }
 
@@ -320,18 +356,18 @@ func TestPostgresReplicaAlerts(t *testing.T) {
 			}
 		}
 	}()
-	f := a.waitIncident(t, 6*time.Minute, "lag alert", isLag, true)
+	f := a.waitIncident(t, 2*time.Minute, "lag alert", isLag, true)
 	if !strings.Contains(f.Title, "replica second / rep is behind") {
 		t.Fatalf("lag incident %+v", f)
 	}
 	close(stop)
 	b.Run(t, "docker unpause ingrest-pg-rep")
-	a.waitIncident(t, 3*time.Minute, "lag alert resolves after catching up", isLag, false)
+	a.waitIncident(t, time.Minute, "lag alert resolves after catching up", isLag, false)
 	p.sql(t, "postgres", "ALTER SYSTEM RESET wal_sender_timeout; SELECT pg_reload_conf();")
 
-	t.Log("standby stopped: replica down after 5 minutes")
+	t.Log("standby stopped: replica down after dev.replica_down_wait")
 	b.Run(t, "docker stop ingrest-pg-rep")
-	f = a.waitIncident(t, 8*time.Minute, "replica down", func(f alertIncident) bool { return isDown(f) && strings.Contains(f.Title, "disconnected") }, true)
+	f = a.waitIncident(t, 2*time.Minute, "replica down", func(f alertIncident) bool { return isDown(f) && strings.Contains(f.Title, "disconnected") }, true)
 	if !strings.Contains(f.Title, "replica second / rep has been disconnected") {
 		t.Fatalf("down incident %+v", f)
 	}
@@ -351,7 +387,7 @@ func TestPostgresReplicaAlerts(t *testing.T) {
 	if got := p.sql(t, "postgres", "SELECT wal_status FROM pg_replication_slots WHERE slot_name LIKE 'ingrest_repl_%'"); got != "lost" {
 		t.Fatalf("slot wal_status %q", got)
 	}
-	a.waitIncident(t, 3*time.Minute, "slot lost", func(f alertIncident) bool { return isDown(f) && strings.Contains(f.Title, "WAL is gone") }, true)
+	a.waitIncident(t, time.Minute, "slot lost", func(f alertIncident) bool { return isDown(f) && strings.Contains(f.Title, "WAL is gone") }, true)
 	a.API(t, "GET", "/postgres/"+p.ID+"/replication", nil, &rep)
 	if rep.Replicas[0].State != "lost" {
 		t.Fatalf("replica state %s", rep.Replicas[0].State)
@@ -363,6 +399,6 @@ func TestPostgresReplicaAlerts(t *testing.T) {
 	}
 	a.API(t, "POST", "/replication/remove", map[string]any{"primary_instance": p.ID, "replica_instance": r.ID}, &removed)
 	b.WaitJob(t, removed.JobID)
-	a.waitIncident(t, 3*time.Minute, "incident resolves after remove", isDown, false)
+	a.waitIncident(t, time.Minute, "incident resolves after remove", isDown, false)
 	a.Job(t, "DELETE", "/postgres/"+p.ID+"/replication/endpoint", nil)
 }

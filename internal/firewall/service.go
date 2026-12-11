@@ -159,6 +159,7 @@ type Service struct {
 	env        Env
 	now        func() time.Time
 	window     time.Duration
+	tickEvery  time.Duration
 	trustedURL string
 
 	mu               sync.Mutex
@@ -1215,6 +1216,16 @@ func (s *Service) SetConfirmWindow(d time.Duration) {
 	}
 }
 
+func (s *Service) SetTick(d time.Duration) {
+	if d > 0 {
+		s.tickEvery = d
+	}
+}
+
+func (s *Service) every(production time.Duration) time.Duration {
+	return cmp.Or(s.tickEvery, production)
+}
+
 func (s *Service) Run(ctx context.Context) {
 	if err := s.Start(ctx); err != nil {
 		slog.Error("firewall start", "err", err)
@@ -1224,7 +1235,7 @@ func (s *Service) Run(ctx context.Context) {
 	defer t.Stop()
 	sample := time.NewTicker(5 * time.Minute)
 	defer sample.Stop()
-	guard := time.NewTicker(guardEvery)
+	guard := time.NewTicker(s.every(guardEvery))
 	defer guard.Stop()
 	settle := time.NewTimer(time.Hour)
 	settle.Stop()

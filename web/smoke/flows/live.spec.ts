@@ -138,19 +138,24 @@ test("live: a dropped WebSocket reconnects and refreshes data", async ({ page, c
   const name = unique("drop");
   const sockets: WebSocketRoute[] = [];
   let down = false;
+  let sent = 0;
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
     if (down) {
       void ws.close();
       return;
     }
-    ws.connectToServer();
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      sent++;
+      server.send(message);
+    });
     sockets.push(ws);
   });
   const other = await context.newPage();
   await other.goto("/cron");
   await page.goto("/cron");
   await expect(page.getByRole("button", { name: "New job" }).first()).toBeVisible();
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => sent).toBeGreaterThan(0);
   await mark(page);
 
   down = true;

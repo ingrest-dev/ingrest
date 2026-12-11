@@ -314,3 +314,36 @@ func TestShortTasksDoNotStoreRuns(t *testing.T) {
 		t.Fatalf("minute task stored: %s", raw)
 	}
 }
+
+func TestManualRunQueued(t *testing.T) {
+	ctx := t.Context()
+	s := New(storetest.Open(t), nil)
+	var runs atomic.Int32
+	e := &entry{task: Task{Key: "q", Every: time.Hour, Run: func(context.Context, bool) error { runs.Add(1); return nil }}, wake: make(chan struct{}, 1)}
+	s.tasks["q"] = e
+	view := func() SystemTask { return s.List(ctx)[0] }
+	if v := view(); v.Queued || v.Running {
+		t.Fatalf("idle %+v", v)
+	}
+	if err := s.RunNow("q"); err != nil {
+		t.Fatal(err)
+	}
+	if v := view(); !v.Queued || v.Running || v.LastRun != nil {
+		t.Fatalf("requested %+v", v)
+	}
+	if err := s.RunNow("q"); !errors.Is(err, ErrRunning) {
+		t.Fatalf("second request %v", err)
+	}
+	s.exec(ctx, e, false)
+	if v := view(); !v.Queued || v.LastRun == nil {
+		t.Fatalf("a scheduled run must not clear the request: %+v", v)
+	}
+	<-e.wake
+	s.exec(ctx, e, true)
+	if v := view(); v.Queued || v.Running || runs.Load() != 2 {
+		t.Fatalf("after the manual run %+v, runs %d", v, runs.Load())
+	}
+	if err := s.RunNow("q"); err != nil {
+		t.Fatal(err)
+	}
+}

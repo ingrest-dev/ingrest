@@ -487,10 +487,15 @@ func fetchRef(ctx context.Context, dir, url string, ref plumbing.ReferenceName, 
 	return repo, nil
 }
 
-const (
-	submoduleDepth = 5
-	refsTimeout    = 30 * time.Second
-)
+const submoduleDepth = 5
+
+var refsTimeout = 30 * time.Second
+
+func SetRefsTimeout(d time.Duration) {
+	if d > 0 {
+		refsTimeout = d
+	}
+}
 
 func updateSubmodule(ctx context.Context, sm *git.Submodule, opts *git.SubmoduleUpdateOptions) error {
 	return sm.UpdateContext(ctx, opts)

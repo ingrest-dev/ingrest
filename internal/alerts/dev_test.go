@@ -2,9 +2,12 @@ package alerts
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/config"
 )
 
 func TestDevSettingsSequence(t *testing.T) {
@@ -60,9 +63,28 @@ func TestDevSettingsSequence(t *testing.T) {
 	step("every setting", []string{"Test setting dev.firewall_confirm is on", twoFA, flush, "Test setting dev.rate_limit_exempt is on"}, 8)
 }
 
+func allDev() config.Dev {
+	var d config.Dev
+	v := reflect.ValueOf(&d).Elem()
+	for i := range v.NumField() {
+		switch f := v.Field(i); f.Kind() {
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Int64:
+			f.SetInt(int64(time.Second))
+		case reflect.Slice:
+			f.Set(reflect.ValueOf([]string{"10.0.0.1"}))
+		}
+	}
+	return d
+}
+
 func TestDevSettingsMessages(t *testing.T) {
+	if n := len(allDev().Set()); n != reflect.TypeFor[config.Dev]().NumField() {
+		t.Fatalf("Set lists %d of %d dev settings", n, reflect.TypeFor[config.Dev]().NumField())
+	}
 	for _, lang := range []string{"en", "ru"} {
-		for _, name := range []string{"insecure_skip_2fa", "rate_limit_exempt", "firewall_confirm", "outbound_flush"} {
+		for _, name := range allDev().Set() {
 			if key := "dev_settings." + name; catalog[lang][key] == "" {
 				t.Errorf("%s: no text for %s", lang, key)
 			}

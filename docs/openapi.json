@@ -27997,6 +27997,10 @@
           "paused": {
             "type": "boolean"
           },
+          "queued": {
+            "description": "A manual run is requested and has not started yet",
+            "type": "boolean"
+          },
           "running": {
             "type": "boolean"
           },

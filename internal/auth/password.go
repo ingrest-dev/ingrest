@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"testing"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -14,14 +15,20 @@ import (
 )
 
 const (
-	argonTime    = 3
-	argonMemory  = 64 * 1024
 	argonThreads = 2
 	argonKeyLen  = 32
 
 	MinPasswordLength = 12
 	MaxPasswordLength = 256
 )
+
+var argonTime, argonMemory uint32 = 3, 64 * 1024
+
+func init() {
+	if testing.Testing() {
+		argonTime, argonMemory = 1, 64
+	}
+}
 
 var (
 	ErrWeakPassword = fmt.Errorf("password must be %d to %d characters", MinPasswordLength, MaxPasswordLength)

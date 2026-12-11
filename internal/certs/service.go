@@ -74,6 +74,13 @@ type Service struct {
 	now        func() time.Time
 	drift      *drift.Board
 	lost       map[string]bool
+	acmeWait   time.Duration
+}
+
+func (s *Service) SetACMETimeout(d time.Duration) {
+	if d > 0 {
+		s.acmeWait = d
+	}
 }
 
 func NewService(st *store.Store, box *secrets.Box, runner *jobs.Runner, runtimes Runtimes, paths Paths) *Service {
@@ -463,7 +470,7 @@ func (s *Service) obtain(ctx context.Context, c *Certificate, settings Settings,
 		}
 		useDNSServers(settings.DNSServers)
 		wait := &propagation{ctx: ctx, out: out, now: s.now}
-		if err := client.Challenge.SetDNS01Provider(cleansUpAfterCancel(prov), dns01.DisableRecursiveNSsPropagationRequirement(), dns01.WrapPreCheck(wait.check)); err != nil {
+		if err := client.Challenge.SetDNS01Provider(cleansUpAfterCancel(prov, s.acmeWait), dns01.DisableRecursiveNSsPropagationRequirement(), dns01.WrapPreCheck(wait.check)); err != nil {
 			return nil, err
 		}
 		fmt.Fprintln(out, "challenge: dns-01")

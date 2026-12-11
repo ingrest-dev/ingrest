@@ -101,6 +101,7 @@ func (p *propagation) report(fqdn string, err error) {
 
 type cleanupProvider struct {
 	challenge.Provider
+	limit time.Duration
 }
 
 func (p cleanupProvider) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
@@ -110,10 +111,14 @@ func (p cleanupProvider) CleanUp(ctx context.Context, domain, token, keyAuth str
 }
 
 func (p cleanupProvider) Timeout() (time.Duration, time.Duration) {
+	limit, every := dns01.DefaultPropagationTimeout, dns01.DefaultPollingInterval
 	if t, ok := p.Provider.(challenge.ProviderTimeout); ok {
-		return t.Timeout()
+		limit, every = t.Timeout()
 	}
-	return dns01.DefaultPropagationTimeout, dns01.DefaultPollingInterval
+	if p.limit > 0 {
+		limit = p.limit
+	}
+	return limit, every
 }
 
 type sequentialProvider interface {
@@ -129,9 +134,9 @@ func (p sequentialCleanupProvider) Sequential() time.Duration {
 	return p.order.Sequential()
 }
 
-func cleansUpAfterCancel(prov challenge.Provider) challenge.Provider {
+func cleansUpAfterCancel(prov challenge.Provider, limit time.Duration) challenge.Provider {
 	if order, ok := prov.(sequentialProvider); ok {
-		return sequentialCleanupProvider{cleanupProvider{prov}, order}
+		return sequentialCleanupProvider{cleanupProvider{prov, limit}, order}
 	}
-	return cleanupProvider{prov}
+	return cleanupProvider{prov, limit}
 }

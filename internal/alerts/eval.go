@@ -167,7 +167,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.seededOnce.Do(func() { close(s.seeded) })
 	s.consoleResets(ctx)
 	s.accountChanges(ctx)
-	t := time.NewTicker(evalInterval)
+	t := time.NewTicker(s.evalEvery())
 	defer t.Stop()
 	lastPrune := time.Time{}
 	for {
