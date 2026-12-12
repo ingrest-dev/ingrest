@@ -16878,6 +16878,36 @@
         ],
         "type": "object"
       },
+      "PatchInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base_updated_at": {
+            "description": "updated_at of the site being edited; the update fails with 409 stale when the site changed since",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Unchanged when left out",
+            "type": "boolean"
+          },
+          "spec": {
+            "additionalProperties": {},
+            "description": "Changes to the spec as a JSON merge patch: listed fields replace the current ones, objects merge field by field, arrays are replaced whole, null resets a field; fields as in sites_get",
+            "type": "object"
+          },
+          "type": {
+            "description": "Unchanged when left out",
+            "enum": [
+              "proxy",
+              "static",
+              "redirect",
+              "stream"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Pending": {
         "additionalProperties": false,
         "properties": {
@@ -58608,8 +58638,94 @@
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
       },
+      "patch": {
+        "description": "Sends only what changes: spec is merged into the current spec, everything left out stays. For example spec {\"maintenance\": true} turns maintenance on and keeps every other setting. A change saved by someone else meanwhile answers 409 stale: read the site and send the patch again. dry_run returns the configuration diff without applying it.",
+        "operationId": "patchSite",
+        "parameters": [
+          {
+            "description": "Validate and return the configuration diff without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Validate and return the configuration diff without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Overwrite directives that were edited by hand in the configuration file where the change has to land",
+            "explode": false,
+            "in": "query",
+            "name": "force",
+            "schema": {
+              "description": "Overwrite directives that were edited by hand in the configuration file where the change has to land",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change some settings of a site",
+        "tags": [
+          "Sites"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "sites:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      },
       "put": {
-        "description": "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. dry_run returns the configuration diff without applying it.",
+        "description": "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. To change a few fields use patchSite. dry_run returns the configuration diff without applying it.",
         "operationId": "updateSite",
         "parameters": [
           {
