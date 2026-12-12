@@ -90,6 +90,9 @@ func (o PanelRestore) manifest(ctx context.Context, snap resticSnapshot) (*manif
 		if err := json.Unmarshal(out.Bytes(), &m); err != nil {
 			return nil, "", fmt.Errorf("manifest of %s: %w", snap.ShortID, err)
 		}
+		if err := m.check(); err != nil {
+			return nil, "", fmt.Errorf("manifest of %s: %w", snap.ShortID, err)
+		}
 		return &m, p, nil
 	}
 	return nil, "", errors.New("not an Ingrest snapshot")

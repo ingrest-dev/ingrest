@@ -1026,6 +1026,9 @@ func (s *Service) manifest(ctx context.Context, t target, setID, snapshot string
 	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
 		return nil, damaged("manifest", err)
 	}
+	if err := m.check(); err != nil {
+		return nil, err
+	}
 	if m.Items == nil {
 		m.Items = []BackupItem{}
 	}

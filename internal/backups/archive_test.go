@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -1035,6 +1037,68 @@ func TestArchiveReadsOnlyTheFileItListed(t *testing.T) {
 		}
 		if bytes.Contains(buf.Bytes(), []byte("root only")) || len(st.skipped) != 1 || st.files != 0 {
 			t.Fatalf("%s: read the swapped file: skipped %q, files %d", c.name, st.skipped, st.files)
+		}
+	}
+}
+
+func TestTamperedManifestIsRefused(t *testing.T) {
+	good := []BackupItem{
+		{Key: "path:/srv/sites/a", Kind: SourcePath, Paths: []string{"/srv/sites/a"}, File: "paths/srv_sites_a.tar.zst"},
+		{Key: "volume:docker/data", Kind: SourceVolume, Paths: []string{"/var/lib/docker/volumes/data/_data"}, File: "volumes/data-2.tar.zst"},
+		{Key: "pg:main/app", Kind: SourcePG, Paths: []string{"/opt/ingrest/data/backups/stage/s1/pg/main/app.sql"}, File: "postgres/main/app.sql.zst"},
+		{Key: "panel", Kind: SourcePanel, Paths: []string{"/opt/ingrest/data/backups/stage/s1/panel.db", "/opt/ingrest/etc"}, File: "panel.tar.zst"},
+		{Key: "path:/srv/sites/b", Kind: SourcePath, Paths: []string{"/srv/sites/b"}},
+	}
+	bad := map[string]func(it *BackupItem){
+		"path that is not its key": func(it *BackupItem) { it.Paths = []string{"/etc"} },
+		"kind that is not its key": func(it *BackupItem) { it.Kind = SourceVolume },
+		"two paths":                func(it *BackupItem) { it.Paths = append(it.Paths, "/etc") },
+		"no paths":                 func(it *BackupItem) { it.Paths = nil },
+		"file out of the snapshot": func(it *BackupItem) { it.File = "../../other/paths/x.tar.zst" },
+		"file under another kind":  func(it *BackupItem) { it.File = "volumes/x.tar.zst" },
+		"absolute file":            func(it *BackupItem) { it.File = "/etc/paths/x.tar.zst" },
+		"file with dot segments":   func(it *BackupItem) { it.File = "paths/../paths/x.tar.zst" },
+		"file of another type":     func(it *BackupItem) { it.File = "paths/x.sql.zst" },
+		"relative path in the key": func(it *BackupItem) { it.Key, it.Paths = "path:srv", []string{"srv"} },
+		"path with dot segments":   func(it *BackupItem) { it.Key, it.Paths = "path:/srv/../etc", []string{"/srv/../etc"} },
+	}
+	for name, edit := range bad {
+		if edit == nil {
+			continue
+		}
+		it := good[0]
+		it.Paths = slices.Clone(it.Paths)
+		edit(&it)
+		if err := (&manifest{Items: []BackupItem{it}}).check(); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	panel, vol := good[3], good[1]
+	panel.File = "x/panel.tar.zst"
+	vol.Paths = []string{"/var/lib/docker/volumes/data/_data/"}
+	for _, it := range []BackupItem{panel, vol} {
+		if err := (&manifest{Items: []BackupItem{it}}).check(); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%+v: %v", it, err)
+		}
+	}
+	if err := (&manifest{Items: good}).check(); err != nil {
+		t.Fatalf("written manifest: %v", err)
+	}
+
+	st := localStore{root: t.TempDir()}
+	for _, c := range []struct {
+		items []BackupItem
+		ok    bool
+	}{{good, true}, {[]BackupItem{{Key: "path:/srv/sites/a", Kind: SourcePath, Paths: []string{"/etc"}, File: "paths/srv_sites_a.tar.zst"}}, false}} {
+		raw, err := json.Marshal(manifest{Set: "s", Items: c.items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Put(t.Context(), snapDir("set1", "snap1")+archiveManifest, bytes.NewReader(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readArchiveManifest(t.Context(), st, "set1", "snap1"); (err == nil) != c.ok {
+			t.Fatalf("read manifest %+v: %v", c.items, err)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -314,6 +315,45 @@ type manifest struct {
 }
 
 var errNoSource = errors.New("source not found in the manifest")
+
+func (m *manifest) check() error {
+	for i, it := range m.Items {
+		if err := it.check(); err != nil {
+			return fmt.Errorf("%w: manifest: item %d (%q): %w", ErrDamaged, i, it.Key, err)
+		}
+	}
+	return nil
+}
+
+func (it BackupItem) check() error {
+	kind, _, _ := strings.Cut(it.Key, ":")
+	if kind != it.Kind {
+		return errors.New("its kind does not match its key")
+	}
+	if len(it.Paths) == 0 || it.Kind != SourcePanel && len(it.Paths) != 1 {
+		return errors.New("wrong number of paths")
+	}
+	for _, p := range it.Paths {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p || strings.ContainsRune(p, 0) {
+			return fmt.Errorf("path %q is not a clean absolute path", p)
+		}
+	}
+	if it.Kind == SourcePath && it.Key != "path:"+it.Paths[0] {
+		return errors.New("its path does not match its key")
+	}
+	if it.File == "" {
+		return nil
+	}
+	dir, ext := map[string]string{SourcePG: "postgres/", SourceVolume: "volumes/", SourcePath: "paths/", SourcePanel: ""}[it.Kind], ".tar.zst"
+	if it.Kind == SourcePG {
+		ext = ".sql.zst"
+	}
+	if path.Clean(it.File) != it.File || strings.ContainsAny(it.File, "\x00\\") ||
+		!strings.HasPrefix(it.File, dir) || !strings.HasSuffix(it.File, ext) || dir == "" && strings.Contains(it.File, "/") {
+		return fmt.Errorf("file %q is not where this kind of item is stored", it.File)
+	}
+	return nil
+}
 
 func findSource(sources []BackupSource, key string) (BackupSource, bool) {
 	i := slices.IndexFunc(sources, func(src BackupSource) bool { return sourceKey(src) == key })

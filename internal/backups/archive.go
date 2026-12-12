@@ -116,6 +116,9 @@ func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, damaged("manifest", err)
 	}
+	if err := m.check(); err != nil {
+		return nil, err
+	}
 	if m.Items == nil {
 		m.Items = []BackupItem{}
 	}
