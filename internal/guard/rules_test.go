@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +66,20 @@ func TestRules(t *testing.T) {
 	web := proc{Binary: "/usr/sbin/php-fpm8.3", Container: "abc123"}
 	started := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	late, early := started.Add(10*time.Minute), started.Add(20*time.Second)
+	withAnc := func(ev event, anc ...string) event {
+		for _, a := range anc {
+			ctr, bin, ok := strings.Cut(a, ":")
+			if !ok {
+				ctr, bin = "", a
+			}
+			ev.Ancestors, ev.AncCtrs = append(ev.Ancestors, bin), append(ev.AncCtrs, ctr)
+		}
+		return ev
+	}
+	hostParent := func(ev event) event {
+		ev.Parent.Container = ""
+		return ev
+	}
 	app := func(child, parent string, at time.Time) event {
 		return event{Kind: "exec", At: at, InitStart: started, Proc: proc{Binary: child, Container: "abc123"}, Parent: proc{Binary: parent, Container: "abc123"}}
 	}
@@ -98,6 +113,16 @@ func TestRules(t *testing.T) {
 		{"authorized_keys in a container", event{Kind: "write", Proc: proc{Binary: "/usr/bin/tee", Container: "abc123"}, Path: "/root/.ssh/authorized_keys"}, ""},
 		{"passwd in a container", event{Kind: "write", Proc: proc{Binary: "/usr/sbin/adduser", Container: "abc123"}, Path: "/etc/passwd"}, ""},
 		{"passwd by useradd", event{Kind: "write", Proc: proc{Binary: "/usr/sbin/useradd"}, Path: "/etc/passwd"}, ""},
+		{"passwd in a BuildKit RUN step", event{Kind: "write", Proc: proc{Binary: "/usr/sbin/adduser", Args: "-D -H -u 10001 pb"}, Parent: proc{Binary: "/bin/sh"}, Ancestors: []string{"/usr/bin/buildkit-runc", "/usr/bin/buildkitd", "/usr/bin/buildkitd-entrypoint", "/usr/bin/containerd-shim-runc-v2", "/usr/bin/containerd", "/usr/lib/systemd/systemd"}, Path: "/etc/passwd+"}, ""},
+		{"shell started by BuildKit runc", event{Kind: "write", Proc: proc{Binary: "/usr/bin/tee"}, Parent: proc{Binary: "/usr/bin/buildkit-runc"}, Ancestors: []string{"/usr/bin/buildkitd"}, Path: "/etc/cron.d/x"}, ""},
+		{"buildkit-runc outside a system dir", event{Kind: "write", Proc: proc{Binary: "/usr/sbin/adduser"}, Parent: proc{Binary: "/bin/sh"}, Ancestors: []string{"/tmp/buildkit-runc", "/usr/bin/buildkitd"}, Path: "/etc/passwd+"}, RulePersistence},
+		{"buildkitd without its runc", event{Kind: "write", Proc: proc{Binary: "/usr/bin/tee"}, Parent: proc{Binary: "/bin/sh"}, Ancestors: []string{"/usr/bin/buildkitd"}, Path: "/etc/cron.d/x"}, RulePersistence},
+		{"RUN step shell under BuildKit runc", event{Kind: "exec", Proc: proc{Binary: "/bin/sh", Args: "-c npm ci"}, Parent: proc{Binary: "/usr/bin/buildkit-runc"}, Ancestors: []string{"/usr/bin/buildkitd", "/usr/bin/buildkitd-entrypoint", "/usr/lib/systemd/systemd"}}, ""},
+		{"shell from buildkit-runc outside a system dir", event{Kind: "exec", Proc: proc{Binary: "/bin/sh"}, Parent: proc{Binary: "/tmp/buildkit-runc"}, Ancestors: []string{"/usr/bin/buildkitd", "/usr/lib/systemd/systemd"}}, RuleHostShell},
+		{"shell from buildkit-runc without buildkitd", event{Kind: "exec", Proc: proc{Binary: "/bin/sh"}, Parent: proc{Binary: "/usr/bin/buildkit-runc"}, Ancestors: []string{"/usr/local/bin/agent", "/usr/lib/systemd/systemd"}}, RuleHostShell},
+		{"shell from a buildkit-runc named binary in an app container", event{Kind: "exec", At: late, InitStart: started, Proc: proc{Binary: "/bin/sh", Container: "abc123"}, Parent: proc{Binary: "/usr/bin/buildkit-runc", Container: "abc123"}, Ancestors: []string{"/usr/bin/buildkitd"}}, RuleAppShell},
+		{"interactive shell from node in a BuildKit RUN step stays visible", event{Kind: "exec", Proc: proc{Binary: "/usr/bin/bash", Args: "-i"}, Parent: proc{Binary: "/usr/local/bin/node"}, Ancestors: []string{"/bin/sh", "/usr/bin/buildkit-runc", "/usr/bin/buildkitd", "/usr/lib/systemd/systemd"}}, RuleHostShell},
+		{"host shell writes passwd", event{Kind: "write", Proc: proc{Binary: "/usr/sbin/adduser"}, Parent: proc{Binary: "/bin/sh"}, Ancestors: []string{"/usr/sbin/sshd", "/usr/lib/systemd/systemd"}, Path: "/etc/passwd+"}, RulePersistence},
 		{"systemd unit by apt", event{Kind: "write", Proc: proc{Binary: "/usr/bin/cp"}, Ancestors: []string{"/usr/bin/dpkg", "/usr/bin/apt-get"}, Path: "/etc/systemd/system/x.service"}, ""},
 		{"unit by unattended-upgrade", event{Kind: "write", Proc: proc{Binary: "/usr/bin/python3.13", Args: "/usr/bin/unattended-upgrade"}, Path: "/etc/systemd/system/x.service"}, ""},
 		{"cron by the panel", event{Kind: "write", Proc: proc{Binary: panelBin}, Path: "/etc/cron.d/ingrest"}, ""},
@@ -109,8 +134,23 @@ func TestRules(t *testing.T) {
 		{"shell script runs curl", app("/usr/bin/curl", "/bin/sh", late), ""},
 		{"busybox ash runs wget", app("/bin/busybox", "/bin/busybox", late), ""},
 		{"node cluster forks node", app("/usr/local/bin/node", "/usr/local/bin/node", late), ""},
-		{"pid 1 shell from the shim", app("/bin/sh", "/usr/bin/containerd-shim-runc-v2", late), ""},
-		{"tini starts a shell", app("/bin/sh", "/sbin/tini", late), ""},
+		{"pid 1 shell from the shim", hostParent(app("/bin/sh", "/usr/bin/containerd-shim-runc-v2", late)), ""},
+		{"shell from a shim named binary inside the container", app("/bin/sh", "/usr/bin/containerd-shim-runc-v2", late), RuleAppShell},
+		{"tini under a shim named binary inside the container", withAnc(app("/bin/sh", "/sbin/tini", late), "abc123:/usr/bin/containerd-shim-runc-v2"), RuleAppShell},
+		{"tini with no ancestors in the event", app("/bin/sh", "/sbin/tini", late), RuleAppShell},
+		{"tini with no ancestors inside the start grace", app("/bin/sh", "/sbin/tini", early), ""},
+		{"docker --init shell as Tetragon reports it", withAnc(app("/bin/sh", "/sbin/docker-init", late), "/usr/bin/containerd-shim-runc-v2", "/usr/bin/containerd-shim-runc-v2", "/usr/bin/containerd"), ""},
+		{"shell from runc exec as Tetragon reports it", hostParent(app("/bin/sh", "/usr/bin/runc", late)), ""},
+		{"tini as pid 1 starts a shell", withAnc(app("/bin/sh", "/tini", late), "/usr/bin/containerd-shim-runc-v2"), ""},
+		{"dumb-init as pid 1 starts a shell", withAnc(app("/bin/sh", "/usr/local/bin/dumb-init", late), "/usr/bin/containerd-shim-runc-v2"), ""},
+		{"tini started by the app", withAnc(app("/bin/sh", "/sbin/tini", late), "/usr/local/bin/node", "/usr/bin/containerd-shim-runc-v2"), RuleAppShell},
+		{"tini under a fake shim", withAnc(app("/bin/sh", "/sbin/tini", late), "/tmp/containerd-shim-runc-v2"), RuleAppShell},
+		{"shell from a fake runc in a container", app("/bin/sh", "/tmp/runc", late), RuleAppShell},
+		{"shell from host runc", hostParent(app("/bin/sh", "/usr/sbin/runc", late)), ""},
+		{"shell from a runc written into the container", app("/bin/sh", "/usr/sbin/runc", late), RuleAppShell},
+		{"host shell from a fake runc", event{Kind: "exec", Proc: proc{Binary: "/bin/sh", Args: "-i"}, Parent: proc{Binary: "/tmp/runc"}, Ancestors: []string{"/usr/local/bin/agent", "/usr/lib/systemd/systemd"}}, RuleHostShell},
+		{"host shell from a fake shim in /dev/shm", event{Kind: "exec", Proc: proc{Binary: "/bin/sh"}, Parent: proc{Binary: "/dev/shm/containerd-shim-x"}, Ancestors: []string{"/usr/local/bin/agent", "/usr/lib/systemd/systemd"}}, RuleHostShell},
+		{"host shell from the real shim", event{Kind: "exec", Proc: proc{Binary: "/bin/sh"}, Parent: proc{Binary: "/usr/bin/containerd-shim-runc-v2"}, Ancestors: []string{"/usr/bin/containerd", "/usr/lib/systemd/systemd"}}, ""},
 		{"app runs convert", app("/usr/bin/convert", "/usr/local/bin/node", late), ""},
 		{"app sends mail through sh", event{Kind: "exec", At: late, InitStart: started, Proc: proc{Binary: "/bin/sh", Args: "-c sendmail -t", Container: "abc123"}, Parent: proc{Binary: "/usr/local/bin/node"}}, ""},
 		{"php-fpm in a container stays web_shell", app("/bin/sh", "/usr/sbin/php-fpm8.3", late), RuleWebShell},
@@ -275,6 +315,9 @@ func TestFromProto(t *testing.T) {
 	}}}
 	if ev, ok := fromProto(appExec); !ok || !ev.InitStart.Equal(startAt.AsTime()) || !ev.At.Equal(now) {
 		t.Fatalf("init start %v at %v", ev.InitStart, ev.At)
+	}
+	if ev, _ := fromProto(appExec); !slices.Equal(ev.AncCtrs, []string{"c1", ""}) || len(ev.AncCtrs) != len(ev.Ancestors) {
+		t.Fatalf("ancestor containers %q for %q", ev.AncCtrs, ev.Ancestors)
 	}
 	appExec.GetProcessExec().Process.InInitTree = wrapperspb.Bool(false)
 	if ev, _ := fromProto(appExec); !ev.Proc.Outside {
