@@ -301,6 +301,71 @@ func shellRoutes(s Site) []string {
 	return paths
 }
 
+func flatText(f *nginxconf.File, n *node) string {
+	inner := shellInner(n)
+	copies := regexCopiesOf(f)
+	out := []string{"location " + n.Args[1].Raw + " {"}
+	for _, it := range blockItems(f, n) {
+		switch {
+		case it.node == inner && !it.comment:
+			out = append(out, indented(blockItems(f, inner), "    ", func(*node) bool { return true })...)
+		case it.node != nil && regexLocation(it.node) && copies.text[locKey(it.node)] != "":
+		default:
+			out = append(out, "    "+strings.ReplaceAll(it.text, "\n", "\n    "))
+		}
+	}
+	return strings.Join(append(out, "}"), "\n")
+}
+
+func flatRoutes(text string, paths []string) string {
+	for _, p := range paths {
+		f, err := nginxconf.ParseString(text)
+		if err != nil {
+			return text
+		}
+		locs := fileLocations(f)
+		i := slices.IndexFunc(locs, func(n *node) bool { return shellInner(n) != nil && n.Values()[1] == p })
+		if i < 0 {
+			continue
+		}
+		if f, err = f.Replace(locs[i], flatText(f, locs[i])); err != nil {
+			return text
+		}
+		text = f.String()
+	}
+	return text
+}
+
+func matchShapes(conf, base, next string) (string, string) {
+	bf, err := nginxconf.ParseString(base)
+	if err != nil {
+		return conf, base
+	}
+	nf, err := nginxconf.ParseString(next)
+	if err != nil {
+		return conf, base
+	}
+	was, now := generatedShells(bf), generatedShells(nf)
+	var wrap, flat []string
+	for p := range now {
+		if was[p] == nil {
+			wrap = append(wrap, p)
+		}
+	}
+	for p := range was {
+		if now[p] == nil {
+			flat = append(flat, p)
+		}
+	}
+	slices.Sort(wrap)
+	slices.Sort(flat)
+	wrap, flat = flatPaths(base, wrap), flatPaths(next, flat)
+	if len(wrap) == 0 && len(flat) == 0 {
+		return conf, base
+	}
+	return flatRoutes(wrapRoutes(conf, wrap), flat), flatRoutes(wrapRoutes(base, wrap), flat)
+}
+
 func flatPaths(text string, paths []string) []string {
 	f, err := nginxconf.ParseString(text)
 	if err != nil {

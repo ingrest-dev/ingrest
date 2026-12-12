@@ -240,6 +240,7 @@ func applyGenerator(cur SiteFile, force bool) (SiteFile, []string, error) {
 }
 
 func patchText(conf, base, next string, force bool) (nginxconf.PatchResult, error) {
+	conf, base = matchShapes(conf, base, next)
 	cf, err := nginxconf.ParseString(conf)
 	if err != nil {
 		return nginxconf.PatchResult{}, fmt.Errorf("configuration file: %w", err)

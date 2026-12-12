@@ -366,3 +366,45 @@ func TestProtectedPathRawServerAccess(t *testing.T) {
 	}
 	checkGuardedPaths(t, *site, cfg.Content)
 }
+
+func TestRouteActionSwitchKeepsHandEdits(t *testing.T) {
+	c := newScene(t)
+	s := proxySite("app", "app.test")
+	s.Spec.Upstreams = append(s.Spec.Upstreams, Upstream{Name: "php", Servers: []Server{{Address: "127.0.0.1:9000"}}})
+	s.Spec.Locations = []Location{
+		{Path: "/api/", Action: "proxy", Upstream: "app"},
+		{Path: `\.php$`, Match: "regex", Action: "fastcgi", Upstream: "php"},
+	}
+	id := c.create(s)
+	step := func(name string, shell bool) {
+		t.Helper()
+		cfg := c.config(id)
+		if len(cfg.Drift) != 0 || cfg.GeneratorUpdate {
+			t.Fatalf("%s: drift %v generator update %v\n%s", name, cfg.Drift, cfg.GeneratorUpdate, cfg.Content)
+		}
+		if strings.Count(cfg.Content, "add_header X-Own 1;") != 1 {
+			t.Fatalf("%s: hand edit lost or doubled:\n%s", name, cfg.Content)
+		}
+		if strings.Contains(cfg.Content, "location ^~ /api/ {") != shell {
+			t.Fatalf("%s: shell %v:\n%s", name, !shell, cfg.Content)
+		}
+		site, err := c.svc.Get(c.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkGuardedPaths(t, *site, cfg.Content)
+	}
+	c.hand(id, "    location /api/ {\n", "    location /api/ {\n        add_header X-Own 1;\n")
+	step("hand edit", false)
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Action, s.Spec.Locations[0].Upstream = "inherit", "" })
+	step("inherit", true)
+	c.mustUpdate(id, func(s *Site) {
+		s.Spec.Locations[0].Access = &Access{Rules: []AccessRule{{Action: "deny", Source: "all"}}}
+	})
+	step("protected", true)
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Access = nil })
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Action, s.Spec.Locations[0].Upstream = "proxy", "app" })
+	step("proxy again", false)
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Action, s.Spec.Locations[0].Upstream = "inherit", "" })
+	step("inherit again", true)
+}
