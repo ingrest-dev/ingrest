@@ -384,11 +384,7 @@ func (s *Service) Read(path string, sudo, panel bool) (*FileContent, error) {
 	if st.IsDir() {
 		return nil, ErrIsDir
 	}
-	out := &FileContent{Path: p, Size: st.Size(), Mode: modeString(st.Mode()), ModTime: st.ModTime().UTC(), Zone: s.policy.zone(real)}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		ids := newIDs()
-		out.Owner, out.Group = ids.user(sys.Uid), ids.group(sys.Gid)
-	}
+	out := s.contentOf(p, real, st)
 	if !st.Mode().IsRegular() {
 		out.Binary = true
 		return out, nil
@@ -417,11 +413,44 @@ func (s *Service) Read(path string, sudo, panel bool) (*FileContent, error) {
 		}
 		out.Hash = textx.SHA256Hex(data)
 	}
-	if isBinary(data) {
-		out.Binary, out.Hash = true, ""
-		return out, nil
+	out.setContent(data)
+	return out, nil
+}
+
+func (s *Service) contentOf(p, real string, st fs.FileInfo) *FileContent {
+	out := &FileContent{Path: p, Size: st.Size(), Mode: modeString(st.Mode()), ModTime: st.ModTime().UTC(), Zone: s.policy.zone(real)}
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+		ids := newIDs()
+		out.Owner, out.Group = ids.user(sys.Uid), ids.group(sys.Gid)
 	}
-	out.Content = string(data)
+	return out
+}
+
+func (c *FileContent) setContent(data []byte) {
+	if isBinary(data) {
+		c.Binary, c.Hash = true, ""
+		return
+	}
+	c.Content = string(data)
+}
+
+func (s *Service) written(r *os.Root, name, p, real, content string) (*FileContent, error) {
+	st, err := r.Lstat(name)
+	if err != nil {
+		return nil, notExist(err)
+	}
+	out := s.contentOf(p, real, st)
+	data := []byte(content)
+	if len(data) > maxRead {
+		data = data[len(data)-tailRead:]
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data = data[i+1:]
+		}
+		out.Truncated = true
+	} else {
+		out.Hash = textx.SHA256Hex(data)
+	}
+	out.setContent(data)
 	return out, nil
 }
 
@@ -515,7 +544,7 @@ func (s *Service) Write(path, content, base string, create, sudo bool) (*FileCon
 	if uid >= 0 {
 		_ = r.Lchown(name, uid, gid)
 	}
-	return s.Read(p, true, false)
+	return s.written(r, name, p, real, content)
 }
 
 func ownerOf(st fs.FileInfo) (int, int) {
