@@ -348,6 +348,7 @@ func (m *Manager) testVersion(ctx context.Context, rt engine.Runtime, image, id 
 	}
 	if err != nil {
 		spec := m.testSpec(image)
+		spec.HostNetwork = true
 		spec.Cmd = cmd
 		rctx, cancel := context.WithTimeout(ctx, runTestWait)
 		defer cancel()

@@ -284,8 +284,21 @@ func shellFree(spec engine.ContainerSpec) error {
 	return nil
 }
 
+func testNetwork(spec engine.ContainerSpec) error {
+	if slices.Contains(spec.Cmd, "-t") && !spec.HostNetwork {
+		return fmt.Errorf("config test without host network: listens on host addresses fail: %q", spec.Cmd)
+	}
+	if slices.Contains(spec.Cmd, "daemon on;") && spec.HostNetwork {
+		return fmt.Errorf("probe with host network takes the edge ports: %q", spec.Cmd)
+	}
+	return nil
+}
+
 func (f *fakeRuntime) RunOnce(_ context.Context, spec engine.ContainerSpec) (int, []byte, error) {
 	if err := shellFree(spec); err != nil {
+		return 0, nil, err
+	}
+	if err := testNetwork(spec); err != nil {
 		return 0, nil, err
 	}
 	tested := spec.Cmd[len(spec.Cmd)-1]
