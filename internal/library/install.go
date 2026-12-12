@@ -221,7 +221,7 @@ func (s *Service) Plan(ctx context.Context, in LibraryInstallInput) (*LibraryPla
 	files := renderFiles(p.m, renderInput{name: p.name, domain: p.domain, tls: in.TLS, port: port, params: maskedParams(p.m, p.params), pg: pg, logs: s.deps.WebLogs})
 	plan := &LibraryPlan{Compose: files.Compose, Env: files.Env, Port: port, URL: appURL(p.domain, in.TLS, port), Images: []string{}, Warnings: []string{}}
 	real := renderFiles(p.m, renderInput{name: p.name, domain: p.domain, tls: in.TLS, port: port, params: p.params, pg: pg, logs: s.deps.WebLogs})
-	if err := s.checkRendered(ctx, p.m, p.name, real); err != nil {
+	if err := s.checkRendered(ctx, p.m, p.name, real, stacks.Files{}); err != nil {
 		return nil, err
 	}
 	if proj, err := stacks.LoadProject(ctx, p.name, filepath.Join(s.deps.Stacks.Root(), p.name), real); err == nil {
@@ -396,7 +396,7 @@ func (s *Service) RunInstall(ctx context.Context, log Logger, actor string, p jo
 		pg = &c
 	}
 	files := renderFiles(m, renderInput{name: r.Name, domain: r.Domain, tls: p.TLS, port: int(r.Port), params: st.Params, pg: pg, logs: s.deps.WebLogs})
-	if err := s.checkRendered(ctx, m, r.Name, files); err != nil {
+	if err := s.checkRendered(ctx, m, r.Name, files, stacks.Files{}); err != nil {
 		return err
 	}
 	log.Logf("Creating stack %s", r.Name)
@@ -713,14 +713,18 @@ func (s *Service) files(ctx context.Context, r db.LibraryInstall, m *LibraryMani
 		pg = &c
 	}
 	files := renderFiles(m, renderInput{name: r.Name, domain: n.Domain, tls: s.siteTLS(ctx, r), port: int(r.Port), params: n.Params, pg: pg, logs: s.deps.WebLogs})
-	if err := s.checkRendered(ctx, m, r.Name, files); err != nil {
+	var deployed stacks.Files
+	if f, err := s.deps.Stacks.Files(ctx, r.StackID); err == nil {
+		deployed = f.Simple()
+	}
+	if err := s.checkRendered(ctx, m, r.Name, files, deployed); err != nil {
 		return stacks.Files{}, err
 	}
 	return files, nil
 }
 
-func (s *Service) checkRendered(ctx context.Context, m *LibraryManifest, name string, files stacks.Files) error {
-	return m.CheckRendered(ctx, name, filepath.Join(s.deps.Stacks.Root(), name), s.deps.WebLogs, files)
+func (s *Service) checkRendered(ctx context.Context, m *LibraryManifest, name string, files, deployed stacks.Files) error {
+	return m.CheckRendered(ctx, name, filepath.Join(s.deps.Stacks.Root(), name), s.deps.WebLogs, files, deployed)
 }
 
 func (s *Service) siteTLS(ctx context.Context, r db.LibraryInstall) bool {

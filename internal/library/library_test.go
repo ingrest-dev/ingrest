@@ -891,10 +891,10 @@ compose: |
 	render := func(params map[string]string) stacks.Files {
 		return renderFiles(m, renderInput{name: "x1", port: 30000, params: params})
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"})); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"}), stacks.Files{}); err != nil {
 		t.Fatalf("install with the safe value: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"})); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"}), stacks.Files{}); err == nil {
 		t.Fatal("a boolean param turned on privileged mode at install")
 	}
 	m, err = ParseManifest([]byte(strings.Replace(base, "      privileged: ${FAST}\n", "", 1)))
@@ -904,10 +904,10 @@ compose: |
 	if err := m.Validate(t.Context(), true); err != nil {
 		t.Fatalf("sample DATA=x passes: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"})); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"}), stacks.Files{}); err != nil {
 		t.Fatalf("a path inside the stack: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{})); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{}), stacks.Files{}); err == nil {
 		t.Fatal("an empty param mounted the host root at install")
 	}
 	for _, c := range []struct {
@@ -922,7 +922,7 @@ compose: |
 	} {
 		files := render(map[string]string{"DATA": "./data"})
 		files.Env += c.env + "\n"
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", files); (err == nil) != c.ok {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files, stacks.Files{}); (err == nil) != c.ok {
 			t.Fatalf("rendered env %s: %v, want accepted %v", c.env, err, c.ok)
 		}
 	}
@@ -962,12 +962,12 @@ compose: |
 		return renderFiles(m, renderInput{name: name, port: 30000, params: params})
 	}
 	for name, vol := range map[string]string{"x": "x-data", "x2": "x2-data"} {
-		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol})); err != nil {
+		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol}), stacks.Files{}); err != nil {
 			t.Fatalf("%s with %s: %v", name, vol, err)
 		}
 	}
 	for _, vol := range []string{"ingrest-buildkit", "x_d", "x-data"} {
-		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol})); err == nil {
+		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol}), stacks.Files{}); err == nil {
 			t.Fatalf("a param named the foreign volume %s at install", vol)
 		}
 	}
@@ -1169,7 +1169,7 @@ compose: |
 	}
 	dir := filepath.Join(t.TempDir(), "x1")
 	render := func() stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
 		t.Fatalf("fresh install: %v", err)
 	}
 	for _, d := range []string{"data/conf", "env"} {
@@ -1180,7 +1180,7 @@ compose: |
 	if err := os.WriteFile(filepath.Join(dir, "env", "app.env"), []byte("A=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
 		t.Fatalf("plain folders: %v", err)
 	}
 	for _, c := range []struct{ link, target string }{
@@ -1197,7 +1197,7 @@ compose: |
 		if err := os.Symlink(c.target, p); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err == nil {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err == nil {
 			t.Fatalf("%s -> %s passed", c.link, c.target)
 		}
 		if err := os.Remove(p); err != nil {
@@ -1206,8 +1206,66 @@ compose: |
 		if err := os.Rename(saved, p); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
 			t.Fatalf("after %s was put back: %v", c.link, err)
 		}
+	}
+}
+
+func TestBindsInsideWritableBindsAreRefused(t *testing.T) {
+	manifest := func(volumes, envFile string) *LibraryManifest {
+		env := ""
+		if envFile != "" {
+			env = "\n      env_file: [" + envFile + "]"
+		}
+		m, err := ParseManifest([]byte(`slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      volumes: ` + volumes + env + `
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	render := func(m *LibraryManifest) stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	for _, c := range []struct {
+		name     string
+		deployed string
+		volumes  string
+		envFile  string
+		ok       bool
+	}{
+		{"separate folders", "", `["./data:/data", "./conf:/conf:ro"]`, "", true},
+		{"same folder twice", "", `["./data:/data", "./data:/backup"]`, "", true},
+		{"inside a read-only bind", "", `["./data:/data:ro", "./data/conf:/conf"]`, "", true},
+		{"inside a writable bind", "", `["./data:/data", "./data/conf:/conf:ro"]`, "", false},
+		{"deeper inside", "", `["./data:/data", "./data/a/b:/b"]`, "", false},
+		{"whole stack folder", "", `["./:/app", "./conf:/conf:ro"]`, "", false},
+		{"env file inside", "", `["./data:/data"]`, "./data/app.env", false},
+		{"env file beside", "", `["./data:/data"]`, "./env/app.env", true},
+		{"prefix is not a parent", "", `["./data:/data", "./data2:/d2"]`, "", true},
+		{"running stack writes the parent", `["./data:/data"]`, `["./data/conf:/conf:ro"]`, "", false},
+		{"running stack reads the parent", `["./data:/data:ro"]`, `["./data/conf:/conf"]`, "", true},
+		{"running stack writes the env file folder", `["./env:/env"]`, `["./data:/data"]`, "./env/app.env", false},
+		{"same layout again", `["./data:/data"]`, `["./data:/data"]`, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var deployed stacks.Files
+			if c.deployed != "" {
+				deployed = render(manifest(c.deployed, ""))
+			}
+			dir := filepath.Join(t.TempDir(), "x1")
+			err := manifest(c.volumes, c.envFile).CheckRendered(t.Context(), "x1", dir, "", render(manifest(c.volumes, c.envFile)), deployed)
+			if (err == nil) != c.ok {
+				t.Fatalf("ok %v, got %v", c.ok, err)
+			}
+		})
 	}
 }

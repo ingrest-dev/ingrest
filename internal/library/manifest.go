@@ -411,17 +411,41 @@ func composeShape(compose string) error {
 	return nil
 }
 
-func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+func allServices(proj *types.Project) types.Services {
 	all := maps.Clone(proj.Services)
 	maps.Copy(all, proj.DisabledServices)
+	return all
+}
+
+func writableBinds(proj *types.Project) []string {
 	var writable []string
-	for _, svc := range all {
+	for _, svc := range allServices(proj) {
 		for _, v := range svc.Volumes {
 			if v.Type == "bind" && !v.ReadOnly {
 				writable = append(writable, v.Source)
 			}
 		}
 	}
+	return writable
+}
+
+func insideWritable(name string, svc types.ServiceConfig, writable []string) error {
+	for _, f := range svc.EnvFiles {
+		if slices.ContainsFunc(writable, func(w string) bool { return f.Path == w || strings.HasPrefix(f.Path, w+"/") }) {
+			return invalid("compose", "service %s reads env_file %s inside a writable bind mount", name, f.Path)
+		}
+	}
+	for _, v := range svc.Volumes {
+		if v.Type == "bind" && slices.ContainsFunc(writable, func(w string) bool { return v.Source != w && strings.HasPrefix(v.Source, w+"/") }) {
+			return invalid("compose", "service %s mounts %s inside a writable bind mount", name, v.Source)
+		}
+	}
+	return nil
+}
+
+func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+	all := allServices(proj)
+	writable := writableBinds(proj)
 	for name, svc := range all {
 		if svc.Build != nil {
 			return invalid("compose", "service %s builds an image; library apps use published images", name)
@@ -450,15 +474,10 @@ func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, s
 		if err := m.serviceSandbox(name, svc, dir); err != nil {
 			return err
 		}
-		for _, f := range svc.EnvFiles {
-			if slices.ContainsFunc(writable, func(w string) bool { return f.Path == w || strings.HasPrefix(f.Path, w+"/") }) {
-				return invalid("compose", "service %s reads env_file %s inside a writable bind mount", name, f.Path)
-			}
+		if err := insideWritable(name, svc, writable); err != nil {
+			return err
 		}
 		for _, v := range svc.Volumes {
-			if v.Type == "bind" && slices.ContainsFunc(writable, func(w string) bool { return v.Source != w && strings.HasPrefix(v.Source, w+"/") }) {
-				return invalid("compose", "service %s mounts %s inside a writable bind mount", name, v.Source)
-			}
 			if v.Type == "bind" && !v.ReadOnly && (v.Source == dir+"/compose.yml" || v.Source == dir+"/.env") {
 				return invalid("compose", "service %s mounts the stack file %s writable", name, v.Source)
 			}
@@ -511,13 +530,23 @@ func (m *LibraryManifest) objectPolicy(proj *types.Project, pgNetwork, owner str
 	return nil
 }
 
-func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files stacks.Files) error {
+func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files, deployed stacks.Files) error {
 	proj, err := stacks.LoadProject(ctx, name, dir, files)
 	if err != nil {
 		return invalid("compose", "%s", err.Error())
 	}
 	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
 		return err
+	}
+	if deployed.Compose != "" {
+		if old, err := stacks.LoadProject(ctx, name, dir, deployed); err == nil {
+			all, writable := allServices(proj), writableBinds(old)
+			for _, n := range slices.Sorted(maps.Keys(all)) {
+				if err := insideWritable(n, all[n], writable); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if err := noLinksOnDisk(proj, dir); err != nil {
 		return err
@@ -543,8 +572,7 @@ func noLinksOnDisk(proj *types.Project, dir string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	all := maps.Clone(proj.Services)
-	maps.Copy(all, proj.DisabledServices)
+	all := allServices(proj)
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		svc := all[name]
 		var paths []string
