@@ -192,12 +192,14 @@ func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, logf f
 	image := CurrentBuildkit()
 	if _, err := cli.ImageInspect(ctx, image); err != nil {
 		logf("Pulling %s", image)
-		rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
-		if err != nil {
-			return fmt.Errorf("pull buildkit: %w", err)
-		}
-		err = engine.DrainJSON(rc)
-		_ = rc.Close()
+		err := engine.RetryPull(ctx, logf, func() error {
+			rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rc.Close() }()
+			return engine.DrainJSON(rc)
+		})
 		if err != nil {
 			return fmt.Errorf("pull buildkit: %w", err)
 		}

@@ -121,27 +121,35 @@ func (r *engineRuntime) BuildImage(ctx context.Context, tag string, dockerfile [
 }
 
 func (r *engineRuntime) PullImage(ctx context.Context, ref string, out io.Writer) (string, error) {
-	res, err := r.cli.ImagePull(ctx, ref, client.ImagePullOptions{})
-	if err != nil {
+	logf := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
+	if err := RetryPull(ctx, logf, func() error { return r.pull(ctx, ref, out) }); err != nil {
 		return "", err
-	}
-	defer func() { _ = res.Close() }()
-	for m, err := range res.JSONMessages(ctx) {
-		if err != nil {
-			return "", err
-		}
-		if m.Error != nil {
-			return "", errors.New(m.Error.Message)
-		}
-		if m.ID == "" && m.Status != "" {
-			fmt.Fprintln(out, m.Status)
-		}
 	}
 	ins, err := r.cli.ImageInspect(ctx, ref)
 	if err != nil {
 		return "", err
 	}
 	return DigestRef(ref, ins.RepoDigests)
+}
+
+func (r *engineRuntime) pull(ctx context.Context, ref string, out io.Writer) error {
+	res, err := r.cli.ImagePull(ctx, ref, client.ImagePullOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Close() }()
+	for m, err := range res.JSONMessages(ctx) {
+		if err != nil {
+			return err
+		}
+		if m.Error != nil {
+			return errors.New(m.Error.Message)
+		}
+		if m.ID == "" && m.Status != "" {
+			fmt.Fprintln(out, m.Status)
+		}
+	}
+	return nil
 }
 
 func DigestRef(ref string, digests []string) (string, error) {

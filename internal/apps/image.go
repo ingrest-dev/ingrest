@@ -212,6 +212,16 @@ func pulledDigest(named reference.Named, repoDigests []string, streamed, pin str
 }
 
 func pull(ctx context.Context, cli *client.Client, ref, auth string, logf func(string, ...any)) (string, error) {
+	var digest string
+	err := engine.RetryPull(ctx, logf, func() error {
+		var err error
+		digest, err = pullOnce(ctx, cli, ref, auth, logf)
+		return err
+	})
+	return digest, err
+}
+
+func pullOnce(ctx context.Context, cli *client.Client, ref, auth string, logf func(string, ...any)) (string, error) {
 	res, err := cli.ImagePull(ctx, ref, client.ImagePullOptions{RegistryAuth: auth})
 	if err != nil {
 		return "", err

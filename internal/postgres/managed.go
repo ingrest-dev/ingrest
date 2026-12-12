@@ -78,12 +78,14 @@ func pull(ctx context.Context, cli *client.Client, image string, log Logger) err
 		return nil
 	}
 	log.Logf("Pulling %s", image)
-	rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
-	if err != nil {
-		return fmt.Errorf("pull %s: %w", image, err)
-	}
-	defer rc.Close()
-	return engine.DrainJSON(rc)
+	return engine.RetryPull(ctx, log.Logf, func() error {
+		rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err != nil {
+			return fmt.Errorf("pull %s: %w", image, err)
+		}
+		defer rc.Close()
+		return engine.DrainJSON(rc)
+	})
 }
 
 func (s *Service) ensureDumpDir(id string) (string, error) {
