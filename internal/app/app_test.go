@@ -1079,26 +1079,35 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 	}
 	defer func() { _ = mem.Close() }()
 	domains := map[string]int{}
-	largest, largestName := 0, ""
+	largest, largestName, deploy := 0, "", ""
 	for _, tl := range fullList.Tools {
 		out, isErr := callTool(t, mem, "ingrest_search", map[string]any{"tool": tl.Name})
 		if isErr {
 			t.Errorf("%s: %v", tl.Name, out)
 			continue
 		}
-		want, _ := json.Marshal(tl.InputSchema)
-		got, _ := json.Marshal(out["input_schema"])
-		if string(want) != string(got) {
-			t.Errorf("%s: schema differs from the full profile", tl.Name)
+		args, _ := out["args"].(string)
+		schema, _ := tl.InputSchema.(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		for name := range props {
+			if name != "plan_id" && !strings.Contains("\n"+args, "\n"+name+":") && !strings.Contains("\n"+args, "\n"+name+"*:") {
+				t.Errorf("%s: args miss %s: %s", tl.Name, name, args)
+			}
 		}
-		if out["description"] != tl.Description {
+		if desc, _, _ := strings.Cut(tl.Description, "\n\nRequired on the first call: "); out["description"] != desc {
 			t.Errorf("%s: description differs", tl.Name)
+		}
+		if tl.Name == "apps_deploy" {
+			deploy = tl.Description
 		}
 		detail, _ := json.Marshal(out)
 		if len(detail) > largest {
 			largest, largestName = len(detail), tl.Name
 		}
 		domains[out["domain"].(string)]++
+	}
+	if !strings.Contains(deploy, "jobs_wait id=<job_id>") || !strings.Contains(deploy, "after=<next_after>") {
+		t.Errorf("apps_deploy does not say how to follow its job: %q", deploy)
 	}
 	t.Logf("largest tool detail: %s, %d bytes", largestName, largest)
 	if largest > 48<<10 {
