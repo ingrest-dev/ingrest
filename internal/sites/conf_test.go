@@ -134,8 +134,18 @@ func TestSiteFiles(t *testing.T) {
 	site, _ = svc.Get(ctx, id)
 	site.Spec.Headers = []Header{{Name: "X-A", Value: "2"}}
 	var ce *ConflictError
-	if _, err := svc.Update(ctx, id, *site, opts); !errors.As(err, &ce) || !slices.Equal(ce.Fields, []string{"spec.headers"}) {
+	_, err = svc.Update(ctx, id, *site, opts)
+	if !errors.As(err, &ce) || !slices.Equal(ce.Fields, []string{"spec.headers"}) {
 		t.Fatalf("conflict: %v", err)
+	}
+	if ae := apiErr(err, "", site.Name); strings.Contains(ae.Error(), "force=true") {
+		t.Fatalf("the 409 of an op without force points to it: %v", ae)
+	}
+	if ae := apiErr(forceHint(err), "", site.Name); !strings.Contains(ae.Error(), "force=true") {
+		t.Fatalf("the 409 of an op with force does not say how to go on: %v", ae)
+	}
+	if ae := apiErr(forceHint(&ConflictError{Site: site.Name, Fields: []string{"limit_req zone=sh_x"}, guard: true}), "", site.Name); strings.Contains(ae.Error(), "force=true") {
+		t.Fatalf("force cannot fix a dangling guard zone: %v", ae)
 	}
 	if _, err := svc.Update(ctx, id, *site, Options{Actor: "test", Force: true}); err != nil {
 		t.Fatal(err)

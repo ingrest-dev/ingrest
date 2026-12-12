@@ -196,6 +196,13 @@ func ConfigProblem(ce *ConfigError, location string) *api.Error {
 	return e
 }
 
+func forceHint(err error) error {
+	if ce, ok := errors.AsType[*ConflictError](err); ok && !ce.guard {
+		ce.hint = "send the same change with force=true to replace those hand edits with the panel values, or change the lines in the file first"
+	}
+	return err
+}
+
 func apiErr(err error, prefix, site string) error {
 	var fe *fielderr.Error
 	var ce *ConfigError
@@ -221,7 +228,11 @@ func apiErr(err error, prefix, site string) error {
 	case errors.As(err, new(*ConflictError)):
 		var ce *ConflictError
 		errors.As(err, &ce)
-		e := api.NewError(http.StatusConflict, "conf_conflict", err.Error())
+		msg := err.Error()
+		if ce.hint != "" {
+			msg += "; " + ce.hint
+		}
+		e := api.NewError(http.StatusConflict, "conf_conflict", msg)
 		for _, f := range ce.Fields {
 			e.Errors = append(e.Errors, &huma.ErrorDetail{Location: prefix + f, Message: "edited by hand in the configuration file"})
 		}
@@ -525,7 +536,7 @@ func Register(r *api.Registry, svc *Service) {
 		}
 		res, err := svc.Update(ctx, in.ID, site, opts)
 		if err != nil {
-			return nil, apiErr(err, "body.", before.Name)
+			return nil, apiErr(forceHint(err), "body.", before.Name)
 		}
 		record(ctx, res, in.DryRun)
 		audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
@@ -620,7 +631,7 @@ func Register(r *api.Registry, svc *Service) {
 	}, func(ctx context.Context, in *generatorIn) (*changeOut, error) {
 		res, err := svc.ApplyGenerator(ctx, in.ID, Options{Actor: auth.ActorOf(ctx), DryRun: in.DryRun, Sudo: auth.Elevated(ctx), Force: in.Force})
 		if err != nil {
-			return nil, apiErr(err, "", "")
+			return nil, apiErr(forceHint(err), "", "")
 		}
 		record(ctx, res, in.DryRun)
 		return toChange(svc, res, in.DryRun), nil

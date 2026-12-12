@@ -20,6 +20,8 @@ import (
 type ConflictError struct {
 	Site   string
 	Fields []string
+	guard  bool
+	hint   string
 }
 
 func (e *ConflictError) Error() string {
@@ -43,7 +45,7 @@ func danglingGuard(b edge.Bundle) *ConflictError {
 		}
 		for _, m := range guardZoneRe.FindAllStringSubmatch(string(b.Files[name]), -1) {
 			if !strings.Contains(declared, "zone="+m[1]+":") {
-				return &ConflictError{Site: strings.TrimSuffix(site, ".conf"), Fields: []string{"limit_req zone=" + m[1]}}
+				return &ConflictError{Site: strings.TrimSuffix(site, ".conf"), Fields: []string{"limit_req zone=" + m[1]}, guard: true}
 			}
 		}
 	}
