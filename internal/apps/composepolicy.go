@@ -246,6 +246,22 @@ func previewReach(p *types.Project) error {
 	return nil
 }
 
+func (h *hostPaths) labelFiles(name string, files []string) error {
+	for _, f := range files {
+		if !h.inside(f) {
+			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
+		}
+		labels, err := h.labelFile(f)
+		if err != nil {
+			return fmt.Errorf("service %s: label_file %s: %w", name, f, err)
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(labels)), edge.IsDiscoveryLabel) {
+			return fmt.Errorf("service %s joins site upstreams through discovery labels in label_file %s", name, f)
+		}
+	}
+	return nil
+}
+
 func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, h *hostPaths) error {
 	shared := func(mode string) bool { return mode == "host" || strings.HasPrefix(mode, "container:") }
 	switch {
@@ -274,17 +290,8 @@ func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, 
 			return fmt.Errorf("service %s reads env_file %s outside the repository", name, f.Path)
 		}
 	}
-	for _, f := range svc.LabelFiles {
-		if !h.inside(f) {
-			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
-		}
-		labels, err := h.labelFile(f)
-		if err != nil {
-			return fmt.Errorf("service %s: label_file %s: %w", name, f, err)
-		}
-		if slices.ContainsFunc(slices.Collect(maps.Keys(labels)), edge.IsDiscoveryLabel) {
-			return fmt.Errorf("service %s joins site upstreams through discovery labels in label_file %s", name, f)
-		}
+	if err := h.labelFiles(name, svc.LabelFiles); err != nil {
+		return err
 	}
 	for _, v := range svc.Volumes {
 		if v.Type == types.VolumeTypeNamedPipe {

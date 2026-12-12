@@ -785,27 +785,31 @@ func (s *Service) leaveSocket(ctx context.Context) error {
 	return errors.Join(fmt.Errorf("move sshd from ssh.socket to ssh.service: %w", err), back, sockErr)
 }
 
+func (s *Service) reloadSocket(ctx context.Context, listenChanged bool) error {
+	if !listenChanged {
+		if !s.active(ctx, "ssh.service") {
+			return nil
+		}
+		_, err := s.run(ctx, "systemctl", "reload", "ssh.service")
+		return err
+	}
+	if !s.socketReadsConfig() {
+		return s.leaveSocket(ctx)
+	}
+	if _, err := s.run(ctx, "systemctl", "daemon-reload"); err != nil {
+		return err
+	}
+	if _, err := s.run(ctx, "systemctl", "reset-failed", "ssh.socket", "ssh.service"); err != nil {
+		return err
+	}
+	_, err := s.run(ctx, "systemctl", "restart", "ssh.socket")
+	return err
+}
+
 func (s *Service) reload(ctx context.Context, listenChanged bool) (bool, error) {
 	s.syncNonlocal()
 	if s.active(ctx, "ssh.socket") {
-		if !listenChanged {
-			if !s.active(ctx, "ssh.service") {
-				return true, nil
-			}
-			_, err := s.run(ctx, "systemctl", "reload", "ssh.service")
-			return true, err
-		}
-		if !s.socketReadsConfig() {
-			return true, s.leaveSocket(ctx)
-		}
-		if _, err := s.run(ctx, "systemctl", "daemon-reload"); err != nil {
-			return true, err
-		}
-		if _, err := s.run(ctx, "systemctl", "reset-failed", "ssh.socket", "ssh.service"); err != nil {
-			return true, err
-		}
-		_, err := s.run(ctx, "systemctl", "restart", "ssh.socket")
-		return true, err
+		return true, s.reloadSocket(ctx, listenChanged)
 	}
 	for _, unit := range []string{"ssh.service", "sshd.service"} {
 		if s.active(ctx, unit) {

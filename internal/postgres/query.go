@@ -565,11 +565,13 @@ func consolePath(def string) string {
 	return strings.Join(kept, ", ")
 }
 
+const identSpace = " \t\n\r\f\v"
+
 func splitIdents(s string) ([]string, bool) {
 	var out []string
 	i := 0
 	space := func() {
-		for i < len(s) && strings.IndexByte(" \t\n\r\f\v", s[i]) >= 0 {
+		for i < len(s) && strings.IndexByte(identSpace, s[i]) >= 0 {
 			i++
 		}
 	}
@@ -578,42 +580,17 @@ func splitIdents(s string) ([]string, bool) {
 		return nil, true
 	}
 	for {
-		var name strings.Builder
-		if i < len(s) && s[i] == '"' {
-			i++
-			for {
-				j := strings.IndexByte(s[i:], '"')
-				if j < 0 {
-					return nil, false
-				}
-				name.WriteString(s[i : i+j])
-				i += j + 1
-				if i < len(s) && s[i] == '"' {
-					name.WriteByte('"')
-					i++
-					continue
-				}
-				break
-			}
-			if name.Len() == 0 {
-				return nil, false
-			}
+		var name string
+		var ok bool
+		if s[i] == '"' {
+			name, i, ok = quotedIdent(s, i+1)
 		} else {
-			start := i
-			for i < len(s) && s[i] != ',' && strings.IndexByte(" \t\n\r\f\v", s[i]) < 0 {
-				i++
-			}
-			if i == start {
-				return nil, false
-			}
-			name.WriteString(strings.Map(func(r rune) rune {
-				if r >= 'A' && r <= 'Z' {
-					return r + 'a' - 'A'
-				}
-				return r
-			}, s[start:i]))
+			name, i, ok = plainIdent(s, i)
 		}
-		out = append(out, textx.Cut(name.String(), 63))
+		if !ok {
+			return nil, false
+		}
+		out = append(out, textx.Cut(name, 63))
 		space()
 		if i == len(s) {
 			return out, true
@@ -623,7 +600,40 @@ func splitIdents(s string) ([]string, bool) {
 		}
 		i++
 		space()
+		if i == len(s) {
+			return nil, false
+		}
 	}
+}
+
+func quotedIdent(s string, i int) (string, int, bool) {
+	var name strings.Builder
+	for {
+		j := strings.IndexByte(s[i:], '"')
+		if j < 0 {
+			return "", i, false
+		}
+		name.WriteString(s[i : i+j])
+		i += j + 1
+		if i >= len(s) || s[i] != '"' {
+			return name.String(), i, name.Len() > 0
+		}
+		name.WriteByte('"')
+		i++
+	}
+}
+
+func plainIdent(s string, i int) (string, int, bool) {
+	start := i
+	for i < len(s) && s[i] != ',' && strings.IndexByte(identSpace, s[i]) < 0 {
+		i++
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s[start:i]), i, i > start
 }
 
 func execErr(err error, out *PgExecResult, seconds int) error {
