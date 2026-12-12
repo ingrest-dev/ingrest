@@ -96,6 +96,7 @@ type Runner struct {
 	mu      sync.Mutex
 	kinds   map[string]Kind
 	locks   map[string]bool
+	ending  map[string]bool
 	cancels map[string]context.CancelFunc
 	started map[string]time.Time
 	running int
@@ -113,6 +114,7 @@ func NewRunner(st *store.Store, broker *events.Broker, concurrency int) *Runner 
 		broker:  broker,
 		kinds:   map[string]Kind{},
 		locks:   map[string]bool{},
+		ending:  map[string]bool{},
 		cancels: map[string]context.CancelFunc{},
 		started: map[string]time.Time{},
 		ended:   map[string]uint64{},
@@ -420,7 +422,7 @@ func (run *Run) Exclusive(ctx context.Context, w OthersWait) (func(), error) {
 func (r *Runner) Held(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.locks[key]
+	return r.locks[key] && !r.ending[key]
 }
 
 func (run *Run) Parked(wait func() error) error {
@@ -535,6 +537,7 @@ func (r *Runner) execute(ctx context.Context, cancel context.CancelFunc, k Kind,
 		r.mu.Lock()
 		r.ended[j.ID] = r.epoch
 		delete(r.locks, lockKey)
+		delete(r.ending, lockKey)
 		delete(r.cancels, j.ID)
 		delete(r.started, j.ID)
 		if r.gate == j.ID {
@@ -554,6 +557,9 @@ func (r *Runner) execute(ctx context.Context, cancel context.CancelFunc, k Kind,
 	seq, _ := r.st.Q.MaxJobLogSeq(context.WithoutCancel(ctx), j.ID)
 	run := &Run{runner: r, job: j, seq: seq}
 	result, err := r.safeRun(ctx, k.Handler, run)
+	r.mu.Lock()
+	r.ending[lockKey] = true
+	r.mu.Unlock()
 	bg := context.WithoutCancel(ctx)
 	switch {
 	case err == nil:
