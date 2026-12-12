@@ -133,7 +133,6 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 	if !strings.Contains(f.Base, "# field: spec.custom") {
 		hidden, ban, php := !strings.Contains(f.Base, edge.HiddenVar), !strings.Contains(f.Base, edge.BanVar), !strings.Contains(f.Base, phpSourceGuard)
 		heads := staticHeads(f.Base, f.GenFrom)
-		paths := accessPaths(f.Base, f.GenFrom)
 		up = func(s string) string {
 			s = replaceSoftware(s, old)
 			if hidden {
@@ -145,7 +144,6 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 			if php {
 				s = addPHPGuard(s, heads)
 			}
-			s = guardAccessPaths(s, paths)
 			for _, l := range edge.OldBanLines {
 				s = strings.ReplaceAll(s, l, edge.BanLines[1])
 			}

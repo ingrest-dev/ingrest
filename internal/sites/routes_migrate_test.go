@@ -63,7 +63,15 @@ func TestLegacyRoutesMoveToRaw(t *testing.T) {
 			if len(cfg.Drift) != 0 || len(cfg.Extra) != 0 {
 				t.Fatalf("%s %s: drift %v extra %v\n%s", step, name, cfg.Drift, cfg.Extra, cfg.Content)
 			}
-			want := dematerialize(local(guardAccessPaths(addPHPGuard(addBanGuard(addHiddenGuard(fixtures[name].Content)), staticHeads(fixtures[name].Base)), accessPaths(fixtures[name].Base))))
+			guard := func(s string) string {
+				return addPHPGuard(addBanGuard(addHiddenGuard(s)), staticHeads(fixtures[name].Base))
+			}
+			site, err := c.svc.Get(c.ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrapped := wrapFile(SiteFile{Conf: guard(fixtures[name].Content), Base: guard(fixtures[name].Base)}, shellRoutes(*site))
+			want := dematerialize(local(wrapped.Conf))
 			got := staticCharset.ReplaceAllString(dematerialize(strings.TrimSpace(cfg.Content)), "$1")
 			if step == "migrated" && got != want {
 				t.Fatalf("%s %s: file changed\n--- want\n%s\n--- got\n%s", step, name, want, got)

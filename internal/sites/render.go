@@ -1059,7 +1059,7 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 }
 
 func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 bool) {
-	if cmp.Or(l.Match, "prefix") == "prefix" && l.Access != nil {
+	if cmp.Or(l.Match, "prefix") == "prefix" && l.Action == "inherit" {
 		r.protected(w, s, field, l, utf8)
 		return
 	}
@@ -1079,7 +1079,9 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 func (r Renderer) protected(w *writer, s Site, field string, l Location, utf8 bool) {
 	w.field(field + ".path")
 	w.open("location ^~ %s", locPath(l.Path))
-	r.access(w, s, field+".access", l.Access, s.Spec.Access)
+	if l.Access != nil {
+		r.access(w, s, field+".access", l.Access, s.Spec.Access)
+	}
 	for _, c := range r.regexCopies(s, utf8) {
 		w.field(c.field)
 		for line := range strings.SplitSeq(c.text, "\n") {
@@ -1096,6 +1098,12 @@ func (r Renderer) protected(w *writer, s Site, field string, l Location, utf8 bo
 type regexCopy struct{ field, text string }
 
 func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
+	var aw writer
+	r.access(&aw, s, "", s.Spec.Access, nil)
+	fill := accessFill{}
+	if af, err := nginxconf.ParseString(aw.b.String()); err == nil {
+		fill = fillOf(af, af.Nodes)
+	}
 	var out []regexCopy
 	for i, l := range s.Spec.Locations {
 		if l.Match != "regex" {
@@ -1106,7 +1114,7 @@ func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
 		sw.open("location ~ %s", quote(l.Path))
 		r.locationBody(&sw, s, field, l, utf8, true)
 		sw.close()
-		out = append(out, regexCopy{field + ".path", nestedCopy(strings.TrimSuffix(sw.b.String(), "\n"))})
+		out = append(out, regexCopy{field + ".path", nestedCopy(strings.TrimSuffix(sw.b.String(), "\n"), fill)})
 	}
 	f, err := nginxconf.ParseString(s.Spec.Raw)
 	if err != nil {
@@ -1114,7 +1122,7 @@ func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
 	}
 	for _, n := range nginxconf.FindAll(f.Nodes, "location") {
 		if regexLocation(n) {
-			out = append(out, regexCopy{"spec.raw", nestedCopy(f.NodeText(n))})
+			out = append(out, regexCopy{"spec.raw", nestedCopy(f.NodeText(n), fill)})
 		}
 	}
 	return out

@@ -1,16 +1,20 @@
 package sites
 
 import (
-	"regexp"
+	"context"
 	"slices"
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/nginxconf"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 var accessDirectives = []string{"allow", "deny", "satisfy", "auth_basic", "auth_basic_user_file"}
 
 func regexLocation(n *node) bool {
+	if n.Name != "location" {
+		return false
+	}
 	v := n.Values()
 	switch len(v) {
 	case 1:
@@ -20,6 +24,8 @@ func regexLocation(n *node) bool {
 	}
 	return false
 }
+
+func locKey(n *node) string { return strings.Join(n.Values(), " ") }
 
 func shellInner(n *node) *node {
 	v := n.Values()
@@ -34,7 +40,24 @@ func shellInner(n *node) *node {
 	return nil
 }
 
-func nestedCopy(text string) string {
+type accessFill struct{ satisfy, rules, auth []string }
+
+func fillOf(f *nginxconf.File, block []*node) accessFill {
+	var a accessFill
+	for _, n := range block {
+		switch n.Name {
+		case "satisfy":
+			a.satisfy = append(a.satisfy, f.NodeText(n))
+		case "allow", "deny":
+			a.rules = append(a.rules, f.NodeText(n))
+		case "auth_basic", "auth_basic_user_file":
+			a.auth = append(a.auth, f.NodeText(n))
+		}
+	}
+	return a
+}
+
+func nestedCopy(text string, fill accessFill) string {
 	f, err := nginxconf.ParseString(text)
 	if err != nil || len(f.Nodes) != 1 {
 		return text
@@ -46,18 +69,21 @@ func nestedCopy(text string) string {
 	if !has(accessDirectives...) {
 		return text
 	}
+	or := func(lines []string, def string) []string {
+		if len(lines) == 0 {
+			return []string{def}
+		}
+		return lines
+	}
 	var add []string
 	if !has("satisfy") {
-		add = append(add, "satisfy all;")
+		add = append(add, or(fill.satisfy, "satisfy all;")...)
 	}
 	if !has("allow", "deny") {
-		add = append(add, "allow all;")
+		add = append(add, or(fill.rules, "allow all;")...)
 	}
 	if !has("auth_basic") {
-		add = append(add, "auth_basic off;")
-	}
-	if len(add) == 0 {
-		return text
+		add = append(add, or(fill.auth, "auth_basic off;")...)
 	}
 	if f, err = f.Insert(n, nil, strings.Join(add, "\n")); err != nil {
 		return text
@@ -65,67 +91,121 @@ func nestedCopy(text string) string {
 	return f.String()
 }
 
-func syncProtected(text string) string {
-	f, err := nginxconf.ParseString(text)
-	if err != nil {
-		return text
+type regexWant struct {
+	order []string
+	text  map[string]string
+}
+
+func regexCopiesOf(f *nginxconf.File) regexWant {
+	w := regexWant{text: map[string]string{}}
+	if f == nil {
+		return w
 	}
-	var copies []string
+	fill := fillOf(f, serverBlock(f))
 	for _, n := range fileLocations(f) {
-		if regexLocation(n) {
-			copies = append(copies, nestedCopy(f.NodeText(n)))
+		if k := locKey(n); regexLocation(n) && w.text[k] == "" {
+			w.order = append(w.order, k)
+			w.text[k] = nestedCopy(f.NodeText(n), fill)
 		}
 	}
-	want, err := nginxconf.ParseString(strings.Join(copies, "\n"))
-	if err != nil {
-		return text
+	return w
+}
+
+func generatedShells(base *nginxconf.File) map[string]*node {
+	out := map[string]*node{}
+	for _, n := range fileLocations(base) {
+		if shellInner(n) != nil && strings.HasPrefix(base.Tag(n), "spec.locations[") {
+			out[n.Values()[1]] = n
+		}
 	}
+	return out
+}
+
+func sameText(f *nginxconf.File, n *node, text string) bool {
+	t, err := nginxconf.ParseString(text)
+	return err == nil && len(t.Nodes) == 1 && nginxconf.Equal(n, t.Nodes[0], f.Src, t.Src)
+}
+
+func syncProtected(conf, prev, base string) string {
+	bf, err := nginxconf.ParseString(base)
+	if err != nil {
+		return conf
+	}
+	shells := generatedShells(bf)
+	if len(shells) == 0 {
+		return conf
+	}
+	f, err := nginxconf.ParseString(conf)
+	if err != nil {
+		return conf
+	}
+	pf, err := nginxconf.ParseString(prev)
+	if err != nil {
+		pf = nil
+	}
+	want, before := regexCopiesOf(f), regexCopiesOf(pf)
 	for i := range fileLocations(f) {
-		for {
+		for range 256 {
 			n := fileLocations(f)[i]
-			inner := shellInner(n)
-			if inner == nil {
+			bs := shells[strings.Join(n.Values()[1:], " ")]
+			if shellInner(n) == nil || bs == nil {
 				break
 			}
-			cur := slices.DeleteFunc(slices.Clone(n.Block), func(c *node) bool { return c.Name != "location" || !regexLocation(c) })
-			if slices.EqualFunc(cur, want.Nodes, func(a, b *node) bool { return nginxconf.Equal(a, b, f.Src, want.Src) }) {
-				break
-			}
-			if len(cur) > 0 {
-				if f, err = f.Delete(cur[len(cur)-1]); err != nil {
-					return text
+			generated := map[string]*node{}
+			for _, c := range bs.Block {
+				if regexLocation(c) {
+					generated[locKey(c)] = c
 				}
-				continue
 			}
-			var after *node
-			if k := slices.Index(n.Block, inner); k > 0 {
-				after = n.Block[k-1]
+			next, done := syncStep(f, n, bf, generated, want, before)
+			if done {
+				break
 			}
-			if f, err = f.Insert(n, after, strings.Join(copies, "\n")); err != nil {
-				return text
-			}
-			break
+			f = next
 		}
 	}
 	return f.String()
 }
 
-var accessField = regexp.MustCompile(`(?m)^[ \t]*# field: spec\.locations\[\d+\]\.access$`)
-
-func accessPaths(bases ...string) []string {
-	var paths []string
-	for _, base := range bases {
-		f, err := nginxconf.ParseString(base)
-		if err != nil {
+func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[string]*node, want, before regexWant) (*nginxconf.File, bool) {
+	present := map[string]bool{}
+	for _, c := range n.Block {
+		if !regexLocation(c) {
 			continue
 		}
-		for _, n := range fileLocations(f) {
-			if v := n.Values(); len(v) == 1 && accessField.MatchString(f.Text(n)) && !slices.Contains(paths, v[0]) {
-				paths = append(paths, v[0])
+		k := locKey(c)
+		present[k] = true
+		g := generated[k]
+		untouched := g != nil && nginxconf.Equal(c, g, f.Src, bf.Src) || before.text[k] != "" && sameText(f, c, before.text[k])
+		if !untouched {
+			continue
+		}
+		w, managed := want.text[k]
+		switch {
+		case managed && !sameText(f, c, w):
+			if next, err := f.Replace(c, w); err == nil {
+				return next, false
+			}
+		case !managed:
+			if next, err := f.Delete(c); err == nil {
+				return next, false
 			}
 		}
 	}
-	return paths
+	inner := shellInner(n)
+	for _, k := range want.order {
+		if present[k] || generated[k] != nil {
+			continue
+		}
+		var after *node
+		if j := slices.Index(n.Block, inner); j > 0 {
+			after = n.Block[j-1]
+		}
+		if next, err := f.Insert(n, after, want.text[k]); err == nil {
+			return next, false
+		}
+	}
+	return f, true
 }
 
 type blockItem struct {
@@ -175,52 +255,7 @@ func shellText(f *nginxconf.File, n *node) string {
 	return strings.Join(append(out, "    }", "}"), "\n")
 }
 
-func flatText(f *nginxconf.File, n, inner *node) string {
-	out := []string{"location " + n.Args[1].Raw + " {"}
-	for _, it := range blockItems(f, n) {
-		switch {
-		case it.node == inner && !it.comment:
-			out = append(out, indented(blockItems(f, inner), "    ", func(*node) bool { return true })...)
-		case it.node == nil || it.node.Name != "location" || !regexLocation(it.node):
-			out = append(out, "    "+strings.ReplaceAll(it.text, "\n", "\n    "))
-		}
-	}
-	return strings.Join(append(out, "}"), "\n")
-}
-
-func shellPaths(text string) []string {
-	f, err := nginxconf.ParseString(text)
-	if err != nil {
-		return nil
-	}
-	var paths []string
-	for _, n := range fileLocations(f) {
-		if shellInner(n) != nil {
-			paths = append(paths, n.Values()[1])
-		}
-	}
-	return paths
-}
-
-func flatten(text string) string {
-	for {
-		f, err := nginxconf.ParseString(text)
-		if err != nil {
-			return text
-		}
-		i := slices.IndexFunc(fileLocations(f), func(n *node) bool { return shellInner(n) != nil })
-		if i < 0 {
-			return text
-		}
-		n := fileLocations(f)[i]
-		if f, err = f.Replace(n, flatText(f, n, shellInner(n))); err != nil {
-			return text
-		}
-		text = f.String()
-	}
-}
-
-func guardAccessPaths(text string, paths []string) string {
+func wrapRoutes(text string, paths []string) string {
 	for _, p := range paths {
 		f, err := nginxconf.ParseString(text)
 		if err != nil {
@@ -236,5 +271,55 @@ func guardAccessPaths(text string, paths []string) string {
 		}
 		text = f.String()
 	}
-	return syncProtected(text)
+	return text
+}
+
+func shellRoutes(s Site) []string {
+	if s.Spec.Maintenance || s.Type == TypeStream {
+		return nil
+	}
+	var paths []string
+	for _, l := range s.Spec.Locations {
+		if (l.Match == "" || l.Match == "prefix") && l.Action == "inherit" {
+			paths = append(paths, l.Path)
+		}
+	}
+	return paths
+}
+
+func wrapFile(f SiteFile, paths []string) SiteFile {
+	if len(paths) == 0 {
+		return f
+	}
+	base := wrapRoutes(f.Base, paths)
+	conf := wrapRoutes(f.Conf, paths)
+	out := SiteFile{Conf: syncProtected(conf, conf, base), Base: syncProtected(base, base, base), Gen: f.Gen}
+	if f.GenFrom != "" {
+		from := wrapRoutes(f.GenFrom, paths)
+		out.GenFrom = syncProtected(from, from, from)
+	}
+	return out
+}
+
+func (s *Service) wrapShells(ctx context.Context, list []Site) error {
+	files, err := s.loadFiles(ctx)
+	if err != nil {
+		return err
+	}
+	return s.st.Tx(ctx, func(q *db.Queries) error {
+		for _, site := range list {
+			f, ok := files[site.ID]
+			if !ok {
+				continue
+			}
+			next := wrapFile(f, shellRoutes(site))
+			if next == f {
+				continue
+			}
+			if err := q.UpsertSiteFile(ctx, db.UpsertSiteFileParams{SiteID: site.ID, Conf: next.Conf, Base: next.Base, Gen: next.Gen, GenFrom: next.GenFrom}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

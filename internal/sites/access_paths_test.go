@@ -30,11 +30,10 @@ func checkGuardedPaths(t sceneT, s Site, content string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rw := regexCopiesOf(f)
 	var copies []string
-	for _, n := range fileLocations(f) {
-		if regexLocation(n) {
-			copies = append(copies, nestedCopy(f.NodeText(n)))
-		}
+	for _, k := range rw.order {
+		copies = append(copies, rw.text[k])
 	}
 	want, err := nginxconf.ParseString(strings.Join(copies, "\n"))
 	if err != nil {
@@ -49,8 +48,9 @@ func checkGuardedPaths(t sceneT, s Site, content string) {
 			t.Fatalf("no block for %s:\n%s", l.Path, content)
 		}
 		inner := shellInner(n)
-		if (inner != nil) != (l.Access != nil) || slices.Equal(n.Values(), []string{"^~", l.Path}) != (l.Access != nil) {
-			t.Fatalf("route %s with access %v renders %v, inner block %v:\n%s", l.Path, l.Access != nil, n.Values(), inner != nil, content)
+		shell := l.Action == "inherit"
+		if (inner != nil) != shell || slices.Equal(n.Values(), []string{"^~", l.Path}) != shell {
+			t.Fatalf("route %s (%s) renders %v, inner block %v:\n%s", l.Path, l.Action, n.Values(), inner != nil, content)
 		}
 		var nested []*node
 		for _, c := range n.Block {
@@ -60,7 +60,7 @@ func checkGuardedPaths(t sceneT, s Site, content string) {
 		}
 		if inner == nil {
 			if len(nested) > 0 {
-				t.Fatalf("open route %s nests %d blocks:\n%s", l.Path, len(nested), content)
+				t.Fatalf("route %s nests %d blocks:\n%s", l.Path, len(nested), content)
 			}
 			continue
 		}
@@ -203,6 +203,33 @@ func TestProtectedPathEdits(t *testing.T) {
 	if got := strings.Count(c.config(id).Content, "fastcgi_read_timeout 300s;"); got != 2 {
 		t.Fatalf("hand edit reaches %d of 2 php blocks:\n%s", got, c.config(id).Content)
 	}
+	c.hand(id, "            fastcgi_read_timeout 300s;\n", "            fastcgi_read_timeout 300s;\n            fastcgi_buffering off;\n")
+	c.hand(id, "        location /wp-admin/ {\n", "        location ~ \\.css$ {\n            auth_basic off;\n        }\n        location /wp-admin/ {\n            deny 10.0.0.5;\n")
+	c.mustUpdate(id, func(s *Site) { s.Spec.Compression = true })
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Access = &Access{Auth: true} })
+	content := c.config(id).Content
+	for _, want := range []string{"fastcgi_buffering off;", "location ~ \\.css$ {\n            auth_basic off;", "        location /wp-admin/ {\n            deny 10.0.0.5;\n"} {
+		if strings.Count(content, want) != 1 {
+			t.Fatalf("hand edit %q inside the shell lost or moved:\n%s", want, content)
+		}
+	}
+}
+
+func TestProtectedPathLeavesOwnShells(t *testing.T) {
+	c := newScene(t)
+	s := wpSite("wp")
+	s.Spec.Raw = "location ^~ /static/ {\n    location ~ \\.php$ {\n        deny all;\n    }\n    location /static/ {\n        try_files $uri =404;\n    }\n}"
+	id := c.create(s)
+	c.mustUpdate(id, func(s *Site) { s.Spec.Compression = true })
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Access = nil })
+	f, err := nginxconf.ParseString(c.config(id).Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := locationNode(f, Location{Path: "/static/"})
+	if own == nil || shellInner(own) == nil || len(nginxconf.FindAll(own.Block, "location")) != 2 || !strings.Contains(f.NodeText(own), "deny all;") {
+		t.Fatalf("own ^~ block changed:\n%s", f.String())
+	}
 }
 
 func unguard(t *testing.T, text string) string {
@@ -283,19 +310,18 @@ func TestProtectedPathUpgradeReplay(t *testing.T) {
 	c.wantLines(id, "location ^~ /wp-admin/ {", strings.TrimSpace(handEdit), "gzip on;")
 }
 
-func TestGuardAccessPathsKeepsHandEdits(t *testing.T) {
-	base := "server {\n    set $ingrest_site a;\n    # field: spec.locations[0].path\n    location /admin/ {\n        # field: spec.locations[0].access\n        deny all;\n        # field: spec.locations[0]\n        try_files $uri =404;\n    }\n    location ~\"\\.php$\" {\n        allow all;\n        fastcgi_pass a_php;\n    }\n}\n"
-	conf := "server {\n    set $ingrest_site a;\n    location /admin/ { deny all; add_header X-Own 1; try_files $uri =404; }\n    location ~\"\\.php$\" {\n        allow all;\n        fastcgi_pass a_php;\n        # own\n    }\n}\n"
-	paths := accessPaths(base)
-	if !slices.Equal(paths, []string{"/admin/"}) {
-		t.Fatalf("paths %v", paths)
+func TestWrapFileKeepsHandEdits(t *testing.T) {
+	base := "server {\n    set $ingrest_site a;\n    auth_basic \"a\";\n    # field: spec.locations[0].path\n    location /admin/ {\n        # field: spec.locations[0].access\n        deny all;\n        # field: spec.locations[0]\n        try_files $uri =404;\n    }\n    location ~\"\\.php$\" {\n        deny 192.0.2.1;\n        fastcgi_pass a_php;\n    }\n}\n"
+	conf := "server {\n    set $ingrest_site a;\n    auth_basic \"a\";\n    location /admin/ { deny all; add_header X-Own 1; try_files $uri =404; }\n    location ~\"\\.php$\" {\n        deny 192.0.2.1;\n        fastcgi_pass a_php;\n        # own\n    }\n}\n"
+	got := wrapFile(SiteFile{Conf: conf, Base: base, Gen: "g"}, []string{"/admin/"})
+	want := "server {\n    set $ingrest_site a;\n    auth_basic \"a\";\n    location ^~ /admin/ {\n        deny all;\n        location ~\"\\.php$\" {\n            satisfy all;\n            auth_basic \"a\";\n            deny 192.0.2.1;\n            fastcgi_pass a_php;\n            # own\n        }\n        location /admin/ {\n            add_header X-Own 1;\n            try_files $uri =404;\n        }\n    }\n    location ~\"\\.php$\" {\n        deny 192.0.2.1;\n        fastcgi_pass a_php;\n        # own\n    }\n}\n"
+	if got.Conf != want {
+		t.Fatalf("got\n%s\nwant\n%s", got.Conf, want)
 	}
-	got := guardAccessPaths(conf, paths)
-	want := "server {\n    set $ingrest_site a;\n    location ^~ /admin/ {\n        deny all;\n        location ~\"\\.php$\" {\n            satisfy all;\n            auth_basic off;\n            allow all;\n            fastcgi_pass a_php;\n            # own\n        }\n        location /admin/ {\n            add_header X-Own 1;\n            try_files $uri =404;\n        }\n    }\n    location ~\"\\.php$\" {\n        allow all;\n        fastcgi_pass a_php;\n        # own\n    }\n}\n"
-	if got != want {
-		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	if !strings.Contains(got.Base, "# field: spec.locations[0].path\n    location ^~ /admin/ {") || got.Gen != "g" {
+		t.Fatalf("base:\n%s", got.Base)
 	}
-	if again := guardAccessPaths(got, accessPaths(guardAccessPaths(base, paths))); again != got {
-		t.Fatalf("second run changed the file:\n%s", again)
+	if again := wrapFile(got, []string{"/admin/"}); again != got {
+		t.Fatalf("second run changed the file:\n%s", again.Conf)
 	}
 }
