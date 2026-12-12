@@ -21,6 +21,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
@@ -605,9 +606,14 @@ func splitIdents(s string) ([]string, bool) {
 			if i == start {
 				return nil, false
 			}
-			name.WriteString(strings.ToLower(s[start:i]))
+			name.WriteString(strings.Map(func(r rune) rune {
+				if r >= 'A' && r <= 'Z' {
+					return r + 'a' - 'A'
+				}
+				return r
+			}, s[start:i]))
 		}
-		out = append(out, name.String())
+		out = append(out, textx.Cut(name.String(), 63))
 		space()
 		if i == len(s) {
 			return out, true

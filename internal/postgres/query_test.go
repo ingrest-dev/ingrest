@@ -136,6 +136,8 @@ func TestConsolePathKeepsTheCatalogFirst(t *testing.T) {
 		``:                                    ``,
 		`"a,b", c`:                            `"a,b", "c"`,
 		`"x"" ; SET ROLE postgres; --", main`: `"x"" ; SET ROLE postgres; --", "main"`,
+		`Äpp, Public`:                         `"Äpp", "public"`,
+		strings.Repeat("a", 70):               `"` + strings.Repeat("a", 63) + `"`,
 	} {
 		if got := consolePath(in); got != want {
 			t.Fatalf("%q: %q, want %q", in, got, want)
