@@ -1534,18 +1534,34 @@ func TestPreviewEnvDropsOnlyDatabaseVariables(t *testing.T) {
 			{Key: "PGSERVICEFILE", Value: "/etc/pg"},
 			{Key: "DATABASE_PASSWORD", Value: "pw"},
 			{Key: "MY_DB_HOST", Value: "kept"},
+			{Key: "POSTGRES_URL", Value: "postgres://prod"},
+			{Key: "MYSQL_PASSWORD", Value: "pw"},
+			{Key: "MONGODB_URI", Value: "mongodb://prod"},
+			{Key: "PGUSER", Value: "app"},
+			{Key: "PGSSLROOTCERT", Value: "/ca"},
+			{Key: "PUID", Value: "1000"},
+			{Key: "PGID", Value: "1000"},
+			{Key: "PGP_KEY", Value: "k"},
 		}
 	}
 	var logged []string
 	logf := func(f string, _ ...any) { logged = append(logged, f) }
 	got := previewEnv(env(), &AppPreview{}, logf)
-	if len(got) != 3 || got[0].Key != "API" || got[1].Key != "STRIPE" || got[2].Key != "MY_DB_HOST" || len(logged) != 7 {
-		t.Fatalf("off: %+v %v", got, logged)
+	keys := func(env []EnvVar) []string {
+		out := []string{}
+		for _, e := range env {
+			out = append(out, e.Key)
+		}
+		return out
 	}
-	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 10 {
+	kept := []string{"API", "STRIPE", "MY_DB_HOST", "PUID", "PGID", "PGP_KEY"}
+	if !slices.Equal(keys(got), kept) || len(logged) != 12 {
+		t.Fatalf("off: %v %v", keys(got), logged)
+	}
+	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 18 {
 		t.Fatalf("on: %+v", got)
 	}
-	if got := previewEnv(env(), nil, logf); len(got) != 3 {
+	if got := previewEnv(env(), nil, logf); !slices.Equal(keys(got), kept) {
 		t.Fatalf("no preview settings: %+v", got)
 	}
 }

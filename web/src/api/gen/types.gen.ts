@@ -879,7 +879,7 @@ export type AppPreview = {
      */
     certificate?: string;
     /**
-     * Pass DATABASE_*, DB_* and PG* of the app env to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews
+     * Pass database variables of the app env (DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO*, libpq PG*) to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews
      */
     database?: boolean;
     /**
