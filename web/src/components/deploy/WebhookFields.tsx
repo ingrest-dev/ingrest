@@ -14,6 +14,7 @@ import {
 import { Spinner } from "@/components/kit/spinner";
 import { copyText, notifyError, notifySuccess } from "@/composables/feedback";
 import { withSudo } from "@/composables/sudo";
+import { shellQuote } from "@/lib/shell";
 
 type Props = {
   url: string;
@@ -54,7 +55,8 @@ export default function WebhookFields({ url, setup, ciHint, load, rotate, note, 
     const s = secret || (await loadSecret());
     if (s) await copyText(s);
   }
-  const curlFor = (s: string) => `curl -fsS -X POST -H 'X-Ingrest-Token: ${s}' ${url}`;
+  const curlFor = (s: string) =>
+    `curl -fsS -X POST -H ${shellQuote(`X-Ingrest-Token: ${s}`)} ${shellQuote(url)}`;
   const curl = curlFor(shown ? secret : "whsec_…");
   async function copyCurl() {
     const s = secret || (await loadSecret());

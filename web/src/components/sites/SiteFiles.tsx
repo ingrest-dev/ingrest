@@ -26,6 +26,7 @@ import { useSiteEditor } from "@/components/sites/editor";
 import SiteReads from "@/components/sites/SiteReads";
 import KernelDenials from "@/components/webserver/KernelDenials";
 import { queries } from "@/queries";
+import { shellQuote } from "@/lib/shell";
 import {
   Alert,
   AlertAction,
@@ -157,19 +158,16 @@ export default function SiteFiles() {
       d.writable = on ? [...d.writable, path] : d.writable.filter((p) => p !== path);
     });
   }
-  function sq(v: string) {
-    return `'${v.replaceAll("'", `'\\''`)}'`;
-  }
   const command = (() => {
     const f = form;
     const r = f.recursive ? "-R " : "";
-    const d = sq(dir);
-    const lines = [`chown ${r}${sq(`${f.owner}:${f.group}`)} ${d}`];
+    const d = shellQuote(dir);
+    const lines = [`chown ${r}${shellQuote(`${f.owner}:${f.group}`)} ${d}`];
     const tree = (p: string, dm: string, fm: string) =>
       `find ${p} ${skipSecrets} -type d -exec chmod ${dm} {} + && find ${p} ${skipSecrets} -type f -exec chmod ${fm} {} +`;
     if (f.recursive) lines.push(tree(d, dirMode, fileMode));
     else lines.push(`chmod ${dirMode} ${d}`);
-    for (const w of f.writable) lines.push(tree(sq(w), writableDirMode, "0664"));
+    for (const w of f.writable) lines.push(tree(shellQuote(w), writableDirMode, "0664"));
     return lines.join("\n");
   })();
   const [busy, setBusy] = useState(false);
