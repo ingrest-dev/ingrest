@@ -1120,7 +1120,8 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 		}
 		sp, err := setSpec(set)
 		if err != nil {
-			b.WriteString("\n# set: " + set.Name + " · its settings could not be read, so its repositories are missing here: " + err.Error() + "\n")
+			b.WriteString("\n")
+			writeNote(&b, "set: ", set.Name, " · its settings could not be read, so its repositories are missing here: ", err.Error())
 			unread = true
 			continue
 		}
@@ -1136,12 +1137,13 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
-			b.WriteString("\n# set: " + set.Name + " · storage: " + st.Name + " (" + st.Kind + ")\n")
+			b.WriteString("\n")
+			writeNote(&b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
 			if v.cfg.VHost {
 				b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
 			}
-			b.WriteString("RESTIC_REPOSITORY='" + r.url + "'\n")
-			b.WriteString("RESTIC_PASSWORD='" + pw + "'\n")
+			writeVar(&b, "RESTIC_REPOSITORY", r.url)
+			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	for _, st := range sts {
@@ -1152,7 +1154,8 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 		if v.kind != KindRclone || !v.cfg.Encrypt {
 			continue
 		}
-		b.WriteString("\n# Archive sets on storage " + st.Name + " are encrypted with rclone crypt.\n")
+		b.WriteString("\n")
+		writeNote(&b, "Archive sets on storage ", st.Name, " are encrypted with rclone crypt.")
 		b.WriteString("# Add the storage remote from the storage access export to rclone.conf, then this section:\n")
 		b.WriteString(v.cryptRemote().Conf())
 	}
@@ -1172,8 +1175,8 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 				return nil, false, err
 			}
 			b.WriteString("\n# Safety snapshots of volumes taken before risky changes (local)\n")
-			b.WriteString("RESTIC_REPOSITORY='" + s.safetyPath() + "'\n")
-			b.WriteString("RESTIC_PASSWORD='" + pw + "'\n")
+			writeVar(&b, "RESTIC_REPOSITORY", s.safetyPath())
+			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	return []byte(b.String()), complete, nil

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -951,6 +952,40 @@ func TestKeysExportWithStorageDown(t *testing.T) {
 	}
 	if ks := s.KeysState(ctx); !ks.Stale || ks.ExportedAt != nil {
 		t.Fatalf("an incomplete export counted: %+v", ks)
+	}
+}
+
+type hostileKeysPG struct {
+	*fakePG
+	marker string
+}
+
+func (h hostileKeysPG) PitrKeys(context.Context) ([]postgres.PitrKey, error) {
+	run := "\ntouch " + h.marker + "\n"
+	return []postgres.PitrKey{{Instance: "main" + run, StorageID: "gone", Sub: "pitr/x" + run, Key: "ab'$(touch " + h.marker + ")'cd", UpdatedAt: time.Now().UTC()}}, nil
+}
+
+func TestKeysFileIsSafeToSource(t *testing.T) {
+	s := newTestService(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	s.deps.PG = hostileKeysPG{&fakePG{}, marker}
+	raw, _, err := s.KeysFile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "keys.txt")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", `. "$1" && printf %s "$WALG_LIBSODIUM_KEY"`, "sh", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("source the keys file: %v %s\n%s", err, out, raw)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("sourcing the keys file ran a command:\n%s", raw)
+	}
+	if want := "ab'$(touch " + marker + ")'cd"; string(out) != want {
+		t.Fatalf("key %q, want %q", out, want)
 	}
 }
 

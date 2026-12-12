@@ -80,11 +80,12 @@ func accessSection(b *strings.Builder, v storageView, state map[string]string, r
 	name := rclone.RemoteName(v.id)
 	c, sec := v.cfg, v.secret
 	head := func(where string) {
-		b.WriteString("\n# storage " + v.name + " (" + v.kind + ")")
-		if where != "" {
-			b.WriteString(": restic repositories are " + where + "/<set id>")
-		}
 		b.WriteString("\n")
+		if where == "" {
+			writeNote(b, "storage ", v.name, " (", v.kind, ")")
+			return
+		}
+		writeNote(b, "storage ", v.name, " (", v.kind, "): restic repositories are ", where, "/<set id>")
 	}
 	switch v.kind {
 	case KindLocal:
@@ -92,7 +93,8 @@ func accessSection(b *strings.Builder, v storageView, state map[string]string, r
 	case KindREST:
 		head("rest:" + strings.TrimRight(c.Endpoint, "/") + "/" + c.Path)
 		if c.User != "" {
-			b.WriteString("# RESTIC_REST_USERNAME='" + c.User + "'\n# RESTIC_REST_PASSWORD='" + sec.Password + "'\n")
+			writeNote(b, "RESTIC_REST_USERNAME=", shellQuote(c.User))
+			writeNote(b, "RESTIC_REST_PASSWORD=", shellQuote(sec.Password))
 		}
 	case KindS3:
 		head(name + ":" + c.Bucket)
@@ -100,7 +102,7 @@ func accessSection(b *strings.Builder, v storageView, state map[string]string, r
 	case KindSFTP:
 		port := c.sshPort()
 		head(name + ":" + c.Path)
-		b.WriteString("# restic: sftp://" + c.User + "@" + net.JoinHostPort(c.Host, strconv.Itoa(port)) + "/" + c.Path + "\n")
+		writeNote(b, "restic: sftp://", c.User, "@", net.JoinHostPort(c.Host, strconv.Itoa(port)), "/", c.Path)
 		r := rclone.Remote{Name: name, Type: "sftp", Options: map[string]string{
 			"host": c.Host,
 			"port": strconv.Itoa(port),
@@ -113,7 +115,7 @@ func accessSection(b *strings.Builder, v storageView, state map[string]string, r
 	case KindRclone:
 		head(name + ":" + c.Path)
 		if stateErr != nil {
-			b.WriteString("# Sign-in state could not be read (" + strings.Join(strings.Fields(stateErr.Error()), " ") + "): this remote has no token.\n")
+			writeNote(b, "Sign-in state could not be read (", strings.Join(strings.Fields(stateErr.Error()), " "), "): this remote has no token.")
 			b.WriteString("# Export again once the storage works.\n")
 		}
 		if reconnect {

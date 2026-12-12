@@ -145,21 +145,23 @@ func (s *Service) pitrKeys(ctx context.Context, b *strings.Builder) (bool, error
 		if k.Deleted {
 			label += " (deleted instance)"
 		}
-		b.WriteString("\n# PostgreSQL PITR (WAL-G): " + label + " · base path: " + k.Sub + "\n")
-		b.WriteString("WALG_LIBSODIUM_KEY='" + k.Key + "'\nWALG_LIBSODIUM_KEY_TRANSFORM=hex\n")
+		b.WriteString("\n")
+		writeNote(b, "PostgreSQL PITR (WAL-G): ", label, " · base path: ", k.Sub)
+		writeVar(b, "WALG_LIBSODIUM_KEY", k.Key)
+		writeVar(b, "WALG_LIBSODIUM_KEY_TRANSFORM", "hex")
 		st, err := s.WalgStorage(ctx, k.StorageID, k.Sub)
 		if err != nil {
-			b.WriteString("# storage unavailable: " + err.Error() + "\n")
+			writeNote(b, "storage unavailable: ", err.Error())
 			complete = complete && k.Deleted
 			continue
 		}
-		b.WriteString("# storage: " + st.Name + " (" + st.Kind + ")\n")
+		writeNote(b, "storage: ", st.Name, " (", st.Kind, ")")
 		name, val, _ := strings.Cut(st.Prefix, "=")
 		if st.Stage != nil {
-			b.WriteString("# WAL-G writes to a folder on this server and the panel uploads it to " + st.Stage.Remote + " every 5 minutes.\n")
-			b.WriteString("# On a new server, with the storage access file: rclone --config <file> copy " + st.Stage.Remote + " " + val + " --exclude /" + walMarker + "\n")
+			writeNote(b, "WAL-G writes to a folder on this server and the panel uploads it to ", st.Stage.Remote, " every 5 minutes.")
+			writeNote(b, "On a new server, with the storage access file: rclone --config <file> copy ", shellQuote(st.Stage.Remote), " ", shellQuote(val), " --exclude /", walMarker)
 		}
-		b.WriteString(name + "='" + val + "'\n")
+		writeVar(b, name, val)
 	}
 	return complete, nil
 }
