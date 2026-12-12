@@ -341,6 +341,16 @@ func toChange(svc *Service, res *Result, dryRun bool) *changeOut {
 	return &changeOut{Body: changeBody{Site: site, DryRun: dryRun, Changed: res.Changed, Version: res.Version, Diff: res.Diff, Notes: res.Notes}}
 }
 
+func saveSite(ctx context.Context, svc *Service, before *Site, site Site, opts Options) (*changeOut, error) {
+	res, err := svc.Update(ctx, before.ID, site, opts)
+	if err != nil {
+		return nil, apiErr(forceHint(err), "body.", before.Name)
+	}
+	record(ctx, res, opts.DryRun)
+	audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
+	return toChange(svc, res, opts.DryRun), nil
+}
+
 func record(ctx context.Context, res *Result, dryRun bool) {
 	if res.Site != nil {
 		audit.SetTarget(ctx, res.Site.ID)
@@ -534,13 +544,7 @@ func Register(r *api.Registry, svc *Service) {
 		if in.Body.Base != nil {
 			opts.Base = *in.Body.Base
 		}
-		res, err := svc.Update(ctx, in.ID, site, opts)
-		if err != nil {
-			return nil, apiErr(forceHint(err), "body.", before.Name)
-		}
-		record(ctx, res, in.DryRun)
-		audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
-		return toChange(svc, res, in.DryRun), nil
+		return saveSite(ctx, svc, before, site, opts)
 	})
 
 	api.Register(r, api.Op{
@@ -568,13 +572,7 @@ func Register(r *api.Registry, svc *Service) {
 		if in.Body.Base != nil {
 			opts.Base = *in.Body.Base
 		}
-		res, err := svc.Update(ctx, in.ID, site, opts)
-		if err != nil {
-			return nil, apiErr(err, "body.", before.Name)
-		}
-		record(ctx, res, in.DryRun)
-		audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
-		return toChange(svc, res, in.DryRun), nil
+		return saveSite(ctx, svc, before, site, opts)
 	})
 
 	api.Register(r, api.Op{

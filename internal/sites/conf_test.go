@@ -144,6 +144,9 @@ func TestSiteFiles(t *testing.T) {
 	if ae := apiErr(forceHint(err), "", site.Name); !strings.Contains(ae.Error(), "force=true") {
 		t.Fatalf("the 409 of an op with force does not say how to go on: %v", ae)
 	}
+	if _, err := saveSite(ctx, svc, site, *site, opts); err == nil || !strings.Contains(err.Error(), "force=true") {
+		t.Fatalf("the 409 of updateSite and patchSite does not say how to go on: %v", err)
+	}
 	if ae := apiErr(forceHint(&ConflictError{Site: site.Name, Fields: []string{"limit_req zone=sh_x"}, guard: true}), "", site.Name); strings.Contains(ae.Error(), "force=true") {
 		t.Fatalf("force cannot fix a dangling guard zone: %v", ae)
 	}
