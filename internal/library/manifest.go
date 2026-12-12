@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -40,8 +42,13 @@ var (
 
 	Categories = []string{"monitoring", "development", "analytics", "automation", "security", "storage", "communication", "productivity", "databases", "media", "other"}
 
-	reservedParams = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
+	reservedParams   = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
+	reservedPrefixes = []string{"INGREST_", "COMPOSE_", "DOCKER_"}
 )
+
+func reservedParam(name string) bool {
+	return slices.Contains(reservedParams, name) || slices.ContainsFunc(reservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+}
 
 func invalid(field, format string, args ...any) error {
 	return fielderr.New(ErrInvalid, field, format, args...)
@@ -282,7 +289,7 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 		return invalid("params", "%s", err.Error())
 	}
 	for _, p := range m.ParamList() {
-		if !paramRe.MatchString(p.Name) || strings.HasPrefix(p.Name, "INGREST_") || slices.Contains(reservedParams, p.Name) {
+		if !paramRe.MatchString(p.Name) || reservedParam(p.Name) {
 			return invalid("params", "property %s must be an upper-case variable name and not a panel variable", p.Name)
 		}
 		switch p.Type {
@@ -374,9 +381,14 @@ const (
 func (m *LibraryManifest) sampleDir() string { return sampleStacks + "/" + m.Slug }
 
 func composeShape(compose string) error {
+	dec := yaml.NewDecoder(strings.NewReader(compose))
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(compose), &doc); err != nil {
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return invalid("compose", "%s", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	var more any
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return invalid("compose", "the compose file must be a single YAML document")
 	}
 	if _, ok := doc["include"]; ok {
 		return invalid("compose", "include is not allowed")
@@ -392,15 +404,17 @@ func composeShape(compose string) error {
 }
 
 func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+	all := maps.Clone(proj.Services)
+	maps.Copy(all, proj.DisabledServices)
 	var writable []string
-	for _, svc := range proj.Services {
+	for _, svc := range all {
 		for _, v := range svc.Volumes {
 			if v.Type == "bind" && !v.ReadOnly {
 				writable = append(writable, v.Source)
 			}
 		}
 	}
-	for name, svc := range proj.Services {
+	for name, svc := range all {
 		if svc.Build != nil {
 			return invalid("compose", "service %s builds an image; library apps use published images", name)
 		}
@@ -500,6 +514,11 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	env, err := stacks.ParseEnv(files.Env)
 	if err != nil {
 		return invalid("env", "%s", err.Error())
+	}
+	for k := range env {
+		if strings.HasPrefix(k, "COMPOSE_") || strings.HasPrefix(k, "DOCKER_") {
+			return invalid("env", "%s would change how Compose runs the stack", k)
+		}
 	}
 	return m.objectPolicy(proj, env["INGREST_PG_NETWORK"], name)
 }

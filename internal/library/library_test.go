@@ -340,36 +340,42 @@ compose: |
       image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
 `
 	cases := map[string]string{
-		"privileged":      strings.Replace(base, "      image:", "      privileged: true\n      image:", 1),
-		"host bind":       strings.Replace(base, "      image:", "      volumes: [\"/etc:/etc\"]\n      image:", 1),
-		"no digest":       strings.Replace(base, "@sha256:"+strings.Repeat("a", 64), "", 1),
-		"build":           strings.Replace(base, "      image:", "      build: .\n      image:", 1),
-		"web port":        base + "web: {service: a, port: 80}\n",
-		"bad param":       base + "params: {type: object, properties: {INGREST_X: {type: string}}}\n",
-		"cap_add":         strings.Replace(base, "      image:", "      cap_add: [SYS_ADMIN]\n      image:", 1),
-		"ipc host":        strings.Replace(base, "      image:", "      ipc: host\n      image:", 1),
-		"config file":     strings.Replace(base, "  services:", "  configs:\n    c:\n      file: /etc/shadow\n  services:", 1),
-		"logs rw":         "web_logs: true\n" + strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs\"]\n      image:", 1),
-		"logs undeclared": strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs:ro\"]\n      image:", 1),
-		"bad charset":     base + "params: {type: object, properties: {K: {type: string, x-generate: 8, x-generate-charset: b64}}}\n",
-		"include":         strings.Replace(base, "  services:", "  include: [/srv/other/compose.yaml]\n  services:", 1),
-		"extends file":    strings.Replace(base, "      image:", "      extends: {file: /srv/other/compose.yaml, service: b}\n      image:", 1),
-		"env_file":        strings.Replace(base, "      image:", "      env_file: [/etc/hostname]\n      image:", 1),
-		"container net":   strings.Replace(base, "      image:", "      network_mode: \"container:ingrest-edge\"\n      image:", 1),
-		"device rules":    strings.Replace(base, "      image:", "      device_cgroup_rules: [\"b *:* rwm\"]\n      image:", 1),
-		"ingrest label":   strings.Replace(base, "      image:", "      labels: {ingrest.http.upstreams.web_app.port: \"80\"}\n      image:", 1),
-		"public port":     strings.Replace(base, "      image:", "      ports: [\"8080:80\"]\n      image:", 1),
-		"bind volume":     base + "  volumes:\n    d:\n      driver_opts: {type: none, o: bind, device: /}\n",
-		"foreign volume":  base + "  volumes:\n    d:\n      name: other_data\n",
-		"external volume": base + "  volumes:\n    d:\n      external: true\n",
-		"external net":    base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
-		"pooler no pg":    "pooler: transaction\n" + base,
-		"api socket":      strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
-		"discovery label": strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
-		"pre_start":       strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
-		"privileged hook": strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),
-		"label_file":      strings.Replace(base, "      image:", "      label_file: [/etc/hostname]\n      image:", 1),
-		"stack dir bind":  strings.Replace(base, "      image:", "      volumes: [\".:/stack\"]\n      image:", 1),
+		"privileged":                          strings.Replace(base, "      image:", "      privileged: true\n      image:", 1),
+		"host bind":                           strings.Replace(base, "      image:", "      volumes: [\"/etc:/etc\"]\n      image:", 1),
+		"no digest":                           strings.Replace(base, "@sha256:"+strings.Repeat("a", 64), "", 1),
+		"build":                               strings.Replace(base, "      image:", "      build: .\n      image:", 1),
+		"web port":                            base + "web: {service: a, port: 80}\n",
+		"bad param":                           base + "params: {type: object, properties: {INGREST_X: {type: string}}}\n",
+		"cap_add":                             strings.Replace(base, "      image:", "      cap_add: [SYS_ADMIN]\n      image:", 1),
+		"ipc host":                            strings.Replace(base, "      image:", "      ipc: host\n      image:", 1),
+		"config file":                         strings.Replace(base, "  services:", "  configs:\n    c:\n      file: /etc/shadow\n  services:", 1),
+		"logs rw":                             "web_logs: true\n" + strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs\"]\n      image:", 1),
+		"logs undeclared":                     strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs:ro\"]\n      image:", 1),
+		"bad charset":                         base + "params: {type: object, properties: {K: {type: string, x-generate: 8, x-generate-charset: b64}}}\n",
+		"include":                             strings.Replace(base, "  services:", "  include: [/srv/other/compose.yaml]\n  services:", 1),
+		"extends file":                        strings.Replace(base, "      image:", "      extends: {file: /srv/other/compose.yaml, service: b}\n      image:", 1),
+		"env_file":                            strings.Replace(base, "      image:", "      env_file: [/etc/hostname]\n      image:", 1),
+		"container net":                       strings.Replace(base, "      image:", "      network_mode: \"container:ingrest-edge\"\n      image:", 1),
+		"device rules":                        strings.Replace(base, "      image:", "      device_cgroup_rules: [\"b *:* rwm\"]\n      image:", 1),
+		"ingrest label":                       strings.Replace(base, "      image:", "      labels: {ingrest.http.upstreams.web_app.port: \"80\"}\n      image:", 1),
+		"public port":                         strings.Replace(base, "      image:", "      ports: [\"8080:80\"]\n      image:", 1),
+		"bind volume":                         base + "  volumes:\n    d:\n      driver_opts: {type: none, o: bind, device: /}\n",
+		"foreign volume":                      base + "  volumes:\n    d:\n      name: other_data\n",
+		"external volume":                     base + "  volumes:\n    d:\n      external: true\n",
+		"external net":                        base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
+		"pooler no pg":                        "pooler: transaction\n" + base,
+		"api socket":                          strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
+		"discovery label":                     strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
+		"pre_start":                           strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
+		"privileged hook":                     strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),
+		"label_file":                          strings.Replace(base, "      image:", "      label_file: [/etc/hostname]\n      image:", 1),
+		"stack dir bind":                      strings.Replace(base, "      image:", "      volumes: [\".:/stack\"]\n      image:", 1),
+		"privileged service behind a profile": base + "    b:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n      profiles: [extra]\n      privileged: true\n",
+		"host bind behind a profile":          base + "    b:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n      profiles: [extra]\n      volumes: [\"/:/host\"]\n",
+		"second yaml document with include":   base + "  ---\n  include: [/srv/other/compose.yaml]\n",
+		"second yaml document":                base + "  ---\n  services: {b: {image: nginx, privileged: true}}\n",
+		"COMPOSE_PROFILES param":              "params: {type: object, properties: {COMPOSE_PROFILES: {type: string}}}\n" + base,
+		"DOCKER_HOST param":                   "params: {type: object, properties: {DOCKER_HOST: {type: string}}}\n" + base,
 	}
 	for name, raw := range cases {
 		m, err := ParseManifest([]byte(raw))
@@ -901,6 +907,11 @@ compose: |
 	}
 	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{})); err == nil {
 		t.Fatal("an empty param mounted the host root at install")
+	}
+	files := render(map[string]string{"DATA": "./data"})
+	files.Env += "COMPOSE_PROFILES=extra\n"
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", files); err == nil {
+		t.Fatal("a rendered env picked Compose profiles")
 	}
 }
 
