@@ -2,6 +2,7 @@ package backups
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 type fakeVersion struct {
@@ -473,4 +477,65 @@ func TestProtectedStorageLifecycle(t *testing.T) {
 	f.set(func(f *fakeS3) { f.allow["DeleteObjectVersion"] = true })
 	s.refreshProtection(ctx, stale, true)
 	expect("a check with the old key does not overwrite the new result", true, ProtectionOK)
+}
+
+func TestS3RepliesAreCapped(t *testing.T) {
+	big := strings.Repeat("x", maxS3Reply+1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Has("policy") && r.Header.Get("X-Test") == "claim":
+			conn, buf, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			fmt.Fprintf(buf, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n{}", 64<<20)
+			_ = buf.Flush()
+		case q.Has("policy") && r.Header.Get("X-Test") == "":
+			w.Header().Set("Content-Length", strconv.Itoa(len(big)))
+			fmt.Fprint(w, big)
+		case q.Has("policy"):
+			w.(http.Flusher).Flush()
+			fmt.Fprint(w, big)
+		case q.Has("versioning"):
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, "<Error><Code>AccessDenied</Code><Message>"+big+"</Message></Error>")
+		case q.Has("lifecycle"):
+			fmt.Fprint(w, `{"Version":"2012-10-17"}`)
+		default:
+			fmt.Fprint(w, big)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	st, err := newS3Store(storageConfig{Endpoint: srv.URL, Bucket: "bk/backups", Region: "us-east-1"}, storageSecret{AccessKey: "a", SecretKey: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := &st.bucket
+	if _, err := st.client.GetBucketPolicy(t.Context(), &s3.GetBucketPolicyInput{Bucket: bucket}); !errors.Is(err, errS3ReplyTooLarge) {
+		t.Fatalf("policy with a large Content-Length: %v", err)
+	}
+	if _, err := st.client.GetBucketPolicy(t.Context(), &s3.GetBucketPolicyInput{Bucket: bucket}, func(o *s3.Options) {
+		o.APIOptions = append(o.APIOptions, smithyhttp.AddHeaderValue("X-Test", "chunked"))
+	}); !errors.Is(err, errS3ReplyTooLarge) {
+		t.Fatalf("policy streamed without a length: %v", err)
+	}
+	if _, err := st.client.GetBucketPolicy(t.Context(), &s3.GetBucketPolicyInput{Bucket: bucket}, func(o *s3.Options) {
+		o.APIOptions = append(o.APIOptions, smithyhttp.AddHeaderValue("X-Test", "claim"))
+		o.RetryMaxAttempts = 1
+	}); !errors.Is(err, errS3ReplyTooLarge) {
+		t.Fatalf("policy that claims a large Content-Length: %v", err)
+	}
+	if _, err := st.client.GetBucketVersioning(t.Context(), &s3.GetBucketVersioningInput{Bucket: bucket}); err == nil || len(err.Error()) > maxS3Reply {
+		t.Fatalf("large error reply: %d bytes", len(fmt.Sprint(err)))
+	}
+	rc, err := st.Open(t.Context(), "set1/archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if n, err := io.Copy(io.Discard, rc); err != nil || n != int64(len(big)) {
+		t.Fatalf("object read: %d bytes, %v", n, err)
+	}
 }
