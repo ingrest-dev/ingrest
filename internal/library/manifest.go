@@ -43,7 +43,7 @@ var (
 	Categories = []string{"monitoring", "development", "analytics", "automation", "security", "storage", "communication", "productivity", "databases", "media", "other"}
 
 	reservedParams   = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
-	reservedPrefixes = []string{"INGREST_", "COMPOSE_"}
+	reservedPrefixes = []string{"INGREST_"}
 	dockerEnv        = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION", "DOCKER_DEFAULT_PLATFORM", "DOCKER_BUILDKIT", "DOCKER_CONTENT_TRUST", "DOCKER_CONTENT_TRUST_SERVER"}
 )
 
