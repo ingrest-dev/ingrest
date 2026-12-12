@@ -113,14 +113,23 @@ func (p *pinnedDir) stageParent() (*pinnedDir, bool) {
 	if err != nil {
 		return nil, false
 	}
-	var dir, entry, up unix.Stat_t
-	if !parent.stable || unix.Fstat(p.fd(), &dir) != nil || unix.Fstat(parent.fd(), &up) != nil ||
+	var dir, entry unix.Stat_t
+	if !parent.stable || unix.Fstat(p.fd(), &dir) != nil ||
 		unix.Fstatat(parent.fd(), filepath.Base(real), &entry, unix.AT_SYMLINK_NOFOLLOW) != nil ||
-		entry.Dev != dir.Dev || entry.Ino != dir.Ino || up.Dev != dir.Dev {
+		entry.Dev != dir.Dev || entry.Ino != dir.Ino || !sameMount(p.fd(), parent.fd()) {
 		_ = parent.Close()
 		return nil, false
 	}
 	return parent, true
+}
+
+func sameMount(a, b int) bool {
+	var x, y unix.Statx_t
+	flags := unix.AT_EMPTY_PATH | unix.AT_SYMLINK_NOFOLLOW
+	if unix.Statx(a, "", flags, unix.STATX_MNT_ID, &x) != nil || unix.Statx(b, "", flags, unix.STATX_MNT_ID, &y) != nil {
+		return false
+	}
+	return x.Mask&y.Mask&unix.STATX_MNT_ID != 0 && x.Mnt_id == y.Mnt_id && x.Dev_major == y.Dev_major && x.Dev_minor == y.Dev_minor
 }
 
 func (p *pinnedDir) named(err error) error {
@@ -186,26 +195,26 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 	}
 	stage := filepath.Join(parent.name, name)
 	defer func() { _ = os.RemoveAll(stage) }()
+	if err := s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+src, "--target", stage, "--sparse"); err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	from, err := unix.Openat(parent.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	defer func() { _ = unix.Close(from) }()
 	if clear {
 		if err := clearDir(pin.path(), keep); err != nil {
 			return err
 		}
 	}
-	if err := s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+src, "--target", stage, "--sparse"); err != nil {
-		return err
-	}
-	from, err := unix.Openat(parent.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = unix.Close(from) }()
-	if err := moveInto(from, pin.fd()); err != nil {
+	if err := moveInto(from, pin.fd(), keep, log); err != nil {
 		return err
 	}
 	return top.applyTo(pin.path())
 }
 
-func moveInto(from, to int) error {
+func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
 	f, err := os.Open("/proc/self/fd/" + strconv.Itoa(from))
 	if err != nil {
 		return err
@@ -224,12 +233,31 @@ func moveInto(from, to int) error {
 			return fmt.Errorf("move %s: %w", n, err)
 		}
 		var a, b unix.Stat_t
-		if unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW) != nil || unix.Fstatat(to, n, &b, unix.AT_SYMLINK_NOFOLLOW) != nil ||
-			a.Mode&unix.S_IFMT != unix.S_IFDIR || b.Mode&unix.S_IFMT != unix.S_IFDIR {
-			continue
-		}
-		if err := moveDirs(from, to, n); err != nil {
+		if err := unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return err
+		}
+		if err := unix.Fstatat(to, n, &b, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return err
+		}
+		aDir, bDir := a.Mode&unix.S_IFMT == unix.S_IFDIR, b.Mode&unix.S_IFMT == unix.S_IFDIR
+		switch {
+		case keep[fileID{dev: b.Dev, ino: b.Ino}] && (!aDir || !bDir):
+			if log != nil {
+				log.Logf("Kept the live %s", n)
+			}
+		case aDir && bDir:
+			if err := moveDirs(from, to, n, keep, log); err != nil {
+				return err
+			}
+		default:
+			if aDir || bDir {
+				if err := removeIn(to, n); err != nil {
+					return err
+				}
+			}
+			if err := unix.Renameat(from, n, to, n); err != nil {
+				return fmt.Errorf("move %s: %w", n, err)
+			}
 		}
 	}
 	return nil
@@ -247,7 +275,16 @@ func renameNew(from, to int, name string) error {
 	return unix.Renameat(from, name, to, name)
 }
 
-func moveDirs(from, to int, name string) error {
+func removeIn(dir int, name string) error {
+	root, err := os.OpenRoot("/proc/self/fd/" + strconv.Itoa(dir))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return root.RemoveAll(name)
+}
+
+func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error {
 	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 	a, err := unix.Openat(from, name, flags, 0)
 	if err != nil {
@@ -259,7 +296,7 @@ func moveDirs(from, to int, name string) error {
 		return err
 	}
 	defer func() { _ = unix.Close(b) }()
-	return moveInto(a, b)
+	return moveInto(a, b, keep, log)
 }
 
 func (n lsNode) applyTo(dir string) error {

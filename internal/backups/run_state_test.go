@@ -19,6 +19,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mounts"
 
 	"github.com/google/uuid"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
@@ -2268,5 +2269,60 @@ func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStagedVolumeRestore(t *testing.T) {
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return true }
+	t.Cleanup(func() { stableDir = saved })
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	r.s.deps.MasterKey = filepath.Join(dir, "etc", "master.key")
+	put(t, dir, map[string]string{"etc/master.key": "KEY", "old": "x", "top/inner": "dir"})
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z", "etc/master.key": "OLD", "etc/other": "o"})
+	staged := func() []string {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), ".ingrest-restore-*"))
+		return left
+	}
+
+	put(t, r.ctl, map[string]string{"restore_fail": ""})
+	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	if !errors.Is(err, errUnchanged) {
+		t.Fatalf("failed restic restore: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "old")); err != nil || string(b) != "x" {
+		t.Fatalf("a failed restore touched the volume: %q %v", b, err)
+	}
+	if left := staged(); len(left) != 0 {
+		t.Fatalf("staging folder left: %v", left)
+	}
+
+	if err := os.Remove(filepath.Join(r.ctl, "restore_fail")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"etc/master.key": "KEY", "etc/other": "o", "sub/new": "y", "top": "z"} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+			t.Fatalf("%s = %q %v", name, b, err)
+		}
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {
+		t.Fatalf("sub is not a folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("wrote through the planted link: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); err == nil {
+		t.Fatal("old file survived")
+	}
+	if left := staged(); len(left) != 0 {
+		t.Fatalf("staging folder left: %v", left)
 	}
 }

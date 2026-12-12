@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
@@ -1172,5 +1174,38 @@ func TestPinnedErrorNamesOnlyItsOwnFd(t *testing.T) {
 	e := &pinnedErr{err: errors.New("open /proc/self/fd/12/a: x; /proc/self/fd/123/b; /proc/self/fd/12"), from: "/proc/self/fd/12", to: "/srv/v"}
 	if got, want := e.Error(), "open /srv/v/a: x; /proc/self/fd/123/b; /srv/v"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestMoveIntoReplacesAllButKept(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	put(t, from, map[string]string{"file": "new", "dir-was-file/x": "new", "file-was-dir": "new", "kept/key": "new", "kept/other": "new", "fresh": "new"})
+	put(t, to, map[string]string{"file": "old", "dir-was-file": "old", "file-was-dir/y": "old", "kept/key": "live"})
+	fi, err := os.Stat(filepath.Join(to, "kept", "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := idOf(fi)
+	open := func(dir string) int {
+		fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = unix.Close(fd) })
+		return fd
+	}
+	if err := moveInto(open(from), open(to), map[fileID]bool{id: true}, &testLog{t: t}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"file": "new", "dir-was-file/x": "new", "file-was-dir": "new", "kept/key": "live", "kept/other": "new", "fresh": "new"}
+	got := map[string]string{}
+	for n := range tree(t, to) {
+		if !strings.HasSuffix(n, "/") {
+			b, _ := os.ReadFile(filepath.Join(to, n))
+			got[n] = string(b)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
