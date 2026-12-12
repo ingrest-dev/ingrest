@@ -64,20 +64,12 @@ func pinDir(dir string) (*pinnedDir, error) {
 			cur = next
 			continue
 		}
-		if hops++; st.Uid != 0 || hops > 40 {
-			_ = unix.Close(next)
-			if st.Uid != 0 {
-				return fail(errForeignLink)
-			}
-			return fail(unix.ELOOP)
-		}
-		buf := make([]byte, unix.PathMax)
-		n, err := unix.Readlinkat(next, "", buf)
+		hops++
+		target, err := rootLink(next, &st, hops)
 		_ = unix.Close(next)
 		if err != nil {
 			return fail(err)
 		}
-		target := string(buf[:n])
 		todo = append(strings.Split(target, "/"), todo...)
 		if strings.HasPrefix(target, "/") {
 			root, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -96,6 +88,21 @@ func pinDir(dir string) (*pinnedDir, error) {
 		return fail(unix.ENOTDIR)
 	}
 	return &pinnedDir{f: os.NewFile(uintptr(cur), dir), name: dir, stable: stable && stableDir(&st)}, nil
+}
+
+func rootLink(fd int, st *unix.Stat_t, hops int) (string, error) {
+	if st.Uid != 0 {
+		return "", errForeignLink
+	}
+	if hops > 40 {
+		return "", unix.ELOOP
+	}
+	buf := make([]byte, unix.PathMax)
+	n, err := unix.Readlinkat(fd, "", buf)
+	if err != nil {
+		return "", err
+	}
+	return string(buf[:n]), nil
 }
 
 func (p *pinnedDir) path() string { return "/proc/self/fd/" + strconv.Itoa(int(p.f.Fd())) }
@@ -232,33 +239,37 @@ func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
 		if !errors.Is(err, unix.EEXIST) {
 			return fmt.Errorf("move %s: %w", n, err)
 		}
-		var a, b unix.Stat_t
-		if err := unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if err := moveOver(from, to, n, keep, log); err != nil {
 			return err
 		}
-		if err := unix.Fstatat(to, n, &b, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	}
+	return nil
+}
+
+func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
+	var a, b unix.Stat_t
+	if err := unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if err := unix.Fstatat(to, n, &b, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	aDir, bDir := a.Mode&unix.S_IFMT == unix.S_IFDIR, b.Mode&unix.S_IFMT == unix.S_IFDIR
+	switch {
+	case aDir && bDir:
+		return moveDirs(from, to, n, keep, log)
+	case keep[fileID{dev: b.Dev, ino: b.Ino}]:
+		if log != nil {
+			log.Logf("Kept the live %s", n)
+		}
+		return nil
+	case aDir || bDir:
+		if err := removeIn(to, n); err != nil {
 			return err
 		}
-		aDir, bDir := a.Mode&unix.S_IFMT == unix.S_IFDIR, b.Mode&unix.S_IFMT == unix.S_IFDIR
-		switch {
-		case keep[fileID{dev: b.Dev, ino: b.Ino}] && (!aDir || !bDir):
-			if log != nil {
-				log.Logf("Kept the live %s", n)
-			}
-		case aDir && bDir:
-			if err := moveDirs(from, to, n, keep, log); err != nil {
-				return err
-			}
-		default:
-			if aDir || bDir {
-				if err := removeIn(to, n); err != nil {
-					return err
-				}
-			}
-			if err := unix.Renameat(from, n, to, n); err != nil {
-				return fmt.Errorf("move %s: %w", n, err)
-			}
-		}
+	}
+	if err := unix.Renameat(from, n, to, n); err != nil {
+		return fmt.Errorf("move %s: %w", n, err)
 	}
 	return nil
 }
