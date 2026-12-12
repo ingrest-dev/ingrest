@@ -1260,6 +1260,9 @@ func proxyRanges(list []sites.Site) []netip.Prefix {
 		}
 		for _, r := range sites.RealIPRanges(s.Spec.RealIP) {
 			if p, err := netip.ParsePrefix(r); err == nil {
+				if p.Bits() < 8 || p.Addr().Is6() && p.Bits() < 16 {
+					continue
+				}
 				out = append(out, p.Masked())
 			} else if ip, err := netip.ParseAddr(r); err == nil {
 				out = append(out, netip.PrefixFrom(ip, ip.BitLen()))

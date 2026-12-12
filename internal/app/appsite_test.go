@@ -274,6 +274,11 @@ func TestProxyRangesAreProtected(t *testing.T) {
 	if len(got) != len(sites.CloudflareRanges)+3 {
 		t.Fatalf("each proxy range once: %v", got)
 	}
+	wide := proxySite("w.example.com")
+	wide.Spec.RealIP = &sites.RealIP{Source: "custom", Ranges: []string{"0.0.0.0/0", "::/0", "0.0.0.0/1", "8.0.0.0/5", "2000::/3", "2001::/15", "10.0.0.0/8", "2001:db8::/16"}}
+	if got := proxyRanges([]sites.Site{wide}); !slices.Equal(got, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("2001::/16")}) {
+		t.Fatalf("a range wider than /8 or /16 is no proxy network and must not shield every address from bans: %v", got)
+	}
 }
 
 func TestProxiedSitesWithoutBanScope(t *testing.T) {
