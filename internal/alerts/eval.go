@@ -1092,7 +1092,11 @@ func (s *Service) evalTimeSync(ctx context.Context, r AlertRule, ec evalCtx) ([]
 	}
 	out := []finding{}
 	if _, fire := s.held(r.ID+"|clock", !synced, ec.now, time.Duration(p.Window)*time.Second, ec.incident("clock")); fire {
-		out = append(out, finding{Key: "clock", Title: tr(ec.lang, "clock.title"), Detail: tr(ec.lang, "clock.detail"), Link: "/logs?sources=system&q=" + url.QueryEscape("who:systemd-timesyncd")})
+		detail := tr(ec.lang, "clock.detail")
+		if s.deps.TimeService != nil && !s.deps.TimeService() {
+			detail = tr(ec.lang, "clock.no_service")
+		}
+		out = append(out, finding{Key: "clock", Title: tr(ec.lang, "clock.title"), Detail: detail, Link: "/logs?sources=system&q=" + url.QueryEscape("who:systemd-timesyncd")})
 	}
 	return out, nil
 }

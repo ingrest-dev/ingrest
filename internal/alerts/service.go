@@ -222,6 +222,7 @@ type Deps struct {
 	EdgeDenials      func() []EdgeDenialTarget
 	PasskeyFallback  func(ctx context.Context) (bool, error)
 	ClockSynced      func(ctx context.Context) (bool, error)
+	TimeService      func() bool
 	FailedUnits      func(ctx context.Context) ([]UnitTarget, error)
 	SSHKeyName       func(user, fingerprint string) (name string, found bool)
 	GeoIP            func(ip netip.Addr) geoip.Info
