@@ -789,7 +789,11 @@ func (s *Service) reload(ctx context.Context, listenChanged bool) (bool, error) 
 	s.syncNonlocal()
 	if s.active(ctx, "ssh.socket") {
 		if !listenChanged {
-			return true, nil
+			if !s.active(ctx, "ssh.service") {
+				return true, nil
+			}
+			_, err := s.run(ctx, "systemctl", "reload", "ssh.service")
+			return true, err
 		}
 		if !s.socketReadsConfig() {
 			return true, s.leaveSocket(ctx)

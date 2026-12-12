@@ -416,6 +416,8 @@ func TestDebianSocketEditSequence(t *testing.T) {
 	change("root login only", auth, false)
 	if log := calls(); strings.Contains(log, "ssh.socket") && !strings.Contains(log, "is-active") || strings.Contains(log, "restart") {
 		t.Fatalf("an auth change touched the units:\n%s", log)
+	} else if !strings.Contains(log, "reload ssh.service") {
+		t.Fatalf("an auth change left the running sshd on the old policy:\n%s", log)
 	}
 	alive("root login only", auth)
 	change("root login back", base, false)
