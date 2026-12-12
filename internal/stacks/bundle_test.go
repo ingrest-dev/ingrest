@@ -266,6 +266,14 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start") {
+			id := strings.TrimSuffix(r.URL.Path, "/start")
+			fakeRemoved.Lock()
+			fakeRemoved.ids = append(fakeRemoved.ids, "start:"+id[strings.LastIndex(id, "/")+1:])
+			fakeRemoved.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/") {
 			fakeRemoved.Lock()
 			fakeRemoved.ids = append(fakeRemoved.ids, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])

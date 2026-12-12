@@ -72,6 +72,10 @@ func leftoverDocker(t *testing.T, list *[]leftoverBox) (engine.Runtime, *touched
 			}
 			seen.add("rename:" + id() + "=" + r.URL.Query().Get("name"))
 			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
+			p := strings.TrimSuffix(r.URL.Path, "/start")
+			seen.add("start:" + p[strings.LastIndex(p, "/")+1:])
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/"):
 			seen.add(id())
 			w.WriteHeader(http.StatusNoContent)
@@ -167,6 +171,31 @@ func TestDropInterruptedApply(t *testing.T) {
 	DropInterrupted(t.Context(), &out, rt, "app", "", nil)
 	if got := seen.take(); len(got) != 0 || out.Len() != 0 {
 		t.Fatalf("a clean project: %v, log %q", got, out.String())
+	}
+}
+
+func TestCleanInterruptedStartsNothingAndNeverWaits(t *testing.T) {
+	list := []leftoverBox{
+		{project: "demo", service: "a", state: "exited"},
+		{project: "demo", service: "a", name: "aaaaaaaaaaaa_demo-a-1", state: "created", replace: "a-1"},
+		{project: "demo", service: "c", name: "0123456789ab_demo-c-1", state: "created", replace: "c-1"},
+		{project: "demo", service: "d", state: "exited"},
+		{project: "demo", service: "d", name: "dddddddddddd_demo-d-1", state: "created", replace: "d-1", created: time.Now().Unix()},
+	}
+	rt, seen := leftoverDocker(t, &list)
+	var out bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		CleanInterrupted(t.Context(), &out, rt, "demo", "", nil)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cleanup waited for a young copy: it holds the stack lock meanwhile")
+	}
+	if got := seen.take(); !slices.Equal(got, []string{"bbbbbbbbbbbb", "rename:cccccccccccc=demo-c-1"}) {
+		t.Fatalf("cleanup removes old copies, renames back, starts nothing and leaves a young copy: %v\n%s", got, out.String())
 	}
 }
 

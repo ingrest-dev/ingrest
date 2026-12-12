@@ -53,7 +53,36 @@ func (s *Service) Sync(ctx context.Context, _ bool) error {
 			errs = append(errs, fmt.Errorf("%s: %w", row.Name, err))
 		}
 	}
+	for _, row := range rows {
+		s.recoverInterrupted(ctx, row.ID, prs)
+	}
 	return errors.Join(errs...)
+}
+
+func (s *Service) recoverInterrupted(ctx context.Context, id string, prs projectSet) {
+	if s.runner != nil {
+		release, ok := s.runner.TryHold("stack:" + id)
+		if !ok {
+			return
+		}
+		defer release()
+	}
+	row, err := s.row(ctx, id)
+	if err != nil {
+		return
+	}
+	if _, joint := s.jointIn(ctx, row, prs, nil); joint {
+		return
+	}
+	rt, err := s.runtime(ctx, row.Runtime)
+	if err != nil {
+		return
+	}
+	var out strings.Builder
+	compose.CleanInterrupted(ctx, &out, rt, projectOf(row), row.Dir, s.stopGraces(ctx, row))
+	if out.Len() > 0 {
+		slog.Warn("stack left by an interrupted apply", "stack", row.Name, "log", strings.TrimSpace(out.String()))
+	}
 }
 
 func (s *Service) syncOne(ctx context.Context, id string) {

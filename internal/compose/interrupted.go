@@ -52,6 +52,14 @@ func canonicalName(c container.Summary) string {
 }
 
 func DropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, project, dir string, stops map[string]time.Duration) {
+	dropInterrupted(ctx, out, rt, project, dir, stops, true)
+}
+
+func CleanInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, project, dir string, stops map[string]time.Duration) {
+	dropInterrupted(ctx, out, rt, project, dir, stops, false)
+}
+
+func dropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, project, dir string, stops map[string]time.Duration, wait bool) {
 	api, err := engine.APIOf(rt)
 	if err != nil {
 		return
@@ -64,12 +72,12 @@ func DropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, proj
 	if len(found) == 0 {
 		return
 	}
-	if wait := time.Until(slices.MaxFunc(found, func(a, b leftover) int { return a.ready.Compare(b.ready) }).ready); wait > 0 {
-		_, _ = fmt.Fprintf(out, "Waiting %s: another compose run may still be replacing %s\n", wait.Round(time.Second), found[0].name)
+	if left := time.Until(slices.MaxFunc(found, func(a, b leftover) int { return a.ready.Compare(b.ready) }).ready); left > 0 && wait {
+		_, _ = fmt.Fprintf(out, "Waiting %s: another compose run may still be replacing %s\n", left.Round(time.Second), found[0].name)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(left):
 		}
 		if found, byName, err = findLeftovers(ctx, api, project, dir, stops); err != nil {
 			_, _ = fmt.Fprintf(out, "Could not check for leftovers of an interrupted apply: %v\n", err)
