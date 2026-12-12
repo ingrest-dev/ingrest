@@ -50,6 +50,10 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 		App   app    `json:"app"`
 		JobID string `json:"job_id"`
 	}
+	run := map[string]any{"port": 8080, "domain": domain, "health": "/", "health_timeout": 20, "drain": 1}
+	if build["builder"] == "compose" {
+		run["service"] = "web"
+	}
 	h.API(t, "POST", "/apps", map[string]any{
 		"name":     name,
 		"deploy":   true,
@@ -58,7 +62,7 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 		"spec": map[string]any{
 			"source": source,
 			"build":  build,
-			"run":    map[string]any{"port": 8080, "domain": domain, "health": "/", "health_timeout": 20, "drain": 1},
+			"run":    run,
 		},
 	}, &out)
 	t.Cleanup(func() {

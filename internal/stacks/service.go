@@ -856,7 +856,7 @@ func (s *Service) compose(ctx context.Context, row db.Stack, out io.Writer, args
 				}
 			}
 		}
-		dropInterrupted(ctx, out, rt, row, stops)
+		compose.DropInterrupted(ctx, out, rt, projectOf(row), row.Dir, stops)
 	}
 	return s.deps.Tool.Run(ctx, s.invocation(row, rt.Socket(), auths, cred, args, out))
 }

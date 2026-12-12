@@ -1,4 +1,4 @@
-package stacks
+package compose
 
 import (
 	"cmp"
@@ -15,12 +15,14 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/ingrest-dev/ingrest/internal/engine"
-	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 const (
-	labelNumber  = "com.docker.compose.container-number"
-	labelReplace = "com.docker.compose.replace"
+	LabelNumber  = "com.docker.compose.container-number"
+	LabelReplace = "com.docker.compose.replace"
+	labelProject = "com.docker.compose.project"
+	labelService = "com.docker.compose.service"
+	labelWorkdir = "com.docker.compose.project.working_dir"
 )
 
 var (
@@ -49,12 +51,12 @@ func canonicalName(c container.Summary) string {
 	return ""
 }
 
-func dropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, row db.Stack, stops map[string]time.Duration) {
+func DropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, project, dir string, stops map[string]time.Duration) {
 	api, err := engine.APIOf(rt)
 	if err != nil {
 		return
 	}
-	found, byName, err := findLeftovers(ctx, api, row, stops)
+	found, byName, err := findLeftovers(ctx, api, project, dir, stops)
 	if err != nil {
 		_, _ = fmt.Fprintf(out, "Could not check for leftovers of an interrupted apply: %v\n", err)
 		return
@@ -69,7 +71,7 @@ func dropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, row 
 			return
 		case <-time.After(wait):
 		}
-		if found, byName, err = findLeftovers(ctx, api, row, stops); err != nil {
+		if found, byName, err = findLeftovers(ctx, api, project, dir, stops); err != nil {
 			_, _ = fmt.Fprintf(out, "Could not check for leftovers of an interrupted apply: %v\n", err)
 			return
 		}
@@ -82,7 +84,7 @@ func dropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, row 
 			if !l.confirmed && !strings.HasPrefix(o.ID, l.name[:12]) {
 				continue
 			}
-			if o.Labels[LabelService] != l.c.Labels[LabelService] || o.Labels[labelNumber] != l.c.Labels[labelNumber] {
+			if o.Labels[labelService] != l.c.Labels[labelService] || o.Labels[LabelNumber] != l.c.Labels[LabelNumber] {
 				continue
 			}
 			_, _ = fmt.Fprintf(out, "Removing %s, left by an interrupted apply\n", l.name)
@@ -105,9 +107,8 @@ func dropInterrupted(ctx context.Context, out io.Writer, rt engine.Runtime, row 
 	}
 }
 
-func findLeftovers(ctx context.Context, api *client.Client, row db.Stack, stops map[string]time.Duration) ([]leftover, map[string]container.Summary, error) {
-	project := projectOf(row)
-	res, err := api.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", LabelProject+"="+project)})
+func findLeftovers(ctx context.Context, api *client.Client, project, dir string, stops map[string]time.Duration) ([]leftover, map[string]container.Summary, error) {
+	res, err := api.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", labelProject+"="+project)})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,18 +121,18 @@ func findLeftovers(ctx context.Context, api *client.Client, row db.Stack, stops 
 			continue
 		}
 		byName[name] = c
-		service := c.Labels[LabelService]
+		service := c.Labels[labelService]
 		if c.State != container.StateCreated || service == "" {
 			continue
 		}
-		if dir := c.Labels[LabelWorkdir]; dir != "" && dir != row.Dir {
+		if wd := c.Labels[labelWorkdir]; dir != "" && wd != "" && wd != dir {
 			continue
 		}
 		m := recreateName.FindStringSubmatch(name)
 		if m == nil {
 			continue
 		}
-		orig, replace := m[2], c.Labels[labelReplace]
+		orig, replace := m[2], c.Labels[LabelReplace]
 		confirmed := replace != "" && (replace == orig || project+"-"+replace == orig)
 		stop := cmp.Or(stops[service], defaultStop)
 		found = append(found, leftover{c: c, name: name, orig: orig, confirmed: confirmed, ready: time.Unix(c.Created, 0).Add(stop + leftoverGrace)})

@@ -800,6 +800,36 @@ func TestKillPanelDuringStackApply(t *testing.T) {
 	})
 }
 
+func TestKillPanelDuringComposeDeploy(t *testing.T) {
+	const site = "http://killcd.test.lan/"
+	h := Shared(t)
+	token := h.Forgejo(t)
+	files := func(n int) map[string]string {
+		return map[string]string{
+			"Dockerfile":  appDockerfile,
+			"index.html":  fmt.Sprintf("killcd-%d\n", n),
+			"compose.yml": fmt.Sprintf("services:\n  web:\n    build: .\n  worker:\n    image: %s\n    command: sleep 60%d\n", testImage, n),
+		}
+	}
+	h.NewRepo(t, token, "killcd", files(0))
+	a := h.createApp(t, token, "killcd", "killcd.test.lan", map[string]any{"builder": "compose", "compose": "compose.yml"})
+	h.eventually(t, site, "killcd-0")
+	n := 0
+	h.killSteps(t, func() string {
+		n++
+		h.Commit(t, "killcd", files(n), fmt.Sprintf("v%d", n))
+		return h.start(t, "POST", "/apps/"+a.ID+"/deploy", map[string]any{})
+	}, func() {
+		h.Job(t, "POST", "/apps/"+a.ID+"/deploy", map[string]any{})
+		h.eventually(t, site, fmt.Sprintf("killcd-%d", n))
+		names := h.Run(t, "docker ps -a --format '{{.Names}} {{.State}}' | grep ingrest-app-killcd || true")
+		lines := strings.Split(strings.TrimSpace(names), "\n")
+		if len(lines) != 2 || strings.Contains(names, "_ingrest-app-killcd") || strings.Count(names, " running") != 2 {
+			t.Fatalf("containers after deploy:\n%s", names)
+		}
+	})
+}
+
 func TestUpstreamDown(t *testing.T) {
 	const site = "http://updown.test.lan/"
 	h := Shared(t)
