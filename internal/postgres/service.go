@@ -220,7 +220,9 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	if err != nil {
 		return nil, err
 	}
-	cfg.RuntimeParams["search_path"] = adminSearchPath
+	cfg.AfterConnect = func(ctx context.Context, c *pgconn.PgConn) error {
+		return c.Exec(ctx, "SET search_path = "+adminSearchPath).Close()
+	}
 	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)

@@ -18,6 +18,12 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 		_, _ = l.conn.Exec(bg, "DROP OWNED BY "+ident(owner)+" CASCADE")
 		_, _ = l.conn.Exec(bg, "DROP ROLE IF EXISTS "+ident(owner))
 	})
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "CREATE TABLE notes (id int)"}); err != nil {
+		t.Fatalf("the SQL console creates a table: %v", err)
+	}
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO notes VALUES (1)"}); err != nil {
+		t.Fatalf("the SQL console finds a table in public: %v", err)
+	}
 	l.exec(t, "CREATE ROLE "+ident(owner)+" LOGIN")
 	l.exec(t, "ALTER DATABASE "+ident(l.db)+" OWNER TO "+ident(owner))
 	l.exec(t, "SET ROLE "+ident(owner))

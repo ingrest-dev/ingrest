@@ -500,6 +500,10 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	if err != nil {
 		return nil, missingDB(err, database)
 	}
+	if _, err := conn.Exec(ctx, "RESET search_path"); err != nil {
+		closeConn(conn)
+		return nil, sqlErr(err)
+	}
 	limitBody(conn)
 	finished := false
 	pid := conn.PgConn().PID()

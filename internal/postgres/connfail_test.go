@@ -173,6 +173,14 @@ func TestConnectionLostMidQuery(t *testing.T) {
 					if err != nil {
 						return
 					}
+					if q, ok := msg.(*pgproto3.Query); ok && strings.Contains(q.String, "search_path") {
+						be.Send(&pgproto3.CommandComplete{CommandTag: []byte("SET")})
+						be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+						if be.Flush() != nil {
+							return
+						}
+						continue
+					}
 					if code := fatal.Load(); code != nil {
 						if _, ok := msg.(*pgproto3.Query); ok {
 							be.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: *code, Message: "terminating connection"})
