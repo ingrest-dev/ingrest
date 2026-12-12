@@ -232,11 +232,11 @@ func (s *Service) current() (baseline, []User, error) {
 			b.Keys[u.Name] = fps
 		}
 		if over {
-			b.over[manyPrefix+u.Name] = true
+			b.over[u.Name] = true
 			s.board.Set(drift.Item{Key: manyPrefix + u.Name, Code: "host_ssh_keys_many", Args: []string{u.Name, strconv.Itoa(maxUserKeys)}, Link: watchLink})
 		}
 	}
-	s.board.ClearPrefix(manyPrefix, func(k string) bool { return b.over[k] })
+	s.board.ClearPrefix(manyPrefix, func(k string) bool { return b.over[strings.TrimPrefix(k, manyPrefix)] })
 	return b, all, nil
 }
 
@@ -280,6 +280,13 @@ func (s *Service) CheckAccounts(ctx context.Context, _ bool) error {
 		return err
 	}
 	if found {
+		for name := range cur.over {
+			if keys, ok := base.Keys[name]; ok {
+				cur.Keys[name] = keys
+			} else {
+				delete(cur.Keys, name)
+			}
+		}
 		s.compare(base, cur, all)
 	}
 	if found && maps.EqualFunc(base.Users, cur.Users, func(a, b baseUser) bool { return a == b }) &&
