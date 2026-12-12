@@ -891,10 +891,10 @@ compose: |
 	render := func(params map[string]string) stacks.Files {
 		return renderFiles(m, renderInput{name: "x1", port: 30000, params: params})
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"}), stacks.Files{}); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"}), nil); err != nil {
 		t.Fatalf("install with the safe value: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"}), stacks.Files{}); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"}), nil); err == nil {
 		t.Fatal("a boolean param turned on privileged mode at install")
 	}
 	m, err = ParseManifest([]byte(strings.Replace(base, "      privileged: ${FAST}\n", "", 1)))
@@ -904,10 +904,10 @@ compose: |
 	if err := m.Validate(t.Context(), true); err != nil {
 		t.Fatalf("sample DATA=x passes: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"}), stacks.Files{}); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"}), nil); err != nil {
 		t.Fatalf("a path inside the stack: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{}), stacks.Files{}); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{}), nil); err == nil {
 		t.Fatal("an empty param mounted the host root at install")
 	}
 	for _, c := range []struct {
@@ -922,7 +922,7 @@ compose: |
 	} {
 		files := render(map[string]string{"DATA": "./data"})
 		files.Env += c.env + "\n"
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", files, stacks.Files{}); (err == nil) != c.ok {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files, nil); (err == nil) != c.ok {
 			t.Fatalf("rendered env %s: %v, want accepted %v", c.env, err, c.ok)
 		}
 	}
@@ -962,12 +962,12 @@ compose: |
 		return renderFiles(m, renderInput{name: name, port: 30000, params: params})
 	}
 	for name, vol := range map[string]string{"x": "x-data", "x2": "x2-data"} {
-		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol}), stacks.Files{}); err != nil {
+		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol}), nil); err != nil {
 			t.Fatalf("%s with %s: %v", name, vol, err)
 		}
 	}
 	for _, vol := range []string{"ingrest-buildkit", "x_d", "x-data"} {
-		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol}), stacks.Files{}); err == nil {
+		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol}), nil); err == nil {
 			t.Fatalf("a param named the foreign volume %s at install", vol)
 		}
 	}
@@ -1169,7 +1169,7 @@ compose: |
 	}
 	dir := filepath.Join(t.TempDir(), "x1")
 	render := func() stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
 		t.Fatalf("fresh install: %v", err)
 	}
 	for _, d := range []string{"data/conf", "env"} {
@@ -1180,7 +1180,7 @@ compose: |
 	if err := os.WriteFile(filepath.Join(dir, "env", "app.env"), []byte("A=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
 		t.Fatalf("plain folders: %v", err)
 	}
 	for _, c := range []struct{ link, target string }{
@@ -1197,7 +1197,7 @@ compose: |
 		if err := os.Symlink(c.target, p); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err == nil {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err == nil {
 			t.Fatalf("%s -> %s passed", c.link, c.target)
 		}
 		if err := os.Remove(p); err != nil {
@@ -1206,7 +1206,7 @@ compose: |
 		if err := os.Rename(saved, p); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), stacks.Files{}); err != nil {
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
 			t.Fatalf("after %s was put back: %v", c.link, err)
 		}
 	}
@@ -1257,9 +1257,9 @@ compose: |
 		{"same layout again", `["./data:/data"]`, `["./data:/data"]`, "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			var deployed stacks.Files
+			var deployed *stacks.StackFiles
 			if c.deployed != "" {
-				deployed = render(manifest(c.deployed, ""))
+				deployed = &stacks.StackFiles{StackBundle: stacks.Simple(render(manifest(c.deployed, "")))}
 			}
 			dir := filepath.Join(t.TempDir(), "x1")
 			err := manifest(c.volumes, c.envFile).CheckRendered(t.Context(), "x1", dir, "", render(manifest(c.volumes, c.envFile)), deployed)
@@ -1267,5 +1267,40 @@ compose: |
 				t.Fatalf("ok %v, got %v", c.ok, err)
 			}
 		})
+	}
+}
+
+func TestRunningStackBundleCountsForBinds(t *testing.T) {
+	m, err := ParseManifest([]byte(`slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      env_file: [./conf/app.env]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := renderFiles(m, renderInput{name: "x1", port: 30000})
+	dir := filepath.Join(t.TempDir(), "x1")
+	override := stacks.StackFile{Path: "override.yml", Kind: "compose", Content: "services:\n  a:\n    volumes: [\"./conf:/conf\"]\n"}
+	for _, c := range []struct {
+		name  string
+		files []stacks.StackFile
+		ok    bool
+	}{
+		{"plain stack", stacks.Simple(files).Files, true},
+		{"override writes the env file folder", append(stacks.Simple(files).Files, override), false},
+		{"stack that does not load", append(stacks.Simple(files).Files, stacks.StackFile{Path: "broken.yml", Kind: "compose", Content: "services: ["}), false},
+	} {
+		deployed := &stacks.StackFiles{StackBundle: stacks.StackBundle{Files: c.files}}
+		err := m.CheckRendered(t.Context(), "x1", dir, "", files, deployed)
+		if (err == nil) != c.ok {
+			t.Fatalf("%s: ok %v, got %v", c.name, c.ok, err)
+		}
 	}
 }

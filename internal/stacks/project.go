@@ -271,3 +271,7 @@ func LoadProject(ctx context.Context, name, dir string, f Files) (*types.Project
 }
 
 func ParseEnv(env string) (map[string]string, error) { return parseEnv(env) }
+
+func LoadStack(ctx context.Context, name, dir string, f *StackFiles) (*types.Project, error) {
+	return loadBundle(ctx, name, dir, f.Setup, f.StackBundle)
+}

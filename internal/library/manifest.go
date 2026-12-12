@@ -530,7 +530,7 @@ func (m *LibraryManifest) objectPolicy(proj *types.Project, pgNetwork, owner str
 	return nil
 }
 
-func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files, deployed stacks.Files) error {
+func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files stacks.Files, deployed *stacks.StackFiles) error {
 	proj, err := stacks.LoadProject(ctx, name, dir, files)
 	if err != nil {
 		return invalid("compose", "%s", err.Error())
@@ -538,13 +538,15 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
 		return err
 	}
-	if deployed.Compose != "" {
-		if old, err := stacks.LoadProject(ctx, name, dir, deployed); err == nil {
-			all, writable := allServices(proj), writableBinds(old)
-			for _, n := range slices.Sorted(maps.Keys(all)) {
-				if err := insideWritable(n, all[n], writable); err != nil {
-					return err
-				}
+	if deployed != nil {
+		old, err := stacks.LoadStack(ctx, name, dir, deployed)
+		if err != nil {
+			return fmt.Errorf("the running stack does not load: %w", err)
+		}
+		all, writable := allServices(proj), writableBinds(old)
+		for _, n := range slices.Sorted(maps.Keys(all)) {
+			if err := insideWritable(n, all[n], writable); err != nil {
+				return err
 			}
 		}
 	}
