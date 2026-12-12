@@ -1023,7 +1023,7 @@ export default {
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
       banHint:
-        "Closes the connection (444); autoban adds the address to the firewall blocklist, or bans it in the edge on sites behind a proxy",
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",
