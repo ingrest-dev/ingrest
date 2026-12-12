@@ -191,7 +191,10 @@ func connString(host string, port int, user, password, dbname, sslmode string) s
 	return u.String()
 }
 
-const adminSearchPath = "pg_catalog, pg_temp"
+const (
+	adminSearchPath   = "pg_catalog, pg_temp"
+	consoleSearchPath = `"$user", public`
+)
 
 func createExtension(ctx context.Context, conn *pgx.Conn, name string) error {
 	tx, err := conn.Begin(ctx)

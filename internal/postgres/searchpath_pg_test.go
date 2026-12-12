@@ -55,6 +55,18 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 		}
 	}
 
+	res, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM pg_extension WHERE extname = 'planted'"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	super("SQL console reads a catalog")
+	if got := *res.Results[0].Rows[0][0]; got != "0" {
+		t.Fatalf("the SQL console read the owner's view: %s rows", got)
+	}
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO notes VALUES (2)"}); err != nil {
+		t.Fatalf("the SQL console finds a table in public under the owner's path: %v", err)
+	}
+
 	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", true); err != nil {
 		t.Fatal(err)
 	}
