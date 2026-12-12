@@ -22,7 +22,9 @@ const (
 	RunDir      = "/run/ingrest-dns"
 	Control     = RunDir + "/control.sock"
 	ResolvedDir = "/etc/systemd/resolved.conf.d"
-	ResolvedCfg = ResolvedDir + "/60-ingrest.conf"
+	ResolvedCfg = ResolvedDir + "/zz-ingrest.conf"
+	ResolvedOld = ResolvedDir + "/60-ingrest.conf"
+	ResolvConf  = "/etc/resolv.conf"
 	SysctlFile  = "/etc/sysctl.d/60-ingrest-egress.conf"
 	AcctPath    = "/proc/sys/net/netfilter/nf_conntrack_acct"
 

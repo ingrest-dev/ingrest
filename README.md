@@ -146,6 +146,8 @@ go test ./internal/firewall -run TestFirewallRandomEdits
 - Updates of the OS, Docker, nginx, PostgreSQL, containers and the panel, per-area rules.
 - Metrics, logs, alerts to Telegram, email, webhooks and other channels; audit log with a hash chain.
 - Several servers from one panel; REST API and MCP server.
+- Agent skills to install and run it from Claude Code, Codex and other agents:
+  [ingrest-dev/skills](https://github.com/ingrest-dev/skills), also on [skills.sh](https://skills.sh/ingrest-dev/skills).
 
 <table>
   <tr>

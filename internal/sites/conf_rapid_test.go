@@ -32,6 +32,7 @@ type editMachine struct {
 	stream  string
 	counter int
 	hand    string
+	edited  map[string]bool
 }
 
 func (m *editMachine) edit(fn func(*Site)) {
@@ -151,12 +152,91 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				s.Spec.Locations = append(s.Spec.Locations, loc)
 			})
 		},
+		"regexRoute": func(t *rapid.T) {
+			path := `\.` + m.next("x") + `$`
+			m.edit(func(s *Site) {
+				s.Spec.Locations = append(s.Spec.Locations, Location{Path: path, Match: "regex", Action: "fastcgi", Upstream: "app"})
+			})
+		},
+		"protectedRoute": func(t *rapid.T) {
+			path := "/" + m.next("p") + "/"
+			m.edit(func(s *Site) {
+				s.Spec.Locations = append(s.Spec.Locations, Location{Path: path, Action: "inherit", Access: &Access{Rules: []AccessRule{{Action: "deny", Source: "all"}}}})
+			})
+		},
+		"routeAction": func(t *rapid.T) {
+			var prefix []int
+			for i, l := range m.site(t).Spec.Locations {
+				if l.Match == "" || l.Match == "prefix" {
+					prefix = append(prefix, i)
+				}
+			}
+			if len(prefix) == 0 {
+				t.Skip("no path routes")
+			}
+			i := rapid.SampledFrom(prefix).Draw(t, "route")
+			m.edit(func(s *Site) {
+				l := &s.Spec.Locations[i]
+				if l.Action == "inherit" {
+					*l = Location{Path: l.Path, Action: "proxy", Upstream: "app"}
+					return
+				}
+				*l = Location{Path: l.Path, Action: "inherit"}
+			})
+		},
+		"handRoute": func(t *rapid.T) {
+			var paths []string
+			for _, l := range m.site(t).Spec.Locations {
+				if l.Match == "" || l.Match == "prefix" {
+					paths = append(paths, l.Path)
+				}
+			}
+			if len(paths) == 0 {
+				t.Skip("no path routes")
+			}
+			p := rapid.SampledFrom(paths).Draw(t, "route")
+			content := m.c.config(m.id).Content
+			head := "    location " + p + " {\n"
+			if !strings.Contains(content, head) {
+				head = "        location " + p + " {\n"
+			}
+			if !strings.Contains(content, head) || strings.Contains(content, "# own "+p) {
+				t.Skip("no block or already edited")
+			}
+			m.c.hand(m.id, head, head+"        # own "+p+"\n        add_header X-Own-"+strings.Trim(p, "/")+" 1;\n")
+			if m.edited == nil {
+				m.edited = map[string]bool{}
+			}
+			m.edited[p] = true
+		},
+		"routeAccess": func(t *rapid.T) {
+			var prefix []int
+			for i, l := range m.site(t).Spec.Locations {
+				if (l.Match == "" || l.Match == "prefix") && l.Action == "inherit" {
+					prefix = append(prefix, i)
+				}
+			}
+			if len(prefix) == 0 {
+				t.Skip("no inherit routes")
+			}
+			i := rapid.SampledFrom(prefix).Draw(t, "route")
+			m.edit(func(s *Site) {
+				if s.Spec.Locations[i].Access != nil {
+					s.Spec.Locations[i].Access = nil
+					return
+				}
+				s.Spec.Locations[i].Access = &Access{Rules: []AccessRule{{Action: "allow", Source: "10.0.0.0/8"}, {Action: "deny", Source: "all"}}}
+			})
+		},
 		"dropRoute": func(t *rapid.T) {
 			n := len(m.site(t).Spec.Locations)
 			if n == 0 {
 				t.Skip("no routes")
 			}
 			i := rapid.IntRange(0, n-1).Draw(t, "route")
+			if m.edited[m.site(t).Spec.Locations[i].Path] {
+				t.Skip("the route block holds a hand edit")
+			}
 			m.edit(func(s *Site) { s.Spec.Locations = slices.Delete(s.Spec.Locations, i, i+1) })
 		},
 		"compression": func(t *rapid.T) {
@@ -228,6 +308,9 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 			})
 		},
 		"maintenance": func(t *rapid.T) {
+			if len(m.edited) > 0 {
+				t.Skip("a route block holds a hand edit")
+			}
 			m.edit(func(s *Site) { s.Spec.Maintenance = !s.Spec.Maintenance })
 		},
 		"ownErrors": func(t *rapid.T) {
@@ -301,8 +384,15 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				m.stream = list[i].ID
 			}
 		},
-		"": func(*rapid.T) {
+		"": func(t *rapid.T) {
 			m.c.checkHand(m.id, "app")
+			site, content := *m.site(t), m.c.config(m.id).Content
+			checkGuardedPaths(t, site, content)
+			for _, l := range site.Spec.Locations {
+				if h := "add_header X-Own-" + strings.Trim(l.Path, "/") + " 1;"; strings.Count(content, "# own "+l.Path) != strings.Count(content, h) || strings.Count(content, h) > 1 {
+					t.Fatalf("hand edit of %s lost or doubled:\n%s", l.Path, content)
+				}
+			}
 			m.c.checkMain(m.stream != "")
 		},
 	}

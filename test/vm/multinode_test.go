@@ -76,6 +76,7 @@ func secondBare(t *testing.T) *Host {
 		h.pullCover(t.Name())
 		h.close()
 	})
+	h.meter(t)
 	return h
 }
 
@@ -290,7 +291,7 @@ func (h *Host) nodeHook(t *testing.T, controller *Host, nodeID, mainBase string)
 		"deploy": false,
 		"spec": map[string]any{
 			"source": map[string]any{"provider": "git", "auth": "none", "trigger": "webhook"},
-			"build":  map[string]any{"builder": "image", "image": "traefik/whoami:v1.11.0"},
+			"build":  map[string]any{"builder": "image", "image": whoamiImage},
 			"run":    map[string]any{"port": 80, "domain": "hooked.test.lan", "health_timeout": 60, "drain": 1},
 		},
 	}, &created)

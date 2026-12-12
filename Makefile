@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: dast all web build test test-go fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -36,8 +36,12 @@ build:
 test: test-go
 	cd web && bun run test
 
-test-go:
-	CGO_ENABLED=1 go test -race -timeout 25m -skip '$(SEQCHAINS)' $(PKGS)
+test-go: test-race test-seq
+
+test-race:
+	CGO_ENABLED=1 go test -race -timeout 25m -skip '$(SEQCHAINS)' $(if $(SHARD),$$(sh scripts/test-shard.sh $(subst /, ,$(SHARD)) $(PKGS)),$(PKGS))
+
+test-seq:
 	go test -timeout 25m -run '$(SEQCHAINS)' ./internal/sites ./internal/shield ./internal/edge
 
 fuzz:
@@ -57,7 +61,7 @@ cover:
 cover-report:
 	sh scripts/cover-report.sh $(COVERDIR) docs.local/reports/coverage-$(STAMP).md
 
-VMENV = $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_TINY_REPO=$(TINY_REPO) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
+VMENV = VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) $(if $(TRAFFIC),VM_TRAFFIC_LOG=$(abspath $(TRAFFIC))) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_TINY_REPO=$(TINY_REPO) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
 
 vm-env:
 	$(call need,RESET)$(if $(HOST2),$(call need,RESET2))$(if $(TINY),$(call need,RESET3))
@@ -82,8 +86,15 @@ dast: vm-env build
 		WP_REPORT=$(abspath $(DAST_OUT))/wordpress.md ZAP_REPORT=$(abspath $(DAST_OUT))/zap.md \
 		go test -tags 'vm dast' -v -count=1 -timeout 300m -run "^$$t\$$" ./test/vm > $(DAST_OUT)/$$t.log 2>&1 || { echo "$$t failed: $(DAST_OUT)/$$t.log"; fail=1; }; done; exit $$fail
 
+AGENT_OUT ?= docs.local/reports/agent-$(STAMP)
+
+agenteval: vm-env build
+	mkdir -p $(AGENT_OUT)
+	$(VMENV) AGENT_OUT=$(abspath $(AGENT_OUT)) AGENT_MODELS=$(MODELS) AGENT_PROFILE=$(PROFILE) AGENT_REPEAT=$(REPEAT) \
+		go test -tags 'vm agent' -v -count=1 -timeout 300m -run '^TestAgentEval$$/$(RUN)' ./test/vm
+
 vmready: vm-snapshot-env build
-	VM_PREPARE=1 VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_SNAPSHOT_CMD='$(call inroot,$(SNAPSHOT))' VM_BINARY=$(CURDIR)/bin/ingrest go test -tags vm -v -count=1 -timeout 30m -run '^TestPrepareSnapshot$$' ./test/vm
+	VM_PREPARE=1 VM_CACHE=$(CURDIR)/.dev/cache VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_SNAPSHOT_CMD='$(call inroot,$(SNAPSHOT))' VM_BINARY=$(CURDIR)/bin/ingrest go test -tags vm -v -count=1 -timeout 60m -run '^TestPrepareSnapshot$$' ./test/vm
 
 check-gen:
 	@sum() { find docs/openapi.json web/src/api/gen internal/store/db internal/notices/go.json -type f | sort | xargs sha256sum | sha256sum; }; \
@@ -97,7 +108,7 @@ apicheck:
 
 lint: check-gen apicheck
 	golangci-lint run $(PKGS)
-	golangci-lint run --build-tags vm,dast ./test/...
+	golangci-lint run --build-tags vm,dast,agent ./test/...
 	cd web && bun run lint
 
 quality:

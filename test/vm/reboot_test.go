@@ -111,7 +111,7 @@ func TestScheduledReboot(t *testing.T) {
 	h.openTunnel(t)
 	h.waitAPI(t, 3*time.Minute)
 
-	r := h.waitCronRun(t, started.RunID, 8*time.Minute, func(r cronRunView) bool { return strings.Contains(runOutput(r), "Back after") })
+	r := h.waitCronRun(t, started.RunID, 3*time.Minute, func(r cronRunView) bool { return strings.Contains(runOutput(r), "Back after") })
 	if r.Status != "succeeded" || !strings.Contains(runOutput(r), "Not running: rebootgone") || strings.Contains(runOutput(r), "rebootkeep") {
 		t.Fatalf("report: %+v %s", r, runOutput(r))
 	}

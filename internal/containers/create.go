@@ -783,7 +783,7 @@ func createOptions(f ContainerForm, image string, secrets, labels map[string]str
 
 func (s *Service) createAndStart(ctx context.Context, run *jobs.Run, h handle, opts client.ContainerCreateOptions, start bool) (string, error) {
 	run.Logf("Creating container %s from %s", opts.Name, opts.Config.Image)
-	cctx, cancel := context.WithTimeout(ctx, removeWait)
+	cctx, cancel := context.WithTimeout(ctx, s.removeWait())
 	defer cancel()
 	res, err := h.cli.ContainerCreate(cctx, opts)
 	if err != nil {
@@ -797,7 +797,7 @@ func (s *Service) createAndStart(ctx context.Context, run *jobs.Run, h handle, o
 		return res.ID, nil
 	}
 	run.Logf("Starting %s", shortID(res.ID))
-	sctx, cancel := context.WithTimeout(ctx, removeWait)
+	sctx, cancel := context.WithTimeout(ctx, s.removeWait())
 	defer cancel()
 	if _, err := h.cli.ContainerStart(sctx, res.ID, client.ContainerStartOptions{}); err != nil {
 		return res.ID, fmt.Errorf("container %s was created but did not start: %w", opts.Name, runtimeErr(err))

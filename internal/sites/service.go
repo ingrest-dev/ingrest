@@ -493,6 +493,9 @@ func (s *Service) Rebase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := s.wrapShells(ctx, list); err != nil {
+		return err
+	}
 	if slices.ContainsFunc(list, usesHTTP3) {
 		if err := s.edge.AllowQUIC(ctx); err != nil {
 			return err

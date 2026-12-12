@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -114,6 +115,9 @@ type Service struct {
 	stall        time.Duration
 	rpcWait      time.Duration
 	fetchBackoff time.Duration
+	downWait     time.Duration
+	driftEvery   time.Duration
+	fastFail     bool
 }
 
 func NewService(deps Deps) *Service {
@@ -136,6 +140,22 @@ func NewService(deps Deps) *Service {
 	s.rpcWait = rpcTimeout * time.Second
 	return s
 }
+
+func (s *Service) SetReplicaDownWait(d time.Duration) {
+	if d > 0 {
+		s.downWait = d
+	}
+}
+
+func (s *Service) SetRestoreFastFail(on bool) { s.fastFail = on }
+
+func (s *Service) SetDriftEvery(d time.Duration) {
+	if d > 0 {
+		s.driftEvery = d
+	}
+}
+
+func (s *Service) DriftInterval() time.Duration { return cmp.Or(s.driftEvery, DriftEvery) }
 
 func (s *Service) changed(op, target string) {
 	if s.deps.OnChange != nil {

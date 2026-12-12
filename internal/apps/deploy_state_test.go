@@ -43,7 +43,19 @@ type fakeContainer struct {
 	Mounts   []fakeMount
 	Config   string
 	Restart  string
+	Created  bool
+	Born     int64
 	ln       net.Listener
+}
+
+func (c *fakeContainer) state() string {
+	switch {
+	case c.Running:
+		return "running"
+	case c.Created:
+		return "created"
+	}
+	return "exited"
 }
 
 type fakeMount struct {
@@ -297,7 +309,7 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 				match = match && c.Labels[k] == v
 			}
 			if match {
-				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels})
+				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels, "State": c.state(), "Created": c.Born})
 			}
 		}
 		reply(http.StatusOK, out)
@@ -321,6 +333,14 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			f.removed = append(f.removed, c.Name)
 			delete(f.byID, c.ID)
+			w.WriteHeader(http.StatusNoContent)
+		case action == "rename":
+			name := r.URL.Query().Get("name")
+			if f.find(name) != nil {
+				reply(http.StatusConflict, map[string]string{"message": "name in use"})
+				return
+			}
+			c.Name = name
 			w.WriteHeader(http.StatusNoContent)
 		case action == "start":
 			if err := f.listen(c); err != nil {
@@ -1045,17 +1065,18 @@ func TestSweepInterruptedWork(t *testing.T) {
 	tmp := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", ".tmp-3")
 	keep := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", "3")
 	detect := filepath.Join(r.svc.deps.Data, "detect-1")
+	stage := filepath.Join(r.svc.deps.Data, ".detect-1.clone-2", ".git")
 	r.svc.deps.AppsRoot = filepath.Join(t.TempDir(), "apps")
 	composeTmp := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", ".4-aaaaaaa")
 	composeKeep := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", "3-bbbbbbb")
 	shared := filepath.Join(r.svc.deps.AppsRoot, "shop", "shared", ".env")
-	for _, p := range []string{builds, tmp, keep, detect, composeTmp, composeKeep, shared} {
+	for _, p := range []string{builds, tmp, keep, detect, stage, composeTmp, composeKeep, shared} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.svc.sweepWork(t.Context())
-	for _, p := range []string{builds, tmp, detect, composeTmp} {
+	for _, p := range []string{builds, tmp, detect, filepath.Dir(stage), composeTmp} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s left", p)
 		}

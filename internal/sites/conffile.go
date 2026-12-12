@@ -113,6 +113,7 @@ func (fs *fileSync) content(s Site, rendered string) string {
 		return rendered
 	}
 	cur, ok := fs.files[s.ID]
+	prev := cur.Conf
 	if conf, edited := fs.edits[s.ID]; edited {
 		if !ok {
 			cur = SiteFile{Base: rendered, Gen: fs.gen}
@@ -123,6 +124,9 @@ func (fs *fileSync) content(s Site, rendered string) string {
 	next, conflicts, err := reconcile(cur, ok, rendered, fs.gen, fs.force[s.ID])
 	if err == nil && fs.update[s.ID] && next.GenFrom != "" {
 		next, conflicts, err = applyGenerator(next, fs.force[s.ID])
+	}
+	if err == nil {
+		next.Conf = syncProtected(next.Conf, prev, next.Base)
 	}
 	if err == nil {
 		_, err = nginxconf.ParseString(next.Conf)
@@ -236,6 +240,7 @@ func applyGenerator(cur SiteFile, force bool) (SiteFile, []string, error) {
 }
 
 func patchText(conf, base, next string, force bool) (nginxconf.PatchResult, error) {
+	conf, base = matchShapes(conf, base, next)
 	cf, err := nginxconf.ParseString(conf)
 	if err != nil {
 		return nginxconf.PatchResult{}, fmt.Errorf("configuration file: %w", err)

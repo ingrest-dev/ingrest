@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -217,6 +218,21 @@ func (f *fakeHost) RemoveFile(p string) error {
 	f.removed = append(f.removed, p)
 	delete(f.files, p)
 	return nil
+}
+
+func (f *fakeHost) ListDir(dir string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for p := range f.files {
+		if d, n := path.Split(p); strings.TrimSuffix(d, "/") == dir {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return nil, os.ErrNotExist
+	}
+	return out, nil
 }
 
 func (f *fakeHost) Systemctl(_ context.Context, a ...string) error {

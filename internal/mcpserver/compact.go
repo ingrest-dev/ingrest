@@ -143,38 +143,20 @@ func (v *compactView) domains() map[string]int {
 	return out
 }
 
-func required(def *mcp.Tool) []string {
-	schema, _ := def.InputSchema.(map[string]any)
-	switch r := schema["required"].(type) {
-	case []string:
-		return r
-	case []any:
-		out := make([]string, 0, len(r))
-		for _, x := range r {
-			out = append(out, fmt.Sprint(x))
-		}
-		return out
+func (v *compactView) summary(t *tool) string {
+	line := fmt.Sprintf("%s (%s): %s", t.def.Name, kindOf(t), cut(t.op.Summary, searchTitleMax))
+	if args := argSummary(v.def(t).InputSchema.(map[string]any)); args != "" {
+		line += " | args: " + args
 	}
-	return nil
-}
-
-func (v *compactView) summary(t *tool) map[string]any {
-	item := map[string]any{"name": t.def.Name, "title": cut(t.op.Summary, searchTitleMax), "kind": kindOf(t), "domain": t.domain}
-	if r := required(v.def(t)); len(r) > 0 {
-		item["required"] = r
-	}
-	if t.dryRun {
-		item["dry_run"] = true
-	}
-	return item
+	return line
 }
 
 func (v *compactView) detail(t *tool) map[string]any {
 	def := v.def(t)
 	return map[string]any{
-		"name": def.Name, "title": def.Title, "kind": kindOf(t), "domain": t.domain,
-		"description": def.Description, "input_schema": def.InputSchema, "annotations": def.Annotations,
-		"call": fmt.Sprintf("%s%s with tool=%q and arguments matching input_schema", metaPrefix, kindOf(t), def.Name),
+		"name": def.Name, "kind": kindOf(t), "domain": t.domain, "description": def.Description,
+		"args": briefSchema(def.InputSchema.(map[string]any)),
+		"call": fmt.Sprintf("%s%s with tool=%q and arguments {...}; * marks required", metaPrefix, kindOf(t), def.Name),
 	}
 }
 
@@ -211,7 +193,7 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) map
 	}
 	start := min(offset, len(all))
 	end := min(start+limit, len(all))
-	items := make([]map[string]any, 0, end-start)
+	items := make([]string, 0, end-start)
 	for _, t := range all[start:end] {
 		items = append(items, v.summary(t))
 	}
@@ -219,7 +201,7 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) map
 	if end < len(all) {
 		out["next_offset"] = end
 	}
-	out["hint"] = "get the full input schema with " + searchTool + " tool=<name>, then call " + metaPrefix + "read, " + metaPrefix + "write or " + metaPrefix + "destroy by kind"
+	out["hint"] = "call " + metaPrefix + "<kind> with tool=<name> and arguments; * marks required; " + searchTool + " tool=<name> shows argument types"
 	return out
 }
 
@@ -272,7 +254,7 @@ var metaSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"tool":      map[string]any{"type": "string", "description": "Tool name from " + searchTool},
-		"arguments": map[string]any{"type": "object", "description": "Arguments of that tool, as its input_schema from " + searchTool + " describes"},
+		"arguments": map[string]any{"type": "object", "description": "Arguments of that tool, as " + searchTool + " lists them"},
 	},
 	"required":             []string{"tool"},
 	"additionalProperties": false,
@@ -290,13 +272,13 @@ type metaTool struct {
 func (v *compactView) metaTools() []metaTool {
 	f, tr := false, true
 	search := nativeTool(searchTool, "Find Ingrest tools",
-		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns matches with name, kind and required arguments; with tool it returns that tool's description and input schema. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
+		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns that tool's description and argument types. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
-			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and input schema"},
+			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
-			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, 25 by default"},
+			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, 10 by default"},
 		}, nil, v.search)
 	out := []metaTool{{def: search.def, run: v.s.handler(search, v.p)}}
 	for _, m := range []struct {

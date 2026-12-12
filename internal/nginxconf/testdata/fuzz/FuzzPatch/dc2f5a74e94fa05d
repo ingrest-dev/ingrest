@@ -1,0 +1,3 @@
+go test fuzz v1
+string("server{0;0{}}")
+string("server{1;0 {}}")

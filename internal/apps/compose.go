@@ -21,6 +21,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/distribution/reference"
 	"github.com/moby/moby/client"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
 	"github.com/ingrest-dev/ingrest/internal/engine"
@@ -900,7 +901,28 @@ func (s *Service) composeRun(ctx context.Context, runtime string, m *composeMeta
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
 		dir = "/"
 	}
+	if len(args) > 0 && args[0] == "up" {
+		compose.DropInterrupted(ctx, out, rt, m.Project, "", stopGraces(file))
+	}
 	return s.deps.Compose.Run(ctx, compose.Invocation{Project: m.Project, Dir: dir, File: composeRendered, Stdin: file, EnvFile: os.DevNull, Socket: rt.Socket(), Auths: auths, Args: args, Out: out, Cred: cred})
+}
+
+func stopGraces(file []byte) map[string]time.Duration {
+	var f struct {
+		Services map[string]struct {
+			StopGracePeriod string `yaml:"stop_grace_period"`
+		} `yaml:"services"`
+	}
+	stops := map[string]time.Duration{}
+	if yaml.Unmarshal(file, &f) != nil {
+		return stops
+	}
+	for name, sv := range f.Services {
+		if d, err := time.ParseDuration(sv.StopGracePeriod); err == nil {
+			stops[name] = d
+		}
+	}
+	return stops
 }
 
 type logLines struct{ logf func(string, ...any) }

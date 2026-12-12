@@ -634,7 +634,7 @@ func TestHostDNSReplacesOtherServers(t *testing.T) {
 	check := func(step string, wantRestarts int) {
 		t.Helper()
 		body := w.h.files[ResolvedCfg]
-		want := "[Resolve]\nDNS=\nDNS=10.253.0.1\nFallbackDNS=\nDomains=~.\n"
+		want := resolvedConf("10.253.0.1")
 		if body != want {
 			t.Fatalf("%s: drop-in\n%s\nwant\n%s", step, body, want)
 		}

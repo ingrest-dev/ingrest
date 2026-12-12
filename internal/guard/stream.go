@@ -73,6 +73,14 @@ func initStart(e *tetragon.ProcessExec) time.Time {
 	return at
 }
 
+func ancestorCtrs(list []*tetragon.Process) []string {
+	out := make([]string, 0, len(list))
+	for _, a := range list {
+		out = append(out, a.GetDocker())
+	}
+	return out
+}
+
 func ancestors(list []*tetragon.Process) []string {
 	out := make([]string, 0, len(list))
 	for _, a := range list {
@@ -85,7 +93,7 @@ func fromProto(r *tetragon.GetEventsResponse) (event, bool) {
 	switch {
 	case r.GetProcessExec() != nil:
 		e := r.GetProcessExec()
-		ev := event{Kind: "exec", Proc: procOf(e.GetProcess()), Parent: procOf(e.GetParent()), Ancestors: ancestors(e.GetAncestors()), InitStart: initStart(e)}
+		ev := event{Kind: "exec", Proc: procOf(e.GetProcess()), Parent: procOf(e.GetParent()), Ancestors: ancestors(e.GetAncestors()), AncCtrs: ancestorCtrs(e.GetAncestors()), InitStart: initStart(e)}
 		if t := r.GetTime(); t != nil {
 			ev.At = t.AsTime()
 		}
@@ -105,12 +113,12 @@ func fromProto(r *tetragon.GetEventsResponse) (event, bool) {
 			return event{Kind: "connect", Proc: procOf(k.GetProcess()), Addr: addr, Port: uint16(port)}, true
 		}
 		if t, ok := kernelTarget(k); ok {
-			return event{Kind: "kernel", Policy: k.GetPolicyName(), Proc: procOf(k.GetProcess()), Parent: procOf(k.GetParent()), Ancestors: ancestors(k.GetAncestors()), Path: t}, true
+			return event{Kind: "kernel", Policy: k.GetPolicyName(), Proc: procOf(k.GetProcess()), Parent: procOf(k.GetParent()), Ancestors: ancestors(k.GetAncestors()), AncCtrs: ancestorCtrs(k.GetAncestors()), Path: t}, true
 		}
 		if k.GetFunctionName() != "security_file_permission" || len(k.GetArgs()) == 0 || k.GetArgs()[0].GetFileArg() == nil {
 			return event{}, false
 		}
-		return event{Kind: "write", Policy: k.GetPolicyName(), Proc: procOf(k.GetProcess()), Parent: procOf(k.GetParent()), Ancestors: ancestors(k.GetAncestors()), Path: k.GetArgs()[0].GetFileArg().GetPath()}, true
+		return event{Kind: "write", Policy: k.GetPolicyName(), Proc: procOf(k.GetProcess()), Parent: procOf(k.GetParent()), Ancestors: ancestors(k.GetAncestors()), AncCtrs: ancestorCtrs(k.GetAncestors()), Path: k.GetArgs()[0].GetFileArg().GetPath()}, true
 	}
 	return event{}, false
 }

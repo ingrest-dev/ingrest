@@ -96,6 +96,7 @@ type ShieldChange struct {
 	Changed   bool             `json:"changed"`
 	Diff      string           `json:"diff,omitempty"`
 	Conflicts []ShieldConflict `json:"conflicts" doc:"Sites whose configuration file was edited by hand where the change belongs. The change is not live on them; it is retried on every apply and goes in once the file allows it"`
+	Notes     []string         `json:"notes,omitempty" doc:"Why the rule does not act everywhere it targets, such as Shield being off on a target site"`
 }
 
 type shieldEmpty struct{}
@@ -264,7 +265,7 @@ func changeOut(ctx context.Context, res *Result, err error) (*shieldChangeOut, e
 	if res.Version != "" {
 		audit.Detail(ctx, "version", res.Version)
 	}
-	out := ShieldChange{Rule: res.Rule, Version: res.Version, Changed: res.Changed, Diff: res.Diff, Conflicts: []ShieldConflict{}}
+	out := ShieldChange{Rule: res.Rule, Version: res.Version, Changed: res.Changed, Diff: res.Diff, Conflicts: []ShieldConflict{}, Notes: res.Notes}
 	for _, f := range res.Files {
 		out.Conflicts = append(out.Conflicts, ShieldConflict{ID: f.SiteID, Name: f.Site, Fields: f.Fields})
 	}

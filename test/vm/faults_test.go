@@ -514,6 +514,10 @@ func TestRegistryDown(t *testing.T) {
 	block := "ip route replace blackhole 192.0.2.1; for n in registry-1.docker.io auth.docker.io production.cloudflare.docker.com; do echo \"192.0.2.1 $n\" >> /etc/hosts; done; docker rmi busybox:1.36.0 >/dev/null 2>&1 || true"
 	unblock := "sed -i '/^192.0.2.1 /d' /etc/hosts; ip route del blackhole 192.0.2.1"
 	t.Cleanup(func() { _, _ = h.Try(unblock) })
+	lift := func() {}
+	if rules := h.cacheBlock(t, "reject with tcp reset"); rules != nil {
+		lift = h.blackhole(t, rules...)
+	}
 	h.Run(t, block)
 	var created struct {
 		JobID string `json:"job_id"`
@@ -527,33 +531,61 @@ func TestRegistryDown(t *testing.T) {
 	h.waitFailed(t, created.JobID, 4*time.Minute)
 	h.siteServes(t)
 	h.Run(t, unblock)
+	lift()
 	h.Job(t, "POST", "/stacks/"+created.Stack.ID+"/apply", stackApply(compose))
 	h.Run(t, "docker ps --format '{{.Names}}' | grep -q regdown")
 }
 
-func (h *Host) runTask(t *testing.T, key string, limit time.Duration) {
+type systemTask struct {
+	Key       string `json:"key"`
+	Running   bool   `json:"running"`
+	Queued    bool   `json:"queued"`
+	LastRun   string `json:"last_run"`
+	LastError string `json:"last_error"`
+}
+
+func (h *Host) systemTask(t *testing.T, key string) systemTask {
 	t.Helper()
-	h.API(t, "POST", "/cron/system/"+key+"/run", nil, nil)
+	var list struct {
+		Items []systemTask `json:"items"`
+	}
+	started := time.Now()
+	h.API(t, "GET", "/cron/system", nil, &list)
+	if d := time.Since(started); d > 3*time.Second {
+		t.Errorf("task list took %s", d)
+	}
+	for _, x := range list.Items {
+		if x.Key == key {
+			return x
+		}
+	}
+	t.Fatalf("no system task %s", key)
+	return systemTask{}
+}
+
+func (h *Host) runTask(t *testing.T, key string, limit time.Duration) systemTask {
+	t.Helper()
 	end := time.Now().Add(limit)
+	asked := false
 	for {
-		var list struct {
-			Items []map[string]any `json:"items"`
-		}
-		started := time.Now()
-		h.API(t, "GET", "/cron/system", nil, &list)
-		if d := time.Since(started); d > 3*time.Second {
-			t.Errorf("task list took %s", d)
-		}
-		for _, x := range list.Items {
-			if x["key"] == key {
-				if running, _ := x["running"].(bool); !running {
-					t.Logf("%s: %v", key, x["last_error"])
-					return
-				}
+		x := h.systemTask(t, key)
+		switch {
+		case asked && !x.Running && !x.Queued:
+			if x.LastError != "" {
+				t.Logf("%s: %s", key, x.LastError)
+			}
+			return x
+		case !asked && !x.Running && !x.Queued:
+			switch status, data, err := h.Request("POST", "/cron/system/"+key+"/run", nil); {
+			case err == nil && status == http.StatusAccepted:
+				asked = true
+				continue
+			case err != nil || status != http.StatusConflict:
+				t.Fatalf("run %s: %d %s %v", key, status, data, err)
 			}
 		}
 		if time.Now().After(end) {
-			t.Fatalf("task %s still runs after %s", key, limit)
+			t.Fatalf("task %s did not finish the requested run within %s", key, limit)
 		}
 		time.Sleep(time.Second)
 	}
@@ -764,6 +796,36 @@ func TestKillPanelDuringStackApply(t *testing.T) {
 		h.Job(t, "POST", "/stacks/"+created.Stack.ID+"/apply", stackApply(compose(n)))
 		if out := h.Run(t, "docker ps --format '{{.Names}}' | grep -c killst || true"); strings.TrimSpace(out) != "2" {
 			t.Fatalf("containers after apply: %s", out)
+		}
+	})
+}
+
+func TestKillPanelDuringComposeDeploy(t *testing.T) {
+	const site = "http://killcd.test.lan/"
+	h := Shared(t)
+	token := h.Forgejo(t)
+	files := func(n int) map[string]string {
+		return map[string]string{
+			"Dockerfile":  appDockerfile,
+			"index.html":  fmt.Sprintf("killcd-%d\n", n),
+			"compose.yml": fmt.Sprintf("services:\n  web:\n    build: .\n  worker:\n    image: %s\n    command: sleep 60%d\n", testImage, n),
+		}
+	}
+	h.NewRepo(t, token, "killcd", files(0))
+	a := h.createApp(t, token, "killcd", "killcd.test.lan", map[string]any{"builder": "compose", "compose": "compose.yml"})
+	h.eventually(t, site, "killcd-0")
+	n := 0
+	h.killSteps(t, func() string {
+		n++
+		h.Commit(t, "killcd", files(n), fmt.Sprintf("v%d", n))
+		return h.start(t, "POST", "/apps/"+a.ID+"/deploy", map[string]any{})
+	}, func() {
+		h.Job(t, "POST", "/apps/"+a.ID+"/deploy", map[string]any{})
+		h.eventually(t, site, fmt.Sprintf("killcd-%d", n))
+		names := h.Run(t, "docker ps -a --format '{{.Names}} {{.State}}' | grep ingrest-app-killcd || true")
+		lines := strings.Split(strings.TrimSpace(names), "\n")
+		if len(lines) != 2 || strings.Contains(names, "_ingrest-app-killcd") || strings.Count(names, " running") != 2 {
+			t.Fatalf("containers after deploy:\n%s", names)
 		}
 	})
 }

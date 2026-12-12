@@ -13583,7 +13583,7 @@
         "properties": {
           "access": {
             "$ref": "#/components/schemas/Access",
-            "description": "inherit: replaces the site access rules for this location"
+            "description": "inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own"
           },
           "action": {
             "description": "proxy passes requests to an upstream, fastcgi runs PHP through a PHP-FPM upstream, inherit serves the path like the site itself (for own access rules). Anything else goes to spec.raw",
@@ -16876,6 +16876,36 @@
           "current",
           "new"
         ],
+        "type": "object"
+      },
+      "PatchInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base_updated_at": {
+            "description": "updated_at of the site being edited; the update fails with 409 stale when the site changed since",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Unchanged when left out",
+            "type": "boolean"
+          },
+          "spec": {
+            "additionalProperties": {},
+            "description": "Changes to the spec as a JSON merge patch: listed fields replace the current ones, objects merge field by field, arrays are replaced whole, null resets a field; fields as in sites_get",
+            "type": "object"
+          },
+          "type": {
+            "description": "Unchanged when left out",
+            "enum": [
+              "proxy",
+              "static",
+              "redirect",
+              "stream"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Pending": {
@@ -21462,6 +21492,10 @@
           "key": {
             "type": "string"
           },
+          "name": {
+            "description": "Name of the IP list for list:\u003cid\u003e keys",
+            "type": "string"
+          },
           "packets": {
             "format": "int64",
             "type": "integer"
@@ -22211,9 +22245,42 @@
           "workloads": {
             "description": "Workloads with the most connections",
             "items": {
-              "$ref": "#/components/schemas/OutboundWorkloadStat"
+              "$ref": "#/components/schemas/ReportOutboundWorkload"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportOutboundWorkload": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cached": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "conns": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nxdomain": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "servfail": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workload": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -22237,6 +22304,10 @@
       "ReportRuleCount": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "description": "Kind of the alert rule",
+            "type": "string"
+          },
           "rule_id": {
             "type": "string"
           },
@@ -22475,7 +22546,7 @@
           "rules": {
             "description": "Rules with the most hits",
             "items": {
-              "$ref": "#/components/schemas/ShieldRuleHits"
+              "$ref": "#/components/schemas/ReportShieldRule"
             },
             "type": "array"
           },
@@ -22490,12 +22561,91 @@
           "sources": {
             "description": "Networks and countries with the most events",
             "items": {
-              "$ref": "#/components/schemas/ShieldSource"
+              "$ref": "#/components/schemas/ReportShieldSource"
             },
             "type": "array"
           },
           "totals": {
-            "$ref": "#/components/schemas/ShieldTotals"
+            "$ref": "#/components/schemas/ReportShieldTotals"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldRule": {
+        "additionalProperties": false,
+        "properties": {
+          "hits": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldSource": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "events": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ips": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "AS number with the AS prefix, or a country code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "asn",
+              "country"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Organization of the autonomous system",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "challenged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "limited": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "logged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "passed": {
+            "description": "Solved browser checks",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -24797,6 +24947,13 @@
           "diff": {
             "type": "string"
           },
+          "notes": {
+            "description": "Why the rule does not act everywhere it targets, such as Shield being off on a target site",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "rule": {
             "$ref": "#/components/schemas/ShieldRule"
           },
@@ -26609,7 +26766,7 @@
           },
           "raw": {
             "description": "Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo",
-            "maxLength": 16384,
+            "maxLength": 196608,
             "type": "string"
           },
           "read": {
@@ -27995,6 +28152,10 @@
             "type": "boolean"
           },
           "paused": {
+            "type": "boolean"
+          },
+          "queued": {
+            "description": "A manual run is requested and has not started yet",
             "type": "boolean"
           },
           "running": {
@@ -58484,8 +58645,94 @@
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
       },
+      "patch": {
+        "description": "Sends only what changes: spec is merged into the current spec, everything left out stays. For example spec {\"maintenance\": true} turns maintenance on and keeps every other setting. A change saved by someone else meanwhile answers 409 stale: read the site and send the patch again. dry_run returns the configuration diff without applying it.",
+        "operationId": "patchSite",
+        "parameters": [
+          {
+            "description": "Validate and return the configuration diff without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Validate and return the configuration diff without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Overwrite directives that were edited by hand in the configuration file where the change has to land",
+            "explode": false,
+            "in": "query",
+            "name": "force",
+            "schema": {
+              "description": "Overwrite directives that were edited by hand in the configuration file where the change has to land",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change some settings of a site",
+        "tags": [
+          "Sites"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "sites:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      },
       "put": {
-        "description": "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. dry_run returns the configuration diff without applying it.",
+        "description": "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. To change a few fields use patchSite. dry_run returns the configuration diff without applying it.",
         "operationId": "updateSite",
         "parameters": [
           {

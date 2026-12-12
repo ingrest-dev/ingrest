@@ -62,12 +62,16 @@ func Ready(t *testing.T) *Host {
 
 func Shared(t *testing.T) *Host {
 	t.Helper()
+	var since *trafficSample
 	if shared == nil {
 		h := open(t)
 		h.reset(t, "ready")
+		since = h.trafficStart()
 		h.Install(t)
 		h.Job(t, "POST", "/webserver/deploy", nil)
 		shared = h
+	} else {
+		since = shared.trafficStart()
 	}
 	h := shared
 	t.Cleanup(func() {
@@ -78,6 +82,7 @@ func Shared(t *testing.T) *Host {
 			shared = nil
 		}
 	})
+	h.meterFrom(t, since)
 	return h
 }
 
@@ -90,6 +95,7 @@ func resetTo(t *testing.T, snapshot string) *Host {
 		h.close()
 	})
 	h.reset(t, snapshot)
+	h.meter(t)
 	return h
 }
 
@@ -123,6 +129,9 @@ func (h *Host) reset(t *testing.T, snapshot string) {
 	}
 	h.waitSSH(t, 3*time.Minute)
 	h.guard(t)
+	if snapshot == "ready" {
+		h.checkPrepared(t)
+	}
 }
 
 func (h *Host) guard(t *testing.T) {
@@ -231,10 +240,42 @@ func (h *Host) afterUpgrade(t *testing.T) {
 	h.Job(t, "POST", "/webserver/deploy", nil)
 }
 
+var devConfig = [][2]string{
+	{"firewall_confirm", "5s"},
+	{"outbound_flush", "5s"},
+	{"alerts_eval", "5s"},
+	{"drift_every", "10s"},
+	{"replica_down_wait", "30s"},
+	{"reboot_lead_unit", "20s"},
+	{"reboot_return", "30s"},
+	{"storage_timeout", "5s"},
+	{"backup_retry", "3s"},
+	{"acme_timeout", "10s"},
+	{"update_guard", "5s"},
+	{"docker_remove_wait", "30s"},
+	{"recover_every", "10s"},
+	{"git_timeout", "15s"},
+	{"firewall_tick", "3s"},
+	{"wal_settle", walSettleDev.String()},
+	{"restore_fast_fail", "true"},
+	{"vulns_db_keep", "true"},
+}
+
+const walSettleDev = 5 * time.Second
+
+func devScript(c string) string {
+	block := "dev:\\n"
+	for _, kv := range devConfig {
+		block += "  " + kv[0] + ": " + kv[1] + "\\n"
+	}
+	return "set -e; umask 077; c=" + c + "; awk '/^dev:/ {skip=1; next} skip && (/^[ \\t]/ || /^$/) {next} {skip=0; print}' $c > $c.dev; printf '" + block + "' >> $c.dev; cat $c.dev > $c; rm $c.dev"
+}
+
 func (h *Host) devSetup(t *testing.T) {
 	t.Helper()
 	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)
-	h.Run(t, "c=/opt/ingrest/etc/config.yaml; grep -q '^dev:' $c || printf 'dev:\\n  firewall_confirm: 5s\\n  outbound_flush: 5s\\n' >> $c; systemctl restart ingrest")
+	h.Run(t, restoreBuilders())
+	h.Run(t, devScript("/opt/ingrest/etc/config.yaml")+"; systemctl restart ingrest")
 	h.waitAPI(t, time.Minute)
 }
 

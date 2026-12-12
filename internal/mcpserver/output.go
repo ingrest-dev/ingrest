@@ -34,10 +34,12 @@ func argInt(args map[string]any, name string) int {
 	return 0
 }
 
+const pageDefault = 50
+
 func pageItems(raw []byte, args map[string]any) ([]byte, int) {
 	offset, limit := argInt(args, offsetArg), argInt(args, limitArg)
-	if offset == 0 && limit == 0 {
-		return raw, 0
+	if limit == 0 {
+		limit = pageDefault
 	}
 	v, ok := decodeJSON(raw)
 	doc, isObj := v.(map[string]any)
@@ -50,12 +52,19 @@ func pageItems(raw []byte, args map[string]any) ([]byte, int) {
 	}
 	total := len(items)
 	start := min(offset, total)
-	end := total
-	if limit > 0 {
-		end = min(start+limit, total)
+	end := min(start+limit, total)
+	if start == 0 && end == total {
+		return raw, 0
 	}
 	doc["items"] = items[start:end]
-	doc["page"] = map[string]any{"offset": start, "returned": end - start, "total": total}
+	if end < total {
+		doc["truncated"] = map[string]any{
+			"field": "items", "returned": end - start, "offset": start, "total": total,
+			"next_offset": end, "hint": fmt.Sprintf("call again with offset=%d", end),
+		}
+	} else {
+		doc["page"] = map[string]any{"offset": start, "returned": end - start, "total": total}
+	}
 	out, err := json.Marshal(doc)
 	if err != nil {
 		return raw, 0
@@ -158,9 +167,20 @@ func fitArray(t *tool, doc map[string]any, key string, list []any, offset, size,
 		}
 	}
 	next := offset + keep
+	total := offset + len(list)
+	if t.paged {
+		for _, k := range []string{"truncated", "page"} {
+			if m, ok := doc[k].(map[string]any); ok && (k == "page" || m["field"] == key) {
+				if n, err := strconv.Atoi(fmt.Sprint(m["total"])); err == nil && n > total {
+					total = n
+				}
+			}
+		}
+		delete(doc, "page")
+	}
 	doc[key] = list[:keep]
 	doc["truncated"] = map[string]any{
-		"field": key, "returned": keep, "offset": offset, "total": offset + len(list),
+		"field": key, "returned": keep, "offset": offset, "total": total,
 		"next_offset": next, "bytes": size, "hint": pageHint(t, next),
 	}
 	return true

@@ -5591,7 +5591,7 @@ export type LiveUpstream = {
 
 export type Location = {
     /**
-     * inherit: replaces the site access rules for this location
+     * inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own
      */
     access?: Access;
     /**
@@ -6969,6 +6969,27 @@ export type PasswordInBody = {
      * Also delete every API token and disconnect every OAuth (MCP) client
      */
     revoke_api?: boolean;
+};
+
+export type PatchInBody = {
+    /**
+     * updated_at of the site being edited; the update fails with 409 stale when the site changed since
+     */
+    base_updated_at?: string;
+    /**
+     * Unchanged when left out
+     */
+    enabled?: boolean;
+    /**
+     * Changes to the spec as a JSON merge patch: listed fields replace the current ones, objects merge field by field, arrays are replaced whole, null resets a field; fields as in sites_get
+     */
+    spec?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Unchanged when left out
+     */
+    type?: 'proxy' | 'static' | 'redirect' | 'stream';
 };
 
 export type Pending = {
@@ -8960,6 +8981,10 @@ export type ReportContainers = {
 
 export type ReportCounter = {
     key?: string;
+    /**
+     * Name of the IP list for list:<id> keys
+     */
+    name?: string;
     packets?: number;
 };
 
@@ -9351,7 +9376,17 @@ export type ReportOutbound = {
     /**
      * Workloads with the most connections
      */
-    workloads?: Array<OutboundWorkloadStat>;
+    workloads?: Array<ReportOutboundWorkload>;
+};
+
+export type ReportOutboundWorkload = {
+    blocked?: number;
+    cached?: number;
+    conns?: number;
+    nxdomain?: number;
+    queries?: number;
+    servfail?: number;
+    workload?: string;
 };
 
 export type ReportPitr = {
@@ -9361,6 +9396,10 @@ export type ReportPitr = {
 };
 
 export type ReportRuleCount = {
+    /**
+     * Kind of the alert rule
+     */
+    kind?: string;
     rule_id?: string;
     severity?: string;
     total?: number;
@@ -9485,7 +9524,7 @@ export type ReportShield = {
     /**
      * Rules with the most hits
      */
-    rules?: Array<ShieldRuleHits>;
+    rules?: Array<ReportShieldRule>;
     /**
      * scope: the caller lacks the scope of this section; off: not available on this server
      */
@@ -9493,8 +9532,41 @@ export type ReportShield = {
     /**
      * Networks and countries with the most events
      */
-    sources?: Array<ShieldSource>;
-    totals?: ShieldTotals;
+    sources?: Array<ReportShieldSource>;
+    totals?: ReportShieldTotals;
+};
+
+export type ReportShieldRule = {
+    hits?: number;
+    name?: string;
+    rule_id?: string;
+};
+
+export type ReportShieldSource = {
+    country?: string;
+    events?: number;
+    ips?: number;
+    /**
+     * AS number with the AS prefix, or a country code
+     */
+    key?: string;
+    kind?: 'asn' | 'country';
+    /**
+     * Organization of the autonomous system
+     */
+    name?: string;
+};
+
+export type ReportShieldTotals = {
+    blocked?: number;
+    challenged?: number;
+    limited?: number;
+    logged?: number;
+    /**
+     * Solved browser checks
+     */
+    passed?: number;
+    requests?: number;
 };
 
 export type ReportSignIns = {
@@ -10445,6 +10517,10 @@ export type ShieldChange = {
      */
     conflicts: Array<ShieldConflict>;
     diff?: string;
+    /**
+     * Why the rule does not act everywhere it targets, such as Shield being off on a target site
+     */
+    notes?: Array<string>;
     rule?: ShieldRule;
     version?: string;
 };
@@ -11807,6 +11883,10 @@ export type SystemTask = {
     next_run?: string;
     pausable: boolean;
     paused: boolean;
+    /**
+     * A manual run is requested and has not started yet
+     */
+    queued?: boolean;
     running: boolean;
     /**
      * When the task next does real work (a renewal, a download, a release check); runs before that only check whether it is due
@@ -25806,6 +25886,42 @@ export type GetSiteResponses = {
 };
 
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses];
+
+export type PatchSiteData = {
+    body: PatchInBody;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Validate and return the configuration diff without applying it
+         */
+        dry_run?: boolean;
+        /**
+         * Overwrite directives that were edited by hand in the configuration file where the change has to land
+         */
+        force?: boolean;
+    };
+    url: '/sites/{id}';
+};
+
+export type PatchSiteErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PatchSiteError = PatchSiteErrors[keyof PatchSiteErrors];
+
+export type PatchSiteResponses = {
+    /**
+     * OK
+     */
+    200: ChangeBody;
+};
+
+export type PatchSiteResponse = PatchSiteResponses[keyof PatchSiteResponses];
 
 export type UpdateSiteData = {
     body: SiteBody;

@@ -76,7 +76,7 @@ type Spec struct {
 	Compression bool                  `json:"compression,omitempty" doc:"Enable gzip and the enabled brotli/zstd modules; files served from disk use ready .gz, .br and .zst copies next to them when present"`
 	Maintenance bool                  `json:"maintenance,omitempty" doc:"Answer 503 with the maintenance stub page for every request except ACME challenges"`
 	OwnErrors   bool                  `json:"own_error_pages,omitempty" doc:"Keep the web server and application error responses instead of the panel stub pages for 403, 404, 502, 503 and 504"`
-	Raw         string                `json:"raw,omitempty" maxLength:"16384" doc:"Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo"`
+	Raw         string                `json:"raw,omitempty" maxLength:"196608" doc:"Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo"`
 	TLS         *TLS                  `json:"tls,omitempty"`
 	Private     string                `json:"private,omitempty" maxLength:"15" example:"tailscale0" doc:"Private network interface (tailscale*, wt*, wg*): the site listens only on its addresses and is not served while the interface has none"`
 	Listen      []string              `json:"listen,omitempty" maxItems:"10" doc:"IP addresses to listen on instead of all; not with private"`
@@ -243,7 +243,7 @@ type Location struct {
 	StripPrefix bool    `json:"strip_prefix,omitempty" doc:"proxy: drop the path prefix before passing the request, /api/users becomes /users; prefix paths ending in /"`
 	ScriptRoot  string  `json:"script_root,omitempty" maxLength:"255" doc:"fastcgi: document root inside the PHP-FPM container; default /var/www/html/public"`
 	MaxBodySize string  `json:"max_body_size,omitempty" maxLength:"8"`
-	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location"`
+	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own"`
 	NoCache     bool    `json:"no_cache,omitempty" doc:"Skip the site proxy cache for this location"`
 	Cache       *Cache  `json:"cache,omitempty" doc:"Own proxy cache for this location instead of the site cache; the disk limit stays with the zone"`
 	ProxyTuning

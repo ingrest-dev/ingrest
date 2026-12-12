@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	searchLimit    = 25
+	searchLimit    = 10
 	searchMaxLimit = 50
 	searchTitleMax = 80
 )
@@ -17,6 +17,7 @@ type searchDoc struct {
 	title  map[string]bool
 	params map[string]bool
 	desc   map[string]bool
+	fields map[string]bool
 }
 
 var stopwords = map[string]bool{"a": true, "an": true, "the": true, "of": true, "for": true, "to": true, "in": true, "on": true, "and": true, "or": true, "with": true, "by": true, "is": true}
@@ -79,7 +80,20 @@ func newSearchDoc(t *tool) searchDoc {
 		title:  tokenSet(t.op.Summary),
 		params: tokenSet(strings.Join(params, " ")),
 		desc:   tokenSet(t.op.Description),
+		fields: tokenSet(strings.Join(nestedFields(t.schema), " ")),
 	}
+}
+
+func nestedFields(schema map[string]any) []string {
+	defs, _ := schema["$defs"].(map[string]any)
+	var out []string
+	for _, d := range defs {
+		props, _ := d.(map[string]any)["properties"].(map[string]any)
+		for k := range props {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func (d searchDoc) score(name, domain string, query []string, raw string) (int, int) {
@@ -100,7 +114,7 @@ func (d searchDoc) score(name, domain string, query []string, raw string) (int, 
 			best = 3
 		case d.params[q]:
 			best = 2
-		case d.desc[q]:
+		case d.desc[q], d.fields[q]:
 			best = 1
 		}
 		if best > 0 {

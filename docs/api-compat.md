@@ -57,6 +57,7 @@ The node shows as older in the UI; these calls fail there until it is updated.
 
 - DELETE /shield/edge-bans/{id} API path removed without deprecation
 - DELETE /vulns/data API path removed without deprecation
+- PATCH /sites/{id} API removed without deprecation
 - GET /shield/edge-bans API path removed without deprecation
 - POST /alerts/rules/channels API path removed without deprecation
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
@@ -71,6 +72,8 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - POST /alerts/rules/preview removed the enum value `dev_settings` of the request property `kind`
 - POST /alerts/rules removed the enum value `dev_settings` of the request property `kind`
 - PUT /alerts/rules/{id} removed the enum value `dev_settings` of the request property `kind`
+- POST /sites the `spec/raw` request property's maxLength was decreased to `16384`
+- PUT /sites/{id} the `spec/raw` request property's maxLength was decreased to `16384`
 
 ## Not forwarded
 

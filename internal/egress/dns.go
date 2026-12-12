@@ -363,11 +363,11 @@ func (s *Service) undoEnabling(ctx context.Context, st stored, log func(string))
 		return err
 	}
 	var errs []error
-	if raw, rerr := s.d.Host.ReadFile(ResolvedCfg); rerr == nil && pointsAt(raw, nthAddr(p, 1).String()) {
+	if on, rerr := s.hostPointsAt(nthAddr(p, 1).String()); rerr != nil {
+		errs = append(errs, rerr)
+	} else if on {
 		log("Restoring systemd-resolved")
 		errs = append(errs, s.hostDNSOff(ctx))
-	} else if rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
-		errs = append(errs, rerr)
 	}
 	for _, user := range slices.Sorted(maps.Keys(rec.PrevUsers)) {
 		cur, rerr := s.d.UserDNS(ctx, user)
@@ -509,11 +509,11 @@ func (s *Service) namedByHost(ctx context.Context, st stored) error {
 			return fmt.Errorf("rootless user %s still points at the resolver", u.Name)
 		}
 	}
-	raw, err := s.d.Host.ReadFile(ResolvedCfg)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	on, err := s.hostPointsAt(nthAddr(p, 1).String())
+	if err != nil {
 		return err
 	}
-	if pointsAt(raw, nthAddr(p, 1).String()) {
+	if on {
 		return errors.New("systemd-resolved still points at the resolver")
 	}
 	return nil
@@ -692,15 +692,19 @@ func pointsAt(conf []byte, addr string) bool {
 }
 
 func resolvedConf(addr string) string {
-	return "[Resolve]\nDNS=\nDNS=" + addr + "\nFallbackDNS=\nDomains=~.\n"
+	return "[Resolve]\nDNS=\nDNS=" + addr + "\nFallbackDNS=\nDomains=~.\nDNSOverTLS=no\n"
 }
 
 func (s *Service) hostDNS(ctx context.Context, addr string) error {
 	body := resolvedConf(addr)
-	if old, err := s.d.Host.ReadFile(ResolvedCfg); err == nil && string(old) == body {
+	_, oldErr := s.d.Host.ReadFile(ResolvedOld)
+	if cur, err := s.d.Host.ReadFile(ResolvedCfg); err == nil && string(cur) == body && errors.Is(oldErr, os.ErrNotExist) {
 		return nil
 	}
 	if err := s.d.Host.WriteFile(ResolvedCfg, []byte(body), 0o644); err != nil {
+		return err
+	}
+	if err := ignoreMissing(s.d.Host.RemoveFile(ResolvedOld)); err != nil {
 		return err
 	}
 	return s.d.Host.Systemctl(ctx, "restart", "systemd-resolved.service")
@@ -718,8 +722,10 @@ func (s *Service) syncHostDNS(ctx context.Context, st stored) error {
 }
 
 func (s *Service) hostDNSOff(ctx context.Context) error {
-	if err := ignoreMissing(s.d.Host.RemoveFile(ResolvedCfg)); err != nil {
-		return err
+	for _, p := range []string{ResolvedCfg, ResolvedOld} {
+		if err := ignoreMissing(s.d.Host.RemoveFile(p)); err != nil {
+			return err
+		}
 	}
 	return s.d.Host.Systemctl(ctx, "restart", "systemd-resolved.service")
 }
@@ -812,11 +818,28 @@ func (s *Service) checkDrift(ctx context.Context, st stored) {
 		s.d.Drift.Clear("egress.unit")
 	}
 	if st.DNS.Host {
-		if raw, err := s.d.Host.ReadFile(ResolvedCfg); err != nil || !pointsAt(raw, shared) {
-			s.d.Drift.Set(drift.Item{Key: "egress.host", Code: "dns_host", Args: []string{shared}, Link: "/outbound", At: s.now()})
-		} else {
-			s.d.Drift.Clear("egress.host")
-		}
+		s.checkHostDrift(shared)
+	}
+}
+
+func (s *Service) checkHostDrift(shared string) {
+	set := func(code string, args ...string) {
+		s.d.Drift.Set(drift.Item{Key: "egress.host", Code: code, Args: args, Link: "/outbound", At: s.now()})
+	}
+	if raw, err := s.d.Host.ReadFile(ResolvedCfg); err != nil || !pointsAt(raw, shared) {
+		set("dns_host", shared)
+		return
+	}
+	eff, err := s.resolvedDNS()
+	switch {
+	case err != nil:
+		return
+	case !slices.Equal(eff.servers, []string{shared}):
+		set("dns_host_override", eff.from, shared)
+	case eff.tls == "yes" || eff.tls == "true":
+		set("dns_host_override", eff.tlsFrom, shared)
+	default:
+		s.d.Drift.Clear("egress.host")
 	}
 }
 

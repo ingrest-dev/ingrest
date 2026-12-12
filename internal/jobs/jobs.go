@@ -96,6 +96,7 @@ type Runner struct {
 	mu      sync.Mutex
 	kinds   map[string]Kind
 	locks   map[string]bool
+	ending  map[string]bool
 	cancels map[string]context.CancelFunc
 	started map[string]time.Time
 	running int
@@ -103,6 +104,8 @@ type Runner struct {
 	wake    chan struct{}
 	wg      sync.WaitGroup
 	gate    string
+	epoch   uint64
+	ended   map[string]uint64
 }
 
 func NewRunner(st *store.Store, broker *events.Broker, concurrency int) *Runner {
@@ -111,8 +114,10 @@ func NewRunner(st *store.Store, broker *events.Broker, concurrency int) *Runner 
 		broker:  broker,
 		kinds:   map[string]Kind{},
 		locks:   map[string]bool{},
+		ending:  map[string]bool{},
 		cancels: map[string]context.CancelFunc{},
 		started: map[string]time.Time{},
+		ended:   map[string]uint64{},
 		limit:   concurrency,
 		wake:    make(chan struct{}, 1),
 	}
@@ -250,6 +255,9 @@ func (r *Runner) Cancel(ctx context.Context, id string) error {
 	var n int64
 	if !running {
 		n, err = r.st.Q.CancelQueuedJob(ctx, db.CancelQueuedJobParams{Error: msg, FinishedAt: store.NullTime(now), ID: id})
+		if err == nil && n > 0 {
+			r.ended[id] = r.epoch
+		}
 	}
 	k := r.kinds[j.Kind]
 	r.mu.Unlock()
@@ -414,7 +422,7 @@ func (run *Run) Exclusive(ctx context.Context, w OthersWait) (func(), error) {
 func (r *Runner) Held(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.locks[key]
+	return r.locks[key] && !r.ending[key]
 }
 
 func (run *Run) Parked(wait func() error) error {
@@ -476,13 +484,30 @@ func (r *Runner) loop(ctx context.Context) {
 }
 
 func (r *Runner) schedule(ctx context.Context) {
-	rows, err := r.st.Q.ListJobsByStatus(ctx, string(StatusQueued))
+	rows, err := r.queued(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("list queued jobs", "err", err)
 		}
 		return
 	}
+	r.dispatch(ctx, rows)
+}
+
+func (r *Runner) queued(ctx context.Context) ([]db.Job, error) {
+	r.mu.Lock()
+	epoch := r.epoch
+	r.epoch++
+	for id, e := range r.ended {
+		if e <= epoch {
+			delete(r.ended, id)
+		}
+	}
+	r.mu.Unlock()
+	return r.st.Q.ListJobsByStatus(ctx, string(StatusQueued))
+}
+
+func (r *Runner) dispatch(ctx context.Context, rows []db.Job) {
 	for _, row := range rows {
 		r.mu.Lock()
 		if r.running >= r.limit || r.gate != "" {
@@ -490,7 +515,7 @@ func (r *Runner) schedule(ctx context.Context) {
 			return
 		}
 		k, ok := r.kinds[row.Kind]
-		if !ok || r.locks[row.LockKey] {
+		if _, ended := r.ended[row.ID]; !ok || ended || r.locks[row.LockKey] {
 			r.mu.Unlock()
 			continue
 		}
@@ -510,7 +535,9 @@ func (r *Runner) execute(ctx context.Context, cancel context.CancelFunc, k Kind,
 	defer func() {
 		cancel()
 		r.mu.Lock()
+		r.ended[j.ID] = r.epoch
 		delete(r.locks, lockKey)
+		delete(r.ending, lockKey)
 		delete(r.cancels, j.ID)
 		delete(r.started, j.ID)
 		if r.gate == j.ID {
@@ -530,6 +557,9 @@ func (r *Runner) execute(ctx context.Context, cancel context.CancelFunc, k Kind,
 	seq, _ := r.st.Q.MaxJobLogSeq(context.WithoutCancel(ctx), j.ID)
 	run := &Run{runner: r, job: j, seq: seq}
 	result, err := r.safeRun(ctx, k.Handler, run)
+	r.mu.Lock()
+	r.ending[lockKey] = true
+	r.mu.Unlock()
 	bg := context.WithoutCancel(ctx)
 	switch {
 	case err == nil:

@@ -486,6 +486,7 @@ var toolNames = map[string]string{
 	"updateShieldRule":                 "shield_update_rule",
 	"setShieldRuleEnabled":             "shield_set_rule_enabled",
 	"updateSite":                       "sites_update",
+	"patchSite":                        "sites_patch",
 	"updateSiteConf":                   "sites_update_conf",
 	"updateSiteRouteText":              "sites_update_route_text",
 	"updateTerminalSettings":           "terminal_update_settings",

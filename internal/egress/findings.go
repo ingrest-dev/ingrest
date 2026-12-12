@@ -43,10 +43,10 @@ func (s *Service) addFindings(list []Finding) {
 	defer s.findMu.Unlock()
 	for _, f := range list {
 		i := slices.IndexFunc(s.findings, func(o Finding) bool {
-			return o.Kind == f.Kind && o.Workload == f.Workload && o.Target == f.Target
+			return o.Kind == f.Kind && o.Workload == f.Workload && (o.Target == f.Target || f.Kind == FindingNX)
 		})
 		if i >= 0 {
-			s.findings[i].At = f.At
+			s.findings[i].At, s.findings[i].Target = f.At, f.Target
 			continue
 		}
 		s.findings = append(s.findings, f)
@@ -84,7 +84,7 @@ func outsidePolicy(k destKey, host string, policies map[string]OutboundPolicy, n
 	return []Finding{{Kind: FindingBlock, Workload: k.workload, Target: destTarget(k, host), At: now}}
 }
 
-func (s *Service) judge(ctx context.Context, q *db.Queries, k destKey, host string, uncertain bool, st stored, now time.Time) []Finding {
+func (s *Service) judge(ctx context.Context, q *db.Queries, k destKey, host string, uncertain bool, asn int64, st stored, now time.Time) []Finding {
 	var out []Finding
 	target := destTarget(k, host)
 	cut := now.AddDate(0, 0, -st.ConnCfg.LearnDays)
@@ -92,11 +92,25 @@ func (s *Service) judge(ctx context.Context, q *db.Queries, k destKey, host stri
 	if err != nil || known == 0 {
 		return out
 	}
-	out = append(out, Finding{Kind: FindingNew, Workload: k.workload, Target: target, At: now})
+	if seen, err := peerKnown(ctx, q, k, host, asn, now); err != nil || !seen {
+		out = append(out, Finding{Kind: FindingNew, Workload: k.workload, Target: target, At: now})
+	}
 	if st.DNS.Enabled && host == "" && !uncertain && !k.ip.IsPrivate() {
 		out = append(out, Finding{Kind: FindingNoDNS, Workload: k.workload, Target: target, At: now})
 	}
 	return out
+}
+
+func peerKnown(ctx context.Context, q *db.Queries, k destKey, host string, asn int64, now time.Time) (bool, error) {
+	var n int64
+	var err error
+	switch {
+	case host != "":
+		n, err = q.EgressHostKnown(ctx, db.EgressHostKnownParams{NodeID: store.LocalNode, Workload: k.workload, Binary: k.binary, Host: host, Port: int64(k.port), Proto: k.proto, FirstSeen: now})
+	case asn != 0:
+		n, err = q.EgressASNKnown(ctx, db.EgressASNKnownParams{NodeID: store.LocalNode, Workload: k.workload, Binary: k.binary, Asn: asn, Port: int64(k.port), Proto: k.proto, FirstSeen: now})
+	}
+	return n > 0, err
 }
 
 func (s *Service) keepResolved(ctx context.Context, st stored, list []Finding) []Finding {
@@ -124,9 +138,12 @@ func (s *Service) keepResolved(ctx context.Context, st stored, list []Finding) [
 	})
 }
 
-func (s *Service) nxSpikes(names map[nameKey]*nameVal, now time.Time) {
+func (s *Service) nxSpikes(names map[nameKey]*nameVal, search []string, now time.Time) {
 	count := map[string]int64{}
 	for k, v := range names {
+		if underSearch(k.name, search) {
+			continue
+		}
 		count[k.workload] += v.nxdomain
 	}
 	s.findMu.Lock()
@@ -143,6 +160,36 @@ func (s *Service) nxSpikes(names map[nameKey]*nameVal, now time.Time) {
 	}
 	s.findMu.Unlock()
 	s.addFindings(found)
+}
+
+func underSearch(name string, search []string) bool {
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	return slices.ContainsFunc(search, func(d string) bool { return strings.HasSuffix(name, "."+d) })
+}
+
+func searchDomains(resolvConf []byte, tailnet string) []string {
+	var out []string
+	add := func(d string) {
+		d = strings.ToLower(strings.Trim(d, "."))
+		if d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	for line := range strings.Lines(string(resolvConf)) {
+		f := strings.Fields(line)
+		if len(f) > 1 && (f[0] == "search" || f[0] == "domain") {
+			for _, d := range f[1:] {
+				add(d)
+			}
+		}
+	}
+	add(tailnet)
+	return out
+}
+
+func (s *Service) search(ctx context.Context) []string {
+	raw, _ := s.d.Host.ReadFile(ResolvConf)
+	return searchDomains(raw, s.tailnet(ctx))
 }
 
 const (

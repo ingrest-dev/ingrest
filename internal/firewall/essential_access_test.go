@@ -56,8 +56,17 @@ func newAccessRig(t *testing.T) *accessRig {
 		return 0
 	}
 	r.s.env.Protected = func(context.Context) []netip.Addr { return r.keep }
+	r.s.sockets = func() ([]socket, error) {
+		var out []socket
+		for _, p := range []int{22, 80, 443, 2222, 7000} {
+			out = append(out, socket{proto: "tcp", addr: netip.IPv4Unspecified(), port: p, inode: "0"})
+		}
+		return append(out, socket{proto: "tcp", addr: netip.MustParseAddr("127.0.0.1"), port: loopbackSSH, inode: "0"}), nil
+	}
 	return r
 }
+
+const loopbackSSH = 2200
 
 func (r *accessRig) apply(cfg Config) error {
 	r.t.Helper()
@@ -112,10 +121,19 @@ func (r *accessRig) invariants(step string, cfg Config) {
 				r.t.Fatalf("%s: a panel session address lost %d", step, p.Port)
 			}
 		}
-		for _, e := range exp {
-			if e.Protocol == p.Protocol && e.Port == p.Port && (e.Status == StatusRestricted) != (len(srcs) > 0) {
-				r.t.Fatalf("%s: exposure of %d is %s with sources %v", step, p.Port, e.Status, srcs)
+		if p.Protocol != "tcp" {
+			continue
+		}
+		i := slices.IndexFunc(exp, func(e Exposure) bool { return e.Protocol == p.Protocol && e.Port == p.Port })
+		if i < 0 {
+			r.t.Fatalf("%s: no exposure for tcp/%d", step, p.Port)
+		}
+		if e := exp[i]; p.Port == loopbackSSH {
+			if e.Status != StatusLocal || e.Via != "bind" {
+				r.t.Fatalf("%s: a loopback listener on %d is %s via %s", step, p.Port, e.Status, e.Via)
 			}
+		} else if (e.Status == StatusRestricted) != (len(srcs) > 0) {
+			r.t.Fatalf("%s: exposure of %d is %s with sources %v", step, p.Port, e.Status, srcs)
 		}
 	}
 	if !r.allowed("198.51.100.9", 24817, "tcp") {

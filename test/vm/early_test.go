@@ -121,7 +121,7 @@ func TestFirewallEarly(t *testing.T) {
 
 	t.Log("a deleted early chain comes back")
 	h.Run(t, "nft delete chain inet ingrest early")
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(45 * time.Second)
 	for {
 		if _, err := h.Try("nft list chain inet ingrest early"); err == nil {
 			break

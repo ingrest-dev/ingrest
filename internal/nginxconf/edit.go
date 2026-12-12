@@ -56,7 +56,7 @@ func (f *File) childIndent(parent *Node) string {
 	} else {
 		children = parent.Block
 	}
-	if len(children) > 0 {
+	if len(children) > 0 && (parent == nil || f.startsLine(children[0])) {
 		return f.Indent(children[0])
 	}
 	if parent == nil {
@@ -65,12 +65,71 @@ func (f *File) childIndent(parent *Node) string {
 	return f.Indent(parent) + indentUnit
 }
 
+func (f *File) startsLine(n *Node) bool {
+	return strings.TrimLeft(string(f.Src[f.lineStart(n.Start):n.Start]), " \t") == ""
+}
+
+func Reindent(text, indent string) string { return reindent(text, indent) }
+
 func reindent(text, indent string) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	for i := 1; i < len(lines); i++ {
-		if lines[i] != "" {
-			lines[i] = indent + lines[i]
+	text = strings.TrimRight(text, "\n")
+	var quoted map[int]bool
+	if f, err := ParseString(text); err == nil {
+		quoted = f.quotedLines(f.Nodes)
+	}
+	lines := strings.Split(text, "\n")
+	pos := 0
+	for i, l := range lines {
+		start := pos
+		pos += len(l) + 1
+		if i > 0 && l != "" && !quoted[start] {
+			lines[i] = indent + l
 		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (f *File) quotedLines(nodes []*Node) map[int]bool {
+	out := map[int]bool{}
+	mark := func(start, end int) {
+		for i := start; i < end; i++ {
+			if f.Src[i] == '\n' {
+				out[i+1] = true
+			}
+		}
+	}
+	Walk(nodes, func(n *Node) bool {
+		mark(n.Start, n.NameEnd)
+		for _, a := range n.Args {
+			mark(a.Start, a.End)
+		}
+		return true
+	})
+	for _, s := range f.luaStrs {
+		mark(s[0], s[1])
+	}
+	return out
+}
+
+func (f *File) QuotedLines() map[int]bool { return f.quotedLines(f.Nodes) }
+
+func IndentLines(text, indent string) string {
+	var quoted map[int]bool
+	if f, err := ParseString(text); err == nil {
+		quoted = f.quotedLines(f.Nodes)
+	}
+	lines := strings.Split(text, "\n")
+	pos := 0
+	for i, l := range lines {
+		start := pos
+		pos += len(l) + 1
+		if !quoted[pos] {
+			l = strings.TrimRight(l, " \t\r")
+		}
+		if !quoted[start] {
+			l = indent + l
+		}
+		lines[i] = l
 	}
 	return strings.Join(lines, "\n")
 }
@@ -109,33 +168,32 @@ func (f *File) setRaw(n *Node, raws []string) (*File, error) {
 
 func (f *File) Insert(parent, after *Node, text string) (*File, error) {
 	indent := f.childIndent(parent)
-	if after != nil {
+	if after != nil && f.startsLine(after) {
 		indent = f.Indent(after)
 	}
 	body := reindent(text, indent)
+	var pos int
 	switch {
 	case after != nil:
-		pos := after.End
-		if f.restOfLineBlank(pos) {
-			pos = f.lineEnd(pos)
-		}
-		return f.Splice(pos, pos, "\n"+indent+body)
+		pos = after.End
 	case parent == nil:
 		return f.Splice(0, 0, body+"\n")
+	default:
+		pos = parent.Open + 1
 	}
-	pos := parent.Open + 1
+	ins := "\n" + indent + body
 	if f.restOfLineBlank(pos) {
 		pos = f.lineEnd(pos)
+		return f.Splice(pos, pos, ins)
 	}
-	closeOnLine := f.lineStart(parent.Close) <= pos
-	ins := "\n" + indent + body
-	if closeOnLine {
-		ins += "\n" + f.Indent(parent)
-		if parent.Close != pos {
-			return f.Splice(pos, parent.Close, ins)
-		}
+	end := pos
+	for end < len(f.Src) && (f.Src[end] == ' ' || f.Src[end] == '\t') {
+		end++
 	}
-	return f.Splice(pos, pos, ins)
+	if parent != nil && end == parent.Close {
+		return f.Splice(pos, end, ins+"\n"+f.Indent(parent))
+	}
+	return f.Splice(pos, end, ins+"\n"+indent)
 }
 
 func (f *File) Append(parent *Node, text string) (*File, error) {
@@ -147,7 +205,11 @@ func (f *File) Append(parent *Node, text string) (*File, error) {
 	}
 	if len(children) == 0 {
 		if parent == nil {
-			return f.Splice(len(f.Src), len(f.Src), strings.TrimRight(text, "\n")+"\n")
+			text = strings.TrimRight(text, "\n") + "\n"
+			if len(f.Src) > 0 && f.Src[len(f.Src)-1] != '\n' {
+				text = "\n" + text
+			}
+			return f.Splice(len(f.Src), len(f.Src), text)
 		}
 		return f.Insert(parent, nil, text)
 	}

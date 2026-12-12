@@ -72,3 +72,74 @@ func TestHoldWaitsForRunningJob(t *testing.T) {
 		release()
 	})
 }
+
+func TestFinishedJobIsNotHeld(t *testing.T) {
+	st, r, _ := setup(t)
+	entered := make(chan struct{})
+	finish := make(chan struct{})
+	r.Register(Kind{Name: "retry", Handler: func(ctx context.Context, _ *Run) (any, error) {
+		entered <- struct{}{}
+		return nil, await(ctx, finish)
+	}})
+	start(t, r)
+	within := func(ok func() bool) bool {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if ok() {
+				return true
+			}
+		}
+		return false
+	}
+	for round := range 3 {
+		j, err := r.Submit(t.Context(), Spec{Kind: "retry", Target: "a", LockKey: "pg:a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-entered
+		if !r.Held("pg:a") {
+			t.Fatalf("round %d: running job not held", round)
+		}
+		tx, err := st.DB.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finish <- struct{}{}
+		if !within(func() bool { return !r.Held("pg:a") }) {
+			tx.Rollback()
+			t.Fatalf("round %d: held after its handler returned", round)
+		}
+		if got, err := r.Get(t.Context(), j.ID); err != nil || got.Done() {
+			tx.Rollback()
+			t.Fatalf("round %d: status written under a held write lock: %v %v", round, got, err)
+		}
+		if release, ok := r.TryHold("pg:a"); ok {
+			release()
+			tx.Rollback()
+			t.Fatalf("round %d: hold granted before the job recorded its end", round)
+		}
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		if !within(func() bool {
+			got, err := r.Get(t.Context(), j.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Done() && r.Held("pg:a") {
+				t.Fatalf("round %d: done job still held", round)
+			}
+			return got.Done()
+		}) {
+			t.Fatalf("round %d: job never finished", round)
+		}
+		if !within(func() bool {
+			release, ok := r.TryHold("pg:a")
+			if ok {
+				release()
+			}
+			return ok
+		}) {
+			t.Fatalf("round %d: key never freed", round)
+		}
+	}
+}

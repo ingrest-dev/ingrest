@@ -167,7 +167,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.seededOnce.Do(func() { close(s.seeded) })
 	s.consoleResets(ctx)
 	s.accountChanges(ctx)
-	t := time.NewTicker(evalInterval)
+	t := time.NewTicker(s.evalEvery())
 	defer t.Stop()
 	lastPrune := time.Time{}
 	for {
@@ -1092,7 +1092,11 @@ func (s *Service) evalTimeSync(ctx context.Context, r AlertRule, ec evalCtx) ([]
 	}
 	out := []finding{}
 	if _, fire := s.held(r.ID+"|clock", !synced, ec.now, time.Duration(p.Window)*time.Second, ec.incident("clock")); fire {
-		out = append(out, finding{Key: "clock", Title: tr(ec.lang, "clock.title"), Detail: tr(ec.lang, "clock.detail"), Link: "/logs?sources=system&q=" + url.QueryEscape("who:systemd-timesyncd")})
+		detail := tr(ec.lang, "clock.detail")
+		if s.deps.TimeService != nil && !s.deps.TimeService() {
+			detail = tr(ec.lang, "clock.no_service")
+		}
+		out = append(out, finding{Key: "clock", Title: tr(ec.lang, "clock.title"), Detail: detail, Link: "/logs?sources=system&q=" + url.QueryEscape("who:systemd-timesyncd")})
 	}
 	return out, nil
 }
@@ -1423,7 +1427,11 @@ func (s *Service) evalEgress(r AlertRule, ec evalCtx) ([]finding, error) {
 		if !matches(p.Target, f.Workload) {
 			continue
 		}
-		out = append(out, finding{Key: f.Workload + "|" + f.Target, Title: tr(ec.lang, r.Kind+".title", f.Workload, f.Target), Detail: tr(ec.lang, r.Kind+".detail"), Link: egressLink(r.Kind), Value: val(1)})
+		key := f.Workload + "|" + f.Target
+		if r.Kind == KindDNSNXDomain {
+			key = f.Workload
+		}
+		out = append(out, finding{Key: key, Title: tr(ec.lang, r.Kind+".title", f.Workload, f.Target), Detail: tr(ec.lang, r.Kind+".detail"), Link: egressLink(r.Kind), Value: val(1)})
 	}
 	return out, nil
 }

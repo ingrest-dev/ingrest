@@ -662,6 +662,8 @@ func parseLocation(n *node) (match, path string, ok bool) {
 	switch {
 	case len(v) == 1:
 		return "prefix", v[0], true
+	case len(v) == 2 && v[0] == "^~" && shellInner(n) != nil:
+		return "prefix", v[1], true
 	case len(v) == 2 && v[0] == "=":
 		return "exact", v[1], true
 	case len(v) == 2 && v[0] == "~":
@@ -702,11 +704,14 @@ func (r Renderer) readLocation(f *nginxconf.File, s *Site, i int) bool {
 	if n == nil {
 		return false
 	}
-	block := n.Block
+	outer, block := n.Block, n.Block
+	if inner := shellInner(n); inner != nil {
+		block = inner.Block
+	}
 	l.MaxBodySize = arg(find(block, "client_max_body_size"))
 	switch l.Action {
 	case "inherit":
-		if a := readAccess(block, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
+		if a := readAccess(outer, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
 			l.Access = a
 		}
 	case "proxy":
@@ -743,7 +748,7 @@ func lineEnd(src []byte, pos int) int {
 	return len(src)
 }
 
-func rawSpan(f *nginxconf.File, server *node, first, last int) string {
+func rawSpan(f *nginxconf.File, server *node, first, last int, quoted map[int]bool) string {
 	start := server.Open + 1
 	if first > 0 {
 		start = lineEnd(f.Src, server.Block[first-1].End)
@@ -755,11 +760,21 @@ func rawSpan(f *nginxconf.File, server *node, first, last int) string {
 	}
 	indent := f.Indent(server.Block[first])
 	var out []string
-	for l := range strings.SplitSeq(string(f.Src[min(start, end):end]), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), nginxconf.Marker) {
+	pos := min(start, end)
+	for l := range strings.SplitSeq(string(f.Src[pos:end]), "\n") {
+		at := pos
+		pos += len(l) + 1
+		switch {
+		case quoted[at]:
+		case strings.HasPrefix(strings.TrimSpace(l), nginxconf.Marker):
 			continue
+		default:
+			l = strings.TrimPrefix(l, indent)
 		}
-		out = append(out, strings.TrimRight(strings.TrimPrefix(l, indent), " \t\r"))
+		if !quoted[pos] {
+			l = strings.TrimRight(l, " \t\r")
+		}
+		out = append(out, l)
 	}
 	return strings.Trim(strings.Join(out, "\n"), "\n")
 }
@@ -798,7 +813,12 @@ func (r Renderer) readRaw(f *nginxconf.File, s *Site) bool {
 	for i := len(in) - 2; i >= 0; i-- {
 		in[i] = in[i] || in[i+1] && loose[i]
 	}
-	var parts []string
+	quoted := f.QuotedLines()
+	var parts, legacy []string
+	add := func(first, last int) {
+		parts = append(parts, rawSpan(f, server, first, last, quoted))
+		legacy = append(legacy, rawSpan(f, server, first, last, nil))
+	}
 	first := -1
 	for i := range server.Block {
 		switch {
@@ -807,18 +827,45 @@ func (r Renderer) readRaw(f *nginxconf.File, s *Site) bool {
 				first = i
 			}
 		case first >= 0:
-			parts = append(parts, rawSpan(f, server, first, i-1))
+			add(first, i-1)
 			first = -1
 		}
 	}
 	if first >= 0 {
-		parts = append(parts, rawSpan(f, server, first, len(server.Block)-1))
+		add(first, len(server.Block)-1)
 	}
 	if len(parts) == 0 && len(rawNodes(s.Spec.Raw)) == 0 {
 		return false
 	}
-	s.Spec.Raw = strings.Join(parts, "\n")
+	if !r.oldRawLayout(s) || strings.Join(legacy, "\n") != trimLines(s.Spec.Raw) {
+		s.Spec.Raw = strings.Join(parts, "\n")
+	}
 	return true
+}
+
+func (r Renderer) oldRawLayout(s *Site) bool {
+	if r.Sync == nil || s.Spec.Raw == "" {
+		return false
+	}
+	f, ok := r.Sync.files[s.ID]
+	if !ok {
+		return false
+	}
+	text := strings.TrimRight(s.Spec.Raw, "\n")
+	var old []string
+	for l := range strings.SplitSeq(text, "\n") {
+		old = append(old, "    "+strings.TrimRight(l, " \t\r"))
+	}
+	legacy := strings.Join(old, "\n")
+	return legacy != nginxconf.IndentLines(text, "    ") && strings.Contains(f.Base, nginxconf.Marker+"spec.raw\n"+legacy+"\n")
+}
+
+func trimLines(text string) string {
+	var out []string
+	for l := range strings.SplitSeq(text, "\n") {
+		out = append(out, strings.TrimRight(l, " \t\r"))
+	}
+	return strings.Trim(strings.Join(out, "\n"), "\n")
 }
 
 func readStream(f *nginxconf.File, s *Site) bool {
@@ -959,7 +1006,7 @@ func (s *Service) adoptSite(ctx context.Context, r Renderer, list []Site, site S
 		}
 		return r.http(c), nil
 	}
-	out, _ := nginxconf.Adopt(conf, cloneSite(site), r.readers(site), cloneSite, render)
+	out, _ := nginxconf.Adopt(conf, cloneSite(site), withinLimits(r.readers(site)), cloneSite, render)
 	if reflect.DeepEqual(out.Spec, cloneSite(site).Spec) {
 		return site
 	}
