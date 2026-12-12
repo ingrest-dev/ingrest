@@ -541,7 +541,7 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	if deployed != nil {
 		old, err := stacks.LoadStack(ctx, name, dir, deployed)
 		if err != nil {
-			return fmt.Errorf("the running stack does not load: %w", err)
+			return &fielderr.Error{Field: "compose", Msg: "the running stack does not load (" + err.Error() + "); fix its files in the stack editor, then retry", Err: err}
 		}
 		all, writable := allServices(proj), writableBinds(old)
 		for _, n := range slices.Sorted(maps.Keys(all)) {
