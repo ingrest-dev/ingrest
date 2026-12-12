@@ -24,6 +24,12 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO notes VALUES (1)"}); err != nil {
 		t.Fatalf("the SQL console finds a table in public: %v", err)
 	}
+	l.exec(t, "CREATE SCHEMA app")
+	l.exec(t, "CREATE TABLE app.users (id int)")
+	l.exec(t, "ALTER DATABASE "+ident(l.db)+" SET search_path = app, public")
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO users VALUES (1); INSERT INTO notes VALUES (2)"}); err != nil {
+		t.Fatalf("the SQL console follows the database search path: %v", err)
+	}
 	l.exec(t, "CREATE ROLE "+ident(owner)+" LOGIN")
 	l.exec(t, "ALTER DATABASE "+ident(l.db)+" OWNER TO "+ident(owner))
 	l.exec(t, "SET ROLE "+ident(owner))
@@ -63,8 +69,8 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 	if got := *res.Results[0].Rows[0][0]; got != "0" {
 		t.Fatalf("the SQL console read the owner's view: %s rows", got)
 	}
-	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO notes VALUES (2)"}); err != nil {
-		t.Fatalf("the SQL console finds a table in public under the owner's path: %v", err)
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM evil.pg_extension WHERE false"}); err != nil {
+		t.Fatalf("the SQL console reads the owner's schema by name: %v", err)
 	}
 
 	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", true); err != nil {
