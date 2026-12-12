@@ -105,10 +105,11 @@ func nestedCopy(text string, fill accessFill) string {
 type regexWant struct {
 	order []string
 	text  map[string]string
+	src   map[string]string
 }
 
 func regexCopiesOf(f *nginxconf.File) regexWant {
-	w := regexWant{text: map[string]string{}}
+	w := regexWant{text: map[string]string{}, src: map[string]string{}}
 	if f == nil {
 		return w
 	}
@@ -116,7 +117,8 @@ func regexCopiesOf(f *nginxconf.File) regexWant {
 	for _, n := range fileLocations(f) {
 		if k := locKey(n); regexLocation(n) && w.text[k] == "" {
 			w.order = append(w.order, k)
-			w.text[k] = nestedCopy(f.NodeText(n), fill)
+			w.src[k] = f.NodeText(n)
+			w.text[k] = nestedCopy(w.src[k], fill)
 		}
 	}
 	return w
@@ -155,11 +157,17 @@ func syncProtected(conf, prev, base string) string {
 		pf = nil
 	}
 	want, before := regexCopiesOf(f), regexCopiesOf(pf)
-	had := map[string]bool{}
+	had := map[string]map[string]bool{}
 	if pf != nil {
 		for _, n := range fileLocations(pf) {
 			if shellInner(n) != nil {
-				had[n.Values()[1]] = true
+				keys := map[string]bool{}
+				for _, c := range n.Block {
+					if regexLocation(c) {
+						keys[locKey(c)] = true
+					}
+				}
+				had[n.Values()[1]] = keys
 			}
 		}
 	}
@@ -179,7 +187,7 @@ func syncProtected(conf, prev, base string) string {
 					generated[locKey(c)] = c
 				}
 			}
-			next, done := syncStep(f, n, bf, generated, want, before, !had[n.Values()[1]])
+			next, done := syncStep(f, n, bf, generated, want, before, had[n.Values()[1]])
 			if done {
 				break
 			}
@@ -189,7 +197,7 @@ func syncProtected(conf, prev, base string) string {
 	return f.String()
 }
 
-func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[string]*node, want, before regexWant, fresh bool) (*nginxconf.File, bool) {
+func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[string]*node, want, before regexWant, had map[string]bool) (*nginxconf.File, bool) {
 	present := map[string]bool{}
 	for _, c := range n.Block {
 		if !regexLocation(c) {
@@ -216,7 +224,7 @@ func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[stri
 	}
 	inner := shellInner(n)
 	for _, k := range want.order {
-		if present[k] || generated[k] != nil || before.text[k] == want.text[k] && !fresh {
+		if present[k] || generated[k] != nil || !copyDue(k, want, before, had) {
 			continue
 		}
 		var after *node
@@ -228,6 +236,18 @@ func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[stri
 		}
 	}
 	return f, true
+}
+
+func copyDue(k string, want, before regexWant, had map[string]bool) bool {
+	switch {
+	case had == nil, before.src[k] == "":
+		return true
+	case had[k]:
+		return false
+	}
+	a, errA := nginxconf.ParseString(before.src[k])
+	b, errB := nginxconf.ParseString(want.src[k])
+	return errA != nil || errB != nil || len(a.Nodes) != 1 || len(b.Nodes) != 1 || !nginxconf.Equal(a.Nodes[0], b.Nodes[0], a.Src, b.Src)
 }
 
 type blockItem struct {

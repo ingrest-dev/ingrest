@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -461,19 +462,50 @@ func TestShellRoutesSkipCustomSites(t *testing.T) {
 
 func TestSyncProtectedRespectsDeletedCopies(t *testing.T) {
 	base := "server {\n    set $ingrest_site a;\n    # field: spec.locations[0].path\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n}\n"
-	conf := "server {\n    set $ingrest_site a;\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n    location ~ \\.csv$ {\n        return 404;\n    }\n}\n"
-	added := syncProtected(conf, base, base)
-	if strings.Count(added, "location ~ \\.csv$") != 2 {
-		t.Fatalf("a new top-level regex block gets no copy:\n%s", added)
+	nested := regexp.MustCompile(`(?s)\n        location ~ \\\.csv\$ \{.*?\n        \}`)
+	top := regexp.MustCompile(`(?s)\n    location ~ \\\.csv\$ \{.*?\n    \}`)
+	source := func(body string) func(string) string {
+		return func(c string) string {
+			block := "\n    location ~ \\.csv$ {\n        " + body + "\n    }"
+			if top.MatchString(c) {
+				return top.ReplaceAllLiteralString(c, block)
+			}
+			return strings.TrimSuffix(c, "}\n") + block[1:] + "\n}\n"
+		}
 	}
-	if again := syncProtected(conf, added, base); again != conf {
-		t.Fatalf("a copy deleted by hand came back:\n%s", again)
+	dropCopy := func(c string) string { return nested.ReplaceAllString(c, "") }
+	both := func(fs ...func(string) string) func(string) string {
+		return func(c string) string {
+			for _, f := range fs {
+				c = f(c)
+			}
+			return c
+		}
 	}
-	if again := syncProtected(conf, conf, base); again != conf {
-		t.Fatalf("a deleted copy came back on the next render:\n%s", again)
-	}
-	changed := strings.Replace(conf, "return 404;", "deny all;", 1)
-	if again := syncProtected(changed, conf, base); strings.Count(again, "deny all;") != 2 {
-		t.Fatalf("a changed top-level block gets no copy back:\n%s", again)
+	prev := ""
+	cur := base
+	for _, st := range []struct {
+		name string
+		edit func(string) string
+		want int
+	}{
+		{"source added", source("return 404;"), 2},
+		{"copy deleted", dropCopy, 1},
+		{"next render", func(c string) string { return c }, 1},
+		{"source changed after the deletion", source("return 410;"), 2},
+		{"copy deleted while the source changes", both(dropCopy, source("deny all;")), 1},
+		{"site access changed", func(c string) string {
+			return strings.Replace(c, "set $ingrest_site a;\n", "set $ingrest_site a;\n    allow 10.0.0.0/8;\n", 1)
+		}, 1},
+		{"source reindented", func(c string) string {
+			return strings.Replace(c, "\n        deny all;\n    }", "\n            deny all;\n    }", 1)
+		}, 1},
+		{"source changed later", source("return 403;"), 2},
+	} {
+		got := syncProtected(st.edit(cur), prev, base)
+		if n := strings.Count(got, "location ~ \\.csv$"); n != st.want {
+			t.Fatalf("%s: %d blocks, want %d:\n%s", st.name, n, st.want, got)
+		}
+		prev, cur = got, got
 	}
 }
