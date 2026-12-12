@@ -216,7 +216,7 @@ func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[stri
 	}
 	inner := shellInner(n)
 	for _, k := range want.order {
-		if present[k] || generated[k] != nil || before.text[k] != "" && !fresh {
+		if present[k] || generated[k] != nil || before.text[k] == want.text[k] && !fresh {
 			continue
 		}
 		var after *node

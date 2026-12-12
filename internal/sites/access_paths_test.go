@@ -472,4 +472,8 @@ func TestSyncProtectedRespectsDeletedCopies(t *testing.T) {
 	if again := syncProtected(conf, conf, base); again != conf {
 		t.Fatalf("a deleted copy came back on the next render:\n%s", again)
 	}
+	changed := strings.Replace(conf, "return 404;", "deny all;", 1)
+	if again := syncProtected(changed, conf, base); strings.Count(again, "deny all;") != 2 {
+		t.Fatalf("a changed top-level block gets no copy back:\n%s", again)
+	}
 }
