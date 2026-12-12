@@ -1006,7 +1006,7 @@ func (s *Service) adoptSite(ctx context.Context, r Renderer, list []Site, site S
 		}
 		return r.http(c), nil
 	}
-	out, _ := nginxconf.Adopt(conf, cloneSite(site), r.readers(site), cloneSite, render)
+	out, _ := nginxconf.Adopt(conf, cloneSite(site), withinLimits(r.readers(site)), cloneSite, render)
 	if reflect.DeepEqual(out.Spec, cloneSite(site).Spec) {
 		return site
 	}

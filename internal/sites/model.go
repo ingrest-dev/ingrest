@@ -76,7 +76,7 @@ type Spec struct {
 	Compression bool                  `json:"compression,omitempty" doc:"Enable gzip and the enabled brotli/zstd modules; files served from disk use ready .gz, .br and .zst copies next to them when present"`
 	Maintenance bool                  `json:"maintenance,omitempty" doc:"Answer 503 with the maintenance stub page for every request except ACME challenges"`
 	OwnErrors   bool                  `json:"own_error_pages,omitempty" doc:"Keep the web server and application error responses instead of the panel stub pages for 403, 404, 502, 503 and 504"`
-	Raw         string                `json:"raw,omitempty" maxLength:"16384" doc:"Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo"`
+	Raw         string                `json:"raw,omitempty" maxLength:"196608" doc:"Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo"`
 	TLS         *TLS                  `json:"tls,omitempty"`
 	Private     string                `json:"private,omitempty" maxLength:"15" example:"tailscale0" doc:"Private network interface (tailscale*, wt*, wg*): the site listens only on its addresses and is not served while the interface has none"`
 	Listen      []string              `json:"listen,omitempty" maxItems:"10" doc:"IP addresses to listen on instead of all; not with private"`

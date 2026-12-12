@@ -137,7 +137,7 @@ func TestSitePatchSequence(t *testing.T) {
 		{"name", c, map[string]any{"name": "other"}, 422},
 		{"too many ranges", c, map[string]any{"spec": map[string]any{"real_ip": map[string]any{"ranges": append(ranges, "10.99.0.0/16")}}}, 422},
 		{"other case key", c, map[string]any{"spec": map[string]any{"Headers": []any{map[string]any{"name": "X-Big", "value": strings.Repeat("v", 5000)}}}}, 422},
-		{"other case raw", c, map[string]any{"spec": map[string]any{"Raw": strings.Repeat("#", 20000)}}, 422},
+		{"other case raw", c, map[string]any{"spec": map[string]any{"Raw": strings.Repeat("#", 200000)}}, 422},
 		{"too many users", c, map[string]any{"spec": map[string]any{"auth_users": users}}, 422},
 		{"long header", c, map[string]any{"spec": map[string]any{"headers": []any{map[string]any{"name": "X-Long", "value": strings.Repeat("v", 5000)}}}}, 422},
 		{"raw without sudo", plain, map[string]any{"spec": map[string]any{"raw": "location = /x { return 204; }"}}, 403},

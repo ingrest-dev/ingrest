@@ -26766,7 +26766,7 @@
           },
           "raw": {
             "description": "Own directives and location blocks appended to the server block; a location / here replaces the generated one; adding or changing them needs sudo",
-            "maxLength": 16384,
+            "maxLength": 196608,
             "type": "string"
           },
           "read": {

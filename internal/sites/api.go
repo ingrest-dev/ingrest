@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -262,15 +260,6 @@ func patchSpec(cur Spec, patch map[string]any) (Spec, error) {
 	}
 	return out, nil
 }
-
-var specSchema = sync.OnceValues(func() (huma.Registry, *huma.Schema) {
-	reg := huma.NewMapRegistry("#/components/schemas/", huma.DefaultSchemaNamer)
-	s := reg.Schema(reflect.TypeFor[Spec](), true, "")
-	if s.Ref != "" {
-		s = reg.SchemaFromRef(s.Ref)
-	}
-	return reg, s
-})
 
 func checkSpec(doc map[string]any, patch map[string]any) error {
 	reg, s := specSchema()
