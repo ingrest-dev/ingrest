@@ -337,7 +337,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "dryRunOutboundRule", Method: http.MethodPost, Path: "/outbound/rules/dry-run", Tag: tag, Scope: scopeRead, ReadOnly: true, NoAudit: true,
+		ID: "dryRunOutboundRule", Method: http.MethodPost, Path: "/outbound/rules/dry-run", Tag: tag, Scope: scopeDNS, ReadOnly: true, NoAudit: true,
 		Summary:     "Show which recent names a rule would affect",
 		Description: "Changes nothing.",
 	}, func(ctx context.Context, in *ruleIn) (*dryRunOut, error) {

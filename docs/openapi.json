@@ -49683,7 +49683,7 @@
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": true,
-        "x-ingrest-scope": "egress:read",
+        "x-ingrest-scope": "dns:read",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
       }
