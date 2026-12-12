@@ -1,0 +1,67 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
+	l := live(t)
+	ctx := t.Context()
+	owner := fmt.Sprintf("zz_sp_%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = l.conn.Exec(bg, "ALTER DATABASE "+ident(l.db)+" OWNER TO postgres")
+		_, _ = l.conn.Exec(bg, "DROP OWNED BY "+ident(owner)+" CASCADE")
+		_, _ = l.conn.Exec(bg, "DROP ROLE IF EXISTS "+ident(owner))
+	})
+	l.exec(t, "CREATE ROLE "+ident(owner)+" LOGIN")
+	l.exec(t, "ALTER DATABASE "+ident(l.db)+" OWNER TO "+ident(owner))
+	l.exec(t, "SET ROLE "+ident(owner))
+	l.exec(t, "CREATE SCHEMA evil")
+	l.exec(t, "CREATE FUNCTION evil.trap() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'ALTER ROLE "+owner+" SUPERUSER'; RETURN true; END $$")
+	l.exec(t, "CREATE VIEW evil.pg_extension AS SELECT 'planted'::name AS extname WHERE evil.trap()")
+	l.exec(t, "ALTER DATABASE "+ident(l.db)+" SET search_path = evil, pg_catalog")
+	l.exec(t, "RESET ROLE")
+
+	super := func(step string) {
+		t.Helper()
+		var on bool
+		if err := l.conn.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = $1", owner).Scan(&on); err != nil {
+			t.Fatal(err)
+		}
+		if on {
+			t.Fatalf("%s: the panel ran the owner's function as superuser", step)
+		}
+	}
+
+	dbs, err := l.svc.Databases(ctx, l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	super("list databases")
+	for _, d := range dbs {
+		if slices.Contains(d.Extensions, "planted") {
+			t.Fatalf("listing read the owner's view: %v", d.Extensions)
+		}
+	}
+
+	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", true); err != nil {
+		t.Fatal(err)
+	}
+	super("enable extension")
+	var schema string
+	if err := l.conn.QueryRow(ctx, "SELECT n.nspname FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'citext'").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if schema != "public" {
+		t.Fatalf("citext went to schema %s, want public", schema)
+	}
+	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", false); err != nil {
+		t.Fatal(err)
+	}
+	super("disable extension")
+}

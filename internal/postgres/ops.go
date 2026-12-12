@@ -182,7 +182,7 @@ func (s *Service) CreateDatabase(ctx context.Context, id string, in PgDatabaseIn
 	if len(in.Extensions) > 0 {
 		err = s.with(ctx, id, in.Name, func(conn *pgx.Conn, _ db.PgInstance) error {
 			for _, e := range in.Extensions {
-				if _, err := conn.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(e)); err != nil {
+				if err := createExtension(ctx, conn, e); err != nil {
 					return fmt.Errorf("extension %s: %w", e, sqlErr(err))
 				}
 			}
@@ -337,11 +337,10 @@ func (s *Service) SetExtension(ctx context.Context, id, database, name string, e
 		if !ok {
 			return invalid("name", "extension %s is not available", name)
 		}
-		q := "CREATE EXTENSION IF NOT EXISTS " + ident(name)
-		if !enabled {
-			q = "DROP EXTENSION IF EXISTS " + ident(name)
+		if enabled {
+			return sqlErr(createExtension(ctx, conn, name))
 		}
-		_, err := conn.Exec(ctx, q)
+		_, err := conn.Exec(ctx, "DROP EXTENSION IF EXISTS "+ident(name))
 		return sqlErr(err)
 	})
 }

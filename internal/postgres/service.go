@@ -191,6 +191,23 @@ func connString(host string, port int, user, password, dbname, sslmode string) s
 	return u.String()
 }
 
+const adminSearchPath = "pg_catalog, pg_temp"
+
+func createExtension(ctx context.Context, conn *pgx.Conn, name string) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL search_path = public"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(name)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (*pgx.Conn, error) {
 	pw, err := s.password(r)
 	if err != nil {
@@ -203,6 +220,7 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	if err != nil {
 		return nil, err
 	}
+	cfg.RuntimeParams["search_path"] = adminSearchPath
 	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(cctx, cfg)

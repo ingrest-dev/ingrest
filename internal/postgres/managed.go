@@ -276,7 +276,7 @@ func (s *Service) RunCreate(ctx context.Context, log Logger, id string) error {
 		return err
 	}
 	defer closeConn(conn)
-	if _, err := conn.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"); err != nil {
+	if err := createExtension(ctx, conn, "pg_stat_statements"); err != nil {
 		log.Logf("pg_stat_statements: %v", err)
 	}
 	log.Logf("PostgreSQL %s is ready on 127.0.0.1:%d", ImageVersion(r.Image), r.Port)
