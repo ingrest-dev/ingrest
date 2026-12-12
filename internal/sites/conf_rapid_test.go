@@ -326,6 +326,30 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				t.Fatalf("save without changes rewrote the file:\n%s\n---\n%s", before, after)
 			}
 		},
+		"reviewedSave": func(t *rapid.T) {
+			site, file := m.site(t), m.c.file(m.id).Conf
+			generator := rapid.Bool().Draw(t, "generator")
+			name := m.next("X-D")
+			run := func(o Options) (*Result, error) {
+				if generator {
+					return m.c.svc.ApplyGenerator(m.c.ctx, m.id, o)
+				}
+				next := *site
+				next.Spec.Headers = append(slices.Clone(site.Spec.Headers), Header{Name: name, Value: "1"})
+				return m.c.svc.Update(m.c.ctx, m.id, next, o)
+			}
+			dry, err := run(Options{Actor: "test", DryRun: true, Base: site.UpdatedAt})
+			if err != nil {
+				t.Fatalf("dry run: %v", err)
+			}
+			after := m.site(t)
+			if !dry.Site.UpdatedAt.Equal(site.UpdatedAt) || !after.UpdatedAt.Equal(site.UpdatedAt) || m.c.file(m.id).Conf != file {
+				t.Fatalf("dry run replied %v, stored %v -> %v, file kept %v", dry.Site.UpdatedAt, site.UpdatedAt, after.UpdatedAt, m.c.file(m.id).Conf == file)
+			}
+			if _, err := run(Options{Actor: "test", Base: dry.Site.UpdatedAt}); err != nil {
+				t.Fatalf("save with the dry run's updated_at: %v", err)
+			}
+		},
 		"restart": func(t *rapid.T) {
 			before := m.c.file(m.id).Conf
 			if err := m.c.svc.Rebase(m.c.ctx); err != nil {
