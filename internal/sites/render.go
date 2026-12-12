@@ -1101,7 +1101,7 @@ func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
 	var aw writer
 	r.access(&aw, s, "", s.Spec.Access, nil)
 	fill := accessFill{}
-	if af, err := nginxconf.ParseString(aw.b.String()); err == nil {
+	if af, err := nginxconf.ParseString(aw.b.String() + s.Spec.Raw); err == nil {
 		fill = fillOf(af, af.Nodes)
 	}
 	var out []regexCopy

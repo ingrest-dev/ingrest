@@ -40,7 +40,7 @@ func shellInner(n *node) *node {
 	return nil
 }
 
-type accessFill struct{ satisfy, rules, auth []string }
+type accessFill struct{ satisfy, rules, auth, authFile []string }
 
 func fillOf(f *nginxconf.File, block []*node) accessFill {
 	var a accessFill
@@ -50,8 +50,10 @@ func fillOf(f *nginxconf.File, block []*node) accessFill {
 			a.satisfy = append(a.satisfy, f.NodeText(n))
 		case "allow", "deny":
 			a.rules = append(a.rules, f.NodeText(n))
-		case "auth_basic", "auth_basic_user_file":
+		case "auth_basic":
 			a.auth = append(a.auth, f.NodeText(n))
+		case "auth_basic_user_file":
+			a.authFile = append(a.authFile, f.NodeText(n))
 		}
 	}
 	return a
@@ -82,8 +84,17 @@ func nestedCopy(text string, fill accessFill) string {
 	if !has("allow", "deny") {
 		add = append(add, or(fill.rules, "allow all;")...)
 	}
-	if !has("auth_basic") {
+	authOn := len(fill.auth) > 0
+	if a := find(n.Block, "auth_basic"); a != nil {
+		authOn = !isOff(a)
+	} else {
 		add = append(add, or(fill.auth, "auth_basic off;")...)
+	}
+	if authOn && !has("auth_basic_user_file") {
+		add = append(add, fill.authFile...)
+	}
+	if len(add) == 0 {
+		return text
 	}
 	if f, err = f.Insert(n, nil, strings.Join(add, "\n")); err != nil {
 		return text
@@ -147,8 +158,11 @@ func syncProtected(conf, prev, base string) string {
 	for i := range fileLocations(f) {
 		for range 256 {
 			n := fileLocations(f)[i]
-			bs := shells[strings.Join(n.Values()[1:], " ")]
-			if shellInner(n) == nil || bs == nil {
+			if shellInner(n) == nil {
+				break
+			}
+			bs := shells[n.Values()[1]]
+			if bs == nil {
 				break
 			}
 			generated := map[string]*node{}
@@ -287,8 +301,19 @@ func shellRoutes(s Site) []string {
 	return paths
 }
 
+func flatPaths(text string, paths []string) []string {
+	f, err := nginxconf.ParseString(text)
+	if err != nil {
+		return nil
+	}
+	locs := fileLocations(f)
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		return !slices.ContainsFunc(locs, func(n *node) bool { return slices.Equal(n.Values(), []string{p}) })
+	})
+}
+
 func wrapFile(f SiteFile, paths []string) SiteFile {
-	if len(paths) == 0 {
+	if paths = flatPaths(f.Base, paths); len(paths) == 0 {
 		return f
 	}
 	base := wrapRoutes(f.Base, paths)

@@ -325,3 +325,44 @@ func TestWrapFileKeepsHandEdits(t *testing.T) {
 		t.Fatalf("second run changed the file:\n%s", again.Conf)
 	}
 }
+
+func TestSyncProtectedOddFiles(t *testing.T) {
+	base := "server {\n    set $ingrest_site a;\n    # field: spec.locations[0].path\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n}\n"
+	conf := "server {\n    set $ingrest_site a;\n    location { return 404; }\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n}\n"
+	if got := syncProtected(conf, conf, base); got != conf {
+		t.Fatalf("changed:\n%s", got)
+	}
+	flat := strings.Replace(conf, "    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n", "    location /a/ {\n    }\n", 1)
+	f := SiteFile{Conf: flat, Base: base, Gen: "g"}
+	if got := wrapFile(f, []string{"/a/"}); got != f {
+		t.Fatalf("a flat block the user made from a shell was wrapped again:\n%s", got.Conf)
+	}
+	fill := accessFill{auth: []string{`auth_basic "a";`}, authFile: []string{"auth_basic_user_file /a.htpasswd;"}}
+	got := nestedCopy("location ~ x {\n    auth_basic_user_file /b.htpasswd;\n}", fill)
+	if strings.Count(got, "auth_basic_user_file") != 1 || !strings.Contains(got, `auth_basic "a";`) {
+		t.Fatalf("copy:\n%s", got)
+	}
+	if text := "location ~ x {\n    satisfy all;\n    deny all;\n    auth_basic off;\n}"; nestedCopy(text, fill) != text {
+		t.Fatal("a copy with every access directive must stay as it is")
+	}
+}
+
+func TestProtectedPathRawServerAccess(t *testing.T) {
+	c := newScene(t)
+	s := wpSite("wp")
+	s.Spec.Raw = "deny 203.0.113.0/24;\nlocation ~ \\.dat$ {\n    auth_basic off;\n}"
+	id := c.create(s)
+	c.mustUpdate(id, func(s *Site) { s.Spec.Compression = true })
+	cfg := c.config(id)
+	if len(cfg.Drift) != 0 || len(cfg.Extra) != 0 {
+		t.Fatalf("drift %v extra %v:\n%s", cfg.Drift, cfg.Extra, cfg.Content)
+	}
+	if !strings.Contains(cfg.Content, "        location ~ \\.dat$ {\n            satisfy all;\n            deny 203.0.113.0/24;\n            auth_basic off;") {
+		t.Fatalf("copy without the server rules:\n%s", cfg.Content)
+	}
+	site, err := c.svc.Get(c.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGuardedPaths(t, *site, cfg.Content)
+}
