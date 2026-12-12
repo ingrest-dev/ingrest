@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -41,7 +42,7 @@ func ParseEnv(env string) (map[string]string, error) {
 }
 
 func ParseDotenv(data []byte) (map[string]string, error) {
-	m, err := dotenv.UnmarshalBytesWithLookup(data, func(string) (string, bool) { return "", false })
+	m, err := dotenv.UnmarshalBytesWithLookup(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF")), func(string) (string, bool) { return "", false })
 	if err != nil {
 		return nil, errors.New(envError(err))
 	}

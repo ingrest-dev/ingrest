@@ -218,6 +218,8 @@ func TestLabelFileDiscoveryLabels(t *testing.T) {
 		fifo, ok   bool
 	}{
 		{"plain labels", "com.example.team=web\n", false, true},
+		{"discovery label after a BOM", "\xEF\xBB\xBFingrest.http.upstreams.shop_app.port=80\n", false, false},
+		{"labels after a BOM", "\xEF\xBB\xBFcom.example.team=web\n", false, true},
 		{"discovery label", "com.example.team=web\ningrest.http.upstreams.shop_app.port=80\n", false, false},
 		{"exported discovery label", "export ingrest.http.upstreams.shop_app.port=80\n", false, false},
 		{"larger than the cap", "a=" + strings.Repeat("x", maxLabelFile) + "\n", false, false},
