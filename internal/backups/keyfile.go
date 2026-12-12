@@ -15,8 +15,8 @@ func writeVar(b *strings.Builder, name, val string) {
 }
 
 func writeVarNote(b *strings.Builder, name, val string) {
-	if strings.ContainsAny(val, "\r\n") {
-		writeNote(b, name, " has a line break: copy it from the panel")
+	if textx.Printable(val) != val {
+		writeNote(b, name, " has control characters: copy it from the panel")
 		return
 	}
 	b.WriteString("# " + name + "=" + shellQuote(val) + "\n")
