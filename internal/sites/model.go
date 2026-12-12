@@ -243,7 +243,7 @@ type Location struct {
 	StripPrefix bool    `json:"strip_prefix,omitempty" doc:"proxy: drop the path prefix before passing the request, /api/users becomes /users; prefix paths ending in /"`
 	ScriptRoot  string  `json:"script_root,omitempty" maxLength:"255" doc:"fastcgi: document root inside the PHP-FPM container; default /var/www/html/public"`
 	MaxBodySize string  `json:"max_body_size,omitempty" maxLength:"8"`
-	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location"`
+	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own"`
 	NoCache     bool    `json:"no_cache,omitempty" doc:"Skip the site proxy cache for this location"`
 	Cache       *Cache  `json:"cache,omitempty" doc:"Own proxy cache for this location instead of the site cache; the disk limit stays with the zone"`
 	ProxyTuning

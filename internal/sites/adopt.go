@@ -662,6 +662,8 @@ func parseLocation(n *node) (match, path string, ok bool) {
 	switch {
 	case len(v) == 1:
 		return "prefix", v[0], true
+	case len(v) == 2 && v[0] == "^~" && shellInner(n) != nil:
+		return "prefix", v[1], true
 	case len(v) == 2 && v[0] == "=":
 		return "exact", v[1], true
 	case len(v) == 2 && v[0] == "~":
@@ -702,11 +704,14 @@ func (r Renderer) readLocation(f *nginxconf.File, s *Site, i int) bool {
 	if n == nil {
 		return false
 	}
-	block := n.Block
+	outer, block := n.Block, n.Block
+	if inner := shellInner(n); inner != nil {
+		block = inner.Block
+	}
 	l.MaxBodySize = arg(find(block, "client_max_body_size"))
 	switch l.Action {
 	case "inherit":
-		if a := readAccess(block, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
+		if a := readAccess(outer, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
 			l.Access = a
 		}
 	case "proxy":

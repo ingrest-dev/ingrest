@@ -5591,7 +5591,7 @@ export type LiveUpstream = {
 
 export type Location = {
     /**
-     * inherit: replaces the site access rules for this location
+     * inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own
      */
     access?: Access;
     /**

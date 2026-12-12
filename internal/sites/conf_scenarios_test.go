@@ -193,13 +193,15 @@ func serverWith(t sceneT, text, name string) *nginxconf.Node {
 
 const handEdit = "    # hand edit\n    server_tokens off;\n"
 
+var routeHandEdit = regexp.MustCompile(`(?m)^[ \t]*# own \S+\n[ \t]*add_header X-Own-\S+ 1;\n`)
+
 func (c *confScene) checkHand(id, name string) {
 	c.t.Helper()
 	f := c.file(id)
 	if !strings.Contains(f.Conf, handEdit) {
 		c.t.Fatalf("hand edit lost:\n%s", f.Conf)
 	}
-	if !nginxconf.Same(strings.Replace(f.Conf, handEdit, "", 1), f.Base) {
+	if !nginxconf.Same(routeHandEdit.ReplaceAllString(strings.Replace(f.Conf, handEdit, "", 1), ""), f.Base) {
 		c.t.Fatalf("file does not follow the settings:\n--- conf\n%s\n--- render\n%s", f.Conf, nginxconf.StripMarkers(f.Base))
 	}
 	if issues := nginxconf.Validate(parsed(c.t, f.Conf), nginxconf.CtxHTTP, nginxconf.Default()); len(issues) > 0 {
