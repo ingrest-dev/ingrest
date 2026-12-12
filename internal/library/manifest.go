@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
+	"os"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -516,6 +519,9 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
 		return err
 	}
+	if err := noLinksOnDisk(proj, dir); err != nil {
+		return err
+	}
 	env, err := stacks.ParseEnv(files.Env)
 	if err != nil {
 		return invalid("env", "%s", err.Error())
@@ -526,6 +532,52 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 		}
 	}
 	return m.objectPolicy(proj, env["INGREST_PG_NETWORK"], name)
+}
+
+func noLinksOnDisk(proj *types.Project, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	all := maps.Clone(proj.Services)
+	maps.Copy(all, proj.DisabledServices)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		svc := all[name]
+		var paths []string
+		for _, v := range svc.Volumes {
+			if v.Type == "bind" {
+				paths = append(paths, v.Source)
+			}
+		}
+		for _, f := range svc.EnvFiles {
+			paths = append(paths, f.Path)
+		}
+		for _, p := range paths {
+			rel, ok := strings.CutPrefix(p, dir+"/")
+			if !ok {
+				continue
+			}
+			cur := ""
+			for part := range strings.SplitSeq(rel, "/") {
+				cur = path.Join(cur, part)
+				fi, err := root.Lstat(cur)
+				if errors.Is(err, fs.ErrNotExist) {
+					break
+				}
+				if err != nil {
+					return err
+				}
+				if fi.Mode()&fs.ModeSymlink != 0 {
+					return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, cur)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (m *LibraryManifest) serviceSandbox(name string, svc types.ServiceConfig, dir string) error {

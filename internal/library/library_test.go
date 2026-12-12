@@ -1149,3 +1149,65 @@ func TestDokployVariablesStayBounded(t *testing.T) {
 		t.Fatalf("the small variable was not filled in:\n%.2000s", res.Manifest)
 	}
 }
+
+func TestRenderedBindsSkipPlantedLinks(t *testing.T) {
+	raw := `slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      volumes: ["./data/conf:/conf:ro"]
+      env_file: [./env/app.env]
+`
+	m, err := ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "x1")
+	render := func() stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+		t.Fatalf("fresh install: %v", err)
+	}
+	for _, d := range []string{"data/conf", "env"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "env", "app.env"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+		t.Fatalf("plain folders: %v", err)
+	}
+	for _, c := range []struct{ link, target string }{
+		{"data/conf", "/etc"},
+		{"data", "/"},
+		{"env/app.env", "/etc/shadow"},
+		{"env", "/root"},
+	} {
+		p := filepath.Join(dir, c.link)
+		saved := p + ".saved"
+		if err := os.Rename(p, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(c.target, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err == nil {
+			t.Fatalf("%s -> %s passed", c.link, c.target)
+		}
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(saved, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render()); err != nil {
+			t.Fatalf("after %s was put back: %v", c.link, err)
+		}
+	}
+}
