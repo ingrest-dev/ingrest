@@ -32,6 +32,20 @@ func (OSHost) WriteFile(path string, data []byte, perm os.FileMode) error {
 
 func (OSHost) RemoveFile(path string) error { return os.Remove(path) }
 
+func (OSHost) ListDir(path string) ([]string, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
+}
+
 func (OSHost) Systemctl(ctx context.Context, args ...string) error { return systemd.Run(ctx, args...) }
 
 func (OSHost) UnitActive(ctx context.Context, unit string) bool { return systemd.IsActive(ctx, unit) }

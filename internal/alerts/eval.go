@@ -1427,7 +1427,11 @@ func (s *Service) evalEgress(r AlertRule, ec evalCtx) ([]finding, error) {
 		if !matches(p.Target, f.Workload) {
 			continue
 		}
-		out = append(out, finding{Key: f.Workload + "|" + f.Target, Title: tr(ec.lang, r.Kind+".title", f.Workload, f.Target), Detail: tr(ec.lang, r.Kind+".detail"), Link: egressLink(r.Kind), Value: val(1)})
+		key := f.Workload + "|" + f.Target
+		if r.Kind == KindDNSNXDomain {
+			key = f.Workload
+		}
+		out = append(out, finding{Key: key, Title: tr(ec.lang, r.Kind+".title", f.Workload, f.Target), Detail: tr(ec.lang, r.Kind+".detail"), Link: egressLink(r.Kind), Value: val(1)})
 	}
 	return out, nil
 }

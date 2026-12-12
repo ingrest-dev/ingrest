@@ -184,7 +184,7 @@ func (s *Service) PlanDNS(ctx context.Context, in OutboundDNSApply) (*OutboundPl
 	} else if _, err := os.Stat("/sys/class/net/tailscale0"); err == nil {
 		plan.Conflicts = append(plan.Conflicts, item("dns_tailscale"))
 	}
-	if raw, err := s.d.Host.ReadFile("/etc/resolv.conf"); err == nil && strings.Contains(string(raw), "cloud-init") && !slices.Contains(resolver.Nameservers(raw), netip.MustParseAddr("127.0.0.53")) {
+	if raw, err := s.d.Host.ReadFile(ResolvConf); err == nil && strings.Contains(string(raw), "cloud-init") && !slices.Contains(resolver.Nameservers(raw), netip.MustParseAddr("127.0.0.53")) {
 		plan.Conflicts = append(plan.Conflicts, item("dns_cloud_init"))
 	}
 	inv, err := s.d.Containers(ctx)
