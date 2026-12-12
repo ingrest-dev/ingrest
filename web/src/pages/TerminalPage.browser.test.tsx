@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { page, userEvent } from "vite-plus/test/browser";
 import type { Recording, TermUser } from "@/api/gen";
 import { render } from "../../test/render";
+import { findProblems } from "../../e2e/checks";
 import { act } from "react";
 import { setCurrentNode, useNode } from "@/composables/node";
 import { useSwitchNode } from "@/composables/nodeSwitch";
@@ -166,6 +167,16 @@ describe("terminal page", () => {
     await screen.getByRole("button", { name: "Close" }).first().click();
     await expect.poll(tabLabels).toEqual(["ann@host · 1"]);
     expect(screen.getByText("The terminal opens as a named user").query()).toBeNull();
+  });
+
+  it("keeps the focus rings of the tab bar whole", async () => {
+    users = [ann];
+    root = true;
+    await page.viewport(1440, 900);
+    await using screen = await render(<TerminalPage />, { path: "/terminal" });
+    await expect.poll(tabLabels).toEqual(["ann@host · 1"]);
+    await expect.element(screen.getByRole("button", { name: "Close" }).first()).toBeVisible();
+    expect(findProblems().filter((p) => p.startsWith("focus ring"))).toEqual([]);
   });
 
   it("switches and closes tabs from the keyboard", async () => {
