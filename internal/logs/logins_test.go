@@ -30,9 +30,43 @@ func TestLoginOf(t *testing.T) {
 		{"sshd-session", "Failed password for root from 1.2.3.4 port 5 ssh2", Login{}, false},
 		{"cron", "Accepted publickey for root from 1.2.3.4 port 5 ssh2", Login{}, false},
 	} {
-		got, ok := loginOf(journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg})
+		got, ok := loginOf(journalEntry{"SYSLOG_IDENTIFIER": c.ident, "_UID": "0", "_COMM": c.ident, "MESSAGE": c.msg})
 		if ok != c.ok || got != c.want {
 			t.Fatalf("%s %q: %v %+v", c.ident, c.msg, ok, got)
+		}
+	}
+}
+
+func TestLoginOfTrustsOnlyRootDaemons(t *testing.T) {
+	accepted := "Accepted publickey for root from 198.51.100.25 port 43200 ssh2: ED25519 SHA256:Ag"
+	for _, c := range []struct {
+		name             string
+		ident, uid, comm string
+		msg              string
+		ok               bool
+	}{
+		{"sshd-session as root", "sshd-session", "0", "sshd-session", accepted, true},
+		{"sshd-auth as root", "sshd", "0", "sshd-auth", accepted, true},
+		{"user logger with the sshd tag", "sshd", "1000", "logger", accepted, false},
+		{"user process named sshd", "sshd-session", "1000", "sshd-session", accepted, false},
+		{"root logger with the sshd tag", "sshd", "0", "logger", accepted, false},
+		{"no trusted fields", "sshd", "", "", accepted, false},
+		{"app container log tagged sshd", "sshd", "0", "dockerd", accepted, false},
+		{"user logger with the login tag", "login", "1000", "logger", "ROOT LOGIN ON tty1", false},
+		{"root logger with the login tag", "login", "0", "logger", "ROOT LOGIN ON tty1", false},
+		{"login as root", "login", "0", "login", "ROOT LOGIN ON tty1", true},
+	} {
+		e := journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg}
+		if c.uid != "" {
+			e["_UID"], e["_COMM"] = c.uid, c.comm
+		}
+		if _, ok := loginOf(e); ok != c.ok {
+			t.Fatalf("%s: login %v, want %v", c.name, ok, c.ok)
+		}
+		counts := newSSHCounts()
+		counts.add(e)
+		if got := len(counts.logins) == 1; got != c.ok {
+			t.Fatalf("%s: counted %v, want %v", c.name, got, c.ok)
 		}
 	}
 }
@@ -48,7 +82,7 @@ func TestWatchLoginsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := func(cursor, ident string, at time.Time, msg string) string {
-		b, _ := json.Marshal(map[string]string{"__CURSOR": cursor, "__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "SYSLOG_IDENTIFIER": ident, "MESSAGE": msg})
+		b, _ := json.Marshal(map[string]string{"__CURSOR": cursor, "__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "SYSLOG_IDENTIFIER": ident, "_UID": "0", "_COMM": ident, "MESSAGE": msg})
 		return string(b) + "\n"
 	}
 	var got []string

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ const sshTail = `(?: ssh2(?:: \S+ \S+)?)?(?: \[preauth\])?$`
 
 var (
 	sshdIdents = []string{"sshd", "sshd-session"}
+	sshdComms  = []string{"sshd", "sshd-session", "sshd-auth"}
 
 	sshAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port (\d+)(?: ssh2: (\S+) (SHA256:\S+))?`)
 	sshFailed   = regexp.MustCompile(`^Failed (\S+) for (invalid user )?(.*) from (\S+) port (\d+)` + sshTail)
@@ -41,13 +43,11 @@ var (
 )
 
 func isSSHD(e journalEntry) bool {
-	ident := e.str("SYSLOG_IDENTIFIER")
-	for _, s := range sshdIdents {
-		if ident == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(sshdIdents, e.str("SYSLOG_IDENTIFIER")) && sentBy(e, sshdComms)
+}
+
+func sentBy(e journalEntry, comms []string) bool {
+	return e.str("_UID") == "0" && slices.Contains(comms, e.str("_COMM"))
 }
 
 func sshdLine(e journalEntry) (LogEntry, bool) {

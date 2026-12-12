@@ -133,7 +133,7 @@ func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 	log, base := f2bFixture(t)
 	now := base.Add(50 * time.Hour).UTC()
 	entry := func(d time.Duration, ident, msg string) string {
-		b, _ := json.Marshal(map[string]string{"__REALTIME_TIMESTAMP": jsonMicros(now.Add(-d)), "SYSLOG_IDENTIFIER": ident, "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": msg, "PRIORITY": "6"})
+		b, _ := json.Marshal(map[string]string{"__REALTIME_TIMESTAMP": jsonMicros(now.Add(-d)), "SYSLOG_IDENTIFIER": ident, "_UID": "0", "_COMM": ident, "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": msg, "PRIORITY": "6"})
 		return string(b) + "\n"
 	}
 	out := filepath.Join(t.TempDir(), "out.json")
@@ -184,7 +184,7 @@ func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 
 func TestShipperRoutesAuthLines(t *testing.T) {
 	sh := &shipper{s: NewService(Deps{}), sources: set(Sources), skip: map[string]bool{}}
-	e := journalEntry{"SYSLOG_IDENTIFIER": "sshd-session", "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": "Accepted publickey for root from 1.2.3.4 port 5 ssh2", "__REALTIME_TIMESTAMP": "1"}
+	e := journalEntry{"SYSLOG_IDENTIFIER": "sshd-session", "_UID": "0", "_COMM": "sshd-session", "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": "Accepted publickey for root from 1.2.3.4 port 5 ssh2", "__REALTIME_TIMESTAMP": "1"}
 	got := sh.journalLines(e)
 	if len(got) != 2 || got[0].Source != SourceSystem || got[1].Source != SourceSecurity || got[1].Fields["user"] != "root" {
 		t.Fatalf("%+v", got)

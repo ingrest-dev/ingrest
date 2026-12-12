@@ -115,7 +115,7 @@ func TestScanBack(t *testing.T) {
 }
 
 func TestJournalLines(t *testing.T) {
-	e := journalEntry{"__REALTIME_TIMESTAMP": "1792750000000000", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "sshd", "_SYSTEMD_UNIT": "ssh.service", "_PID": "41", "MESSAGE": []any{float64('h'), float64('i')}}
+	e := journalEntry{"__REALTIME_TIMESTAMP": "1792750000000000", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "sshd", "_UID": "0", "_COMM": "sshd", "_SYSTEMD_UNIT": "ssh.service", "_PID": "41", "MESSAGE": []any{float64('h'), float64('i')}}
 	l := systemLine(e)
 	if l.Who != "sshd" || l.Level != LevelWarn || l.Message != "hi" || l.Fields["unit"] != "ssh.service" || l.Time.Unix() != 1792750000 {
 		t.Fatalf("%+v", l)

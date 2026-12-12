@@ -39,6 +39,9 @@ type Login struct {
 
 func loginOf(e journalEntry) (Login, bool) {
 	if e.str("SYSLOG_IDENTIFIER") == "login" {
+		if !sentBy(e, []string{"login"}) {
+			return Login{}, false
+		}
 		m := consoleLogin.FindStringSubmatch(strings.TrimSpace(e.str("MESSAGE")))
 		if m == nil {
 			return Login{}, false
