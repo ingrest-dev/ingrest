@@ -43,11 +43,16 @@ var (
 	Categories = []string{"monitoring", "development", "analytics", "automation", "security", "storage", "communication", "productivity", "databases", "media", "other"}
 
 	reservedParams   = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
-	reservedPrefixes = []string{"INGREST_", "COMPOSE_", "DOCKER_"}
+	reservedPrefixes = []string{"INGREST_", "COMPOSE_"}
+	dockerEnv        = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION", "DOCKER_DEFAULT_PLATFORM", "DOCKER_BUILDKIT", "DOCKER_CONTENT_TRUST", "DOCKER_CONTENT_TRUST_SERVER"}
 )
 
 func reservedParam(name string) bool {
-	return slices.Contains(reservedParams, name) || slices.ContainsFunc(reservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+	return slices.Contains(reservedParams, name) || slices.ContainsFunc(reservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) || composeEnv(name)
+}
+
+func composeEnv(name string) bool {
+	return strings.HasPrefix(name, "COMPOSE_") || slices.Contains(dockerEnv, name)
 }
 
 func invalid(field, format string, args ...any) error {
@@ -516,7 +521,7 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 		return invalid("env", "%s", err.Error())
 	}
 	for k := range env {
-		if strings.HasPrefix(k, "COMPOSE_") || strings.HasPrefix(k, "DOCKER_") {
+		if composeEnv(k) {
 			return invalid("env", "%s would change how Compose runs the stack", k)
 		}
 	}

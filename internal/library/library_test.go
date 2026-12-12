@@ -908,10 +908,28 @@ compose: |
 	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{})); err == nil {
 		t.Fatal("an empty param mounted the host root at install")
 	}
-	files := render(map[string]string{"DATA": "./data"})
-	files.Env += "COMPOSE_PROFILES=extra\n"
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", files); err == nil {
-		t.Fatal("a rendered env picked Compose profiles")
+	for _, c := range []struct {
+		env string
+		ok  bool
+	}{
+		{"COMPOSE_PROFILES=extra", false},
+		{"DOCKER_HOST=tcp://192.0.2.1:2375", false},
+		{"DOCKER_CONTEXT=other", false},
+		{"DOCKER_INFLUXDB_INIT_USERNAME=admin", true},
+		{"DOCKER_REGISTRY_MIRROR_URL=https://mirror.example", true},
+	} {
+		files := render(map[string]string{"DATA": "./data"})
+		files.Env += c.env + "\n"
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files); (err == nil) != c.ok {
+			t.Fatalf("rendered env %s: %v, want accepted %v", c.env, err, c.ok)
+		}
+	}
+	influx, err := ParseManifest([]byte(strings.Replace(strings.Replace(base, "      privileged: ${FAST}\n", "", 1), "DATA: {type: string}", "DATA: {type: string}, DOCKER_INFLUXDB_INIT_USERNAME: {type: string, default: admin}", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := influx.Validate(t.Context(), true); err != nil {
+		t.Fatalf("an image variable that starts with DOCKER_: %v", err)
 	}
 }
 
