@@ -222,6 +222,8 @@ func TestLabelFileDiscoveryLabels(t *testing.T) {
 		{"exported discovery label", "export ingrest.http.upstreams.shop_app.port=80\n", false, false},
 		{"larger than the cap", "a=" + strings.Repeat("x", maxLabelFile) + "\n", false, false},
 		{"fifo", "", true, false},
+		{"unterminated quote", "a=1\nb=\"hunter2-secret\nc=3\n", false, false},
+		{"bad name", "a=1\nhunter2@secret=1\n", false, false},
 	} {
 		d, code, file := loadPolicyProject(t, "services:\n  web:\n    image: nginx:1.29\n    label_file: conf/labels\n")
 		labels := filepath.Join(code, "conf", "labels")
@@ -247,6 +249,9 @@ func TestLabelFileDiscoveryLabels(t *testing.T) {
 		}
 		if (err == nil) != c.ok {
 			t.Fatalf("%s: %v, want accepted %v", c.name, err, c.ok)
+		}
+		if err != nil && strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("%s: the error repeats the file: %v", c.name, err)
 		}
 	}
 }

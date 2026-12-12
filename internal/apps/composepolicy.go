@@ -1,7 +1,6 @@
 package apps
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/compose-spec/compose-go/v2/types"
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
@@ -76,7 +74,7 @@ func (h *hostPaths) labelFile(f string) (map[string]string, error) {
 	if len(data) > maxLabelFile {
 		return nil, fmt.Errorf("larger than %d MiB", maxLabelFile>>20)
 	}
-	return dotenv.ParseWithLookup(bytes.NewReader(data), func(string) (string, bool) { return "", false })
+	return compose.ParseDotenv(data)
 }
 
 func (h *hostPaths) inCode(f string) bool {

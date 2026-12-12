@@ -3,6 +3,7 @@ package compose
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -32,9 +33,17 @@ type File struct {
 }
 
 func ParseEnv(env string) (map[string]string, error) {
-	m, err := dotenv.UnmarshalBytesWithLookup([]byte(env), func(string) (string, bool) { return "", false })
+	m, err := ParseDotenv([]byte(env))
 	if err != nil {
-		return nil, &fielderr.Error{Field: "env", Msg: envError(err)}
+		return nil, &fielderr.Error{Field: "env", Msg: err.Error()}
+	}
+	return m, nil
+}
+
+func ParseDotenv(data []byte) (map[string]string, error) {
+	m, err := dotenv.UnmarshalBytesWithLookup(data, func(string) (string, bool) { return "", false })
+	if err != nil {
+		return nil, errors.New(envError(err))
 	}
 	return m, nil
 }
