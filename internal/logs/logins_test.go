@@ -39,35 +39,40 @@ func TestLoginOf(t *testing.T) {
 
 func TestLoginOfTrustsOnlyRootDaemons(t *testing.T) {
 	accepted := "Accepted publickey for root from 198.51.100.25 port 43200 ssh2: ED25519 SHA256:Ag"
+	tty := "ROOT LOGIN ON tty1"
 	for _, c := range []struct {
-		name             string
-		ident, uid, comm string
-		msg              string
-		ok               bool
-		container        bool
+		name                   string
+		ident, uid, comm, unit string
+		msg                    string
+		ok, container          bool
 	}{
-		{"sshd-session as root", "sshd-session", "0", "sshd-session", accepted, true, false},
-		{"sshd-auth as root", "sshd", "0", "sshd-auth", accepted, true, false},
-		{"user logger with the sshd tag", "sshd", "1000", "logger", accepted, false, false},
-		{"user process named sshd", "sshd-session", "1000", "sshd-session", accepted, false, false},
-		{"root logger with the sshd tag", "sshd", "0", "logger", accepted, false, false},
-		{"no trusted fields", "sshd", "", "", accepted, false, false},
-		{"app container log tagged sshd", "sshd", "0", "dockerd", accepted, false, false},
-		{"user logger with the login tag", "login", "1000", "logger", "ROOT LOGIN ON tty1", false, false},
-		{"root logger with the login tag", "login", "0", "logger", "ROOT LOGIN ON tty1", false, false},
-		{"login as root", "login", "0", "login", "ROOT LOGIN ON tty1", true, false},
-		{"sshd-session gone before journald read its name", "sshd-session", "0", "", accepted, true, false},
-		{"login gone before journald read its name", "login", "0", "", "ROOT LOGIN ON tty1", true, false},
-		{"user process gone before journald read its name", "sshd", "1000", "", accepted, false, false},
-		{"container log without a process name", "sshd", "0", "", accepted, false, true},
-		{"container log from a process named sshd", "sshd", "0", "sshd", accepted, false, true},
+		{"sshd-session as root", "sshd-session", "0", "sshd-session", "ssh.service", accepted, true, false},
+		{"sshd-auth as root", "sshd", "0", "sshd-auth", "ssh.service", accepted, true, false},
+		{"user logger with the sshd tag", "sshd", "1000", "logger", "", accepted, false, false},
+		{"user process named sshd", "sshd-session", "1000", "sshd-session", "", accepted, false, false},
+		{"root logger with the sshd tag", "sshd", "0", "logger", "cron.service", accepted, false, false},
+		{"no trusted fields", "sshd", "", "", "", accepted, false, false},
+		{"app container log tagged sshd", "sshd", "0", "dockerd", "docker.service", accepted, false, false},
+		{"user logger with the login tag", "login", "1000", "logger", "", tty, false, false},
+		{"root logger with the login tag", "login", "0", "logger", "cron.service", tty, false, false},
+		{"login as root", "login", "0", "login", "getty@tty1.service", tty, true, false},
+		{"sshd-session gone before journald read its name", "sshd-session", "0", "", "ssh.service", accepted, true, false},
+		{"per-connection sshd gone before journald read its name", "sshd", "0", "", "ssh@3-192.0.2.1:22-198.51.100.25:43200.service", accepted, true, false},
+		{"login gone before journald read its name", "login", "0", "", "getty@tty1.service", tty, true, false},
+		{"serial login gone before journald read its name", "login", "0", "", "serial-getty@ttyS0.service", tty, true, false},
+		{"root logger gone before journald read its name", "sshd", "0", "", "cron.service", accepted, false, false},
+		{"root logger in a session gone before journald read its name", "sshd", "0", "", "", accepted, false, false},
+		{"root logger with the login tag gone before journald read its name", "login", "0", "", "cron.service", tty, false, false},
+		{"sshd unit name on a login line", "login", "0", "", "ssh.service", tty, false, false},
+		{"user process gone before journald read its name", "sshd", "1000", "", "ssh.service", accepted, false, false},
+		{"container log without a process name", "sshd", "0", "", "ssh.service", accepted, false, true},
+		{"container log from a process named sshd", "sshd", "0", "sshd", "ssh.service", accepted, false, true},
 	} {
 		e := journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg}
-		if c.uid != "" {
-			e["_UID"] = c.uid
-		}
-		if c.comm != "" {
-			e["_COMM"] = c.comm
+		for k, v := range map[string]string{"_UID": c.uid, "_COMM": c.comm, "_SYSTEMD_UNIT": c.unit} {
+			if v != "" {
+				e[k] = v
+			}
 		}
 		if c.container {
 			e["CONTAINER_ID"] = "0123456789ab"

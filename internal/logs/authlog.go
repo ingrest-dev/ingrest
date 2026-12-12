@@ -43,15 +43,29 @@ var (
 )
 
 func isSSHD(e journalEntry) bool {
-	return slices.Contains(sshdIdents, e.str("SYSLOG_IDENTIFIER")) && sentBy(e, sshdComms)
+	return slices.Contains(sshdIdents, e.str("SYSLOG_IDENTIFIER")) && sentBy(e, sshdComms, sshdUnit)
 }
 
-func sentBy(e journalEntry, comms []string) bool {
+func sshdUnit(u string) bool {
+	return u == "ssh.service" || u == "sshd.service" || templated(u, "ssh@") || templated(u, "sshd@")
+}
+
+func loginUnit(u string) bool {
+	return u == "console-getty.service" || templated(u, "getty@") || templated(u, "serial-getty@") || templated(u, "container-getty@")
+}
+
+func templated(unit, prefix string) bool {
+	return strings.HasPrefix(unit, prefix) && strings.HasSuffix(unit, ".service")
+}
+
+func sentBy(e journalEntry, comms []string, unit func(string) bool) bool {
 	if e.str("_UID") != "0" || e.str("CONTAINER_ID") != "" {
 		return false
 	}
-	comm := e.str("_COMM")
-	return comm == "" || slices.Contains(comms, comm)
+	if comm := e.str("_COMM"); comm != "" {
+		return slices.Contains(comms, comm)
+	}
+	return unit(e.str("_SYSTEMD_UNIT"))
 }
 
 func trustedSSHDLine(e journalEntry) (LogEntry, bool) {

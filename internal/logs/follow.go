@@ -148,7 +148,7 @@ func (sh *shipper) journalLines(e journalEntry) []LogEntry {
 	var ok bool
 	switch {
 	case isSSHD(e):
-		sec, ok = trustedSSHDLine(e)
+		sec, ok = sshdLine(e)
 	case unit == "fail2ban.service":
 		sec, ok = fail2banJournalLine(e)
 	}

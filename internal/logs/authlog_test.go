@@ -147,6 +147,7 @@ func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 		entry(3*time.Minute, "sshd-session", "pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)") +
 		entry(4*time.Minute, "sshd", "Invalid user pi from 198.51.100.197 port 60000") +
 		sent(5*time.Minute, "sshd-session", "Failed password for root from 192.0.2.10 port 1 ssh2", map[string]string{"_UID": "0"}) +
+		sent(5*time.Minute, "sshd", "Accepted password for root from 192.0.2.65 port 1 ssh2", map[string]string{"_UID": "0", "_SYSTEMD_UNIT": "cron.service"}) +
 		sent(6*time.Minute, "sshd", "Accepted password for root from 192.0.2.66 port 1 ssh2", map[string]string{"_UID": "1000", "_COMM": "logger"}) +
 		sent(7*time.Minute, "sshd", "Accepted password for root from 192.0.2.67 port 1 ssh2", map[string]string{"_UID": "0", "_COMM": "dockerd", "CONTAINER_ID": "0123456789ab"}) +
 		sent(8*time.Minute, "sshd", "Accepted password for root from 192.0.2.68 port 1 ssh2", map[string]string{"_UID": "0", "CONTAINER_ID": "0123456789ab"}) +
