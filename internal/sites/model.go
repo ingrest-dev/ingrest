@@ -243,7 +243,7 @@ type Location struct {
 	StripPrefix bool    `json:"strip_prefix,omitempty" doc:"proxy: drop the path prefix before passing the request, /api/users becomes /users; prefix paths ending in /"`
 	ScriptRoot  string  `json:"script_root,omitempty" maxLength:"255" doc:"fastcgi: document root inside the PHP-FPM container; default /var/www/html/public"`
 	MaxBodySize string  `json:"max_body_size,omitempty" maxLength:"8"`
-	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it"`
+	Access      *Access `json:"access,omitempty" doc:"inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own"`
 	NoCache     bool    `json:"no_cache,omitempty" doc:"Skip the site proxy cache for this location"`
 	Cache       *Cache  `json:"cache,omitempty" doc:"Own proxy cache for this location instead of the site cache; the disk limit stays with the zone"`
 	ProxyTuning
@@ -472,7 +472,7 @@ func (v validator) site(s *Site) error {
 		if slices.ContainsFunc(vals, reservedRe.MatchString) {
 			return invalid("spec.raw", "the ACME challenge path is served by the web server")
 		}
-		if m, p, ok := parseLocation(n); ok && paths[m+" "+p] {
+		if m, p, ok := rawLocation(n); ok && paths[m+" "+p] {
 			return invalid("spec.raw", "location %s is also a route; delete the route or change the path", strings.Join(vals, " "))
 		}
 	}
@@ -503,9 +503,16 @@ func rawLocations(raw string) []*nginxconf.Node {
 	return nginxconf.FindAll(rawNodes(raw), "location")
 }
 
+func rawLocation(n *nginxconf.Node) (match, path string, ok bool) {
+	if v := n.Values(); len(v) == 2 && v[0] == "^~" {
+		return "prefix", v[1], true
+	}
+	return parseLocation(n)
+}
+
 func rawRoot(sp Spec) bool {
 	return slices.ContainsFunc(rawLocations(sp.Raw), func(n *nginxconf.Node) bool {
-		m, p, ok := parseLocation(n)
+		m, p, ok := rawLocation(n)
 		return ok && m == "prefix" && p == "/"
 	})
 }

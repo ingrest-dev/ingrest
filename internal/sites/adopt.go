@@ -660,17 +660,9 @@ func readUpstream(f *nginxconf.File, s *Site, i int, stream bool) bool {
 func parseLocation(n *node) (match, path string, ok bool) {
 	v := n.Values()
 	switch {
-	case len(v) == 1 && strings.HasPrefix(v[0], "^~"):
-		return "prefix", v[0][2:], true
-	case len(v) == 1 && strings.HasPrefix(v[0], "="):
-		return "exact", v[0][1:], true
-	case len(v) == 1 && strings.HasPrefix(v[0], "~*"):
-		return "", "", false
-	case len(v) == 1 && strings.HasPrefix(v[0], "~"):
-		return "regex", v[0][1:], true
 	case len(v) == 1:
 		return "prefix", v[0], true
-	case len(v) == 2 && v[0] == "^~":
+	case len(v) == 2 && v[0] == "^~" && shellInner(n) != nil:
 		return "prefix", v[1], true
 	case len(v) == 2 && v[0] == "=":
 		return "exact", v[1], true

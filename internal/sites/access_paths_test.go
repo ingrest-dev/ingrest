@@ -59,8 +59,10 @@ func checkGuardedPaths(t sceneT, s Site, content string) {
 			}
 		}
 		if inner == nil {
-			if len(nested) > 0 {
-				t.Fatalf("route %s nests %d blocks:\n%s", l.Path, len(nested), content)
+			for _, c := range nested {
+				if w := rw.text[locKey(c)]; w != "" && sameText(f, c, w) {
+					t.Fatalf("route %s keeps a copy of %s:\n%s", l.Path, locKey(c), content)
+				}
 			}
 			continue
 		}
@@ -407,4 +409,67 @@ func TestRouteActionSwitchKeepsHandEdits(t *testing.T) {
 	step("proxy again", false)
 	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Action, s.Spec.Locations[0].Upstream = "inherit", "" })
 	step("inherit again", true)
+	c.hand(id, "        location ~ \"\\\\.php$\" {\n", "        location ~ \"\\\\.php$\" {\n            return 403;\n")
+	c.mustUpdate(id, func(s *Site) { s.Spec.Locations[0].Action, s.Spec.Locations[0].Upstream = "proxy", "app" })
+	step("proxy with an edited copy", false)
+	if content := c.config(id).Content; !strings.Contains(content, "            return 403;\n") {
+		t.Fatalf("edited copy lost:\n%s", content)
+	}
+}
+
+func TestProtectedPathCopiesFollowHandEdits(t *testing.T) {
+	c := newScene(t)
+	s := wpSite("wp")
+	s.Spec.Raw = "location ~ \\.txt$ {\n    return 200 \"a\nb\";\n}"
+	id := c.create(s)
+	clean := func(step string) {
+		t.Helper()
+		f := c.file(id)
+		cfg := c.config(id)
+		if len(cfg.Drift) != 0 || len(cfg.Extra) != 0 || f.Conf != nginxconf.StripMarkers(f.Base) {
+			t.Fatalf("%s: drift %v extra %v\n--- conf\n%s\n--- base\n%s", step, cfg.Drift, cfg.Extra, f.Conf, nginxconf.StripMarkers(f.Base))
+		}
+		if strings.Count(cfg.Content, "\n    b\";\n") != 2 {
+			t.Fatalf("%s: quoted text changed in a copy:\n%s", step, cfg.Content)
+		}
+	}
+	clean("created")
+	c.mustUpdate(id, func(s *Site) { s.Spec.Compression = true })
+	clean("updated")
+
+	c.hand(id, "\n    location / {\n", "\n    location ~ \\.csv$ {\n        return 404;\n    }\n    location / {\n")
+	if got := strings.Count(c.config(id).Content, "location ~ \\.csv$ {"); got != 2 {
+		t.Fatalf("hand-added regex block has %d of 2 blocks:\n%s", got, c.config(id).Content)
+	}
+	c.hand(id, "        location ~ \\.csv$ {\n            return 404;\n        }\n", "")
+	c.mustUpdate(id, func(s *Site) { s.Spec.Compression = false })
+	if got := strings.Count(c.config(id).Content, "location ~ \\.csv$ {"); got != 1 {
+		t.Fatalf("a copy deleted by hand came back (%d blocks):\n%s", got, c.config(id).Content)
+	}
+}
+
+func TestShellRoutesSkipCustomSites(t *testing.T) {
+	s := wpSite("wp")
+	if got := shellRoutes(s); !slices.Equal(got, []string{"/wp-admin/"}) {
+		t.Fatalf("routes %v", got)
+	}
+	s.Spec.Custom = "server {}"
+	if got := shellRoutes(s); got != nil {
+		t.Fatalf("custom site routes %v", got)
+	}
+}
+
+func TestSyncProtectedRespectsDeletedCopies(t *testing.T) {
+	base := "server {\n    set $ingrest_site a;\n    # field: spec.locations[0].path\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n}\n"
+	conf := "server {\n    set $ingrest_site a;\n    location ^~ /a/ {\n        location /a/ {\n        }\n    }\n    location ~ \\.csv$ {\n        return 404;\n    }\n}\n"
+	added := syncProtected(conf, base, base)
+	if strings.Count(added, "location ~ \\.csv$") != 2 {
+		t.Fatalf("a new top-level regex block gets no copy:\n%s", added)
+	}
+	if again := syncProtected(conf, added, base); again != conf {
+		t.Fatalf("a copy deleted by hand came back:\n%s", again)
+	}
+	if again := syncProtected(conf, conf, base); again != conf {
+		t.Fatalf("a deleted copy came back on the next render:\n%s", again)
+	}
 }

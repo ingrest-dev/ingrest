@@ -69,6 +69,8 @@ func (f *File) startsLine(n *Node) bool {
 	return strings.TrimLeft(string(f.Src[f.lineStart(n.Start):n.Start]), " \t") == ""
 }
 
+func Reindent(text, indent string) string { return reindent(text, indent) }
+
 func reindent(text, indent string) string {
 	text = strings.TrimRight(text, "\n")
 	var quoted map[int]bool

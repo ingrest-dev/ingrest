@@ -155,6 +155,14 @@ func syncProtected(conf, prev, base string) string {
 		pf = nil
 	}
 	want, before := regexCopiesOf(f), regexCopiesOf(pf)
+	had := map[string]bool{}
+	if pf != nil {
+		for _, n := range fileLocations(pf) {
+			if shellInner(n) != nil {
+				had[n.Values()[1]] = true
+			}
+		}
+	}
 	for i := range fileLocations(f) {
 		for range 256 {
 			n := fileLocations(f)[i]
@@ -171,7 +179,7 @@ func syncProtected(conf, prev, base string) string {
 					generated[locKey(c)] = c
 				}
 			}
-			next, done := syncStep(f, n, bf, generated, want, before)
+			next, done := syncStep(f, n, bf, generated, want, before, !had[n.Values()[1]])
 			if done {
 				break
 			}
@@ -181,7 +189,7 @@ func syncProtected(conf, prev, base string) string {
 	return f.String()
 }
 
-func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[string]*node, want, before regexWant) (*nginxconf.File, bool) {
+func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[string]*node, want, before regexWant, fresh bool) (*nginxconf.File, bool) {
 	present := map[string]bool{}
 	for _, c := range n.Block {
 		if !regexLocation(c) {
@@ -208,7 +216,7 @@ func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[stri
 	}
 	inner := shellInner(n)
 	for _, k := range want.order {
-		if present[k] || generated[k] != nil {
+		if present[k] || generated[k] != nil || before.text[k] != "" && !fresh {
 			continue
 		}
 		var after *node
@@ -252,7 +260,7 @@ func indented(items []blockItem, indent string, keep func(*node) bool) []string 
 	var out []string
 	for _, it := range items {
 		if keep(it.node) {
-			out = append(out, indent+strings.ReplaceAll(it.text, "\n", "\n"+indent))
+			out = append(out, indent+nginxconf.Reindent(it.text, indent))
 		}
 	}
 	return out
@@ -289,7 +297,7 @@ func wrapRoutes(text string, paths []string) string {
 }
 
 func shellRoutes(s Site) []string {
-	if s.Spec.Maintenance || s.Type == TypeStream {
+	if s.Spec.Maintenance || s.Type == TypeStream || s.Spec.Custom != "" {
 		return nil
 	}
 	var paths []string
@@ -309,9 +317,9 @@ func flatText(f *nginxconf.File, n *node) string {
 		switch {
 		case it.node == inner && !it.comment:
 			out = append(out, indented(blockItems(f, inner), "    ", func(*node) bool { return true })...)
-		case it.node != nil && regexLocation(it.node) && copies.text[locKey(it.node)] != "":
+		case it.node != nil && regexLocation(it.node) && sameText(f, it.node, copies.text[locKey(it.node)]):
 		default:
-			out = append(out, "    "+strings.ReplaceAll(it.text, "\n", "\n    "))
+			out = append(out, "    "+nginxconf.Reindent(it.text, "    "))
 		}
 	}
 	return strings.Join(append(out, "}"), "\n")
@@ -383,10 +391,10 @@ func wrapFile(f SiteFile, paths []string) SiteFile {
 	}
 	base := wrapRoutes(f.Base, paths)
 	conf := wrapRoutes(f.Conf, paths)
-	out := SiteFile{Conf: syncProtected(conf, conf, base), Base: syncProtected(base, base, base), Gen: f.Gen}
+	out := SiteFile{Conf: syncProtected(conf, "", base), Base: syncProtected(base, "", base), Gen: f.Gen}
 	if f.GenFrom != "" {
 		from := wrapRoutes(f.GenFrom, paths)
-		out.GenFrom = syncProtected(from, from, from)
+		out.GenFrom = syncProtected(from, "", from)
 	}
 	return out
 }

@@ -13583,7 +13583,7 @@
         "properties": {
           "access": {
             "$ref": "#/components/schemas/Access",
-            "description": "inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it"
+            "description": "inherit: replaces the site access rules for this location; on a prefix path it also covers regex routes and regex blocks of spec.raw that match under it, unless they set access rules of their own"
           },
           "action": {
             "description": "proxy passes requests to an upstream, fastcgi runs PHP through a PHP-FPM upstream, inherit serves the path like the site itself (for own access rules). Anything else goes to spec.raw",

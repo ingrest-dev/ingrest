@@ -1084,9 +1084,8 @@ func (r Renderer) protected(w *writer, s Site, field string, l Location, utf8 bo
 	}
 	for _, c := range r.regexCopies(s, utf8) {
 		w.field(c.field)
-		for line := range strings.SplitSeq(c.text, "\n") {
-			w.line("%s", line)
-		}
+		indent := strings.Repeat("    ", w.depth)
+		w.b.WriteString(indent + nginxconf.Reindent(c.text, indent) + "\n")
 	}
 	w.field(field)
 	w.open("location %s", locPath(l.Path))
@@ -1116,7 +1115,9 @@ func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
 		sw.close()
 		out = append(out, regexCopy{field + ".path", nestedCopy(strings.TrimSuffix(sw.b.String(), "\n"), fill)})
 	}
-	f, err := nginxconf.ParseString(s.Spec.Raw)
+	rw := writer{depth: 1}
+	rw.raw("spec.raw", s.Spec.Raw)
+	f, err := nginxconf.ParseString(rw.b.String())
 	if err != nil {
 		return out
 	}
