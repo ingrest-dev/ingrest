@@ -145,7 +145,8 @@ func (v *compactView) domains() map[string]int {
 
 func (v *compactView) summary(t *tool) string {
 	line := fmt.Sprintf("%s (%s): %s", t.def.Name, kindOf(t), cut(t.op.Summary, searchTitleMax))
-	if args := argSummary(v.def(t).InputSchema.(map[string]any)); args != "" {
+	schema, _ := v.def(t).InputSchema.(map[string]any)
+	if args := argSummary(schema); args != "" {
 		line += " | args: " + args
 	}
 	return line
@@ -153,9 +154,10 @@ func (v *compactView) summary(t *tool) string {
 
 func (v *compactView) detail(t *tool) map[string]any {
 	def := v.def(t)
+	schema, _ := def.InputSchema.(map[string]any)
 	return map[string]any{
 		"name": def.Name, "kind": kindOf(t), "domain": t.domain, "description": def.Description,
-		"args": briefSchema(def.InputSchema.(map[string]any)),
+		"args": briefSchema(schema),
 		"call": fmt.Sprintf("%s%s with tool=%q and arguments {...}; * marks required", metaPrefix, kindOf(t), def.Name),
 	}
 }

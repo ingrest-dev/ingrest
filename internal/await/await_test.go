@@ -19,9 +19,9 @@ func TestDoLeavesStuckWork(t *testing.T) {
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
-	err := Run(ctx, func() error {
+	_, err := Do(ctx, func() (struct{}, error) {
 		<-release
-		return nil
+		return struct{}{}, nil
 	})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)

@@ -9,7 +9,7 @@ export function needsGeo(entries: string[]) {
   return entries.some((s) => s.startsWith("@country:") || s.startsWith("@asn:"));
 }
 
-export function sourcesSummary(
+function sourcesSummary(
   sources: string[],
   blocked: string[],
   lists: IpList[],
