@@ -1156,8 +1156,10 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 		}
 		b.WriteString("\n")
 		writeNote(&b, "Archive sets on storage ", st.Name, " are encrypted with rclone crypt.")
-		b.WriteString("# Add the storage remote from the storage access export to rclone.conf, then this section:\n")
-		b.WriteString(v.cryptRemote().Conf())
+		b.WriteString("# Add the storage remote from the storage access export to rclone.conf, then these lines without the leading '# ':\n")
+		for line := range strings.Lines(v.cryptRemote().Conf()) {
+			writeNote(&b, strings.TrimSuffix(line, "\n"))
+		}
 	}
 	complete, err := s.pitrKeys(ctx, &b)
 	if err != nil {

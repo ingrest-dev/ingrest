@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -183,7 +184,7 @@ func capS3Replies(stack *middleware.Stack) error {
 		if err != nil || !ok || (awsmiddleware.GetOperationName(ctx) == "GetObject" && resp.StatusCode < 300) {
 			return out, md, err
 		}
-		if resp.ContentLength > maxS3Reply {
+		if resp.ContentLength > maxS3Reply && resp.Request.Method != http.MethodHead {
 			_ = resp.Body.Close()
 			return out, md, errS3ReplyTooLarge
 		}

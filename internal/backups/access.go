@@ -93,8 +93,8 @@ func accessSection(b *strings.Builder, v storageView, state map[string]string, r
 	case KindREST:
 		head("rest:" + strings.TrimRight(c.Endpoint, "/") + "/" + c.Path)
 		if c.User != "" {
-			writeNote(b, "RESTIC_REST_USERNAME=", shellQuote(c.User))
-			writeNote(b, "RESTIC_REST_PASSWORD=", shellQuote(sec.Password))
+			writeVarNote(b, "RESTIC_REST_USERNAME", c.User)
+			writeVarNote(b, "RESTIC_REST_PASSWORD", sec.Password)
 		}
 	case KindS3:
 		head(name + ":" + c.Bucket)

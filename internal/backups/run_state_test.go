@@ -969,6 +969,9 @@ func TestKeysFileIsSafeToSource(t *testing.T) {
 	s := newTestService(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	s.deps.PG = hostileKeysPG{&fakePG{}, marker}
+	if _, err := s.CreateStorage(t.Context(), BackupStorageInput{Name: "dav", Kind: KindRclone, Provider: "webdav", Path: "b$(touch " + marker + ")", Encrypt: new(true), Options: map[string]string{"url": "http://127.0.0.1:1", "vendor": "other"}}); err != nil {
+		t.Fatal(err)
+	}
 	raw, _, err := s.KeysFile(t.Context())
 	if err != nil {
 		t.Fatal(err)

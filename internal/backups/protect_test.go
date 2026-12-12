@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
@@ -503,6 +504,8 @@ func TestS3RepliesAreCapped(t *testing.T) {
 			fmt.Fprint(w, "<Error><Code>AccessDenied</Code><Message>"+big+"</Message></Error>")
 		case q.Has("lifecycle"):
 			fmt.Fprint(w, `{"Version":"2012-10-17"}`)
+		case r.Method == http.MethodHead:
+			w.Header().Set("Content-Length", strconv.Itoa(64<<20))
 		default:
 			fmt.Fprint(w, big)
 		}
@@ -529,6 +532,9 @@ func TestS3RepliesAreCapped(t *testing.T) {
 	}
 	if _, err := st.client.GetBucketVersioning(t.Context(), &s3.GetBucketVersioningInput{Bucket: bucket}); err == nil || len(err.Error()) > maxS3Reply {
 		t.Fatalf("large error reply: %d bytes", len(fmt.Sprint(err)))
+	}
+	if _, err := st.client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: bucket, Key: aws.String("backups/set1/archive")}); err != nil {
+		t.Fatalf("head of a large object: %v", err)
 	}
 	rc, err := st.Open(t.Context(), "set1/archive")
 	if err != nil {
