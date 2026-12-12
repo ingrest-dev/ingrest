@@ -1,13 +1,18 @@
 package apps
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
+	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/compose-spec/compose-go/v2/types"
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
@@ -47,6 +52,31 @@ func (h *hostPaths) resolve(f string) (string, bool) {
 	}
 	_, ok = within(h.realDisk, real)
 	return real, ok
+}
+
+const maxLabelFile = 1 << 20
+
+func (h *hostPaths) labelFile(f string) (map[string]string, error) {
+	real, ok := h.resolve(f)
+	if !ok {
+		return nil, errors.New("not found in the repository")
+	}
+	file, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if fi, err := file.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxLabelFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxLabelFile {
+		return nil, fmt.Errorf("larger than %d MiB", maxLabelFile>>20)
+	}
+	return dotenv.ParseWithLookup(bytes.NewReader(data), func(string) (string, bool) { return "", false })
 }
 
 func (h *hostPaths) inCode(f string) bool {
@@ -249,6 +279,13 @@ func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, 
 	for _, f := range svc.LabelFiles {
 		if !h.inside(f) {
 			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
+		}
+		labels, err := h.labelFile(f)
+		if err != nil {
+			return fmt.Errorf("service %s: label_file %s: %w", name, f, err)
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(labels)), edge.IsDiscoveryLabel) {
+			return fmt.Errorf("service %s joins site upstreams through discovery labels in label_file %s", name, f)
 		}
 	}
 	for _, v := range svc.Volumes {
