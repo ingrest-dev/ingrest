@@ -121,9 +121,8 @@ func (w *writer) raw(field, text string) {
 		return
 	}
 	w.field(field)
-	for l := range strings.SplitSeq(strings.TrimRight(text, "\n"), "\n") {
-		w.line("%s", strings.TrimRight(l, " \t\r"))
-	}
+	w.b.WriteString(nginxconf.IndentLines(strings.TrimRight(text, "\n"), strings.Repeat("    ", w.depth)))
+	w.b.WriteByte('\n')
 }
 
 func luaQuote(s string) string {

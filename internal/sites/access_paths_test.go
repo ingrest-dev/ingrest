@@ -430,7 +430,7 @@ func TestProtectedPathCopiesFollowHandEdits(t *testing.T) {
 		if len(cfg.Drift) != 0 || len(cfg.Extra) != 0 || f.Conf != nginxconf.StripMarkers(f.Base) {
 			t.Fatalf("%s: drift %v extra %v\n--- conf\n%s\n--- base\n%s", step, cfg.Drift, cfg.Extra, f.Conf, nginxconf.StripMarkers(f.Base))
 		}
-		if strings.Count(cfg.Content, "\n    b\";\n") != 2 {
+		if strings.Count(cfg.Content, "\nb\";\n") != 2 {
 			t.Fatalf("%s: quoted text changed in a copy:\n%s", step, cfg.Content)
 		}
 	}

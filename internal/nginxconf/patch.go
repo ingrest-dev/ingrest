@@ -146,7 +146,7 @@ func Equal(a, b *Node, src, srcB []byte) bool {
 		return false
 	}
 	if a.Lua {
-		return strings.Join(strings.Fields(a.Body(src)), " ") == strings.Join(strings.Fields(b.Body(srcB)), " ")
+		return luaShape(a, src) == luaShape(b, srcB)
 	}
 	if len(a.Block) != len(b.Block) {
 		return false
@@ -157,6 +157,28 @@ func Equal(a, b *Node, src, srcB []byte) bool {
 		}
 	}
 	return true
+}
+
+func luaShape(n *Node, src []byte) string {
+	words := func(start, end int) string { return strings.Join(strings.Fields(string(src[start:end])), " ") }
+	lx := &lexer{src: src}
+	if !n.HasBlock || n.Close <= n.Open {
+		return ""
+	}
+	if _, err := lx.luaBlock(n.Open); err != nil {
+		return words(n.Open+1, n.Close)
+	}
+	var b strings.Builder
+	at := n.Open + 1
+	for _, s := range lx.strs {
+		b.WriteString(words(at, s[0]))
+		b.WriteByte(0)
+		b.Write(src[s[0]:s[1]])
+		b.WriteByte(0)
+		at = s[1]
+	}
+	b.WriteString(words(at, n.Close))
+	return b.String()
 }
 
 func (f *File) Tag(n *Node) string {

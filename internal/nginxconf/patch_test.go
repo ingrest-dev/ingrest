@@ -516,3 +516,28 @@ func TestHashNamesAndTrailingCommentEditSequence(t *testing.T) {
 		conf, base = parsed, res.Base.String()
 	}
 }
+
+func TestEqualLuaKeepsStringText(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"content_by_lua_block {\n    ngx.say(1)\n}", "content_by_lua_block { ngx.say(1)   }", true},
+		{"content_by_lua_block {\n    ngx.say([[x\ny]])\n}", "content_by_lua_block {\n        ngx.say([[x\ny]])\n}", true},
+		{"content_by_lua_block {\n    ngx.say([[x\ny]])\n}", "content_by_lua_block {\n    ngx.say([[x\n    y]])\n}", false},
+		{"content_by_lua_block { ngx.say(\"a  b\") }", "content_by_lua_block { ngx.say(\"a b\") }", false},
+		{"content_by_lua_block { --[[ a\nb ]] ngx.say(1) }", "content_by_lua_block { --[[ a\n  b ]] ngx.say(1) }", false},
+	} {
+		fa, err := ParseString(tc.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fb, err := ParseString(tc.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Equal(fa.Nodes[0], fb.Nodes[0], fa.Src, fb.Src); got != tc.want {
+			t.Fatalf("%q vs %q: %v", tc.a, tc.b, got)
+		}
+	}
+}

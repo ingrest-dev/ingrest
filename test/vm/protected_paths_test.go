@@ -29,7 +29,7 @@ func TestProtectedPaths(t *testing.T) {
 			{"path": "/wp-admin/", "action": "inherit", "access": map[string]any{"auth": true}},
 			{"path": `\.php$`, "match": "regex", "action": "proxy", "upstream": "app"},
 		},
-		"raw": "location ~* \\.txt$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}\nlocation ~\\.dat$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}",
+		"raw": "location ~* \\.txt$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}\nlocation ~\\.dat$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}\nlocation ~ \\.note$ {\n    add_header X-Raw 1 always;\n    return 200 \"a\n  b\nc\";\n}",
 	})
 	h.waitBody(t, "pp-static.test.lan", "/open.txt", "open-file")
 
@@ -67,6 +67,8 @@ func TestProtectedPaths(t *testing.T) {
 		{"/wp-admin/x.dat", user, 200, "wp-dat", true},
 		{"/x.php", "", 200, "backend /x.php", false},
 		{"/open.txt", "", 200, "open-file", true},
+		{"/x.note", "", 200, "a\n  b\nc", true},
+		{"/wp-admin/x.note", user, 200, "a\n  b\nc", true},
 	} {
 		status, head, body := get(tc.target, tc.user)
 		if status != tc.status || tc.body != "" && body != tc.body {

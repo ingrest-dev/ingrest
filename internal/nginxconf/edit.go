@@ -111,6 +111,29 @@ func (f *File) quotedLines(nodes []*Node) map[int]bool {
 	return out
 }
 
+func (f *File) QuotedLines() map[int]bool { return f.quotedLines(f.Nodes) }
+
+func IndentLines(text, indent string) string {
+	var quoted map[int]bool
+	if f, err := ParseString(text); err == nil {
+		quoted = f.quotedLines(f.Nodes)
+	}
+	lines := strings.Split(text, "\n")
+	pos := 0
+	for i, l := range lines {
+		start := pos
+		pos += len(l) + 1
+		if !quoted[pos] {
+			l = strings.TrimRight(l, " \t\r")
+		}
+		if !quoted[start] {
+			l = indent + l
+		}
+		lines[i] = l
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (f *File) restOfLineBlank(pos int) bool {
 	rest := strings.TrimLeft(string(f.Src[pos:f.lineEnd(pos)]), " \t\r")
 	return rest == "" || rest[0] == '#'
