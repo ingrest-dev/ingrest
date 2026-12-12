@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
@@ -33,9 +34,22 @@ type File struct {
 func ParseEnv(env string) (map[string]string, error) {
 	m, err := dotenv.UnmarshalBytesWithLookup([]byte(env), func(string) (string, bool) { return "", false })
 	if err != nil {
-		return nil, &fielderr.Error{Field: "env", Msg: err.Error()}
+		return nil, &fielderr.Error{Field: "env", Msg: envError(err)}
 	}
 	return m, nil
+}
+
+var envEcho = regexp.MustCompile(`^(line \d+: )(unterminated quoted value|unexpected character)`)
+
+func envError(err error) string {
+	msg := err.Error()
+	if m := envEcho.FindStringSubmatch(msg); m != nil {
+		if m[2] == "unexpected character" {
+			return m[1] + "unexpected character in a variable name"
+		}
+		return m[1] + m[2]
+	}
+	return msg
 }
 
 func Load(ctx context.Context, src Source) (*types.Project, error) {
