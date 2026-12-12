@@ -24947,6 +24947,13 @@
           "diff": {
             "type": "string"
           },
+          "notes": {
+            "description": "Why the rule does not act everywhere it targets, such as Shield being off on a target site",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "rule": {
             "$ref": "#/components/schemas/ShieldRule"
           },

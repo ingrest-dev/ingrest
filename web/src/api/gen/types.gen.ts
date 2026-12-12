@@ -10517,6 +10517,10 @@ export type ShieldChange = {
      */
     conflicts: Array<ShieldConflict>;
     diff?: string;
+    /**
+     * Why the rule does not act everywhere it targets, such as Shield being off on a target site
+     */
+    notes?: Array<string>;
     rule?: ShieldRule;
     version?: string;
 };
