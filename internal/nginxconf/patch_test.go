@@ -140,6 +140,27 @@ func TestPatchCases(t *testing.T) {
 		conflicts              []string
 	}{
 		{
+			name: "location gains ^~ and keeps a hand edit inside",
+			conf: "server {\n    location /a/ {\n        add_header X 1;\n        deny all;\n    }\n}\n",
+			base: "server {\n    location /a/ {\n        deny all;\n    }\n}\n",
+			next: "server {\n    location ^~ /a/ {\n        deny all;\n        location ~ \\.php$ {\n            return 403;\n        }\n    }\n}\n",
+			want: "server {\n    location ^~ /a/ {\n        add_header X 1;\n        deny all;\n        location ~ \\.php$ {\n            return 403;\n        }\n    }\n}\n",
+		},
+		{
+			name: "location drops ^~ and keeps a hand edit inside",
+			conf: "server {\n    location ^~ /a/ {\n        add_header X 1;\n        deny all;\n        location ~ \\.php$ {\n            return 403;\n        }\n    }\n}\n",
+			base: "server {\n    location ^~ /a/ {\n        deny all;\n        location ~ \\.php$ {\n            return 403;\n        }\n    }\n}\n",
+			next: "server {\n    location /a/ {\n        return 200;\n    }\n}\n",
+			want: "server {\n    location /a/ {\n        add_header X 1;\n        return 200;\n    }\n}\n",
+		},
+		{
+			name: "location with ^~ set by hand stays",
+			conf: "server {\n    location ^~ /a/ {\n        deny all;\n    }\n}\n",
+			base: "server {\n    location /a/ {\n        deny all;\n    }\n}\n",
+			next: "server {\n    location /a/ {\n        allow all;\n    }\n}\n",
+			want: "server {\n    location ^~ /a/ {\n        allow all;\n    }\n}\n",
+		},
+		{
 			name: "listen moves to the SNI socket",
 			conf: "server {\n    listen 443 ssl;\n    server_name a;\n    server_tokens off;\n}\n",
 			base: "server {\n    listen 443 ssl;\n    server_name a;\n}\n",

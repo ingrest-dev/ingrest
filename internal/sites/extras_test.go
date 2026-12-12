@@ -246,7 +246,7 @@ func TestInheritRouteAndRaw(t *testing.T) {
 	}
 	conf := string(r.Bundle([]Site{app}).Files["http.d/app.conf"])
 	for _, want := range []string{
-		"location /admin/ {\n        # field: spec.locations[0].access\n        auth_basic \"app\";",
+		"location ^~ /admin/ {\n        # field: spec.locations[0].access\n        auth_basic \"app\";",
 		"auth_basic_user_file /x/conf/versions/@version@/auth/app.htpasswd;\n        # field: spec.locations[0]\n        set $ingrest_upstream app_app;\n        proxy_pass http://app_app;",
 		"    # field: spec.raw\n    location /raw/ {\n        return 204;\n    }\n}",
 		"    location / {\n        set $ingrest_upstream app_app;\n        proxy_pass http://app_app;",

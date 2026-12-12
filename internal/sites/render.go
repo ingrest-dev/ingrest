@@ -1060,14 +1060,24 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 
 func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 bool) {
 	w.field(field + ".path")
-	switch l.Match {
-	case "exact":
+	switch {
+	case l.Match == "exact":
 		w.open("location = %s", locPath(l.Path))
-	case "regex":
+	case l.Match == "regex":
 		w.open("location ~ %s", quote(l.Path))
+	case l.Access != nil:
+		w.open("location ^~ %s", locPath(l.Path))
 	default:
 		w.open("location %s", locPath(l.Path))
 	}
+	r.locationBody(w, s, field, l, utf8, nil)
+	if cmp.Or(l.Match, "prefix") == "prefix" && l.Access != nil {
+		r.nestedRegex(w, s, utf8, l.Access)
+	}
+	w.close()
+}
+
+func (r Renderer) locationBody(w *writer, s Site, field string, l Location, utf8 bool, under *Access) {
 	if l.MaxBodySize != "" {
 		w.field(field + ".max_body_size")
 		w.line("client_max_body_size %s;", l.MaxBodySize)
@@ -1076,13 +1086,14 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 		r.headers(w, "spec.headers", r.serverHeaders(s))
 		r.headers(w, field+".cache", []Header{{Name: "X-Cache-Status", Value: "$upstream_cache_status"}})
 	}
+	access := cmp.Or(l.Access, under, s.Spec.Access)
 	if l.Access != nil {
 		r.access(w, s, field+".access", l.Access, s.Spec.Access)
 	}
 	w.field(field)
 	switch l.Action {
 	case "proxy":
-		r.proxy(w, s, proxyPass{upstream: l.Upstream, https: l.HTTPS, host: l.Host, strip: l.StripPrefix}, l.ProxyTuning, locationCache(s, l), cmp.Or(l.Access, s.Spec.Access))
+		r.proxy(w, s, proxyPass{upstream: l.Upstream, https: l.HTTPS, host: l.Host, strip: l.StripPrefix}, l.ProxyTuning, locationCache(s, l), access)
 		if utf8 {
 			w.line("charset off;")
 		}
@@ -1092,9 +1103,43 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 			w.line("charset off;")
 		}
 	case "inherit":
-		r.mainHandler(w, s, cmp.Or(l.Access, s.Spec.Access), locationCache(s, l), true)
+		r.mainHandler(w, s, access, locationCache(s, l), true)
 	}
-	w.close()
+}
+
+func (r Renderer) nestedRegex(w *writer, s Site, utf8 bool, access *Access) {
+	for i, l := range s.Spec.Locations {
+		if l.Match != "regex" {
+			continue
+		}
+		field := fmt.Sprintf("spec.locations[%d]", i)
+		w.field(field + ".path")
+		w.open("location ~ %s", quote(l.Path))
+		r.locationBody(w, s, field, l, utf8, access)
+		w.close()
+	}
+	f, err := nginxconf.ParseString(s.Spec.Raw)
+	if err != nil {
+		return
+	}
+	first := true
+	for _, n := range nginxconf.FindAll(f.Nodes, "location") {
+		if !regexLocation(n) {
+			continue
+		}
+		if first {
+			w.field("spec.raw")
+			first = false
+		}
+		for line := range strings.SplitSeq(f.NodeText(n), "\n") {
+			w.line("%s", strings.TrimRight(line, " \t\r"))
+		}
+	}
+}
+
+func regexLocation(n *nginxconf.Node) bool {
+	v := n.Values()
+	return len(v) == 2 && (v[0] == "~" || v[0] == "~*")
 }
 
 func (r Renderer) sniSocket(s Site) string {

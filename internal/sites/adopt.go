@@ -662,6 +662,8 @@ func parseLocation(n *node) (match, path string, ok bool) {
 	switch {
 	case len(v) == 1:
 		return "prefix", v[0], true
+	case len(v) == 2 && v[0] == "^~":
+		return "prefix", v[1], true
 	case len(v) == 2 && v[0] == "=":
 		return "exact", v[1], true
 	case len(v) == 2 && v[0] == "~":

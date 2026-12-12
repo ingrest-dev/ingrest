@@ -23,6 +23,8 @@ func baseKey(n *Node) string {
 	case n.Name == "listen":
 		vals = slices.DeleteFunc(slices.Clone(vals), func(v string) bool { return v == "reuseport" })
 		return n.Name + " " + strings.Join(vals, " ")
+	case n.Name == "location" && len(vals) == 2 && vals[0] == "^~":
+		return n.Name + " " + vals[1]
 	case slices.Contains(allArgKeys, n.Name), n.Lua, strings.HasSuffix(n.Name, "_by_lua"):
 		return n.Name + " " + strings.Join(vals, " ")
 	case n.Name == "server" && n.HasBlock:
@@ -217,6 +219,7 @@ const (
 	opReplace
 	opDelete
 	opInsert
+	opArgs
 )
 
 type op struct {
@@ -252,6 +255,9 @@ func diff(base, next *File, path []string, a, b []*Node, ops *[]op) {
 		switch {
 		case Equal(old, n, base.Src, next.Src):
 		case old.HasBlock && n.HasBlock && !old.Lua && !n.Lua && slices.Equal(old.Values(), n.Values()):
+			diff(base, next, p, old.Block, n.Block, ops)
+		case old.HasBlock && n.HasBlock && !old.Lua && !n.Lua && old.Name == n.Name:
+			*ops = append(*ops, op{kind: opArgs, path: p, from: old, to: n})
 			diff(base, next, p, old.Block, n.Block, ops)
 		case !old.HasBlock && !n.HasBlock:
 			*ops = append(*ops, op{kind: opSet, path: p, from: old, to: n})
@@ -324,13 +330,19 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 				conflict(o)
 			case Equal(cur, o.to, f.Src, next.Src):
 			case Equal(cur, o.from, f.Src, base.Src) && o.kind == opSet:
-				raws := make([]string, len(o.to.Args))
-				for i, a := range o.to.Args {
-					raws[i] = a.Raw
-				}
-				f, err = f.setRaw(cur, raws)
+				f, err = f.setRaw(cur, rawArgs(o.to))
 			case Equal(cur, o.from, f.Src, base.Src) || force:
 				f, err = f.Replace(cur, next.NodeText(o.to))
+			default:
+				conflict(o)
+			}
+		case opArgs:
+			switch {
+			case cur == nil:
+				conflict(o)
+			case sameArgs(cur.Values(), o.to.Values()):
+			case sameArgs(cur.Values(), o.from.Values()) || force:
+				f, err = f.setRaw(cur, rawArgs(o.to))
 			default:
 				conflict(o)
 			}
@@ -361,6 +373,14 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 	return res, nil
 }
 
+func rawArgs(n *Node) []string {
+	raws := make([]string, len(n.Args))
+	for i, a := range n.Args {
+		raws[i] = a.Raw
+	}
+	return raws
+}
+
 func unapplied(nb, base *File, o op) (*File, error) {
 	if o.kind == opDelete {
 		return keep(nb, base, o)
@@ -371,6 +391,8 @@ func unapplied(nb, base *File, o op) (*File, error) {
 		return nb, nil
 	case o.kind == opInsert:
 		return nb.Delete(cur)
+	case o.kind == opArgs:
+		return nb.setRaw(cur, rawArgs(o.from))
 	}
 	return nb.Replace(cur, base.NodeText(o.from))
 }
@@ -383,6 +405,10 @@ func Rebase(conf, next *File, take func(tag string) bool) (*File, error) {
 	for _, o := range ops {
 		cur := Locate(f, o.path)
 		switch o.kind {
+		case opArgs:
+			if cur != nil && take(next.Tag(o.to)) {
+				f, err = f.setRaw(cur, rawArgs(o.to))
+			}
 		case opSet, opReplace:
 			if cur != nil && take(next.Tag(o.to)) {
 				f, err = f.Replace(cur, next.NodeText(o.to))

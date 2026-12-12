@@ -151,6 +151,37 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				s.Spec.Locations = append(s.Spec.Locations, loc)
 			})
 		},
+		"regexRoute": func(t *rapid.T) {
+			path := `\.` + m.next("x") + `$`
+			m.edit(func(s *Site) {
+				s.Spec.Locations = append(s.Spec.Locations, Location{Path: path, Match: "regex", Action: "fastcgi", Upstream: "app"})
+			})
+		},
+		"protectedRoute": func(t *rapid.T) {
+			path := "/" + m.next("p") + "/"
+			m.edit(func(s *Site) {
+				s.Spec.Locations = append(s.Spec.Locations, Location{Path: path, Action: "inherit", Access: &Access{Rules: []AccessRule{{Action: "deny", Source: "all"}}}})
+			})
+		},
+		"routeAccess": func(t *rapid.T) {
+			var prefix []int
+			for i, l := range m.site(t).Spec.Locations {
+				if (l.Match == "" || l.Match == "prefix") && l.Action == "inherit" {
+					prefix = append(prefix, i)
+				}
+			}
+			if len(prefix) == 0 {
+				t.Skip("no inherit routes")
+			}
+			i := rapid.SampledFrom(prefix).Draw(t, "route")
+			m.edit(func(s *Site) {
+				if s.Spec.Locations[i].Access != nil {
+					s.Spec.Locations[i].Access = nil
+					return
+				}
+				s.Spec.Locations[i].Access = &Access{Rules: []AccessRule{{Action: "allow", Source: "10.0.0.0/8"}, {Action: "deny", Source: "all"}}}
+			})
+		},
 		"dropRoute": func(t *rapid.T) {
 			n := len(m.site(t).Spec.Locations)
 			if n == 0 {
@@ -301,8 +332,9 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				m.stream = list[i].ID
 			}
 		},
-		"": func(*rapid.T) {
+		"": func(t *rapid.T) {
 			m.c.checkHand(m.id, "app")
+			checkGuardedPaths(t, *m.site(t), m.c.config(m.id).Content)
 			m.c.checkMain(m.stream != "")
 		},
 	}
