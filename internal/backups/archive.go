@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -973,6 +974,7 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 			}
 			_ = root.Lchown(".", h.Uid, h.Gid)
 			_ = root.Chmod(".", h.FileInfo().Mode().Perm())
+			setXattrs(root, ".", h.PAXRecords, log)
 			dirs = append(dirs, dirTime{".", h.ModTime})
 			continue
 		}
@@ -1031,6 +1033,7 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		}
 		if h.Typeflag != tar.TypeSymlink {
 			_ = root.Chmod(name, mode)
+			setXattrs(root, name, h.PAXRecords, log)
 		}
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
@@ -1042,6 +1045,31 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		}
 	}
 	return nil
+}
+
+const xattrPAX = "SCHILY.xattr."
+
+func setXattrs(root *os.Root, name string, pax map[string]string, log Logger) {
+	var attrs []string
+	for k := range pax {
+		if a, ok := strings.CutPrefix(k, xattrPAX); ok {
+			attrs = append(attrs, a)
+		}
+	}
+	if len(attrs) == 0 {
+		return
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	slices.Sort(attrs)
+	for _, a := range attrs {
+		if err := unix.Fsetxattr(int(f.Fd()), a, []byte(pax[xattrPAX+a]), 0); err != nil && log != nil {
+			log.Logf("warning: %s: extended attribute %s: %v", name, a, err)
+		}
+	}
 }
 
 func viaLink(links map[string]bool, name string) bool {

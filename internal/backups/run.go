@@ -1438,7 +1438,7 @@ func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapsho
 	case t.obj != nil:
 		rerr = s.extractItem(ctx, log, t, t.set, snapshot, it, "/", own)
 	case fi.IsDir():
-		rerr = s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+path, "--target", path, "--delete")
+		rerr = s.replaceTree(ctx, log, t, snapshot, it, path, "")
 	default:
 		rerr = s.restic(ctx, t.repo, nil, log, "restore", snapshot, "--target", "/", "--include", path)
 	}
@@ -1459,12 +1459,7 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	defer func() { _ = pin.Close() }()
 	target, keep := pin.path(), keyChain(s.deps.MasterKey)
 	if t.obj == nil {
-		return s.resticTree(ctx, log, t, snapshot, it.Paths[0], func(br *bufio.Reader) error {
-			if err := clearDir(target, keep); err != nil {
-				return err
-			}
-			return extractTar(ctx, br, target, "", nil, log)
-		})
+		return s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, func(dir string) error { return clearDir(dir, keep) })
 	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
@@ -1478,9 +1473,9 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("%s is not a folder in the archive; %w", it.Label, errUnchanged)
 	}
 	if err := clearDir(target, keep); err != nil {
-		return err
+		return pin.named(err)
 	}
-	return extractTar(ctx, br, target, strip, nil, log)
+	return pin.named(extractTar(ctx, br, target, strip, nil, log))
 }
 
 func (s *Service) FailStale(ctx context.Context) error {

@@ -22,6 +22,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
 	"github.com/ingrest-dev/ingrest/internal/tools"
+	"golang.org/x/sys/unix"
 )
 
 type testLog struct {
@@ -326,6 +327,10 @@ func TestResticFlow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "skip.tmp"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	xattrs := unix.Setxattr(filepath.Join(src, "a.txt"), "user.ingrest", []byte("kept"), 0) == nil
+	if err := os.Chmod(src, 0o751); err != nil {
+		t.Fatal(err)
+	}
 	panelFile := filepath.Join(t.TempDir(), "config.yaml")
 	_ = os.WriteFile(panelFile, []byte("listen: x"), 0o600)
 	s.deps.Panel = []string{panelFile}
@@ -406,6 +411,9 @@ func TestResticFlow(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(panelDir, s.backupsDir("stage", set.ID), "panel", "ingrest.db")); err != nil || fi.Size() == 0 {
 		t.Fatalf("panel database in a directory restore: %v", err)
 	}
+	if err := os.Chmod(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	outside := filepath.Join(t.TempDir(), "outside.txt")
 	_ = os.WriteFile(outside, []byte("not yours"), 0o600)
 	_ = os.Remove(filepath.Join(src, "a.txt"))
@@ -426,6 +434,16 @@ func TestResticFlow(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(outside); string(b) != "not yours" {
 		t.Fatalf("the restore wrote through a link planted in the folder: %q", b)
+	}
+	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o751 {
+		t.Fatalf("restored folder mode: %v %v", fi.Mode(), err)
+	}
+	if xattrs {
+		buf := make([]byte, 16)
+		n, err := unix.Getxattr(filepath.Join(src, "a.txt"), "user.ingrest", buf)
+		if err != nil || string(buf[:n]) != "kept" {
+			t.Fatalf("extended attribute after the restore: %v", err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(src, "added.txt")); err == nil {
 		t.Fatal("a file added after the snapshot survived the restore")

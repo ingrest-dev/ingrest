@@ -79,6 +79,9 @@ backup)
 	;;
 ls)
 	for a in "$@"; do dir=$a; done
+	if [ -d "$dir" ]; then
+		echo '{"struct_type":"node","type":"dir","path":"'"$dir"'","uid":'"$(id -u)"',"gid":'"$(id -g)"',"mode":2147484141}'
+	fi
 	find "$dir" -type f | while read -r f; do
 		if [ -f "$ctl/ls_lost" ] && grep -qx "$(basename "$f")" "$ctl/ls_lost"; then
 			continue

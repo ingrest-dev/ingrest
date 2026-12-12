@@ -1,7 +1,6 @@
 package backups
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -391,11 +390,9 @@ func (s *Service) restoreNewVolume(ctx context.Context, log Logger, t target, sn
 	} else {
 		defer func() { _ = pin.Close() }()
 		if t.obj != nil {
-			rerr = s.extractItem(ctx, log, t, t.set, snapshot, it, pin.path(), nil)
+			rerr = pin.named(s.extractItem(ctx, log, t, t.set, snapshot, it, pin.path(), nil))
 		} else {
-			rerr = s.resticTree(ctx, log, t, snapshot, it.Paths[0], func(br *bufio.Reader) error {
-				return extractTar(ctx, br, pin.path(), "", nil, log)
-			})
+			rerr = s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, nil)
 		}
 	}
 	if err := rerr; err != nil {

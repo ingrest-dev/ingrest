@@ -1151,9 +1151,24 @@ func TestPinnedDirSurvivesASwap(t *testing.T) {
 	if err := os.Symlink(parent, link); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := pinDir(filepath.Join(link, "moved")); err != nil {
-		t.Fatalf("a folder behind a link: %v", err)
+	if _, err := pinDir(filepath.Join(link, "moved")); !errors.Is(err, errForeignLink) {
+		t.Fatalf("a folder behind a user's link: %v", err)
+	}
+	if p, err := pinDir(filepath.Join(parent, "moved")); err != nil || p.stable {
+		t.Fatalf("a folder under a user's folder: stable %v, %v", p != nil && p.stable, err)
 	} else {
+		_ = p.Close()
+	}
+	if fi, err := os.Lstat("/bin"); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		p, err := pinDir("/bin")
+		if err != nil || !p.stable {
+			t.Fatalf("root's link /bin: %v", err)
+		}
+		want, _ := os.Stat("/bin")
+		got, _ := p.f.Stat()
+		if !os.SameFile(want, got) {
+			t.Fatal("/bin pinned to another folder")
+		}
 		_ = p.Close()
 	}
 }
