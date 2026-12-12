@@ -27,7 +27,9 @@ const (
 	watchLink   = "/settings#ssh"
 	watchNote   = 24 * time.Hour
 	uid0Prefix  = "accounts.uid0."
+	manyPrefix  = "accounts.keys_many."
 	maxKeyLine  = 1 << 20
+	maxUserKeys = 1000
 
 	baselineVersion = 2
 )
@@ -43,6 +45,7 @@ type baseline struct {
 	Version int                 `json:"version"`
 	Users   map[string]baseUser `json:"users"`
 	Keys    map[string][]string `json:"keys"`
+	over    map[string]bool
 }
 
 func (s *Service) SetWatch(st *store.Store, board *drift.Board) {
@@ -146,7 +149,11 @@ func readKeyLines(p string, fn func(line []byte)) error {
 	if !fi.Mode().IsRegular() || !os.SameFile(before, fi) {
 		return errNotRegular
 	}
-	r := bufio.NewReader(f)
+	if fi.Size() > maxKeysFile {
+		return errKeysTooLarge
+	}
+	limited := &io.LimitedReader{R: f, N: maxKeysFile + 1}
+	r := bufio.NewReader(limited)
 	var line []byte
 	long := false
 	for {
@@ -166,6 +173,9 @@ func readKeyLines(p string, fn func(line []byte)) error {
 		}
 		line, long = line[:0], false
 		if err != nil {
+			if errors.Is(err, io.EOF) && limited.N == 0 {
+				return errKeysTooLarge
+			}
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
@@ -174,7 +184,7 @@ func readKeyLines(p string, fn func(line []byte)) error {
 	}
 }
 
-func (s *Service) fingerprints(u User) []string {
+func (s *Service) fingerprints(u User) ([]string, bool) {
 	s.keyFilesMu.Lock()
 	files := s.keyFiles
 	s.keyFilesMu.Unlock()
@@ -182,24 +192,31 @@ func (s *Service) fingerprints(u User) []string {
 		files = defaultKeyFiles
 	}
 	login := hasLoginShell(u)
-	var out []string
+	seen := map[string]bool{}
+	over := false
 	for _, pattern := range files {
 		p := keyFilePath(pattern, u)
 		if p == "" {
 			continue
 		}
-		_ = readKeyLines(p, func(l []byte) {
+		err := readKeyLines(p, func(l []byte) {
 			pub, _, options, _, err := ssh.ParseAuthorizedKey(bytes.TrimSpace(l))
 			if err != nil || confined(options, login) {
 				return
 			}
-			if fp := ssh.FingerprintSHA256(pub); !slices.Contains(out, fp) {
-				out = append(out, fp)
+			if fp := ssh.FingerprintSHA256(pub); !seen[fp] {
+				if len(seen) >= maxUserKeys {
+					over = true
+					return
+				}
+				seen[fp] = true
 			}
 		})
+		if errors.Is(err, errKeysTooLarge) {
+			over = true
+		}
 	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(seen)), over
 }
 
 func (s *Service) current() (baseline, []User, error) {
@@ -207,13 +224,19 @@ func (s *Service) current() (baseline, []User, error) {
 	if err != nil {
 		return baseline{}, nil, err
 	}
-	b := baseline{Version: baselineVersion, Users: map[string]baseUser{}, Keys: map[string][]string{}}
+	b := baseline{Version: baselineVersion, Users: map[string]baseUser{}, Keys: map[string][]string{}, over: map[string]bool{}}
 	for _, u := range all {
 		b.Users[u.Name] = baseUser{UID: u.UID, Shell: u.Shell}
-		if fps := s.fingerprints(u); len(fps) > 0 {
+		fps, over := s.fingerprints(u)
+		if len(fps) > 0 {
 			b.Keys[u.Name] = fps
 		}
+		if over {
+			b.over[manyPrefix+u.Name] = true
+			s.board.Set(drift.Item{Key: manyPrefix + u.Name, Code: "host_ssh_keys_many", Args: []string{u.Name, strconv.Itoa(maxUserKeys)}, Link: watchLink})
+		}
 	}
+	s.board.ClearPrefix(manyPrefix, func(k string) bool { return b.over[k] })
 	return b, all, nil
 }
 
@@ -279,8 +302,12 @@ func (s *Service) compare(base, cur baseline, all []User) {
 		case !hasLoginShell(User{Shell: was.Shell}):
 			s.board.Note(drift.Item{Key: "accounts.user." + u.Name, Code: "host_user_shell", Args: []string{u.Name, u.Shell}, Link: watchLink}, watchNote)
 		}
+		baseKeys := map[string]bool{}
+		for _, fp := range base.Keys[u.Name] {
+			baseKeys[fp] = true
+		}
 		for _, fp := range cur.Keys[u.Name] {
-			if !slices.Contains(base.Keys[u.Name], fp) {
+			if !baseKeys[fp] {
 				s.board.Note(drift.Item{Key: "accounts.key." + u.Name + "." + fp, Code: "host_ssh_key", Args: []string{u.Name, fp}, Link: watchLink}, watchNote)
 			}
 		}
@@ -320,12 +347,8 @@ func (s *Service) Adopt(ctx context.Context, name string) error {
 	u := all[i]
 	return s.learn(ctx, func(b *baseline) {
 		b.Users[u.Name] = baseUser{UID: u.UID, Shell: u.Shell}
-		for _, fp := range s.fingerprints(u) {
-			if !slices.Contains(b.Keys[u.Name], fp) {
-				b.Keys[u.Name] = append(b.Keys[u.Name], fp)
-			}
-		}
-		slices.Sort(b.Keys[u.Name])
+		fps, _ := s.fingerprints(u)
+		b.Keys[u.Name] = slices.Compact(slices.Sorted(slices.Values(append(b.Keys[u.Name], fps...))))
 	})
 }
 

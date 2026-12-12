@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -286,4 +288,90 @@ func TestAccountsWatchSequence(t *testing.T) {
 	keyF := newKey("f")
 	appendKey(keysPath, keyF)
 	step("after that, new keys alert again", "host_ssh_key alice "+fp(keyF))
+}
+
+func TestHostileKeyFiles(t *testing.T) {
+	s, _, home := setup(t)
+	ctx := t.Context()
+	st, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	board := drift.New()
+	s.SetWatch(st, board)
+	keysPath := filepath.Join(home, keysFile)
+	if err := os.MkdirAll(filepath.Dir(keysPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keyA := newKey("a")
+	write := func(body string) {
+		t.Helper()
+		_ = os.Remove(keysPath)
+		if err := os.WriteFile(keysPath, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drifts := func() []string {
+		var out []string
+		for _, it := range board.List() {
+			out = append(out, it.Code+" "+strings.Join(it.Args, " "))
+		}
+		return out
+	}
+	check := func(name string, wantMany bool) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- s.CheckAccounts(ctx, false) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the account check hangs", name)
+		}
+		if got := slices.Contains(drifts(), "host_ssh_keys_many alice 1000"); got != wantMany {
+			t.Fatalf("%s: too-many-keys drift %v, want %v: %q", name, got, wantMany, drifts())
+		}
+		if _, err := s.Users(); err != nil {
+			t.Fatalf("%s: user list: %v", name, err)
+		}
+	}
+
+	write(keyA + "\n")
+	check("a normal file", false)
+
+	write(keyA + "\n")
+	if err := os.Truncate(keysPath, 64<<30); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Keys("alice"); !errors.Is(err, errKeysTooLarge) {
+		t.Fatalf("sparse 64 GiB file: %v", err)
+	}
+	if _, err := s.AddKey("alice", newKey("b")); !errors.Is(err, errKeysTooLarge) {
+		t.Fatalf("adding to a sparse 64 GiB file: %v", err)
+	}
+	check("a sparse 64 GiB file", true)
+
+	write(keyA + "\n")
+	check("the file is small again", false)
+
+	_ = os.Remove(keysPath)
+	if err := syscall.Mkfifo(keysPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Keys("alice"); !errors.Is(err, errNotRegular) {
+		t.Fatalf("fifo: %v", err)
+	}
+	check("a fifo", false)
+
+	var b strings.Builder
+	for i := range maxUserKeys + 1 {
+		b.WriteString(newKey("k"+strconv.Itoa(i)) + "\n")
+	}
+	write(b.String())
+	check("more keys than the panel checks", true)
+	write(keyA + "\n")
+	check("back to one key", false)
 }
