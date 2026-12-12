@@ -47,7 +47,18 @@ func isSSHD(e journalEntry) bool {
 }
 
 func sentBy(e journalEntry, comms []string) bool {
-	return e.str("_UID") == "0" && slices.Contains(comms, e.str("_COMM"))
+	if e.str("_UID") != "0" || e.str("CONTAINER_ID") != "" {
+		return false
+	}
+	comm := e.str("_COMM")
+	return comm == "" || slices.Contains(comms, comm)
+}
+
+func trustedSSHDLine(e journalEntry) (LogEntry, bool) {
+	if !isSSHD(e) {
+		return LogEntry{}, false
+	}
+	return sshdLine(e)
 }
 
 func sshdLine(e journalEntry) (LogEntry, bool) {
@@ -283,7 +294,7 @@ func (s *Service) readAuth(ctx context.Context, a *agg) error {
 		for _, id := range sshdIdents {
 			matches = append(matches, "SYSLOG_IDENTIFIER="+id)
 		}
-		errs = append(errs, s.readJournal(ctx, a, SourceSecurity, matches, maxJournalRead, sshdLine))
+		errs = append(errs, s.readJournal(ctx, a, SourceSecurity, matches, maxJournalRead, trustedSSHDLine))
 	}
 	switch target := s.f2b.get(ctx, s.d.Now()); {
 	case target != "" && !strings.HasPrefix(target, "/") && s.journal != "":

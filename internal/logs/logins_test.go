@@ -44,21 +44,33 @@ func TestLoginOfTrustsOnlyRootDaemons(t *testing.T) {
 		ident, uid, comm string
 		msg              string
 		ok               bool
+		container        bool
 	}{
-		{"sshd-session as root", "sshd-session", "0", "sshd-session", accepted, true},
-		{"sshd-auth as root", "sshd", "0", "sshd-auth", accepted, true},
-		{"user logger with the sshd tag", "sshd", "1000", "logger", accepted, false},
-		{"user process named sshd", "sshd-session", "1000", "sshd-session", accepted, false},
-		{"root logger with the sshd tag", "sshd", "0", "logger", accepted, false},
-		{"no trusted fields", "sshd", "", "", accepted, false},
-		{"app container log tagged sshd", "sshd", "0", "dockerd", accepted, false},
-		{"user logger with the login tag", "login", "1000", "logger", "ROOT LOGIN ON tty1", false},
-		{"root logger with the login tag", "login", "0", "logger", "ROOT LOGIN ON tty1", false},
-		{"login as root", "login", "0", "login", "ROOT LOGIN ON tty1", true},
+		{"sshd-session as root", "sshd-session", "0", "sshd-session", accepted, true, false},
+		{"sshd-auth as root", "sshd", "0", "sshd-auth", accepted, true, false},
+		{"user logger with the sshd tag", "sshd", "1000", "logger", accepted, false, false},
+		{"user process named sshd", "sshd-session", "1000", "sshd-session", accepted, false, false},
+		{"root logger with the sshd tag", "sshd", "0", "logger", accepted, false, false},
+		{"no trusted fields", "sshd", "", "", accepted, false, false},
+		{"app container log tagged sshd", "sshd", "0", "dockerd", accepted, false, false},
+		{"user logger with the login tag", "login", "1000", "logger", "ROOT LOGIN ON tty1", false, false},
+		{"root logger with the login tag", "login", "0", "logger", "ROOT LOGIN ON tty1", false, false},
+		{"login as root", "login", "0", "login", "ROOT LOGIN ON tty1", true, false},
+		{"sshd-session gone before journald read its name", "sshd-session", "0", "", accepted, true, false},
+		{"login gone before journald read its name", "login", "0", "", "ROOT LOGIN ON tty1", true, false},
+		{"user process gone before journald read its name", "sshd", "1000", "", accepted, false, false},
+		{"container log without a process name", "sshd", "0", "", accepted, false, true},
+		{"container log from a process named sshd", "sshd", "0", "sshd", accepted, false, true},
 	} {
 		e := journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg}
 		if c.uid != "" {
-			e["_UID"], e["_COMM"] = c.uid, c.comm
+			e["_UID"] = c.uid
+		}
+		if c.comm != "" {
+			e["_COMM"] = c.comm
+		}
+		if c.container {
+			e["CONTAINER_ID"] = "0123456789ab"
 		}
 		if _, ok := loginOf(e); ok != c.ok {
 			t.Fatalf("%s: login %v, want %v", c.name, ok, c.ok)

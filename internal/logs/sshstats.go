@@ -42,10 +42,7 @@ func (c *sshCounts) add(e journalEntry) {
 		c.logins[sshLoginKey{hour: l.At.UTC().Truncate(time.Hour), user: l.User, ip: l.IP, method: l.Method}]++
 		return
 	}
-	if !isSSHD(e) {
-		return
-	}
-	if l, ok := sshdLine(e); ok && l.Fields["action"] == "fail" {
+	if l, ok := trustedSSHDLine(e); ok && l.Fields["action"] == "fail" {
 		c.failures[sshFailKey{hour: l.Time.UTC().Truncate(time.Hour), ip: l.Fields["ip"]}]++
 	}
 }
