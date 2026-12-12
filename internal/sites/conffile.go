@@ -125,6 +125,9 @@ func (fs *fileSync) content(s Site, rendered string) string {
 		next, conflicts, err = applyGenerator(next, fs.force[s.ID])
 	}
 	if err == nil {
+		next.Conf = syncProtected(next.Conf)
+	}
+	if err == nil {
 		_, err = nginxconf.ParseString(next.Conf)
 	}
 	if err != nil {
@@ -236,19 +239,33 @@ func applyGenerator(cur SiteFile, force bool) (SiteFile, []string, error) {
 }
 
 func patchText(conf, base, next string, force bool) (nginxconf.PatchResult, error) {
-	cf, err := nginxconf.ParseString(conf)
+	paths := shellPaths(next)
+	flatNext := flatten(next)
+	cf, err := nginxconf.ParseString(flatten(conf))
 	if err != nil {
 		return nginxconf.PatchResult{}, fmt.Errorf("configuration file: %w", err)
 	}
-	bf, err := nginxconf.ParseString(base)
+	bf, err := nginxconf.ParseString(flatten(base))
 	if err != nil {
 		return nginxconf.PatchResult{}, fmt.Errorf("previous render: %w", err)
 	}
-	nf, err := nginxconf.ParseString(next)
+	nf, err := nginxconf.ParseString(flatNext)
 	if err != nil {
 		return nginxconf.PatchResult{}, fmt.Errorf("render: %w", err)
 	}
-	return nginxconf.PatchHold(cf, bf, nf, force)
+	res, err := nginxconf.PatchHold(cf, bf, nf, force)
+	if err != nil {
+		return res, err
+	}
+	if res.File, err = nginxconf.ParseString(guardAccessPaths(res.File.String(), paths)); err != nil {
+		return res, err
+	}
+	nb := next
+	if res.Base.String() != flatNext {
+		nb = guardAccessPaths(res.Base.String(), paths)
+	}
+	res.Base, err = nginxconf.ParseString(nb)
+	return res, err
 }
 
 func drift(f SiteFile) []string {

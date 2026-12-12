@@ -141,7 +141,7 @@ func TestRenderExtras(t *testing.T) {
 		"zstd on;",
 		"proxy_connect_timeout 5s;\n        proxy_read_timeout 120s;\n        proxy_send_timeout 120s;\n        proxy_buffering off;\n        proxy_next_upstream error timeout http_502 http_503 http_504;",
 		"        allow all;\n        auth_basic \"app\";\n        auth_basic_user_file /x/conf/versions/@version@/auth/app.htpasswd;",
-		"proxy_send_timeout 10s;\n        proxy_buffer_size 16k;\n        proxy_buffers 8 16k;",
+		"proxy_send_timeout 10s;\n            proxy_buffer_size 16k;\n            proxy_buffers 8 16k;",
 		"fastcgi_pass app_php;\n        fastcgi_keep_conn on;",
 		"fastcgi_param SCRIPT_FILENAME /srv/app/public$fastcgi_script_name;",
 	} {
@@ -247,7 +247,7 @@ func TestInheritRouteAndRaw(t *testing.T) {
 	conf := string(r.Bundle([]Site{app}).Files["http.d/app.conf"])
 	for _, want := range []string{
 		"location ^~ /admin/ {\n        # field: spec.locations[0].access\n        auth_basic \"app\";",
-		"auth_basic_user_file /x/conf/versions/@version@/auth/app.htpasswd;\n        # field: spec.locations[0]\n        set $ingrest_upstream app_app;\n        proxy_pass http://app_app;",
+		"auth_basic_user_file /x/conf/versions/@version@/auth/app.htpasswd;\n        # field: spec.locations[0]\n        location /admin/ {\n            # field: spec.locations[0]\n            set $ingrest_upstream app_app;\n            proxy_pass http://app_app;",
 		"    # field: spec.raw\n    location /raw/ {\n        return 204;\n    }\n}",
 		"    location / {\n        set $ingrest_upstream app_app;\n        proxy_pass http://app_app;",
 	} {

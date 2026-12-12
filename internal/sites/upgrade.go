@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/edge"
-	"github.com/ingrest-dev/ingrest/internal/nginxconf"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -126,62 +125,6 @@ func addPHPGuard(text string, heads []string) string {
 		out = append(out, l)
 	}
 	return strings.Join(out, "\n")
-}
-
-var accessField = regexp.MustCompile(`(?m)^[ \t]*# field: spec\.locations\[\d+\]\.access$`)
-
-func accessPaths(bases ...string) []string {
-	var paths []string
-	for _, base := range bases {
-		f, err := nginxconf.ParseString(base)
-		if err != nil {
-			continue
-		}
-		for _, n := range fileLocations(f) {
-			if v := n.Values(); len(v) == 1 && accessField.MatchString(f.Text(n)) && !slices.Contains(paths, v[0]) {
-				paths = append(paths, v[0])
-			}
-		}
-	}
-	return paths
-}
-
-func guardAccessPaths(text string, paths []string) string {
-	for _, p := range paths {
-		f, err := nginxconf.ParseString(text)
-		if err != nil {
-			return text
-		}
-		locs := fileLocations(f)
-		i := slices.IndexFunc(locs, func(n *node) bool { return slices.Equal(n.Values(), []string{p}) })
-		if i < 0 {
-			continue
-		}
-		n := locs[i]
-		indent := f.Indent(n) + "    "
-		var b strings.Builder
-		for _, r := range locs {
-			if regexLocation(r) {
-				b.WriteString(indent + strings.ReplaceAll(f.NodeText(r), "\n", "\n"+indent) + "\n")
-			}
-		}
-		at, lead := n.Close, "\n"
-		if ls := strings.LastIndexByte(string(f.Src[:n.Close]), '\n') + 1; strings.TrimSpace(string(f.Src[ls:n.Close])) == "" {
-			at, lead = ls, ""
-		} else if b.Len() > 0 {
-			b.WriteString(f.Indent(n))
-		}
-		if b.Len() > 0 {
-			if f, err = f.Splice(at, at, lead+b.String()); err != nil {
-				return text
-			}
-		}
-		if f, err = f.Splice(n.Args[0].Start, n.Args[0].Start, "^~ "); err != nil {
-			return text
-		}
-		text = f.String()
-	}
-	return text
 }
 
 func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {

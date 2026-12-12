@@ -660,6 +660,14 @@ func readUpstream(f *nginxconf.File, s *Site, i int, stream bool) bool {
 func parseLocation(n *node) (match, path string, ok bool) {
 	v := n.Values()
 	switch {
+	case len(v) == 1 && strings.HasPrefix(v[0], "^~"):
+		return "prefix", v[0][2:], true
+	case len(v) == 1 && strings.HasPrefix(v[0], "="):
+		return "exact", v[0][1:], true
+	case len(v) == 1 && strings.HasPrefix(v[0], "~*"):
+		return "", "", false
+	case len(v) == 1 && strings.HasPrefix(v[0], "~"):
+		return "regex", v[0][1:], true
 	case len(v) == 1:
 		return "prefix", v[0], true
 	case len(v) == 2 && v[0] == "^~":
@@ -704,11 +712,14 @@ func (r Renderer) readLocation(f *nginxconf.File, s *Site, i int) bool {
 	if n == nil {
 		return false
 	}
-	block := n.Block
+	outer, block := n.Block, n.Block
+	if inner := shellInner(n); inner != nil {
+		block = inner.Block
+	}
 	l.MaxBodySize = arg(find(block, "client_max_body_size"))
 	switch l.Action {
 	case "inherit":
-		if a := readAccess(block, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
+		if a := readAccess(outer, l.Access, s.Spec.Access); a != nil && (l.Access != nil || len(a.Rules) > 0 || a.Auth) {
 			l.Access = a
 		}
 	case "proxy":

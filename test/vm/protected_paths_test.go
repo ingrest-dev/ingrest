@@ -17,7 +17,7 @@ func TestProtectedPaths(t *testing.T) {
 	t.Cleanup(func() { _, _ = h.Try("systemctl stop vm-protected; rm -f /root/protected-backend.py") })
 
 	root := "/srv/sites/pp-static/public"
-	h.Run(t, fmt.Sprintf("mkdir -p %[1]s/admin %[1]s/wp-admin && echo admin-file > %[1]s/admin/a.txt && echo wp-file > %[1]s/wp-admin/a.txt && echo open-file > %[1]s/open.txt", root))
+	h.Run(t, fmt.Sprintf("mkdir -p %[1]s/admin %[1]s/wp-admin && echo admin-file > %[1]s/admin/a.txt && echo wp-file > %[1]s/wp-admin/a.txt && echo wp-dat > %[1]s/wp-admin/x.dat && echo open-file > %[1]s/open.txt", root))
 	t.Cleanup(func() { _, _ = h.Try("rm -rf /srv/sites/pp-static") })
 	h.createSite(t, "pp-static", "static", map[string]any{
 		"domains":    []string{"pp-static.test.lan"},
@@ -29,7 +29,7 @@ func TestProtectedPaths(t *testing.T) {
 			{"path": "/wp-admin/", "action": "inherit", "access": map[string]any{"auth": true}},
 			{"path": `\.php$`, "match": "regex", "action": "proxy", "upstream": "app"},
 		},
-		"raw": "location ~* \\.txt$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}",
+		"raw": "location ~* \\.txt$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}\nlocation ~\\.dat$ {\n    add_header X-Raw 1 always;\n    try_files $uri =404;\n}",
 	})
 	h.waitBody(t, "pp-static.test.lan", "/open.txt", "open-file")
 
@@ -63,6 +63,8 @@ func TestProtectedPaths(t *testing.T) {
 		{"/wp-admin/a.txt", "", 401, "", false},
 		{"/wp-admin/x.php", user, 200, "backend /wp-admin/x.php", false},
 		{"/wp-admin/a.txt", user, 200, "wp-file", true},
+		{"/wp-admin/x.dat", "", 401, "", false},
+		{"/wp-admin/x.dat", user, 200, "wp-dat", true},
 		{"/x.php", "", 200, "backend /x.php", false},
 		{"/open.txt", "", 200, "open-file", true},
 	} {
