@@ -8960,6 +8960,10 @@ export type ReportContainers = {
 
 export type ReportCounter = {
     key?: string;
+    /**
+     * Name of the IP list for list:<id> keys
+     */
+    name?: string;
     packets?: number;
 };
 
@@ -9351,7 +9355,17 @@ export type ReportOutbound = {
     /**
      * Workloads with the most connections
      */
-    workloads?: Array<OutboundWorkloadStat>;
+    workloads?: Array<ReportOutboundWorkload>;
+};
+
+export type ReportOutboundWorkload = {
+    blocked?: number;
+    cached?: number;
+    conns?: number;
+    nxdomain?: number;
+    queries?: number;
+    servfail?: number;
+    workload?: string;
 };
 
 export type ReportPitr = {
@@ -9361,6 +9375,10 @@ export type ReportPitr = {
 };
 
 export type ReportRuleCount = {
+    /**
+     * Kind of the alert rule
+     */
+    kind?: string;
     rule_id?: string;
     severity?: string;
     total?: number;
@@ -9485,7 +9503,7 @@ export type ReportShield = {
     /**
      * Rules with the most hits
      */
-    rules?: Array<ShieldRuleHits>;
+    rules?: Array<ReportShieldRule>;
     /**
      * scope: the caller lacks the scope of this section; off: not available on this server
      */
@@ -9493,8 +9511,41 @@ export type ReportShield = {
     /**
      * Networks and countries with the most events
      */
-    sources?: Array<ShieldSource>;
-    totals?: ShieldTotals;
+    sources?: Array<ReportShieldSource>;
+    totals?: ReportShieldTotals;
+};
+
+export type ReportShieldRule = {
+    hits?: number;
+    name?: string;
+    rule_id?: string;
+};
+
+export type ReportShieldSource = {
+    country?: string;
+    events?: number;
+    ips?: number;
+    /**
+     * AS number with the AS prefix, or a country code
+     */
+    key?: string;
+    kind?: 'asn' | 'country';
+    /**
+     * Organization of the autonomous system
+     */
+    name?: string;
+};
+
+export type ReportShieldTotals = {
+    blocked?: number;
+    challenged?: number;
+    limited?: number;
+    logged?: number;
+    /**
+     * Solved browser checks
+     */
+    passed?: number;
+    requests?: number;
 };
 
 export type ReportSignIns = {

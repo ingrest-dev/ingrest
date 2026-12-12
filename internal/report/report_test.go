@@ -63,6 +63,10 @@ type world struct {
 	ssh       logs.SSHSummary
 	drift     []drift.Item
 	workloads []egress.OutboundWorkloadStat
+	hours     []egress.OutboundHourStat
+	shieldCfg shield.Config
+	lists     []firewall.ListStatus
+	counters  []firewall.Counter
 	text      string
 }
 
@@ -71,7 +75,7 @@ func (w *world) sources() Sources {
 		Now: func() time.Time { return now },
 		Q:   w.q,
 		MetricStats: func(_ context.Context, _ string, from, _ time.Time) (map[string]metrics.MetricStat, time.Time, error) {
-			return map[string]metrics.MetricStat{"host.cpu": {Avg: 20, P95: 60, Max: 90}, "host.mem.used": {Avg: 1 << 30, P95: 1 << 30, Max: 1 << 30}, "host.mem.total": {Avg: 4 << 30, Max: 4 << 30}}, from, nil
+			return map[string]metrics.MetricStat{"host.cpu": {Avg: 20, P95: 60, Max: 90}, "host.mem.used": {Avg: 1 << 30, P95: 1 << 30, Max: 1 << 30}, "host.mem.total": {Avg: 4 << 30, Max: 4 << 30}, "host.http.5xx": {}}, from, nil
 		},
 		Mounts:   func(context.Context) []metrics.MetricsMount { return w.mounts },
 		DiskScan: func(context.Context) (maint.DiskScan, bool, error) { return maint.DiskScan{}, false, nil },
@@ -79,7 +83,7 @@ func (w *world) sources() Sources {
 		SiteTotals: func(context.Context, time.Time, time.Time) ([]analytics.SiteTotal, error) {
 			return w.totals, nil
 		},
-		ShieldConfig: func(context.Context) (shield.Config, error) { return shield.Config{}, nil },
+		ShieldConfig: func(context.Context) (shield.Config, error) { return w.shieldCfg, nil },
 		Certs:        func(context.Context) ([]certs.Certificate, error) { return w.certs, nil },
 		ShieldOverview: func(_ context.Context, hours int) (*shield.ShieldOverview, error) {
 			return &shield.ShieldOverview{Hours: hours, RuleHits: []shield.ShieldRuleHits{{RuleID: w.text, Hits: 3}}}, nil
@@ -88,9 +92,9 @@ func (w *world) sources() Sources {
 			return []shield.ShieldSource{{Key: "AS64500", Kind: "asn", Name: w.text, Events: 9}}, nil
 		},
 		FirewallCounters: func(context.Context, int) ([]firewall.Counter, error) {
-			return []firewall.Counter{{Key: "geo", Packets: 5}}, nil
+			return append([]firewall.Counter{{Key: "geo", Packets: 5}}, w.counters...), nil
 		},
-		FirewallLists: func(context.Context) ([]firewall.ListStatus, error) { return nil, nil },
+		FirewallLists: func(context.Context) ([]firewall.ListStatus, error) { return w.lists, nil },
 		Fail2ban:      func(context.Context) (*fail2ban.Fail2banStatus, error) { return &fail2ban.Fail2banStatus{}, nil },
 		SSH:           func(context.Context, time.Time) (logs.SSHSummary, error) { return w.ssh, nil },
 		Incidents: func(context.Context, int) ([]alerts.AlertIncident, []alerts.AlertIncident, error) {
@@ -102,7 +106,7 @@ func (w *world) sources() Sources {
 		VulnAdvisories: func(context.Context, bool) ([]vulns.VulnAdvisory, error) { return w.advs, nil },
 		VulnResponses:  func(context.Context, bool) ([]vulns.VulnResponse, error) { return nil, nil },
 		Outbound: func(context.Context, string) (*egress.OutboundSummary, error) {
-			return &egress.OutboundSummary{Workloads: w.workloads}, nil
+			return &egress.OutboundSummary{Workloads: w.workloads, Hours: w.hours}, nil
 		},
 		Backups:     func(context.Context) ([]backups.Health, error) { return w.backups, nil },
 		CronFailing: func(context.Context) ([]cron.Health, error) { return w.cronFail, nil },
@@ -589,4 +593,152 @@ func TestReportNamesTheServerNotLocal(t *testing.T) {
 	if rep.Node != host {
 		t.Fatalf("report node %q, want the host name %q", rep.Node, host)
 	}
+}
+
+func TestAttentionHighlightsSequence(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := t.Context()
+	if err := st.Q.InsertAlertRule(ctx, db.InsertAlertRuleParams{ID: "egress", NodeID: store.LocalNode, Name: "new", Kind: "egress_new", Params: "{}", Severity: "warning", Channels: "[]", Enabled: 1, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	w := &world{
+		q:         st.Q,
+		mounts:    []metrics.MetricsMount{{Path: "/", Total: 100, Free: 30}},
+		shieldCfg: shield.Config{Rules: []shield.ShieldRule{{ID: "r-scan", Name: "Block scanners"}}},
+		lists:     []firewall.ListStatus{{IPList: firewall.IPList{ID: "l1", Name: "Bad networks"}, Entries: 10}},
+		counters:  []firewall.Counter{{Key: "list:l1", Packets: 50}},
+		totals:    []analytics.SiteTotal{{Site: "shop", Requests: 10, P95: new(190.2652173913043)}},
+	}
+	w.text = "r-scan"
+	who := as("*:read")
+	texts := func(rep *ServerReport, section string) []string {
+		var out []string
+		for _, h := range rep.Highlights {
+			if h.Section == section {
+				out = append(out, h.Severity+": "+h.Text)
+			}
+		}
+		return out
+	}
+	step := func(name string, check func(rep *ServerReport)) {
+		t.Helper()
+		rep := build(t, who, w.sources(), "1d")
+		checkInvariants(t, rep)
+		raw, _ := json.Marshal(rep.Sections)
+		for _, zero := range []string{`:0,`, `:0}`, `{}`} {
+			if strings.Contains(string(raw), zero) {
+				t.Fatalf("%s: zero or empty value left in %s", name, raw)
+			}
+		}
+		check(rep)
+		if t.Failed() {
+			t.Fatalf("after %s", name)
+		}
+	}
+
+	step("quiet server", func(rep *ServerReport) {
+		if len(rep.Highlights) != 0 {
+			t.Errorf("highlights %+v", rep.Highlights)
+		}
+		if _, ok := rep.Sections.Host.Series["http_5xx"]; ok {
+			t.Errorf("all-zero series kept: %+v", rep.Sections.Host.Series)
+		}
+		if r := rep.Sections.Shield.Rules; len(r) != 1 || r[0].Name != "Block scanners" {
+			t.Errorf("shield rules %+v", r)
+		}
+		if c := rep.Sections.Firewall.Counters; c[0].Key != "list:l1" || c[0].Name != "Bad networks" || c[1].Name != "" {
+			t.Errorf("counters %+v", c)
+		}
+		if p := rep.Sections.Sites.Top[0].P95; p == nil || *p != 190.3 {
+			t.Errorf("p95 %v", p)
+		}
+	})
+
+	w.mounts[0].Free = 8
+	step("disk 92% full without a growth trend", func(rep *ServerReport) {
+		if got := texts(rep, "disk"); !slices.Equal(got, []string{"warning: / is 92.0% full"}) {
+			t.Errorf("disk %q", got)
+		}
+	})
+	w.mounts[0].Free, w.mounts[0].Days = 3, 5
+	step("97% full outranks a slow trend", func(rep *ServerReport) {
+		if got := texts(rep, "disk"); !slices.Equal(got, []string{"critical: / is 97.0% full"}) {
+			t.Errorf("disk %q", got)
+		}
+	})
+	w.mounts[0].Free, w.mounts[0].Days = 4, 1.5
+	step("growth trend wins over the fill level", func(rep *ServerReport) {
+		if got := texts(rep, "disk"); !slices.Equal(got, []string{"critical: / fills up in 1.5 days"}) {
+			t.Errorf("disk %q", got)
+		}
+	})
+	w.mounts[0].Free, w.mounts[0].Days = 50, 0
+
+	w.firing = []alerts.AlertIncident{
+		{ID: "c", Severity: "warning", Title: "Clock not synchronized", StartedAt: now.Add(-9 * day), AckedAt: new(now.Add(-8 * day))},
+		{ID: "l", Severity: "warning", Title: "Load high", StartedAt: now.Add(-2 * time.Hour), AckedAt: new(now.Add(-time.Hour))},
+	}
+	step("acknowledged incident firing for days", func(rep *ServerReport) {
+		if got := texts(rep, "alerts"); !slices.Equal(got, []string{"warning: acknowledged incident still firing for 9 days: Clock not synchronized"}) {
+			t.Errorf("alerts %q", got)
+		}
+	})
+	w.firing = append(w.firing,
+		alerts.AlertIncident{ID: "d1", Severity: "warning", Title: "DNS spike", StartedAt: now.Add(-time.Hour)},
+		alerts.AlertIncident{ID: "d2", Severity: "warning", Title: "Old spike", StartedAt: now.Add(-3 * time.Hour)})
+	step("unacknowledged warnings", func(rep *ServerReport) {
+		got := texts(rep, "alerts")
+		if !slices.Contains(got, "warning: 2 warning incidents open and not acknowledged, oldest: Old spike") || len(got) != 2 {
+			t.Errorf("alerts %q", got)
+		}
+	})
+	w.firing = nil
+
+	for i := range 25 {
+		id := fmt.Sprintf("n%02d", i)
+		if err := st.Q.InsertAlertIncident(ctx, db.InsertAlertIncidentParams{ID: id, RuleID: "egress", Key: id, Severity: "warning", Title: "new destination", Status: "resolved", StartedAt: now.Add(-time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step("a noisy rule", func(rep *ServerReport) {
+		if got := texts(rep, "alerts"); !slices.Equal(got, []string{"info: rule egress_new opened 25 incidents; tune it if they are noise"}) {
+			t.Errorf("alerts %q", got)
+		}
+		if r := rep.Sections.Alerts.Rules; len(r) != 1 || r[0].Kind != "egress_new" || r[0].Total != 25 {
+			t.Errorf("rules %+v", r)
+		}
+	})
+
+	for i := range 5 {
+		for j := range 3 {
+			id := fmt.Sprintf("w%d-%d", i, j)
+			if _, err := st.DB.ExecContext(ctx, `INSERT INTO guard_findings (id, node_id, fingerprint, rule, severity, workload, binary, count, first_seen, last_seen)
+				VALUES (?, ?, ?, ?, 'warning', 'host', '/bin/sh', 1, ?, ?)`, id, store.LocalNode, id, fmt.Sprintf("noisy_%d", i), now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO guard_findings (id, node_id, fingerprint, rule, severity, workload, binary, count, first_seen, last_seen)
+		VALUES ('g1', ?, 'g1', 'host_persistence', 'critical', 'host', '/usr/sbin/adduser', 1, ?, ?)`, store.LocalNode, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	step("critical runtime finding behind five noisier rules", func(rep *ServerReport) {
+		if got := texts(rep, "runtime"); !slices.Equal(got, []string{"critical: 1 critical runtime findings: host_persistence"}) {
+			t.Errorf("runtime %q", got)
+		}
+		if r := rep.Sections.Runtime.Rules; len(r) != 5 || slices.ContainsFunc(r, func(x ReportRuleCount) bool { return x.Severity == "critical" }) {
+			t.Errorf("rules %+v", r)
+		}
+	})
+
+	w.workloads = []egress.OutboundWorkloadStat{{Workload: "host", Conns: 900, Queries: 700}, {Workload: "stack:shop/api", Conns: 10, Queries: 1300, NXDomain: 1200}}
+	w.hours = []egress.OutboundHourStat{{Hour: now.Add(-time.Hour), Queries: 2000, NXDomain: 1200}}
+	step("NXDOMAIN counted, spikes left to the alert", func(rep *ServerReport) {
+		if got := texts(rep, "outbound"); len(got) != 0 {
+			t.Errorf("outbound %q", got)
+		}
+		if o := rep.Sections.Outbound; o.NXDomain != 1200 || o.Workloads[0].Workload != "host" || o.Workloads[1].NXDomain != 1200 {
+			t.Errorf("outbound %+v", o)
+		}
+	})
 }

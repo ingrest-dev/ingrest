@@ -9,9 +9,10 @@ FROM firewall_drops WHERE node_id = ? AND at >= ? AND port > 0
 GROUP BY protocol, port ORDER BY packets DESC, port LIMIT ?;
 
 -- name: ReportIncidentsOpened :many
-SELECT rule_id, severity, COUNT(*) AS total
-FROM alert_incidents WHERE started_at >= ?
-GROUP BY rule_id, severity;
+SELECT i.rule_id, COALESCE(r.kind, '') AS kind, i.severity, COUNT(*) AS total
+FROM alert_incidents i LEFT JOIN alert_rules r ON r.id = i.rule_id
+WHERE i.started_at >= ?
+GROUP BY i.rule_id, r.kind, i.severity;
 
 -- name: ReportIncidentsResolved :many
 SELECT severity, COUNT(*) AS total
@@ -22,6 +23,11 @@ GROUP BY severity;
 SELECT rule, severity, COUNT(*) AS total
 FROM guard_findings WHERE node_id = ? AND last_seen >= ?
 GROUP BY rule, severity ORDER BY total DESC, rule LIMIT ?;
+
+-- name: ReportGuardCritical :many
+SELECT rule, COUNT(*) AS total
+FROM guard_findings WHERE node_id = ? AND last_seen >= ? AND severity = 'critical'
+GROUP BY rule ORDER BY total DESC, rule;
 
 -- name: ReportGuardFindingsByWorkload :many
 SELECT workload, COUNT(*) AS total

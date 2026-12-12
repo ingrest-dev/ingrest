@@ -21462,6 +21462,10 @@
           "key": {
             "type": "string"
           },
+          "name": {
+            "description": "Name of the IP list for list:\u003cid\u003e keys",
+            "type": "string"
+          },
           "packets": {
             "format": "int64",
             "type": "integer"
@@ -22211,9 +22215,42 @@
           "workloads": {
             "description": "Workloads with the most connections",
             "items": {
-              "$ref": "#/components/schemas/OutboundWorkloadStat"
+              "$ref": "#/components/schemas/ReportOutboundWorkload"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportOutboundWorkload": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cached": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "conns": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nxdomain": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "servfail": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workload": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -22237,6 +22274,10 @@
       "ReportRuleCount": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "description": "Kind of the alert rule",
+            "type": "string"
+          },
           "rule_id": {
             "type": "string"
           },
@@ -22475,7 +22516,7 @@
           "rules": {
             "description": "Rules with the most hits",
             "items": {
-              "$ref": "#/components/schemas/ShieldRuleHits"
+              "$ref": "#/components/schemas/ReportShieldRule"
             },
             "type": "array"
           },
@@ -22490,12 +22531,91 @@
           "sources": {
             "description": "Networks and countries with the most events",
             "items": {
-              "$ref": "#/components/schemas/ShieldSource"
+              "$ref": "#/components/schemas/ReportShieldSource"
             },
             "type": "array"
           },
           "totals": {
-            "$ref": "#/components/schemas/ShieldTotals"
+            "$ref": "#/components/schemas/ReportShieldTotals"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldRule": {
+        "additionalProperties": false,
+        "properties": {
+          "hits": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldSource": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "events": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ips": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "AS number with the AS prefix, or a country code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "asn",
+              "country"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Organization of the autonomous system",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportShieldTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "challenged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "limited": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "logged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "passed": {
+            "description": "Solved browser checks",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"
