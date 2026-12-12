@@ -59,6 +59,8 @@ export default {
     change: "Изменить",
     gone: "нет на сервере",
     goneGroup: "Нет на сервере",
+    everyV4: "все адреса IPv4",
+    everyV6: "все адреса IPv6",
     down: "выключен",
     noAddresses: "нет адресов",
     addAddress: "Добавить адрес",

@@ -59,6 +59,8 @@ export default {
     change: "Change",
     gone: "not on this server",
     goneGroup: "Not on this server",
+    everyV4: "every IPv4 address",
+    everyV6: "every IPv6 address",
     down: "down",
     noAddresses: "no addresses",
     addAddress: "Add address",
