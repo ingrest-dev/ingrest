@@ -4379,7 +4379,7 @@ export default {
         "Their code runs on this server with this app’s environment and the secrets marked for previews. Leave off for public repositories.",
       database: "Connect previews to the app database",
       databaseHint:
-        "On: pull request code can change production data. Off: previews get no DATABASE_URL, DB_* or PG* variables and do not join an ingrest-pg-* network. Release commands never run in previews.",
+        "On: pull request code can change production data. Off: previews get no DATABASE_*, DB_* or PG* variables and do not join an ingrest-pg-* network. Release commands never run in previews.",
       branches: "Target branches",
       branchesHint:
         "Only pull requests into these branches get a preview; globs work: release/*. Empty: every branch.",

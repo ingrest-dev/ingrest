@@ -1523,18 +1523,29 @@ func TestCheckSiteFailsBeforeAnyWork(t *testing.T) {
 
 func TestPreviewEnvDropsOnlyDatabaseVariables(t *testing.T) {
 	env := func() []EnvVar {
-		return []EnvVar{{Key: "API", Value: "a"}, {Key: "DATABASE_URL", Value: "postgres://prod"}, {Key: "STRIPE", Value: "s", Secret: true, Preview: new(true)}, {Key: "DATABASE_DIRECT_URL", Value: "postgres://prod-direct"}, {Key: "PGPASSWORD", Value: "pw"}, {Key: "DB_HOST", Value: "ingrest-pg-main"}}
+		return []EnvVar{
+			{Key: "API", Value: "a"},
+			{Key: "DATABASE_URL", Value: "postgres://prod"},
+			{Key: "STRIPE", Value: "s", Secret: true, Preview: new(true)},
+			{Key: "DATABASE_DIRECT_URL", Value: "postgres://prod-direct"},
+			{Key: "PGPASSWORD", Value: "pw"},
+			{Key: "DB_HOST", Value: "ingrest-pg-main"},
+			{Key: "DB_PASSWORD_FILE", Value: "/run/secrets/db"},
+			{Key: "PGSERVICEFILE", Value: "/etc/pg"},
+			{Key: "DATABASE_PASSWORD", Value: "pw"},
+			{Key: "MY_DB_HOST", Value: "kept"},
+		}
 	}
 	var logged []string
 	logf := func(f string, _ ...any) { logged = append(logged, f) }
 	got := previewEnv(env(), &AppPreview{}, logf)
-	if len(got) != 2 || got[0].Key != "API" || got[1].Key != "STRIPE" || len(logged) != 4 {
+	if len(got) != 3 || got[0].Key != "API" || got[1].Key != "STRIPE" || got[2].Key != "MY_DB_HOST" || len(logged) != 7 {
 		t.Fatalf("off: %+v %v", got, logged)
 	}
-	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 6 {
+	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 10 {
 		t.Fatalf("on: %+v", got)
 	}
-	if got := previewEnv(env(), nil, logf); len(got) != 2 {
+	if got := previewEnv(env(), nil, logf); len(got) != 3 {
 		t.Fatalf("no preview settings: %+v", got)
 	}
 }
