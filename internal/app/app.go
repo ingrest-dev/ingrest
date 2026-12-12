@@ -1367,16 +1367,12 @@ func (a *App) registryCred(ctx context.Context, id, host string) (*containers.Re
 			return nil, nil
 		}
 	}
-	r, err := a.Regs.Get(ctx, id)
+	r, pw, err := a.Regs.Credential(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if r.Host != host && (!dockerHubHosts[r.Host] || !dockerHubHosts[host]) {
 		return nil, fmt.Errorf("registry %s does not serve images from %s", r.Host, host)
-	}
-	pw, err := a.Regs.Password(ctx, id)
-	if err != nil {
-		return nil, err
 	}
 	return &containers.RegistryCred{Host: r.Host, Username: r.Username, Password: pw}, nil
 }
@@ -1387,8 +1383,11 @@ func (a *App) registryAuths(ctx context.Context) ([]registries.Auth, error) {
 		return nil, err
 	}
 	out := make([]registries.Auth, 0, len(list))
-	for _, r := range list {
-		pw, err := a.Regs.Password(ctx, r.ID)
+	for _, item := range list {
+		r, pw, err := a.Regs.Credential(ctx, item.ID)
+		if errors.Is(err, registries.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1402,13 +1401,13 @@ func (a *App) registryLogin(ctx context.Context, host string) (string, string, b
 	if err != nil {
 		return "", "", false
 	}
-	for _, r := range list {
-		if r.Host != host || r.Username == "" {
+	for _, item := range list {
+		if item.Host != host {
 			continue
 		}
-		pw, err := a.Regs.Password(ctx, r.ID)
-		if err != nil || pw == "" {
-			return "", "", false
+		r, pw, err := a.Regs.Credential(ctx, item.ID)
+		if err != nil || r.Host != host || r.Username == "" || pw == "" {
+			continue
 		}
 		return r.Username, pw, true
 	}
