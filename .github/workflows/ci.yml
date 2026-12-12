@@ -2,6 +2,8 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches-ignore: [main]
   push:
     branches: [main, next]
 
@@ -33,6 +35,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/next ]; then
+            BASE=$(git merge-base origin/main HEAD || true)
+          fi
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BASE" HEAD)
           else
