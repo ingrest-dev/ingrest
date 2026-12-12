@@ -1542,6 +1542,7 @@ func TestPreviewEnvDropsOnlyDatabaseVariables(t *testing.T) {
 			{Key: "PUID", Value: "1000"},
 			{Key: "PGID", Value: "1000"},
 			{Key: "PG_PASSWORD", Value: "pw"},
+			{Key: "PGP_KEY", Value: "k"},
 			{Key: "PGRST_DB_URI", Value: "postgres://prod"},
 		}
 	}
@@ -1555,11 +1556,11 @@ func TestPreviewEnvDropsOnlyDatabaseVariables(t *testing.T) {
 		}
 		return out
 	}
-	kept := []string{"API", "STRIPE", "MY_DB_HOST", "PUID", "PGID"}
+	kept := []string{"API", "STRIPE", "MY_DB_HOST", "PUID", "PGID", "PGP_KEY"}
 	if !slices.Equal(keys(got), kept) || len(logged) != 14 {
 		t.Fatalf("off: %v %v", keys(got), logged)
 	}
-	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 19 {
+	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 20 {
 		t.Fatalf("on: %+v", got)
 	}
 	if got := previewEnv(env(), nil, logf); !slices.Equal(keys(got), kept) {

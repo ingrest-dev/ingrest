@@ -36,7 +36,7 @@ type AppPreview struct {
 	Days        int      `json:"days,omitempty" minimum:"0" maximum:"90" doc:"Days without new commits before a preview is removed; default 7"`
 	Limit       int      `json:"limit,omitempty" minimum:"0" maximum:"20" doc:"Previews running at once; default 5"`
 	Forks       bool     `json:"forks,omitempty" doc:"Also build pull requests from forks: their code runs on this server with the app's environment"`
-	Database    bool     `json:"database,omitempty" doc:"Pass database variables of the app env (DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO*, PG* but PGID) to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews"`
+	Database    bool     `json:"database,omitempty" doc:"Pass database variables of the app env (DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO*, PG* but PGID and PGP_*) to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews"`
 	Certificate string   `json:"certificate,omitempty" maxLength:"64" doc:"Wildcard certificate for *.<domain> (DNS challenge); previews are served over HTTPS with it and over HTTP without it"`
 	Branches    []string `json:"branches,omitempty" maxItems:"20" doc:"Target branches (globs allowed) whose pull requests get previews; empty means every branch"`
 	Allow       []string `json:"allow,omitempty" maxItems:"50" doc:"Addresses or CIDRs that open previews. Other addresses get 403, or the password prompt when password is on"`
@@ -162,7 +162,7 @@ func previewSpec(parent AppSpec, info PreviewInfo) AppSpec {
 var databasePrefixes = []string{"DATABASE_", "DB_", "POSTGRES_", "MYSQL_", "MARIADB_", "MONGO", "PG"}
 
 func databaseKey(key string) bool {
-	return key != "PGID" && slices.ContainsFunc(databasePrefixes, func(p string) bool { return strings.HasPrefix(key, p) })
+	return key != "PGID" && !strings.HasPrefix(key, "PGP_") && slices.ContainsFunc(databasePrefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 }
 
 func previewEnv(env []EnvVar, parent *AppPreview, logf func(string, ...any)) []EnvVar {
