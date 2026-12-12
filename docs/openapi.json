@@ -2165,7 +2165,7 @@
             "type": "string"
           },
           "database": {
-            "description": "Pass database variables of the app env (DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO*, libpq PG*) to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews",
+            "description": "Pass database variables of the app env (DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO*, PG* but PGID) to previews and join them to an ingrest-pg-* network of the app; pull request code can then change production data. Release commands never run in previews",
             "type": "boolean"
           },
           "days": {
