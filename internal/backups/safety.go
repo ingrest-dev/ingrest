@@ -392,7 +392,7 @@ func (s *Service) restoreNewVolume(ctx context.Context, log Logger, t target, sn
 		if t.obj != nil {
 			rerr = pin.named(s.extractItem(ctx, log, t, t.set, snapshot, it, pin.path(), nil))
 		} else {
-			rerr = s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, nil)
+			rerr = s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, false, nil)
 		}
 	}
 	if err := rerr; err != nil {

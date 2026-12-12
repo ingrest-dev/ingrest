@@ -2240,7 +2240,7 @@ func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z"})
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z", "etc/master.key": "OLD", "etc/other": "o"})
 	for round := range 2 {
 		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
 			t.Fatalf("round %d: %v", round, err)
@@ -2254,7 +2254,7 @@ func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
 		if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {
 			t.Fatalf("round %d: sub is not a folder: %v", round, err)
 		}
-		for name, want := range map[string]string{"sub/new": "y", "top": "z"} {
+		for name, want := range map[string]string{"sub/new": "y", "top": "z", "etc/other": "o"} {
 			if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
 				t.Fatalf("round %d: %s = %q %v", round, name, b, err)
 			}

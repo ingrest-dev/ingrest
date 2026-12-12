@@ -1459,7 +1459,7 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	defer func() { _ = pin.Close() }()
 	target, keep := pin.path(), keyChain(s.deps.MasterKey)
 	if t.obj == nil {
-		return s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, func(dir string) error { return clearDir(dir, keep) })
+		return s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, true, keep)
 	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
@@ -1475,7 +1475,7 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	if err := clearDir(target, keep); err != nil {
 		return pin.named(err)
 	}
-	return pin.named(extractTar(ctx, br, target, strip, nil, log))
+	return pin.named(extractKeeping(ctx, br, target, strip, nil, keep, log))
 }
 
 func (s *Service) FailStale(ctx context.Context) error {

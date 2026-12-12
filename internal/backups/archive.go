@@ -930,6 +930,10 @@ func (c closers) Close() error {
 }
 
 func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, log Logger) error {
+	return extractKeeping(ctx, r, rootDir, strip, allow, nil, log)
+}
+
+func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, keep map[fileID]bool, log Logger) error {
 	if err := os.MkdirAll(rootDir, 0o700); err != nil {
 		return err
 	}
@@ -990,6 +994,12 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 			}
 			made[d] = true
 		}
+		if h.Typeflag != tar.TypeDir && keptIn(root, name, keep) {
+			if log != nil {
+				log.Logf("Kept the live %s", name)
+			}
+			continue
+		}
 		fm := h.FileInfo().Mode()
 		mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
 		switch h.Typeflag {
@@ -1045,6 +1055,18 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		}
 	}
 	return nil
+}
+
+func keptIn(root *os.Root, name string, keep map[fileID]bool) bool {
+	if len(keep) == 0 {
+		return false
+	}
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return false
+	}
+	id, ok := idOf(fi)
+	return ok && keep[id]
 }
 
 const xattrPAX = "SCHILY.xattr."
