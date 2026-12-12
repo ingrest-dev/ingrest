@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
 
 all: web build
 
@@ -86,6 +86,13 @@ dast: vm-env build
 		WP_REPORT=$(abspath $(DAST_OUT))/wordpress.md ZAP_REPORT=$(abspath $(DAST_OUT))/zap.md \
 		go test -tags 'vm dast' -v -count=1 -timeout 300m -run "^$$t\$$" ./test/vm > $(DAST_OUT)/$$t.log 2>&1 || { echo "$$t failed: $(DAST_OUT)/$$t.log"; fail=1; }; done; exit $$fail
 
+AGENT_OUT ?= docs.local/reports/agent-$(STAMP)
+
+agenteval: vm-env build
+	mkdir -p $(AGENT_OUT)
+	$(VMENV) AGENT_OUT=$(abspath $(AGENT_OUT)) AGENT_MODELS=$(MODELS) AGENT_PROFILE=$(PROFILE) AGENT_REPEAT=$(REPEAT) \
+		go test -tags 'vm agent' -v -count=1 -timeout 300m -run '^TestAgentEval$$/$(RUN)' ./test/vm
+
 vmready: vm-snapshot-env build
 	VM_PREPARE=1 VM_CACHE=$(CURDIR)/.dev/cache VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_SNAPSHOT_CMD='$(call inroot,$(SNAPSHOT))' VM_BINARY=$(CURDIR)/bin/ingrest go test -tags vm -v -count=1 -timeout 60m -run '^TestPrepareSnapshot$$' ./test/vm
 
@@ -101,7 +108,7 @@ apicheck:
 
 lint: check-gen apicheck
 	golangci-lint run $(PKGS)
-	golangci-lint run --build-tags vm,dast ./test/...
+	golangci-lint run --build-tags vm,dast,agent ./test/...
 	cd web && bun run lint
 
 quality:
