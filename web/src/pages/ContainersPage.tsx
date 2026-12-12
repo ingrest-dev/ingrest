@@ -10,6 +10,7 @@ import { useImmer } from "use-immer";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/kit/badge";
 import { withSudo } from "@/composables/sudo";
+import { currentNode, NODE_HEADER } from "@/composables/node";
 import {
   ArrowUp,
   CircleAlert,
@@ -274,6 +275,7 @@ export default function ContainersPage(_props: Props) {
   async function run(action: Action, list: ContainerSummary[]) {
     if (!list.length) return;
     setBusy(true);
+    const headers = { [NODE_HEADER]: currentNode.get() };
     const results = await Promise.allSettled(
       list.map((c) =>
         containerAction({
@@ -281,6 +283,7 @@ export default function ContainersPage(_props: Props) {
             id: c.id,
             action,
           },
+          headers,
         }),
       ),
     );
@@ -303,10 +306,12 @@ export default function ContainersPage(_props: Props) {
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeVolumes, setRemoveVolumes] = useState(false);
   const [removeError, setRemoveError] = useState("");
+  const [removeNode, setRemoveNode] = useState("");
   function askRemove(list: ContainerSummary[]) {
     const target = list.filter((c) => !c.system);
     setRemoveTarget(target);
     if (!target.length) return;
+    setRemoveNode(currentNode.get());
     setRemoveVolumes(false);
     setRemoveError("");
     setRemoveOpen(true);
@@ -323,6 +328,7 @@ export default function ContainersPage(_props: Props) {
         query: {
           volumes: removeVolumes,
         },
+        headers: { [NODE_HEADER]: removeNode },
       });
     const first = await Promise.allSettled([
       removeVolumes ? withSudo(() => del(list[0]!)) : del(list[0]!),
