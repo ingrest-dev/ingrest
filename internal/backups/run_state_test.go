@@ -115,6 +115,22 @@ dump)
 		echo "Fatal: dump failed" >&2
 		exit 1
 	fi
+	if [ "$2" = --archive ]; then
+		if [ -f "$ctl/swap" ]; then
+			read -r dir outside < "$ctl/swap"
+			mv "$dir" "$dir.moved" && ln -s "$outside" "$dir"
+		fi
+		if [ -f "$ctl/restore_fail" ]; then
+			printf partial
+			echo "Fatal: connection lost" >&2
+			exit 1
+		fi
+		if [ -d "$ctl/tree" ]; then
+			tar -C "$ctl/tree" -cf - .
+		else
+			tar -cf - -T /dev/null
+		fi
+	fi
 	;;
 restore)
 	if [ -f "$ctl/restore_fail" ]; then
@@ -1040,8 +1056,8 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
 			t.Fatal("restored without a safety snapshot")
 		}
-		if r.calls("restore") != 0 || !slices.Equal(fv.calls, []string{"stop:c1", "start:c1"}) {
-			t.Fatalf("restores %d, calls %v", r.calls("restore"), fv.calls)
+		if r.calls("dump --archive") != 0 || !slices.Equal(fv.calls, []string{"stop:c1", "start:c1"}) {
+			t.Fatalf("restores %d, calls %v", r.calls("dump --archive"), fv.calls)
 		}
 	})
 	t.Run("a failed stop restarts the ones already stopped", func(t *testing.T) {
@@ -1050,7 +1066,7 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
 			t.Fatal("no error")
 		}
-		if !slices.Equal(fv.calls, []string{"stop:c1", "stop:c2", "start:c1"}) || r.calls("restore") != 0 {
+		if !slices.Equal(fv.calls, []string{"stop:c1", "stop:c2", "start:c1"}) || r.calls("dump --archive") != 0 {
 			t.Fatalf("calls %v", fv.calls)
 		}
 	})
@@ -1068,8 +1084,8 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if err != nil || len(warns) != 1 || !strings.Contains(warns[0], "port in use") {
 			t.Fatalf("%v %v", warns, err)
 		}
-		if !strings.Contains(r.lastCall("restore"), "--delete") {
-			t.Fatalf("restore without --delete: %s", r.lastCall("restore"))
+		if want := "dump --archive tar " + snap + ":" + it.Paths[0] + " /"; !strings.HasPrefix(r.lastCall("dump"), want) {
+			t.Fatalf("restore %q, want %q", r.lastCall("dump"), want)
 		}
 	})
 }
@@ -1083,6 +1099,68 @@ func (r *resticRig) lastCall(prefix string) string {
 		}
 	}
 	return last
+}
+
+func TestVolumeSwappedDuringRestore(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	for _, f := range []string{filepath.Join(dir, "old"), filepath.Join(outside, "keep")} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree := filepath.Join(r.ctl, "tree")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "restored"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.ctl, "swap"), []byte(dir+" "+outside+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatalf("cleared the folder the swapped link points to: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "restored")); err == nil {
+		t.Fatal("restored into the folder the swapped link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir+".moved", "restored")); err != nil || string(b) != "y" {
+		t.Fatalf("the checked folder was not restored: %q %v", b, err)
+	}
+}
+
+func TestNewVolumeSwappedDuringRestore(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	name := "data-restored-01234567"
+	dir, outside := filepath.Join(fv.root, name), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(r.ctl, "tree")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "restored"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.ctl, "swap"), []byte(dir+" "+outside+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.restoreNewVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "restored")); err == nil {
+		t.Fatal("restored into the folder the swapped link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir+".moved", "restored")); err != nil || string(b) != "y" {
+		t.Fatalf("the new volume was not restored: %q %v", b, err)
+	}
 }
 
 func TestFailedCopyRemovesTheVolume(t *testing.T) {
@@ -1142,7 +1220,7 @@ func TestVerifyPicksNewestAndChecksSpace(t *testing.T) {
 	if _, err := r.s.verify(t.Context(), &testLog{t: t}, r.set, tgt); err == nil || !strings.Contains(err.Error(), "disk space") {
 		t.Fatalf("space check: %v", err)
 	}
-	if r.calls("restore") != 0 {
+	if r.calls("dump --archive") != 0 {
 		t.Fatal("a restore started without space")
 	}
 	r.s.free = func(string) (int64, error) { return 1 << 40, nil }

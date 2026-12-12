@@ -406,7 +406,12 @@ func TestResticFlow(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(panelDir, s.backupsDir("stage", set.ID), "panel", "ingrest.db")); err != nil || fi.Size() == 0 {
 		t.Fatalf("panel database in a directory restore: %v", err)
 	}
-	_ = os.WriteFile(filepath.Join(src, "a.txt"), []byte("changed"), 0o600)
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	_ = os.WriteFile(outside, []byte("not yours"), 0o600)
+	_ = os.Remove(filepath.Join(src, "a.txt"))
+	if err := os.Symlink(outside, filepath.Join(src, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
 	_ = os.WriteFile(filepath.Join(src, "added.txt"), []byte("new"), 0o600)
 	in = &BackupRestoreInput{Storage: st.ID, Snapshot: snaps[0].ID, Items: []string{"path:" + src}, Mode: "original"}
 	if err := s.PrepareRestore(ctx, set.ID, in); err != nil {
@@ -415,6 +420,12 @@ func TestResticFlow(t *testing.T) {
 	run("restore", in)
 	if b, _ := os.ReadFile(filepath.Join(src, "a.txt")); string(b) != "hello" {
 		t.Fatalf("original restore %q", b)
+	}
+	if fi, err := os.Lstat(filepath.Join(src, "a.txt")); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("restored a.txt is not a file: %v", err)
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "not yours" {
+		t.Fatalf("the restore wrote through a link planted in the folder: %q", b)
 	}
 	if _, err := os.Stat(filepath.Join(src, "added.txt")); err == nil {
 		t.Fatal("a file added after the snapshot survived the restore")

@@ -1102,3 +1102,58 @@ func TestTamperedManifestIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedDirSurvivesASwap(t *testing.T) {
+	parent, outside := t.TempDir(), t.TempDir()
+	dir := filepath.Join(parent, "_data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := pinDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pin.Close() })
+	if err := os.Rename(dir, filepath.Join(parent, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := clearDir(pin.path(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	_ = tw.WriteHeader(&tar.Header{Name: "new", Mode: 0o600, Size: 1, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("y"))
+	_ = tw.Close()
+	if err := extractTar(t.Context(), &buf, pin.path(), "", nil, &testLog{t: t}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatalf("cleared the folder the link points to: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
+		t.Fatal("extracted into the folder the link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(parent, "moved", "new")); err != nil || string(b) != "y" {
+		t.Fatalf("pinned folder: %q %v", b, err)
+	}
+
+	link := filepath.Join(parent, "via")
+	if err := os.Symlink(parent, link); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := pinDir(filepath.Join(link, "moved")); err != nil {
+		t.Fatalf("a folder behind a link: %v", err)
+	} else {
+		_ = p.Close()
+	}
+}

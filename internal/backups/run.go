@@ -1452,8 +1452,19 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	if err := foreignLinkIn(dir); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
+	pin, err := pinDir(dir)
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	defer func() { _ = pin.Close() }()
+	target, keep := pin.path(), keyChain(s.deps.MasterKey)
 	if t.obj == nil {
-		return s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+it.Paths[0], "--target", dir, "--delete")
+		return s.resticTree(ctx, log, t, snapshot, it.Paths[0], func(br *bufio.Reader) error {
+			if err := clearDir(target, keep); err != nil {
+				return err
+			}
+			return extractTar(ctx, br, target, "", nil, log)
+		})
 	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
@@ -1466,10 +1477,10 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	} else if !ok {
 		return fmt.Errorf("%s is not a folder in the archive; %w", it.Label, errUnchanged)
 	}
-	if err := clearDir(dir, keyChain(s.deps.MasterKey)); err != nil {
+	if err := clearDir(target, keep); err != nil {
 		return err
 	}
-	return extractTar(ctx, br, dir, strip, nil, log)
+	return extractTar(ctx, br, target, strip, nil, log)
 }
 
 func (s *Service) FailStale(ctx context.Context) error {

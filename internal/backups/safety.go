@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -385,10 +386,17 @@ func (s *Service) restoreNewVolume(ctx context.Context, log Logger, t target, sn
 	}
 	log.Logf("Restoring %s into %s", src.Volume, v.Mountpoint)
 	var rerr error
-	if t.obj != nil {
-		rerr = s.extractItem(ctx, log, t, t.set, snapshot, it, v.Mountpoint, nil)
+	if pin, err := pinDir(v.Mountpoint); err != nil {
+		rerr = err
 	} else {
-		rerr = s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+it.Paths[0], "--target", v.Mountpoint)
+		defer func() { _ = pin.Close() }()
+		if t.obj != nil {
+			rerr = s.extractItem(ctx, log, t, t.set, snapshot, it, pin.path(), nil)
+		} else {
+			rerr = s.resticTree(ctx, log, t, snapshot, it.Paths[0], func(br *bufio.Reader) error {
+				return extractTar(ctx, br, pin.path(), "", nil, log)
+			})
+		}
 	}
 	if err := rerr; err != nil {
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
