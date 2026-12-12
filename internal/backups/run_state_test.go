@@ -2230,3 +2230,43 @@ func TestCanceledPauseKeepsTheRecordTrue(t *testing.T) {
 		t.Fatalf("after unpause: %v %v", ids, err)
 	}
 }
+
+func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	r.s.deps.MasterKey = filepath.Join(dir, "etc", "master.key")
+	put(t, dir, map[string]string{"etc/master.key": "KEY", "old": "x"})
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z"})
+	for round := range 2 {
+		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if b, err := os.ReadFile(r.s.deps.MasterKey); err != nil || string(b) != "KEY" {
+			t.Fatalf("round %d: live master key %q %v", round, b, err)
+		}
+		if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+			t.Fatalf("round %d: wrote through the planted link: %v", round, entries)
+		}
+		if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {
+			t.Fatalf("round %d: sub is not a folder: %v", round, err)
+		}
+		for name, want := range map[string]string{"sub/new": "y", "top": "z"} {
+			if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+				t.Fatalf("round %d: %s = %q %v", round, name, b, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "old")); err == nil {
+			t.Fatalf("round %d: old file survived", round)
+		}
+		if err := os.RemoveAll(filepath.Join(dir, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

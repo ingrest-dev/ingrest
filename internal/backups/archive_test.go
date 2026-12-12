@@ -1154,14 +1154,9 @@ func TestPinnedDirSurvivesASwap(t *testing.T) {
 	if _, err := pinDir(filepath.Join(link, "moved")); !errors.Is(err, errForeignLink) {
 		t.Fatalf("a folder behind a user's link: %v", err)
 	}
-	if p, err := pinDir(filepath.Join(parent, "moved")); err != nil || p.stable {
-		t.Fatalf("a folder under a user's folder: stable %v, %v", p != nil && p.stable, err)
-	} else {
-		_ = p.Close()
-	}
 	if fi, err := os.Lstat("/bin"); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		p, err := pinDir("/bin")
-		if err != nil || !p.stable {
+		if err != nil {
 			t.Fatalf("root's link /bin: %v", err)
 		}
 		want, _ := os.Stat("/bin")
@@ -1170,5 +1165,12 @@ func TestPinnedDirSurvivesASwap(t *testing.T) {
 			t.Fatal("/bin pinned to another folder")
 		}
 		_ = p.Close()
+	}
+}
+
+func TestPinnedErrorNamesOnlyItsOwnFd(t *testing.T) {
+	e := &pinnedErr{err: errors.New("open /proc/self/fd/12/a: x; /proc/self/fd/123/b; /proc/self/fd/12"), from: "/proc/self/fd/12", to: "/srv/v"}
+	if got, want := e.Error(), "open /srv/v/a: x; /proc/self/fd/123/b; /srv/v"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

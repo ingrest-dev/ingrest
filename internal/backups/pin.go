@@ -16,9 +16,8 @@ import (
 )
 
 type pinnedDir struct {
-	f      *os.File
-	name   string
-	stable bool
+	f    *os.File
+	name string
 }
 
 var errForeignLink = errors.New("a symlink owned by another user is on the way")
@@ -36,24 +35,18 @@ func pinDir(dir string) (*pinnedDir, error) {
 		return nil, fmt.Errorf("open %s: %w", dir, err)
 	}
 	todo := strings.Split(filepath.Clean(dir), "/")
-	stable, hops := true, 0
+	hops := 0
 	for len(todo) > 0 {
 		name := todo[0]
 		todo = todo[1:]
 		if name == "" || name == "." {
 			continue
 		}
-		var st unix.Stat_t
-		if err := unix.Fstat(cur, &st); err != nil {
-			return fail(err)
-		}
-		if st.Uid != 0 || st.Mode&0o022 != 0 {
-			stable = false
-		}
 		next, err := unix.Openat(cur, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return fail(err)
 		}
+		var st unix.Stat_t
 		if err := unix.Fstat(next, &st); err != nil {
 			_ = unix.Close(next)
 			return fail(err)
@@ -94,7 +87,7 @@ func pinDir(dir string) (*pinnedDir, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
 		return fail(unix.ENOTDIR)
 	}
-	return &pinnedDir{f: os.NewFile(uintptr(cur), dir), name: dir, stable: stable}, nil
+	return &pinnedDir{f: os.NewFile(uintptr(cur), dir), name: dir}, nil
 }
 
 func (p *pinnedDir) path() string { return "/proc/self/fd/" + strconv.Itoa(int(p.f.Fd())) }
@@ -113,17 +106,24 @@ type pinnedErr struct {
 	from, to string
 }
 
-func (e *pinnedErr) Error() string { return strings.ReplaceAll(e.err.Error(), e.from, e.to) }
+func (e *pinnedErr) Error() string {
+	msg, out := e.err.Error(), ""
+	for {
+		i := strings.Index(msg, e.from)
+		if i < 0 {
+			return out + msg
+		}
+		end := i + len(e.from)
+		if end < len(msg) && msg[end] >= '0' && msg[end] <= '9' {
+			out, msg = out+msg[:end], msg[end:]
+			continue
+		}
+		out, msg = out+msg[:i]+e.to, msg[end:]
+	}
+}
 func (e *pinnedErr) Unwrap() error { return e.err }
 
 func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapshot, src string, pin *pinnedDir, clear func(string) error) error {
-	if pin.stable {
-		args := []string{"restore", snapshot + ":" + src, "--target", pin.name}
-		if clear != nil {
-			args = append(args, "--delete")
-		}
-		return s.restic(ctx, t.repo, nil, log, args...)
-	}
 	top, err := s.snapshotNode(ctx, t, snapshot, src)
 	if err == nil && top.Type != "dir" {
 		err = fmt.Errorf("%s is not a folder in the snapshot", src)
