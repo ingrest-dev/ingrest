@@ -952,3 +952,89 @@ func TestExtractedFoldersAreReadableUnderUmask(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveReadsOnlyTheFileItListed(t *testing.T) {
+	base, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "shadow")
+	if err := os.WriteFile(secret, []byte("root only"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "dir", "f"), []byte("root only"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	tree := sourceTree{root: r, base: base}
+	swaps := []struct {
+		name string
+		path string
+		swap func(p string) error
+	}{
+		{"file becomes a link out", "f", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Symlink(secret, p)
+		}},
+		{"file becomes a hard link out", "g", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Link(secret, p)
+		}},
+		{"folder becomes a link out", "dir/f", func(p string) error {
+			if err := os.RemoveAll(filepath.Dir(p)); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(outside, "dir"), filepath.Dir(p))
+		}},
+		{"file becomes a fifo", "h", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return syscall.Mkfifo(p, 0o600)
+		}},
+	}
+	for _, c := range swaps {
+		p := filepath.Join(base, c.path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("user data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.swap(p); err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		st := &tarStats{}
+		done := make(chan error, 1)
+		go func() { done <- tree.copyFileInto(tw, p, info, h, st) }()
+		select {
+		case err = <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the archive hangs", c.name)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if bytes.Contains(buf.Bytes(), []byte("root only")) || len(st.skipped) != 1 || st.files != 0 {
+			t.Fatalf("%s: read the swapped file: skipped %q, files %d", c.name, st.skipped, st.files)
+		}
+	}
+}

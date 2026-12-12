@@ -148,17 +148,6 @@ func (e excluder) match(p string) bool {
 	return false
 }
 
-func cacheTagged(dir string) bool {
-	f, err := os.Open(filepath.Join(dir, "CACHEDIR.TAG"))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, len(cacheTagSig))
-	_, err = io.ReadFull(f, head)
-	return err == nil && string(head) == cacheTagSig
-}
-
 type tarStats struct {
 	files   int64
 	bytes   int64
@@ -258,7 +247,21 @@ func writeTar(ctx context.Context, w io.Writer, sources []tarSource, excl exclud
 }
 
 func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl excluder, hide *hiddenFiles, st *tarStats) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	top, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	base := root
+	if !top.IsDir() {
+		base = filepath.Dir(root)
+	}
+	r, err := os.OpenRoot(base)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	tree := sourceTree{root: r, base: base}
+	visit := func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -292,7 +295,7 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 		}
 		link := ""
 		if info.Mode()&fs.ModeSymlink != 0 {
-			if link, err = os.Readlink(p); err != nil {
+			if link, err = tree.readlink(p); err != nil {
 				return st.skip(p, err)
 			}
 		}
@@ -316,15 +319,25 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 			if err := tw.WriteHeader(h); err != nil {
 				return err
 			}
-			if info.IsDir() && cacheTagged(p) {
-				if err := addFile(tw, filepath.Join(p, "CACHEDIR.TAG"), entry+"/CACHEDIR.TAG", st); err != nil {
+			if info.IsDir() && tree.cacheTagged(p) {
+				if err := tree.addFile(tw, filepath.Join(p, "CACHEDIR.TAG"), entry+"/CACHEDIR.TAG", st); err != nil {
 					return err
 				}
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		return copyFileInto(tw, p, h, st)
+		return tree.copyFileInto(tw, p, info, h, st)
+	}
+	if !top.IsDir() {
+		return visit(root, fs.FileInfoToDirEntry(top), nil)
+	}
+	return fs.WalkDir(r.FS(), ".", func(fp string, d fs.DirEntry, err error) error {
+		p := root
+		if fp != "." {
+			p = filepath.Join(root, filepath.FromSlash(fp))
+		}
+		return visit(p, d, err)
 	})
 }
 
@@ -333,21 +346,81 @@ func (st *tarStats) skip(p string, err error) error {
 	return nil
 }
 
-func addFile(tw *tar.Writer, p, name string, st *tarStats) error {
+type sourceTree struct {
+	root *os.Root
+	base string
+}
+
+var errSwapped = errors.New("replaced while it was read")
+
+func (t sourceTree) open(p string, info fs.FileInfo) (*os.File, error) {
+	rel, err := t.rel(p)
+	if err != nil {
+		return nil, err
+	}
+	f, err := t.root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || !os.SameFile(fi, info) {
+		f.Close()
+		return nil, errSwapped
+	}
+	return f, nil
+}
+
+func (t sourceTree) rel(p string) (string, error) {
+	rel, err := filepath.Rel(t.base, p)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return "", fmt.Errorf("%s is outside %s", p, t.base)
+	}
+	return rel, nil
+}
+
+func (t sourceTree) readlink(p string) (string, error) {
+	rel, err := t.rel(p)
+	if err != nil {
+		return "", err
+	}
+	return t.root.Readlink(rel)
+}
+
+func (t sourceTree) cacheTagged(dir string) bool {
+	rel, err := t.rel(filepath.Join(dir, "CACHEDIR.TAG"))
+	if err != nil {
+		return false
+	}
+	f, err := t.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	head := make([]byte, len(cacheTagSig))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == cacheTagSig
+}
+
+func (t sourceTree) addFile(tw *tar.Writer, p, name string, st *tarStats) error {
 	info, err := os.Lstat(p)
 	if err != nil {
 		return st.skip(p, err)
+	}
+	if !info.Mode().IsRegular() {
+		return st.skip(p, errors.New("not a file"))
 	}
 	h, err := tar.FileInfoHeader(info, "")
 	if err != nil {
 		return err
 	}
 	h.Name, h.Uname, h.Gname, h.Format = name, "", "", tar.FormatPAX
-	return copyFileInto(tw, p, h, st)
+	return t.copyFileInto(tw, p, info, h, st)
 }
 
-func copyFileInto(tw *tar.Writer, p string, h *tar.Header, st *tarStats) error {
-	f, err := os.Open(p)
+func (t sourceTree) copyFileInto(tw *tar.Writer, p string, info fs.FileInfo, h *tar.Header, st *tarStats) error {
+	f, err := t.open(p, info)
 	if err != nil {
 		return st.skip(p, err)
 	}
