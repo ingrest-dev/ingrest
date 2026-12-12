@@ -1037,6 +1037,28 @@ func TestConfigHistoryIsBounded(t *testing.T) {
 	}
 }
 
+func TestPruneDropsStaleStaging(t *testing.T) {
+	m, _ := newTestManager(t, &fakeRuntime{})
+	root := filepath.Join(m.paths.Conf, versionsDir)
+	old, young := filepath.Join(root, ".staging-old"), filepath.Join(root, ".staging-young")
+	for _, d := range []string{old, young} {
+		if err := os.MkdirAll(filepath.Join(d, "http.d"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-stagingStale - time.Minute)
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	m.prune(t.Context(), "")
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("a staging folder left by a crash stays: %v", err)
+	}
+	if _, err := os.Stat(young); err != nil {
+		t.Fatalf("a staging folder of a running apply was removed: %v", err)
+	}
+}
+
 func TestEdgeWritesOnlyLogsCacheAndItsRunDir(t *testing.T) {
 	m, _ := newTestManager(t, &fakeRuntime{})
 	spec := m.containerSpec("img", EdgeTuning{}, false)
