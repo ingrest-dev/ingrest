@@ -252,6 +252,8 @@ func (s *Service) Import(ctx context.Context, in LibraryImportInput) (*LibraryIm
 	return res, nil
 }
 
+const maxImportValue = 64 << 10
+
 func (im *importer) dokployEnv(t dokployTemplate) {
 	env := map[string]string{}
 	switch e := t.Config.Env.(type) {
@@ -273,15 +275,25 @@ func (im *importer) dokployEnv(t dokployTemplate) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	resolve := func(v string) string {
+	resolve := func(k, v string) string {
 		for range 5 {
+			budget, over := maxImportValue-len(v), false
 			nv := dokployVar.ReplaceAllStringFunc(v, func(ref string) string {
 				name := dokployVar.FindStringSubmatch(ref)[1]
-				if x, ok := t.Variables[name]; ok && !dokployGen.MatchString(x) {
-					return x
+				x, ok := t.Variables[name]
+				if over || !ok || dokployGen.MatchString(x) {
+					return ref
 				}
-				return ref
+				if budget -= len(x) - len(ref); budget < 0 {
+					over = true
+					return ref
+				}
+				return x
 			})
+			if over {
+				im.warn("Variable %s grows over %d KiB when its references are filled in; set its value by hand", k, maxImportValue>>10)
+				return v
+			}
 			if nv == v {
 				break
 			}
@@ -290,7 +302,7 @@ func (im *importer) dokployEnv(t dokployTemplate) {
 		return v
 	}
 	for _, k := range keys {
-		v := resolve(env[k])
+		v := resolve(k, env[k])
 		if m := dokployGen.FindStringSubmatch(t.Variables[strings.TrimSuffix(strings.TrimPrefix(v, "${"), "}")]); m != nil {
 			v = "${" + m[1] + ":" + m[2] + "}"
 		}

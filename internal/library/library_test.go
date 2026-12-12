@@ -3,10 +3,12 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1117,5 +1119,33 @@ func TestInstallWarnsOfAPasswordRotatedAfterRender(t *testing.T) {
 	r, err := e.svc.row(ctx, jp.ID)
 	if err != nil || r.Status != StatusInstalled || !strings.Contains(r.Error, "run configure") {
 		t.Fatalf("status %q error %q %v", r.Status, r.Error, err)
+	}
+}
+
+func TestDokployVariablesStayBounded(t *testing.T) {
+	e := newEnv(t)
+	var tpl strings.Builder
+	tpl.WriteString("[variables]\nv0 = \"" + strings.Repeat("x", 100) + "\"\n")
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&tpl, "v%d = \"%s\"\n", i, strings.Repeat(fmt.Sprintf("${v%d}", i-1), 40))
+	}
+	tpl.WriteString("\n[config]\n[config.env]\nBIG = \"${v6}\"\nSMALL = \"${v1}\"\n")
+	dc := "services:\n  web:\n    image: app:1\n    environment:\n      - BIG=${BIG}\n      - SMALL=${SMALL}\n"
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	res, err := e.svc.Import(t.Context(), LibraryImportInput{Kind: "dokploy", Slug: "app", Name: "App", Compose: dc, Template: tpl.String()})
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 64<<20 {
+		t.Fatalf("the import allocated %d MiB", grew>>20)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "BIG grows over") }) {
+		t.Fatalf("no warning for the growing variable: %v", res.Warnings)
+	}
+	if !strings.Contains(res.Manifest, strings.Repeat("x", 4000)) {
+		t.Fatalf("the small variable was not filled in:\n%.2000s", res.Manifest)
 	}
 }
