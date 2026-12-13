@@ -254,6 +254,7 @@ var toolNames = map[string]string{
 	"getVulnImages":                    "vulns_get_images",
 	"getVulnResponse":                  "vulns_get_response",
 	"getVulnSources":                   "vulns_get_sources",
+	"getVulnSummary":                   "vulns_get_summary",
 	"getVulns":                         "vulns_get",
 	"getWebServer":                     "webserver_get",
 	"getWebServerImage":                "webserver_get_image",

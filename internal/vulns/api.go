@@ -24,7 +24,17 @@ type vulnScanOut struct {
 }
 
 type vulnAdvisoriesIn struct {
-	All bool `query:"all" doc:"Include fixed and ignored findings"`
+	All      bool     `query:"all" doc:"Include fixed and ignored findings"`
+	Severity []string `query:"severity" enum:"critical,high,medium,low,unknown" doc:"Only these severities"`
+	Fixable  bool     `query:"fixable" doc:"Only advisories with a fixed version for every open finding left after target and pkg"`
+	Runtime  bool     `query:"runtime" doc:"Only advisories with a runtime, non-dev finding of a running container or a site"`
+	KEV      bool     `query:"kev" doc:"Only advisories in the CISA KEV catalog"`
+	Target   string   `query:"target" maxLength:"200" doc:"Target id or name; affected keeps only its findings"`
+	Pkg      string   `query:"pkg" maxLength:"200" doc:"Package name contains this text; affected keeps only matching findings"`
+}
+
+type vulnSummaryOut struct {
+	Body VulnSummary
 }
 
 type vulnAdvisoriesOut struct {
@@ -173,15 +183,27 @@ func Register(r *api.Registry, svc *Service) {
 
 	api.Register(r, api.Op{
 		ID: "listVulnAdvisories", Method: http.MethodGet, Path: "/vulns/advisories", Tag: tag, Scope: "vulns:read", ReadOnly: true,
-		Summary: "Vulnerabilities found in dependencies", Description: "Findings grouped by advisory with KEV and EPSS, the affected packages, targets and sites.",
+		Summary: "Vulnerabilities found in dependencies", Description: "Findings grouped by advisory with KEV and EPSS, the affected packages, targets and sites. Narrow big lists with severity, fixable, runtime, kev, target and pkg; counts per target and package come from getVulnSummary. Order: KEV, fixable in running code, other fixable, unfixable in running code, the rest, advisories with nothing open last; severity, then EPSS inside each group.",
 	}, func(ctx context.Context, in *vulnAdvisoriesIn) (*vulnAdvisoriesOut, error) {
 		items, err := svc.Advisories(ctx, in.All)
 		if err != nil {
 			return nil, err
 		}
+		f := AdvisoryFilter{Severity: in.Severity, Fixable: in.Fixable, Runtime: in.Runtime, KEV: in.KEV, Target: in.Target, Pkg: in.Pkg}
 		out := &vulnAdvisoriesOut{}
-		out.Body.Items = items
+		out.Body.Items = f.Apply(items)
 		return out, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "getVulnSummary", Method: http.MethodGet, Path: "/vulns/summary", Tag: tag, Scope: "vulns:read", ReadOnly: true,
+		Summary: "Summary of open vulnerabilities", Description: "Counts by severity and target, fixable, runtime and KEV advisories, and the packages with the most advisories. Start triage here, then list advisories with filters.",
+	}, func(ctx context.Context, _ *struct{}) (*vulnSummaryOut, error) {
+		items, err := svc.Advisories(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		return &vulnSummaryOut{Body: Summarize(items)}, nil
 	})
 
 	api.Register(r, api.Op{

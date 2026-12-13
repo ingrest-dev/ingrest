@@ -12879,6 +12879,16 @@ export type VulnIntel = {
     kev_ransomware?: boolean;
 };
 
+export type VulnPackageCount = {
+    advisories: number;
+    /**
+     * Advisories with a fixed version of this package
+     */
+    fixable: number;
+    pkg: string;
+    targets: number;
+};
+
 export type VulnPolicy = {
     action: 'notify' | 'quarantine' | 'stop';
     /**
@@ -13187,6 +13197,37 @@ export type VulnStatus = {
     trivy_version: string;
 };
 
+export type VulnSummary = {
+    /**
+     * Open advisories
+     */
+    advisories: number;
+    /**
+     * Advisories with a fixed version for every open finding
+     */
+    fixable: number;
+    /**
+     * Advisories in the CISA Known Exploited Vulnerabilities catalog
+     */
+    kev: number;
+    /**
+     * Open advisories by severity
+     */
+    open: VulnCounts;
+    /**
+     * Top 10 packages by open advisories
+     */
+    packages: Array<VulnPackageCount>;
+    /**
+     * Advisories with a runtime, non-dev finding of a running container or a site
+     */
+    runtime: number;
+    /**
+     * Open advisories per target, most severe first
+     */
+    targets: Array<VulnTargetCounts>;
+};
+
 export type VulnTarget = {
     error?: string;
     /**
@@ -13224,6 +13265,13 @@ export type VulnTarget = {
     runtime?: string;
     scanned_at?: string;
     sites: Array<VulnSiteRef>;
+};
+
+export type VulnTargetCounts = {
+    id: string;
+    kind: 'container' | 'site' | 'image' | 'host';
+    name: string;
+    open: VulnCounts;
 };
 
 export type WafConfig = {
@@ -28319,6 +28367,30 @@ export type ListVulnAdvisoriesData = {
          * Include fixed and ignored findings
          */
         all?: boolean;
+        /**
+         * Only these severities
+         */
+        severity?: Array<'critical' | 'high' | 'medium' | 'low' | 'unknown'>;
+        /**
+         * Only advisories with a fixed version for every open finding left after target and pkg
+         */
+        fixable?: boolean;
+        /**
+         * Only advisories with a runtime, non-dev finding of a running container or a site
+         */
+        runtime?: boolean;
+        /**
+         * Only advisories in the CISA KEV catalog
+         */
+        kev?: boolean;
+        /**
+         * Target id or name; affected keeps only its findings
+         */
+        target?: string;
+        /**
+         * Package name contains this text; affected keeps only matching findings
+         */
+        pkg?: string;
     };
     url: '/vulns/advisories';
 };
@@ -28707,6 +28779,31 @@ export type UpdateVulnSourcesResponses = {
 };
 
 export type UpdateVulnSourcesResponse = UpdateVulnSourcesResponses[keyof UpdateVulnSourcesResponses];
+
+export type GetVulnSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/vulns/summary';
+};
+
+export type GetVulnSummaryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetVulnSummaryError = GetVulnSummaryErrors[keyof GetVulnSummaryErrors];
+
+export type GetVulnSummaryResponses = {
+    /**
+     * OK
+     */
+    200: VulnSummary;
+};
+
+export type GetVulnSummaryResponse = GetVulnSummaryResponses[keyof GetVulnSummaryResponses];
 
 export type GetWebServerData = {
     body?: never;

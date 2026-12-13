@@ -30688,6 +30688,34 @@
         ],
         "type": "object"
       },
+      "VulnPackageCount": {
+        "additionalProperties": false,
+        "properties": {
+          "advisories": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fixable": {
+            "description": "Advisories with a fixed version of this package",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pkg": {
+            "type": "string"
+          },
+          "targets": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pkg",
+          "advisories",
+          "fixable",
+          "targets"
+        ],
+        "type": "object"
+      },
       "VulnPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -31399,6 +31427,59 @@
         ],
         "type": "object"
       },
+      "VulnSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "advisories": {
+            "description": "Open advisories",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fixable": {
+            "description": "Advisories with a fixed version for every open finding",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kev": {
+            "description": "Advisories in the CISA Known Exploited Vulnerabilities catalog",
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "$ref": "#/components/schemas/VulnCounts",
+            "description": "Open advisories by severity"
+          },
+          "packages": {
+            "description": "Top 10 packages by open advisories",
+            "items": {
+              "$ref": "#/components/schemas/VulnPackageCount"
+            },
+            "type": "array"
+          },
+          "runtime": {
+            "description": "Advisories with a runtime, non-dev finding of a running container or a site",
+            "format": "int64",
+            "type": "integer"
+          },
+          "targets": {
+            "description": "Open advisories per target, most severe first",
+            "items": {
+              "$ref": "#/components/schemas/VulnTargetCounts"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "advisories",
+          "open",
+          "fixable",
+          "runtime",
+          "kev",
+          "targets",
+          "packages"
+        ],
+        "type": "object"
+      },
       "VulnTarget": {
         "additionalProperties": false,
         "properties": {
@@ -31474,6 +31555,36 @@
           "packages",
           "gone",
           "exposed",
+          "open"
+        ],
+        "type": "object"
+      },
+      "VulnTargetCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "container",
+              "site",
+              "image",
+              "host"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "$ref": "#/components/schemas/VulnCounts"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
           "open"
         ],
         "type": "object"
@@ -63719,7 +63830,7 @@
     },
     "/vulns/advisories": {
       "get": {
-        "description": "Findings grouped by advisory with KEV and EPSS, the affected packages, targets and sites.",
+        "description": "Findings grouped by advisory with KEV and EPSS, the affected packages, targets and sites. Narrow big lists with severity, fixable, runtime, kev, target and pkg; counts per target and package come from getVulnSummary. Order: KEV, fixable in running code, other fixable, unfixable in running code, the rest, advisories with nothing open last; severity, then EPSS inside each group.",
         "operationId": "listVulnAdvisories",
         "parameters": [
           {
@@ -63730,6 +63841,78 @@
             "schema": {
               "description": "Include fixed and ignored findings",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only these severities",
+            "explode": false,
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "description": "Only these severities",
+              "items": {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only advisories with a fixed version for every open finding left after target and pkg",
+            "explode": false,
+            "in": "query",
+            "name": "fixable",
+            "schema": {
+              "description": "Only advisories with a fixed version for every open finding left after target and pkg",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only advisories with a runtime, non-dev finding of a running container or a site",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Only advisories with a runtime, non-dev finding of a running container or a site",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only advisories in the CISA KEV catalog",
+            "explode": false,
+            "in": "query",
+            "name": "kev",
+            "schema": {
+              "description": "Only advisories in the CISA KEV catalog",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Target id or name; affected keeps only its findings",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "Target id or name; affected keeps only its findings",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Package name contains this text; affected keeps only matching findings",
+            "explode": false,
+            "in": "query",
+            "name": "pkg",
+            "schema": {
+              "description": "Package name contains this text; affected keeps only matching findings",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -64538,6 +64721,53 @@
         "x-ingrest-scope": "vulns:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
+      }
+    },
+    "/vulns/summary": {
+      "get": {
+        "description": "Counts by severity and target, fixable, runtime and KEV advisories, and the packages with the most advisories. Start triage here, then list advisories with filters.",
+        "operationId": "getVulnSummary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VulnSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Summary of open vulnerabilities",
+        "tags": [
+          "Vulnerabilities"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "vulns:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
       }
     },
     "/webserver": {
