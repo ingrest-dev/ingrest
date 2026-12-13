@@ -9081,6 +9081,14 @@ export type ReportDatabases = {
         [key: string]: number;
     };
     /**
+     * Reading sizes, connections or replica lag failed
+     */
+    live_error?: string;
+    /**
+     * Managed instances now: unreachable first, then the largest
+     */
+    managed?: Array<ReportPgInstance>;
+    /**
      * The data is kept for less time than the requested window
      */
     partial?: boolean;
@@ -9088,6 +9096,10 @@ export type ReportDatabases = {
      * Instances with continuous archiving on, failing first
      */
     pitr?: Array<ReportPitr>;
+    /**
+     * Streaming replicas of this server's instances, unknown and most behind first
+     */
+    replicas?: Array<ReportPgReplica>;
     /**
      * scope: the caller lacks the scope of this section; off: not available on this server
      */
@@ -9171,6 +9183,12 @@ export type ReportDropPort = {
 export type ReportDropSource = {
     ip?: string;
     packets?: number;
+};
+
+export type ReportEngineVersion = {
+    api_version?: string;
+    error?: string;
+    version?: string;
 };
 
 export type ReportFail2Ban = {
@@ -9296,6 +9314,41 @@ export type ReportListError = {
     name?: string;
 };
 
+export type ReportLogSource = {
+    errors?: number;
+    source: string;
+    warnings?: number;
+};
+
+export type ReportLogs = {
+    /**
+     * The section is the current state at this time, not a window
+     */
+    as_of?: string;
+    error?: string;
+    /**
+     * Error lines in the window, Shield events and the audit trail left out
+     */
+    errors?: number;
+    /**
+     * Start of the data in this section: later than the report start when the data is kept for less time, earlier when it is counted in hourly or coarser buckets
+     */
+    from?: string;
+    /**
+     * The data is kept for less time than the requested window
+     */
+    partial?: boolean;
+    /**
+     * scope: the caller lacks the scope of this section; off: not available on this server
+     */
+    skipped?: 'scope' | 'off';
+    /**
+     * Per source, most errors first
+     */
+    sources?: Array<ReportLogSource>;
+    warnings?: number;
+};
+
 export type ReportMount = {
     /**
      * Days until full at the growth rate of the last week
@@ -9387,6 +9440,48 @@ export type ReportOutboundWorkload = {
     queries?: number;
     servfail?: number;
     workload?: string;
+};
+
+export type ReportPanelVersion = {
+    /**
+     * The newest release can be installed
+     */
+    available?: boolean;
+    /**
+     * Automatic update waits for this older controller
+     */
+    held_by?: string;
+    /**
+     * Newest release from the last check
+     */
+    latest?: string;
+    version?: string;
+};
+
+export type ReportPgInstance = {
+    /**
+     * A job holds it now: not read
+     */
+    busy?: boolean;
+    /**
+     * Client connections now
+     */
+    connections?: number;
+    error?: string;
+    max_connections?: number;
+    name?: string;
+    size_bytes?: number;
+};
+
+export type ReportPgReplica = {
+    instance?: string;
+    lag_bytes?: number;
+    lag_seconds?: number;
+    replica?: string;
+    /**
+     * Disconnected or busy: the lag is not known
+     */
+    unknown?: boolean;
 };
 
 export type ReportPitr = {
@@ -9492,6 +9587,7 @@ export type ReportSections = {
     firewall?: ReportFirewall;
     host?: ReportHost;
     jobs?: ReportJobs;
+    logs?: ReportLogs;
     nodes?: ReportNodes;
     outbound?: ReportOutbound;
     runtime?: ReportRuntime;
@@ -9675,6 +9771,10 @@ export type ReportUpdates = {
      * The section is the current state at this time, not a window
      */
     as_of?: string;
+    /**
+     * Docker Engine of the system runtime
+     */
+    engine?: ReportEngineVersion;
     error?: string;
     /**
      * Failed or rolled back attempts in the window
@@ -9692,6 +9792,7 @@ export type ReportUpdates = {
      * Pending OS packages from the last check
      */
     os?: ReportOsUpdates;
+    panel?: ReportPanelVersion;
     /**
      * The data is kept for less time than the requested window
      */

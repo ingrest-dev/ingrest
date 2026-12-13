@@ -9,7 +9,7 @@ import (
 )
 
 func (a *App) reportSources() report.Sources {
-	return report.Sources{
+	src := report.Sources{
 		Q:                a.Store.Q,
 		MetricStats:      a.Metrics.Stats,
 		Mounts:           a.Metrics.Mounts,
@@ -37,9 +37,16 @@ func (a *App) reportSources() report.Sources {
 		OSUpdates:        a.OS.Status,
 		UpdateLog:        a.History.List,
 		Crashes:          a.Crash.List,
+		PanelUpdate:      a.Panel.UpdateStatus,
+		Engine:           a.dockerInfo,
+		LogCounts:        a.Logs.LevelCounts,
 		Containers: func(ctx context.Context) ([]containers.ContainerSummary, error) {
 			return a.Ctrs.Cached(ctx, time.Minute)
 		},
 		Nodes: a.alertNodes,
 	}
+	if a.PG != nil {
+		src.PgStats, src.PgReplicas = a.PG.Stats, a.PG.ReplicaLags
+	}
+	return src
 }

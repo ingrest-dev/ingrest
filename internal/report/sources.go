@@ -13,12 +13,15 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/cron"
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/egress"
+	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/fail2ban"
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/logs"
 	"github.com/ingrest-dev/ingrest/internal/maint"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 	"github.com/ingrest-dev/ingrest/internal/osupdates"
+	"github.com/ingrest-dev/ingrest/internal/panel"
+	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/shield"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -67,6 +70,14 @@ type Sources struct {
 
 	OSUpdates func(ctx context.Context) (*osupdates.OSUpdates, error)
 	UpdateLog func(ctx context.Context, kinds []string, before time.Time, beforeID string, limit int) ([]updlog.UpdateEntry, error)
+
+	PanelUpdate func(ctx context.Context) (*panel.PanelUpdate, error)
+	Engine      func(ctx context.Context) (engine.Info, error)
+
+	PgStats    func(ctx context.Context) ([]postgres.PgStat, error)
+	PgReplicas func(ctx context.Context) ([]postgres.ReplicaLag, error)
+
+	LogCounts func(ctx context.Context, from, to time.Time) ([]logs.LevelCount, time.Time, error)
 
 	Crashes    func(ctx context.Context) ([]crash.CrashEntry, error)
 	Containers func(ctx context.Context) ([]containers.ContainerSummary, error)

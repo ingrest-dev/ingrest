@@ -182,7 +182,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.accountChanges(ctx)
 		if time.Since(lastPrune) > time.Hour {
 			lastPrune = time.Now()
-			_ = s.deps.Store.Q.PruneResolvedIncidents(ctx, sql.NullTime{Time: s.now().Add(-resolvedKeep), Valid: true})
+			_ = s.deps.Store.Q.PruneResolvedIncidents(ctx, sql.NullTime{Time: s.now().Add(-ResolvedKeep), Valid: true})
 		}
 	}
 }

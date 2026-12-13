@@ -399,6 +399,14 @@ func (a *App) victoriaURL(ctx context.Context, id string) (string, error) {
 	return fmt.Sprintf("http://127.0.0.1:%d", in.Port), nil
 }
 
+func (a *App) libraryParam(ctx context.Context, id, key string) (string, error) {
+	in, err := a.Library.Installed(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return in.Params[key], nil
+}
+
 func (a *App) alertNewCountries(ctx context.Context, minRequests int64) ([]alerts.CountryTarget, error) {
 	found, err := a.Analytics.NewCountries(ctx, minRequests)
 	if err != nil {

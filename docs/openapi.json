@@ -21669,6 +21669,17 @@
             "description": "Instances per kind",
             "type": "object"
           },
+          "live_error": {
+            "description": "Reading sizes, connections or replica lag failed",
+            "type": "string"
+          },
+          "managed": {
+            "description": "Managed instances now: unreachable first, then the largest",
+            "items": {
+              "$ref": "#/components/schemas/ReportPgInstance"
+            },
+            "type": "array"
+          },
           "partial": {
             "description": "The data is kept for less time than the requested window",
             "type": "boolean"
@@ -21677,6 +21688,13 @@
             "description": "Instances with continuous archiving on, failing first",
             "items": {
               "$ref": "#/components/schemas/ReportPitr"
+            },
+            "type": "array"
+          },
+          "replicas": {
+            "description": "Streaming replicas of this server's instances, unknown and most behind first",
+            "items": {
+              "$ref": "#/components/schemas/ReportPgReplica"
             },
             "type": "array"
           },
@@ -21838,6 +21856,21 @@
           "packets": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ReportEngineVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "api_version": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -22082,6 +22115,73 @@
         },
         "type": "object"
       },
+      "ReportLogSource": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "warnings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "ReportLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "description": "The section is the current state at this time, not a window",
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errors": {
+            "description": "Error lines in the window, Shield events and the audit trail left out",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the data in this section: later than the report start when the data is kept for less time, earlier when it is counted in hourly or coarser buckets",
+            "format": "date-time",
+            "type": "string"
+          },
+          "partial": {
+            "description": "The data is kept for less time than the requested window",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "enum": [
+              "scope",
+              "off"
+            ],
+            "type": "string"
+          },
+          "sources": {
+            "description": "Per source, most errors first",
+            "items": {
+              "$ref": "#/components/schemas/ReportLogSource"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ReportMount": {
         "additionalProperties": false,
         "properties": {
@@ -22281,6 +22381,80 @@
           },
           "workload": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportPanelVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "The newest release can be installed",
+            "type": "boolean"
+          },
+          "held_by": {
+            "description": "Automatic update waits for this older controller",
+            "type": "string"
+          },
+          "latest": {
+            "description": "Newest release from the last check",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportPgInstance": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "description": "A job holds it now: not read",
+            "type": "boolean"
+          },
+          "connections": {
+            "description": "Client connections now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "max_connections": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ReportPgReplica": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "lag_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lag_seconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "replica": {
+            "type": "string"
+          },
+          "unknown": {
+            "description": "Disconnected or busy: the lag is not known",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -22487,6 +22661,9 @@
           },
           "jobs": {
             "$ref": "#/components/schemas/ReportJobs"
+          },
+          "logs": {
+            "$ref": "#/components/schemas/ReportLogs"
           },
           "nodes": {
             "$ref": "#/components/schemas/ReportNodes"
@@ -22854,6 +23031,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "engine": {
+            "$ref": "#/components/schemas/ReportEngineVersion",
+            "description": "Docker Engine of the system runtime"
+          },
           "error": {
             "type": "string"
           },
@@ -22877,6 +23058,9 @@
           "os": {
             "$ref": "#/components/schemas/ReportOSUpdates",
             "description": "Pending OS packages from the last check"
+          },
+          "panel": {
+            "$ref": "#/components/schemas/ReportPanelVersion"
           },
           "partial": {
             "description": "The data is kept for less time than the requested window",
@@ -56051,7 +56235,7 @@
     },
     "/report": {
       "get": {
-        "description": "How the server is doing in one call: host load, disks, sites, certificates, Shield, firewall, SSH, incidents, drift, runtime security, vulnerabilities, outbound traffic, databases, backups, cron, jobs, updates, crashes, containers, nodes and failed sign-ins. Numbers only, lists cut to the top 5. Highlights rank what needs attention and name the tool to look closer. A section is skipped when the caller lacks its own read scope; it carries from and partial when its data is kept for less than the window, or as_of when it is the current state. Zero counts and empty lists are left out. Nothing is scanned or fetched from outside; each section answers within 5 seconds or reports an error.",
+        "description": "How the server is doing in one call: host load, disks, sites, certificates, Shield, firewall, SSH, incidents, drift, runtime security, vulnerabilities, outbound traffic, databases with sizes, connections and replica lag, backups, cron, jobs, updates with panel and Docker versions, error and warning counts from logs kept in VictoriaLogs, crashes, containers, nodes and failed sign-ins. Numbers only, lists cut to the top 5. Highlights rank what needs attention and name the tool to look closer. A section is skipped when the caller lacks its own read scope; it carries from and partial when its data is kept for less than the window, or as_of when it is the current state. Zero counts and empty lists are left out. Nothing is scanned or fetched from outside; each section answers within 5 seconds or reports an error.",
         "operationId": "getServerReport",
         "parameters": [
           {

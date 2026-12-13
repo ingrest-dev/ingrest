@@ -53,7 +53,8 @@ func Register(r *api.Registry, svc *Service) {
 		ProxyTimeout: 30 * time.Second,
 		Summary:      "Server report for a window",
 		Description: "How the server is doing in one call: host load, disks, sites, certificates, Shield, firewall, SSH, incidents, drift, runtime security, " +
-			"vulnerabilities, outbound traffic, databases, backups, cron, jobs, updates, crashes, containers, nodes and failed sign-ins. " +
+			"vulnerabilities, outbound traffic, databases with sizes, connections and replica lag, backups, cron, jobs, updates with panel and Docker versions, " +
+			"error and warning counts from logs kept in VictoriaLogs, crashes, containers, nodes and failed sign-ins. " +
 			"Numbers only, lists cut to the top 5. Highlights rank what needs attention and name the tool to look closer. " +
 			"A section is skipped when the caller lacks its own read scope; it carries from and partial when its data is kept for less than the window, " +
 			"or as_of when it is the current state. Zero counts and empty lists are left out. Nothing is scanned or fetched from outside; each section answers within 5 seconds or reports an error.",

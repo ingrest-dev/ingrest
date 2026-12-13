@@ -707,7 +707,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	metrics.Register(a.Server.Registry(), a.Metrics)
 	a.Logs = logs.NewService(logs.Deps{
 		Store: st, Containers: a.Ctrs, Broker: broker, AccessLog: filepath.Join(ap.Logs, "access.log"), StreamLog: filepath.Join(ap.Logs, "stream.log"), ErrorLog: filepath.Join(ap.Logs, "error.log"),
-		Box: box, LibraryURL: a.victoriaURL, ProbeUA: alerts.ProbeUA, Node: func() string { return a.Agent.Fingerprint()[:16] },
+		Box: box, LibraryURL: a.victoriaURL, LibraryParam: a.libraryParam, ProbeUA: alerts.ProbeUA, Node: func() string { return a.Agent.Fingerprint()[:16] },
 	})
 	logs.Register(a.Server.Registry(), a.Logs)
 	a.Audit.OnRecord(a.Logs.AuditRecorded)

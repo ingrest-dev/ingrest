@@ -76,7 +76,7 @@ const (
 
 	settingsKey  = "alerts.settings"
 	evalInterval = 30 * time.Second
-	resolvedKeep = 30 * 24 * time.Hour
+	ResolvedKeep = 30 * 24 * time.Hour
 )
 
 var (
