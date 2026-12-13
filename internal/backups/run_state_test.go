@@ -2410,8 +2410,19 @@ func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
 	if err := r.s.FailStale(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(5 * time.Second); len(tracked()) != 0 && time.Now().Before(end); {
+	live := filepath.Join(parent, stagePrefix+"live1")
+	put(t, live, map[string]string{"f": "x"})
+	if err := r.s.noteStage(t.Context(), live, true); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); !slices.Equal(tracked(), []string{live}) && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(live, "f")); err != nil {
+		t.Fatalf("the sweep removed a stage made after the start: %v", err)
+	}
+	if err := r.s.noteStage(t.Context(), live, false); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale stage not swept: %v", err)

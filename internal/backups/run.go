@@ -1497,10 +1497,14 @@ func (s *Service) FailStale(ctx context.Context) error {
 	}
 	s.resumePaused(ctx)
 	s.sweepTemp()
-	go func() {
-		defer crash.Recover("backups.sweepStages", nil)
-		s.sweepStages(context.WithoutCancel(ctx))
-	}()
+	if list, err := s.stages(ctx); err != nil {
+		slog.Warn("read restore staging folders", "err", err)
+	} else if len(list) > 0 {
+		go func() {
+			defer crash.Recover("backups.sweepStages", nil)
+			s.sweepStages(context.WithoutCancel(ctx), list)
+		}()
+	}
 	return nil
 }
 

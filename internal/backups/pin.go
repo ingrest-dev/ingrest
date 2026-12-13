@@ -269,12 +269,7 @@ func (s *Service) noteStage(ctx context.Context, p string, add bool) error {
 	return store.SaveJSON(ctx, s.deps.Store.Q, stagesSetting, list)
 }
 
-func (s *Service) sweepStages(ctx context.Context) {
-	list, err := s.stages(ctx)
-	if err != nil {
-		slog.Warn("read restore staging folders", "err", err)
-		return
-	}
+func (s *Service) sweepStages(ctx context.Context, list []string) {
 	for _, p := range list {
 		if err := removeStage(p); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotStage) {
 			slog.Warn("remove restore staging folder", "path", p, "err", err)
