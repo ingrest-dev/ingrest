@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/distribution/reference"
@@ -69,6 +72,9 @@ func (c *fakeCompose) Run(_ context.Context, inv compose.Invocation) error {
 		if err := yaml.Unmarshal(inv.Stdin, &f); err != nil {
 			return err
 		}
+		if name := c.d.leftover(inv.Project); name != "" {
+			return fmt.Errorf("container %s of an interrupted recreate holds the service", name)
+		}
 		return c.d.composeUp(inv.Project, f)
 	case "down":
 		return c.d.composeUp(inv.Project, fakeComposeFile{})
@@ -93,6 +99,44 @@ func (c *fakeCompose) count(prefix string) int {
 
 const composeProjectLabel = "com.docker.compose.project"
 
+var recreateCopy = regexp.MustCompile(`^[0-9a-f]{12}_`)
+
+func (f *fakeDocker) leftover(project string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.byID {
+		if c.Labels[composeProjectLabel] == project && recreateCopy.MatchString(c.Name) {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+func (f *fakeDocker) interruptRecreate(t *testing.T, project, service string, keepOld bool) string {
+	t.Helper()
+	orig := project + "-" + service + "-1"
+	old := f.get(orig)
+	if old == nil {
+		t.Fatalf("no %s to recreate", orig)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if old.ln != nil {
+		_ = old.ln.Close()
+		old.ln = nil
+	}
+	old.Running = false
+	if !keepOld {
+		delete(f.byID, old.ID)
+	}
+	f.seq++
+	name := fmt.Sprintf("%012x_%s", f.seq, orig)
+	labels := maps.Clone(old.Labels)
+	labels[compose.LabelReplace] = orig
+	f.byID[fmt.Sprintf("c%04d", f.seq)] = &fakeContainer{ID: fmt.Sprintf("c%04d", f.seq), Name: name, Labels: labels, Created: true, Born: time.Now().Add(-time.Hour).Unix(), Image: old.Image}
+	return name
+}
+
 func (f *fakeDocker) composeUp(project string, file fakeComposeFile) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -116,7 +160,7 @@ func (f *fakeDocker) composeUp(project string, file fakeComposeFile) error {
 			f.removed = append(f.removed, old.Name)
 		}
 		f.seq++
-		labels := map[string]string{composeProjectLabel: project}
+		labels := map[string]string{composeProjectLabel: project, "com.docker.compose.service": name, compose.LabelNumber: "1"}
 		for k, v := range svc.Labels {
 			labels[k] = v
 		}
@@ -495,6 +539,53 @@ func TestComposeStateSequence(t *testing.T) {
 	if got, _ := os.ReadFile(r.shared("data/upload")); string(got) != "kept" {
 		t.Fatal("delete without volumes removed the app data")
 	}
+}
+
+func TestComposeDeployAfterInterruptedRecreate(t *testing.T) {
+	t.Parallel()
+	r := newComposeRig(t)
+	a := r.seedCompose(t, "1-aaaaaaa", map[string]string{"compose.yml": composeYAML, "conf/app.conf": "a"})
+	b := r.seedCompose(t, "2-bbbbbbb", map[string]string{"compose.yml": composeYAML, "conf/app.conf": "b"})
+	project := ComposeProject("shop")
+	clean := func(step string) {
+		t.Helper()
+		if name := r.docker.leftover(project); name != "" {
+			t.Fatalf("%s: %s is still there", step, name)
+		}
+		r.check(t, step)
+	}
+	relA, j := r.deployFrom(t, a.ID)
+	if j.Status != jobs.StatusSucceeded {
+		t.Fatalf("deploy a: %s %s", j.Status, r.logs(t, j.ID))
+	}
+	clean("deploy a")
+
+	copyName := r.docker.interruptRecreate(t, project, "web", true)
+	_, j = r.deployFrom(t, b.ID)
+	if j.Status != jobs.StatusSucceeded {
+		t.Fatalf("deploy b over a copy next to the old container: %s %s", j.Status, r.logs(t, j.ID))
+	}
+	if !strings.Contains(r.logs(t, j.ID), "Removing "+copyName) {
+		t.Fatalf("deploy b: the job log does not say what was removed:\n%s", r.logs(t, j.ID))
+	}
+	clean("deploy b")
+
+	copyName = r.docker.interruptRecreate(t, project, "web", false)
+	_, j = r.deployFrom(t, relA.ID)
+	if j.Status != jobs.StatusSucceeded {
+		t.Fatalf("rollback over a copy with the old container gone: %s %s", j.Status, r.logs(t, j.ID))
+	}
+	if !strings.Contains(r.logs(t, j.ID), "Renaming "+copyName+" back to "+project+"-web-1") {
+		t.Fatalf("rollback: the copy was not put back:\n%s", r.logs(t, j.ID))
+	}
+	clean("rollback to a")
+
+	r.docker.interruptRecreate(t, project, "api", false)
+	r.docker.stopAll()
+	if err := r.svc.restoreLive(t.Context(), cur(t, r, r.row(t))); err != nil {
+		t.Fatal(err)
+	}
+	clean("restart after a killed recreate")
 }
 
 func TestComposeDeleteWithVolumes(t *testing.T) {
@@ -1183,5 +1274,23 @@ func TestComposePruneRemovesOnlyAppDirs(t *testing.T) {
 		if _, err := os.Stat(d); !os.IsNotExist(err) {
 			t.Errorf("%s kept: %v", d, err)
 		}
+	}
+}
+
+func TestStopGracesFromRenderedFile(t *testing.T) {
+	grace := types.Duration(90 * time.Second)
+	p := &types.Project{Name: "x", Services: types.Services{
+		"web": {Name: "web", Image: "nginx", StopGracePeriod: &grace},
+		"api": {Name: "api", Image: "api"},
+	}}
+	raw, err := p.MarshalYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stopGraces(raw); len(got) != 1 || got["web"] != 90*time.Second {
+		t.Fatalf("stop graces %v from:\n%s", got, raw)
+	}
+	if got := stopGraces([]byte("services: [")); len(got) != 0 {
+		t.Fatalf("broken file gave %v", got)
 	}
 }

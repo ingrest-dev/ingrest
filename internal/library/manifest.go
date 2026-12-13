@@ -6,6 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -40,8 +45,18 @@ var (
 
 	Categories = []string{"monitoring", "development", "analytics", "automation", "security", "storage", "communication", "productivity", "databases", "media", "other"}
 
-	reservedParams = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
+	reservedParams   = []string{"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"}
+	reservedPrefixes = []string{"INGREST_"}
+	dockerEnv        = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION", "DOCKER_DEFAULT_PLATFORM", "DOCKER_BUILDKIT", "DOCKER_CONTENT_TRUST", "DOCKER_CONTENT_TRUST_SERVER"}
 )
+
+func reservedParam(name string) bool {
+	return slices.Contains(reservedParams, name) || slices.ContainsFunc(reservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) || composeEnv(name)
+}
+
+func composeEnv(name string) bool {
+	return strings.HasPrefix(name, "COMPOSE_") || slices.Contains(dockerEnv, name)
+}
 
 func invalid(field, format string, args ...any) error {
 	return fielderr.New(ErrInvalid, field, format, args...)
@@ -282,7 +297,7 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 		return invalid("params", "%s", err.Error())
 	}
 	for _, p := range m.ParamList() {
-		if !paramRe.MatchString(p.Name) || strings.HasPrefix(p.Name, "INGREST_") || slices.Contains(reservedParams, p.Name) {
+		if !paramRe.MatchString(p.Name) || reservedParam(p.Name) {
 			return invalid("params", "property %s must be an upper-case variable name and not a panel variable", p.Name)
 		}
 		switch p.Type {
@@ -374,9 +389,14 @@ const (
 func (m *LibraryManifest) sampleDir() string { return sampleStacks + "/" + m.Slug }
 
 func composeShape(compose string) error {
+	dec := yaml.NewDecoder(strings.NewReader(compose))
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(compose), &doc); err != nil {
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return invalid("compose", "%s", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	var more any
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return invalid("compose", "the compose file must be a single YAML document")
 	}
 	if _, ok := doc["include"]; ok {
 		return invalid("compose", "include is not allowed")
@@ -391,16 +411,42 @@ func composeShape(compose string) error {
 	return nil
 }
 
-func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+func allServices(proj *types.Project) types.Services {
+	all := maps.Clone(proj.Services)
+	maps.Copy(all, proj.DisabledServices)
+	return all
+}
+
+func writableBinds(proj *types.Project) []string {
 	var writable []string
-	for _, svc := range proj.Services {
+	for _, svc := range allServices(proj) {
 		for _, v := range svc.Volumes {
 			if v.Type == "bind" && !v.ReadOnly {
 				writable = append(writable, v.Source)
 			}
 		}
 	}
-	for name, svc := range proj.Services {
+	return writable
+}
+
+func insideWritable(name string, svc types.ServiceConfig, writable []string) error {
+	for _, f := range svc.EnvFiles {
+		if slices.ContainsFunc(writable, func(w string) bool { return f.Path == w || strings.HasPrefix(f.Path, w+"/") }) {
+			return invalid("compose", "service %s reads env_file %s inside a writable bind mount", name, f.Path)
+		}
+	}
+	for _, v := range svc.Volumes {
+		if v.Type == "bind" && slices.ContainsFunc(writable, func(w string) bool { return v.Source != w && strings.HasPrefix(v.Source, w+"/") }) {
+			return invalid("compose", "service %s mounts %s inside a writable bind mount", name, v.Source)
+		}
+	}
+	return nil
+}
+
+func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+	all := allServices(proj)
+	writable := writableBinds(proj)
+	for name, svc := range all {
 		if svc.Build != nil {
 			return invalid("compose", "service %s builds an image; library apps use published images", name)
 		}
@@ -428,15 +474,10 @@ func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, s
 		if err := m.serviceSandbox(name, svc, dir); err != nil {
 			return err
 		}
-		for _, f := range svc.EnvFiles {
-			if slices.ContainsFunc(writable, func(w string) bool { return f.Path == w || strings.HasPrefix(f.Path, w+"/") }) {
-				return invalid("compose", "service %s reads env_file %s inside a writable bind mount", name, f.Path)
-			}
+		if err := insideWritable(name, svc, writable); err != nil {
+			return err
 		}
 		for _, v := range svc.Volumes {
-			if v.Type == "bind" && slices.ContainsFunc(writable, func(w string) bool { return v.Source != w && strings.HasPrefix(v.Source, w+"/") }) {
-				return invalid("compose", "service %s mounts %s inside a writable bind mount", name, v.Source)
-			}
 			if v.Type == "bind" && !v.ReadOnly && (v.Source == dir+"/compose.yml" || v.Source == dir+"/.env") {
 				return invalid("compose", "service %s mounts the stack file %s writable", name, v.Source)
 			}
@@ -489,7 +530,7 @@ func (m *LibraryManifest) objectPolicy(proj *types.Project, pgNetwork, owner str
 	return nil
 }
 
-func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files stacks.Files) error {
+func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files stacks.Files, deployed *stacks.StackFiles) error {
 	proj, err := stacks.LoadProject(ctx, name, dir, files)
 	if err != nil {
 		return invalid("compose", "%s", err.Error())
@@ -497,11 +538,76 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
 		return err
 	}
+	if deployed != nil {
+		old, err := stacks.LoadStack(ctx, name, dir, deployed)
+		if err != nil {
+			return &fielderr.Error{Field: "compose", Msg: "the running stack does not load (" + err.Error() + "); fix its files in the stack editor, then retry", Err: err}
+		}
+		all, writable := allServices(proj), writableBinds(old)
+		for _, n := range slices.Sorted(maps.Keys(all)) {
+			if err := insideWritable(n, all[n], writable); err != nil {
+				return err
+			}
+		}
+	}
+	if err := noLinksOnDisk(proj, dir); err != nil {
+		return err
+	}
 	env, err := stacks.ParseEnv(files.Env)
 	if err != nil {
 		return invalid("env", "%s", err.Error())
 	}
+	for k := range env {
+		if composeEnv(k) {
+			return invalid("env", "%s would change how Compose runs the stack", k)
+		}
+	}
 	return m.objectPolicy(proj, env["INGREST_PG_NETWORK"], name)
+}
+
+func noLinksOnDisk(proj *types.Project, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	all := allServices(proj)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		svc := all[name]
+		var paths []string
+		for _, v := range svc.Volumes {
+			if v.Type == "bind" {
+				paths = append(paths, v.Source)
+			}
+		}
+		for _, f := range svc.EnvFiles {
+			paths = append(paths, f.Path)
+		}
+		for _, p := range paths {
+			rel, ok := strings.CutPrefix(p, dir+"/")
+			if !ok {
+				continue
+			}
+			cur := ""
+			for part := range strings.SplitSeq(rel, "/") {
+				cur = path.Join(cur, part)
+				fi, err := root.Lstat(cur)
+				if errors.Is(err, fs.ErrNotExist) {
+					break
+				}
+				if err != nil {
+					return err
+				}
+				if fi.Mode()&fs.ModeSymlink != 0 {
+					return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, cur)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (m *LibraryManifest) serviceSandbox(name string, svc types.ServiceConfig, dir string) error {

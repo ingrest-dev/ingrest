@@ -1,12 +1,15 @@
 package sites
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -46,6 +49,18 @@ type updateIn struct {
 	Force  bool   `query:"force" doc:"Overwrite directives that were edited by hand in the configuration file where the change has to land"`
 	ID     string `path:"id" format:"uuid"`
 	Body   siteBody
+}
+
+type patchIn struct {
+	DryRun bool   `query:"dry_run" doc:"Validate and return the configuration diff without applying it"`
+	Force  bool   `query:"force" doc:"Overwrite directives that were edited by hand in the configuration file where the change has to land"`
+	ID     string `path:"id" format:"uuid"`
+	Body   struct {
+		Type    Type           `json:"type,omitempty" enum:"proxy,static,redirect,stream" doc:"Unchanged when left out"`
+		Enabled *bool          `json:"enabled,omitempty" doc:"Unchanged when left out"`
+		Spec    map[string]any `json:"spec,omitempty" doc:"Changes to the spec as a JSON merge patch: listed fields replace the current ones, objects merge field by field, arrays are replaced whole, null resets a field; fields as in sites_get"`
+		Base    *time.Time     `json:"base_updated_at,omitempty" doc:"updated_at of the site being edited; the update fails with 409 stale when the site changed since"`
+	}
 }
 
 type siteConfIn struct {
@@ -181,6 +196,13 @@ func ConfigProblem(ce *ConfigError, location string) *api.Error {
 	return e
 }
 
+func forceHint(err error) error {
+	if ce, ok := errors.AsType[*ConflictError](err); ok && !ce.guard {
+		ce.hint = "send the same change with force=true to replace those hand edits with the panel values, or change the lines in the file first"
+	}
+	return err
+}
+
 func apiErr(err error, prefix, site string) error {
 	var fe *fielderr.Error
 	var ce *ConfigError
@@ -206,7 +228,11 @@ func apiErr(err error, prefix, site string) error {
 	case errors.As(err, new(*ConflictError)):
 		var ce *ConflictError
 		errors.As(err, &ce)
-		e := api.NewError(http.StatusConflict, "conf_conflict", err.Error())
+		msg := err.Error()
+		if ce.hint != "" {
+			msg += "; " + ce.hint
+		}
+		e := api.NewError(http.StatusConflict, "conf_conflict", msg)
 		for _, f := range ce.Fields {
 			e.Errors = append(e.Errors, &huma.ErrorDetail{Location: prefix + f, Message: "edited by hand in the configuration file"})
 		}
@@ -215,6 +241,90 @@ func apiErr(err error, prefix, site string) error {
 		return api.Conflict("activation_failed", err.Error())
 	}
 	return err
+}
+
+func patchSpec(cur Spec, patch map[string]any) (Spec, error) {
+	raw, err := json.Marshal(cur)
+	if err != nil {
+		return cur, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return cur, err
+	}
+	merged, err := json.Marshal(mergePatch(doc, patch))
+	if err != nil {
+		return cur, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(merged))
+	dec.DisallowUnknownFields()
+	var out Spec
+	if err := dec.Decode(&out); err != nil {
+		return cur, invalid("spec", "%s", strings.TrimPrefix(err.Error(), "json: "))
+	}
+	var check map[string]any
+	if err := json.Unmarshal(merged, &check); err != nil {
+		return cur, err
+	}
+	if err := checkSpec(check, patch); err != nil {
+		return cur, err
+	}
+	return out, nil
+}
+
+func checkSpec(doc map[string]any, patch map[string]any) error {
+	reg, s := specSchema()
+	res := &huma.ValidateResult{}
+	huma.Validate(reg, s, huma.NewPathBuffer(nil, 0), huma.ModeWriteToServer, doc, res)
+	touched := patchedPaths("", patch, nil)
+	for _, err := range res.Errors {
+		var d *huma.ErrorDetail
+		if !errors.As(err, &d) {
+			return invalid("spec", "%s", err.Error())
+		}
+		loc := strings.ToLower(d.Location)
+		if slices.ContainsFunc(touched, func(p string) bool { return pathWithin(p, loc) || pathWithin(loc, p) }) {
+			return invalid(strings.TrimSuffix("spec."+d.Location, "."), "%s", d.Message)
+		}
+	}
+	return nil
+}
+
+func patchedPaths(prefix string, patch any, out []string) []string {
+	obj, ok := patch.(map[string]any)
+	if !ok {
+		return append(out, strings.ToLower(prefix))
+	}
+	for k, v := range obj {
+		if prefix != "" {
+			k = prefix + "." + k
+		}
+		out = patchedPaths(k, v, out)
+	}
+	return out
+}
+
+func pathWithin(outer, inner string) bool {
+	return outer == "" || inner == outer || strings.HasPrefix(inner, outer+".") || strings.HasPrefix(inner, outer+"[")
+}
+
+func mergePatch(target any, patch any) any {
+	p, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+	t, ok := target.(map[string]any)
+	if !ok {
+		t = map[string]any{}
+	}
+	for k, v := range p {
+		if v == nil {
+			delete(t, k)
+			continue
+		}
+		t[k] = mergePatch(t[k], v)
+	}
+	return t
 }
 
 func (b siteBody) site() Site {
@@ -229,6 +339,16 @@ func toChange(svc *Service, res *Result, dryRun bool) *changeOut {
 		site = &pub
 	}
 	return &changeOut{Body: changeBody{Site: site, DryRun: dryRun, Changed: res.Changed, Version: res.Version, Diff: res.Diff, Notes: res.Notes}}
+}
+
+func saveSite(ctx context.Context, svc *Service, before *Site, site Site, opts Options) (*changeOut, error) {
+	res, err := svc.Update(ctx, before.ID, site, opts)
+	if err != nil {
+		return nil, apiErr(forceHint(err), "body.", before.Name)
+	}
+	record(ctx, res, opts.DryRun)
+	audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
+	return toChange(svc, res, opts.DryRun), nil
 }
 
 func record(ctx context.Context, res *Result, dryRun bool) {
@@ -407,7 +527,7 @@ func Register(r *api.Registry, svc *Service) {
 	api.Register(r, api.Op{
 		ID: "updateSite", Method: http.MethodPut, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses or a site on the panel domain",
 		Summary:     "Update a site",
-		Description: "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. dry_run returns the configuration diff without applying it.",
+		Description: "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. To change a few fields use patchSite. dry_run returns the configuration diff without applying it.",
 	}, func(ctx context.Context, in *updateIn) (*changeOut, error) {
 		before, err := svc.Get(ctx, in.ID)
 		if err != nil {
@@ -424,13 +544,35 @@ func Register(r *api.Registry, svc *Service) {
 		if in.Body.Base != nil {
 			opts.Base = *in.Body.Base
 		}
-		res, err := svc.Update(ctx, in.ID, site, opts)
+		return saveSite(ctx, svc, before, site, opts)
+	})
+
+	api.Register(r, api.Op{
+		ID: "patchSite", Method: http.MethodPatch, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses or a site on the panel domain",
+		Summary:     "Change some settings of a site",
+		Description: "Sends only what changes: spec is merged into the current spec, everything left out stays. For example spec {\"maintenance\": true} turns maintenance on and keeps every other setting. A change saved by someone else meanwhile answers 409 stale: read the site and send the patch again. dry_run returns the configuration diff without applying it.",
+	}, func(ctx context.Context, in *patchIn) (*changeOut, error) {
+		before, err := svc.Get(ctx, in.ID)
 		if err != nil {
-			return nil, apiErr(err, "body.", before.Name)
+			return nil, apiErr(err, "", "")
 		}
-		record(ctx, res, in.DryRun)
-		audit.Detail(ctx, "diff", audit.Diff(before.Public(""), publicSite(res.Site), "updated_at"))
-		return toChange(svc, res, in.DryRun), nil
+		site := *before
+		if in.Body.Type != "" {
+			site.Type = in.Body.Type
+		}
+		if in.Body.Enabled != nil {
+			site.Enabled = *in.Body.Enabled
+		}
+		if in.Body.Spec != nil {
+			if site.Spec, err = patchSpec(before.Spec, in.Body.Spec); err != nil {
+				return nil, apiErr(err, "body.", before.Name)
+			}
+		}
+		opts := Options{Actor: auth.ActorOf(ctx), DryRun: in.DryRun, Sudo: auth.Elevated(ctx), Force: in.Force, Base: before.UpdatedAt}
+		if in.Body.Base != nil {
+			opts.Base = *in.Body.Base
+		}
+		return saveSite(ctx, svc, before, site, opts)
 	})
 
 	api.Register(r, api.Op{
@@ -487,7 +629,7 @@ func Register(r *api.Registry, svc *Service) {
 	}, func(ctx context.Context, in *generatorIn) (*changeOut, error) {
 		res, err := svc.ApplyGenerator(ctx, in.ID, Options{Actor: auth.ActorOf(ctx), DryRun: in.DryRun, Sudo: auth.Elevated(ctx), Force: in.Force})
 		if err != nil {
-			return nil, apiErr(err, "", "")
+			return nil, apiErr(forceHint(err), "", "")
 		}
 		record(ctx, res, in.DryRun)
 		return toChange(svc, res, in.DryRun), nil

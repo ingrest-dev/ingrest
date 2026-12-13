@@ -493,6 +493,9 @@ func (s *Service) Rebase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := s.wrapShells(ctx, list); err != nil {
+		return err
+	}
 	if slices.ContainsFunc(list, usesHTTP3) {
 		if err := s.edge.AllowQUIC(ctx); err != nil {
 			return err
@@ -729,8 +732,19 @@ func (s *Service) nextSites(ctx context.Context, opts Options, mutate func([]Sit
 		return nil, nil, nil, err
 	}
 	old := privileged(list, reserved)
+	stamps := map[string]time.Time{}
+	for _, x := range list {
+		stamps[x.ID] = x.UpdatedAt
+	}
 	if next, target, err = mutate(list); err != nil {
 		return nil, nil, nil, err
+	}
+	if opts.DryRun && target != nil {
+		if at, ok := stamps[target.ID]; ok {
+			kept := *target
+			kept.UpdatedAt = at
+			target = &kept
+		}
 	}
 	slices.SortStableFunc(next, func(a, b Site) int { return strings.Compare(a.Name, b.Name) })
 	if !opts.Sudo && addsPrivileged(old, next, reserved) {

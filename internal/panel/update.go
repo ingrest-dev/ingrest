@@ -691,11 +691,10 @@ func (s *Service) Rollback(ctx context.Context, actor string) error {
 }
 
 const (
-	guardUnit       = "ingrest-update-guard"
-	guardDelay      = 10 * time.Minute
-	guardRetryAfter = time.Minute
-	guardTries      = 30
-	guardWithin     = 2 * time.Hour
+	guardUnit   = "ingrest-update-guard"
+	guardDelay  = 10 * time.Minute
+	guardTries  = 30
+	guardWithin = 2 * time.Hour
 )
 
 func guardRetry() (unit, service []string) {
@@ -706,9 +705,16 @@ func guardRetry() (unit, service []string) {
 func seconds(d time.Duration) string { return strconv.Itoa(int(d.Seconds())) + "s" }
 
 var (
-	guardAfter   = 30 * time.Second
-	confirmRetry = 15 * time.Second
+	guardAfter      = 30 * time.Second
+	guardRetryAfter = time.Minute
+	confirmRetry    = 15 * time.Second
 )
+
+func SetGuardWait(d time.Duration) {
+	if d > 0 {
+		guardAfter, guardRetryAfter = d, d
+	}
+}
 
 const RollbackBinaryEnv = "INGREST_ROLLBACK_BINARY"
 

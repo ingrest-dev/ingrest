@@ -30,9 +30,60 @@ func TestLoginOf(t *testing.T) {
 		{"sshd-session", "Failed password for root from 1.2.3.4 port 5 ssh2", Login{}, false},
 		{"cron", "Accepted publickey for root from 1.2.3.4 port 5 ssh2", Login{}, false},
 	} {
-		got, ok := loginOf(journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg})
+		got, ok := loginOf(journalEntry{"SYSLOG_IDENTIFIER": c.ident, "_UID": "0", "_COMM": c.ident, "MESSAGE": c.msg})
 		if ok != c.ok || got != c.want {
 			t.Fatalf("%s %q: %v %+v", c.ident, c.msg, ok, got)
+		}
+	}
+}
+
+func TestLoginOfTrustsOnlyRootDaemons(t *testing.T) {
+	accepted := "Accepted publickey for root from 198.51.100.25 port 43200 ssh2: ED25519 SHA256:Ag"
+	tty := "ROOT LOGIN ON tty1"
+	for _, c := range []struct {
+		name                   string
+		ident, uid, comm, unit string
+		msg                    string
+		ok, container          bool
+	}{
+		{"sshd-session as root", "sshd-session", "0", "sshd-session", "ssh.service", accepted, true, false},
+		{"sshd-auth as root", "sshd", "0", "sshd-auth", "ssh.service", accepted, true, false},
+		{"user logger with the sshd tag", "sshd", "1000", "logger", "", accepted, false, false},
+		{"user process named sshd", "sshd-session", "1000", "sshd-session", "", accepted, false, false},
+		{"root logger with the sshd tag", "sshd", "0", "logger", "cron.service", accepted, false, false},
+		{"no trusted fields", "sshd", "", "", "", accepted, false, false},
+		{"app container log tagged sshd", "sshd", "0", "dockerd", "docker.service", accepted, false, false},
+		{"user logger with the login tag", "login", "1000", "logger", "", tty, false, false},
+		{"root logger with the login tag", "login", "0", "logger", "cron.service", tty, false, false},
+		{"login as root", "login", "0", "login", "getty@tty1.service", tty, true, false},
+		{"sshd-session gone before journald read its name", "sshd-session", "0", "", "ssh.service", accepted, true, false},
+		{"per-connection sshd gone before journald read its name", "sshd", "0", "", "ssh@3-192.0.2.1:22-198.51.100.25:43200.service", accepted, true, false},
+		{"login gone before journald read its name", "login", "0", "", "getty@tty1.service", tty, true, false},
+		{"serial login gone before journald read its name", "login", "0", "", "serial-getty@ttyS0.service", tty, true, false},
+		{"root logger gone before journald read its name", "sshd", "0", "", "cron.service", accepted, false, false},
+		{"root logger in a session gone before journald read its name", "sshd", "0", "", "", accepted, false, false},
+		{"root logger with the login tag gone before journald read its name", "login", "0", "", "cron.service", tty, false, false},
+		{"sshd unit name on a login line", "login", "0", "", "ssh.service", tty, false, false},
+		{"user process gone before journald read its name", "sshd", "1000", "", "ssh.service", accepted, false, false},
+		{"container log without a process name", "sshd", "0", "", "ssh.service", accepted, false, true},
+		{"container log from a process named sshd", "sshd", "0", "sshd", "ssh.service", accepted, false, true},
+	} {
+		e := journalEntry{"SYSLOG_IDENTIFIER": c.ident, "MESSAGE": c.msg}
+		for k, v := range map[string]string{"_UID": c.uid, "_COMM": c.comm, "_SYSTEMD_UNIT": c.unit} {
+			if v != "" {
+				e[k] = v
+			}
+		}
+		if c.container {
+			e["CONTAINER_ID"] = "0123456789ab"
+		}
+		if _, ok := loginOf(e); ok != c.ok {
+			t.Fatalf("%s: login %v, want %v", c.name, ok, c.ok)
+		}
+		counts := newSSHCounts()
+		counts.add(e)
+		if got := len(counts.logins) == 1; got != c.ok {
+			t.Fatalf("%s: counted %v, want %v", c.name, got, c.ok)
 		}
 	}
 }
@@ -48,7 +99,7 @@ func TestWatchLoginsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := func(cursor, ident string, at time.Time, msg string) string {
-		b, _ := json.Marshal(map[string]string{"__CURSOR": cursor, "__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "SYSLOG_IDENTIFIER": ident, "MESSAGE": msg})
+		b, _ := json.Marshal(map[string]string{"__CURSOR": cursor, "__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "SYSLOG_IDENTIFIER": ident, "_UID": "0", "_COMM": ident, "MESSAGE": msg})
 		return string(b) + "\n"
 	}
 	var got []string

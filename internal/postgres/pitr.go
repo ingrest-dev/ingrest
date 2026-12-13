@@ -274,7 +274,7 @@ func (s *Service) walgFor(ctx context.Context, r db.PgInstance, p db.PgPitr, st 
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
 	}
-	return &walg{bin: bin, env: append(walgEnv(tmp, st.Prefix, key, pw, r, p), st.Env...)}, nil
+	return &walg{bin: bin, env: slices.Concat(walgEnv(tmp, st.Prefix, key, pw, r, p), s.fetchEnv(), st.Env)}, nil
 }
 
 func (s *Service) viewBackups(ctx context.Context, r db.PgInstance, p db.PgPitr, at time.Time) ([]walgBackup, error) {
@@ -292,6 +292,13 @@ func (w *walg) sortedBackups(ctx context.Context) ([]walgBackup, error) {
 	list, err := w.backups(lctx)
 	slices.SortFunc(list, func(a, b walgBackup) int { return a.Finish.Compare(b.Finish) })
 	return list, err
+}
+
+func (s *Service) fetchEnv() []string {
+	if s.fastFail {
+		return []string{"WALG_DOWNLOAD_CONCURRENCY=1", "WALG_DOWNLOAD_FILE_RETRIES=0"}
+	}
+	return nil
 }
 
 func walgEnv(tmp, prefix, key, pw string, r db.PgInstance, p db.PgPitr) []string {

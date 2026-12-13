@@ -2,6 +2,7 @@ package certs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -72,18 +73,19 @@ func (s *Service) Revoke(ctx context.Context, id, reason string, reissue bool, a
 		return "", err
 	}
 	hc := settings.httpClient()
-	ca, cancel := context.WithTimeout(ctx, revokeWait)
+	limit := cmp.Or(s.acmeWait, revokeWait)
+	ca, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	user, err := s.account(ca, c.Spec, settings, hc)
 	if err != nil {
-		return "", revokeErr(err)
+		return "", revokeErr(err, limit)
 	}
 	client, err := newClient(ca, user, directoryURL(c.Spec), hc)
 	if err != nil {
-		return "", revokeErr(err)
+		return "", revokeErr(err, limit)
 	}
 	if err := client.Certificate.RevokeWithReason(ca, chain, &code); err != nil {
-		return "", revokeErr(err)
+		return "", revokeErr(err, limit)
 	}
 	if err := s.st.Q.SetCertificateStatus(ctx, db.SetCertificateStatusParams{Status: StatusRevoked, UpdatedAt: store.Now(), ID: id}); err != nil {
 		return "", err
@@ -99,9 +101,9 @@ func (s *Service) Revoke(ctx context.Context, id, reason string, reissue bool, a
 
 var ErrCA = errors.New("revoke")
 
-func revokeErr(err error) error {
+func revokeErr(err error, limit time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%w: the CA did not answer in %s", ErrCA, revokeWait)
+		return fmt.Errorf("%w: the CA did not answer in %s", ErrCA, limit)
 	}
 	return fmt.Errorf("%w: %w", ErrCA, err)
 }

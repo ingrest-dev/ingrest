@@ -137,6 +137,8 @@ func socketOwners(proc string) map[string]string {
 	return owners
 }
 
+func hostSockets() ([]socket, error) { return listeners("/proc") }
+
 func listeners(proc string) ([]socket, error) {
 	var all []socket
 	for _, src := range []struct{ file, proto string }{{"tcp", "tcp"}, {"tcp6", "tcp"}, {"udp", "udp"}, {"udp6", "udp"}} {
@@ -224,7 +226,7 @@ func (s *Service) Exposure(ctx context.Context) ([]Exposure, error) {
 		return nil, err
 	}
 	ess = withAccess(ess, cfg)
-	socks, err := listeners("/proc")
+	socks, err := s.sockets()
 	if err != nil {
 		return nil, err
 	}

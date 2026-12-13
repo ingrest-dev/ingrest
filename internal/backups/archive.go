@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -116,6 +117,9 @@ func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, damaged("manifest", err)
 	}
+	if err := m.check(); err != nil {
+		return nil, err
+	}
 	if m.Items == nil {
 		m.Items = []BackupItem{}
 	}
@@ -146,17 +150,6 @@ func (e excluder) match(p string) bool {
 		}
 	}
 	return false
-}
-
-func cacheTagged(dir string) bool {
-	f, err := os.Open(filepath.Join(dir, "CACHEDIR.TAG"))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, len(cacheTagSig))
-	_, err = io.ReadFull(f, head)
-	return err == nil && string(head) == cacheTagSig
 }
 
 type tarStats struct {
@@ -258,7 +251,21 @@ func writeTar(ctx context.Context, w io.Writer, sources []tarSource, excl exclud
 }
 
 func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl excluder, hide *hiddenFiles, st *tarStats) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	top, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	base := root
+	if !top.IsDir() {
+		base = filepath.Dir(root)
+	}
+	r, err := os.OpenRoot(base)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	tree := sourceTree{root: r, base: base}
+	visit := func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -292,7 +299,7 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 		}
 		link := ""
 		if info.Mode()&fs.ModeSymlink != 0 {
-			if link, err = os.Readlink(p); err != nil {
+			if link, err = tree.readlink(p); err != nil {
 				return st.skip(p, err)
 			}
 		}
@@ -316,16 +323,77 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 			if err := tw.WriteHeader(h); err != nil {
 				return err
 			}
-			if info.IsDir() && cacheTagged(p) {
-				if err := addFile(tw, filepath.Join(p, "CACHEDIR.TAG"), entry+"/CACHEDIR.TAG", st); err != nil {
+			if info.IsDir() && tree.cacheTagged(p) {
+				if err := tree.addFile(tw, filepath.Join(p, "CACHEDIR.TAG"), entry+"/CACHEDIR.TAG", st); err != nil {
 					return err
 				}
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		return copyFileInto(tw, p, h, st)
+		return tree.copyFileInto(tw, p, info, h, st)
+	}
+	if !top.IsDir() {
+		return visit(root, fs.FileInfoToDirEntry(top), nil)
+	}
+	return walkRoot(r, func(fp string, d fs.DirEntry, err error) error {
+		p := root
+		if fp != "." {
+			p = filepath.Join(root, filepath.FromSlash(fp))
+		}
+		return visit(p, d, err)
 	})
+}
+
+func walkRoot(r *os.Root, fn fs.WalkDirFunc) error {
+	info, err := r.Lstat(".")
+	if err != nil {
+		err = fn(".", nil, err)
+	} else {
+		err = walkRootDir(r, ".", fs.FileInfoToDirEntry(info), fn)
+	}
+	if errors.Is(err, fs.SkipDir) || errors.Is(err, fs.SkipAll) {
+		return nil
+	}
+	return err
+}
+
+func walkRootDir(r *os.Root, name string, d fs.DirEntry, fn fs.WalkDirFunc) error {
+	if err := fn(name, d, nil); err != nil || !d.IsDir() {
+		if errors.Is(err, fs.SkipDir) && d.IsDir() {
+			err = nil
+		}
+		return err
+	}
+	ents, err := readRootDir(r, name)
+	if err != nil {
+		if err = fn(name, d, err); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				err = nil
+			}
+			return err
+		}
+	}
+	for _, e := range ents {
+		if err := walkRootDir(r, path.Join(name, e.Name()), e, fn); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				break
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func readRootDir(r *os.Root, name string) ([]fs.DirEntry, error) {
+	f, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ents, err := f.ReadDir(-1)
+	slices.SortFunc(ents, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return ents, err
 }
 
 func (st *tarStats) skip(p string, err error) error {
@@ -333,21 +401,85 @@ func (st *tarStats) skip(p string, err error) error {
 	return nil
 }
 
-func addFile(tw *tar.Writer, p, name string, st *tarStats) error {
+type sourceTree struct {
+	root *os.Root
+	base string
+}
+
+var errSwapped = errors.New("replaced while it was read")
+
+func (t sourceTree) open(p string, info fs.FileInfo) (*os.File, error) {
+	rel, err := t.rel(p)
+	if err != nil {
+		return nil, err
+	}
+	f, err := t.root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || !os.SameFile(fi, info) {
+		f.Close()
+		return nil, errSwapped
+	}
+	return f, nil
+}
+
+func (t sourceTree) rel(p string) (string, error) {
+	rel, err := filepath.Rel(t.base, p)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return "", fmt.Errorf("%s is outside %s", p, t.base)
+	}
+	return rel, nil
+}
+
+func (t sourceTree) readlink(p string) (string, error) {
+	rel, err := t.rel(p)
+	if err != nil {
+		return "", err
+	}
+	return t.root.Readlink(rel)
+}
+
+func (t sourceTree) cacheTagged(dir string) bool {
+	rel, err := t.rel(filepath.Join(dir, "CACHEDIR.TAG"))
+	if err != nil {
+		return false
+	}
+	link, err := t.root.Lstat(rel)
+	if err != nil || !link.Mode().IsRegular() {
+		return false
+	}
+	f, err := t.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !os.SameFile(fi, link) {
+		return false
+	}
+	head := make([]byte, len(cacheTagSig))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == cacheTagSig
+}
+
+func (t sourceTree) addFile(tw *tar.Writer, p, name string, st *tarStats) error {
 	info, err := os.Lstat(p)
 	if err != nil {
 		return st.skip(p, err)
+	}
+	if !info.Mode().IsRegular() {
+		return st.skip(p, errors.New("not a file"))
 	}
 	h, err := tar.FileInfoHeader(info, "")
 	if err != nil {
 		return err
 	}
 	h.Name, h.Uname, h.Gname, h.Format = name, "", "", tar.FormatPAX
-	return copyFileInto(tw, p, h, st)
+	return t.copyFileInto(tw, p, info, h, st)
 }
 
-func copyFileInto(tw *tar.Writer, p string, h *tar.Header, st *tarStats) error {
-	f, err := os.Open(p)
+func (t sourceTree) copyFileInto(tw *tar.Writer, p string, info fs.FileInfo, h *tar.Header, st *tarStats) error {
+	f, err := t.open(p, info)
 	if err != nil {
 		return st.skip(p, err)
 	}
@@ -853,6 +985,10 @@ func (c closers) Close() error {
 }
 
 func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, log Logger) error {
+	return extractKeeping(ctx, r, rootDir, strip, allow, nil, log)
+}
+
+func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, keep map[fileID]bool, log Logger) error {
 	if err := os.MkdirAll(rootDir, 0o700); err != nil {
 		return err
 	}
@@ -861,6 +997,10 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	return extractIn(ctx, r, root, strip, allow, keep, log)
+}
+
+func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, allow []string, keep map[fileID]bool, log Logger) error {
 	tr := tar.NewReader(r)
 	type dirTime struct {
 		name string
@@ -895,9 +1035,12 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 			if h.Typeflag != tar.TypeDir {
 				return fmt.Errorf("%s is not a folder in the archive", h.Name)
 			}
-			_ = root.Lchown(".", h.Uid, h.Gid)
-			_ = root.Chmod(".", h.FileInfo().Mode().Perm())
-			dirs = append(dirs, dirTime{".", h.ModTime})
+			if !keptIn(root, ".", keep) {
+				_ = root.Lchown(".", h.Uid, h.Gid)
+				_ = root.Chmod(".", h.FileInfo().Mode().Perm())
+				setXattrs(root, ".", h.PAXRecords, log)
+				dirs = append(dirs, dirTime{".", h.ModTime})
+			}
 			continue
 		}
 		if !safeEntry(name) {
@@ -912,10 +1055,21 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 			}
 			made[d] = true
 		}
+		if keptIn(root, name, keep) {
+			if log != nil && h.Typeflag != tar.TypeDir {
+				log.Logf("Kept the live %s", name)
+			}
+			continue
+		}
 		fm := h.FileInfo().Mode()
 		mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
 		switch h.Typeflag {
 		case tar.TypeDir:
+			if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
+				if err := root.Remove(name); err != nil {
+					return err
+				}
+			}
 			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 				return err
 			}
@@ -955,6 +1109,7 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		}
 		if h.Typeflag != tar.TypeSymlink {
 			_ = root.Chmod(name, mode)
+			setXattrs(root, name, h.PAXRecords, log)
 		}
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
@@ -966,6 +1121,43 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 		}
 	}
 	return nil
+}
+
+func keptIn(root *os.Root, name string, keep map[fileID]bool) bool {
+	if len(keep) == 0 {
+		return false
+	}
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return false
+	}
+	id, ok := idOf(fi)
+	return ok && keep[id]
+}
+
+const xattrPAX = "SCHILY.xattr."
+
+func setXattrs(root *os.Root, name string, pax map[string]string, log Logger) {
+	var attrs []string
+	for k := range pax {
+		if a, ok := strings.CutPrefix(k, xattrPAX); ok {
+			attrs = append(attrs, a)
+		}
+	}
+	if len(attrs) == 0 {
+		return
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	slices.Sort(attrs)
+	for _, a := range attrs {
+		if err := unix.Fsetxattr(int(f.Fd()), a, []byte(pax[xattrPAX+a]), 0); err != nil && log != nil {
+			log.Logf("warning: %s: extended attribute %s: %v", name, a, err)
+		}
+	}
 }
 
 func viaLink(links map[string]bool, name string) bool {
@@ -1096,27 +1288,47 @@ func (s *Service) itemToFile(ctx context.Context, t target, setID, snap string, 
 	return errors.Join(err, f.Close())
 }
 
-func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, dir string) error {
+func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, root *os.Root) error {
 	for _, it := range items {
 		log.Logf("Extracting %s", it.File)
-		dst := dir
-		switch it.Kind {
-		case SourcePG:
-			dst = filepath.Join(dir, strings.TrimSuffix(filepath.FromSlash(it.File), ".zst"))
-		case SourceVolume:
-			dst = filepath.Join(dir, "volumes", downloadName(it.Label))
-		}
-		err := foreignLinkIn(dst)
-		if err == nil && it.Kind == SourcePG {
-			err = s.itemToFile(ctx, t, setID, snap, it, dst)
-		} else if err == nil {
-			err = s.extractItem(ctx, log, t, setID, snap, it, dst, nil)
-		}
+		err := s.archiveItemIn(ctx, log, t, setID, snap, it, root)
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.Label, err)
 		}
 	}
 	return nil
+}
+
+func (s *Service) archiveItemIn(ctx context.Context, log Logger, t target, setID, snap string, it BackupItem, root *os.Root) error {
+	r, err := openItem(ctx, t.obj, setID, snap, it)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if it.Kind == SourcePG {
+		name := strings.TrimSuffix(it.File, ".zst")
+		if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
+			return err
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, r)
+		return errors.Join(err, f.Close())
+	}
+	sub := root
+	if it.Kind == SourceVolume {
+		name := "volumes/" + downloadName(it.Label)
+		if err := root.MkdirAll(name, 0o700); err != nil {
+			return err
+		}
+		if sub, err = root.OpenRoot(name); err != nil {
+			return err
+		}
+		defer func() { _ = sub.Close() }()
+	}
+	return extractIn(ctx, r, sub, "", nil, nil, log)
 }
 
 func (s *Service) archiveDownload(set db.BackupSet, sp BackupSetSpec, storageID, snapshot string, it BackupItem, at time.Time) *Download {

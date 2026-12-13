@@ -215,7 +215,7 @@ func (s *Service) repoAt(st storageView, sub, password string) (*repo, error) {
 		if err := s.writeKey(st.id, sec.PrivateKey); err != nil {
 			return nil, err
 		}
-		r.args = []string{"-o", "sftp.args=-i " + s.keyFile(st.id) + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=" + s.backupsDir("known_hosts") + " -o ConnectTimeout=20 -o ServerAliveInterval=30"}
+		r.args = []string{"-o", "sftp.args=-i " + s.keyFile(st.id) + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=" + s.backupsDir("known_hosts") + " " + s.sshTimeouts()}
 	case KindREST:
 		r.url = "rest:" + join(c.Endpoint+"/"+c.Path)
 		if c.User != "" {

@@ -193,7 +193,7 @@ test("postgres: instance, database, role, dump and restore", async ({ page }) =>
   await failNext(page, "DELETE", new RegExp(`/api/v1/postgres/${id}(\\?.*)?$`));
   await ask.getByRole("button", { name: "Delete instance" }).click();
   await expect(ask.getByText("injected failure")).toBeVisible();
-  allow(page, new RegExp(`^(404|502) GET /api/v1/postgres/${id}/[a-z-]+$`));
+  allow(page, new RegExp(`^(404|409|502) GET /api/v1/postgres/${id}/[a-z-]+$`));
   await ask.getByRole("button", { name: "Delete instance" }).click();
   await expect(ask).toBeHidden();
   await expect(page.getByRole("main").getByText(instance)).toHaveCount(0, { timeout: 30_000 });

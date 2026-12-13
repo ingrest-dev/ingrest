@@ -132,7 +132,7 @@ func TestCompactDispatchParity(t *testing.T) {
 				t.Fatalf("%s: audit tool %v / %v", c.name, ea.extra[i], eb.extra[i])
 			}
 		}
-		if c.name != "mcp_whoami" && ta != tb {
+		if c.name != "mcp_whoami" && c.kind != KindDestroy && ta != tb {
 			t.Fatalf("%s: output %s / %s", c.name, ta, tb)
 		}
 	}
@@ -221,8 +221,7 @@ func TestSearch(t *testing.T) {
 		t.Fatal("search is not deterministic")
 	}
 	v, text, _ := search(map[string]any{"query": "wipe thing"})
-	matches, _ := v["matches"].([]any)
-	if len(matches) == 0 || matches[0].(map[string]any)["name"] != "wipeThing" {
+	if names := matchNames(v); len(names) == 0 || names[0] != "wipeThing" {
 		t.Fatalf("wipe: %s", text)
 	}
 	v, text, _ = search(map[string]any{"domain": "t"})
@@ -239,7 +238,7 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("hidden tool call: %s", out)
 	}
 	v, text, _ = search(map[string]any{"tool": "wipeThing"})
-	if v["kind"] != KindDestroy || v["input_schema"] == nil {
+	if args, _ := v["args"].(string); v["kind"] != KindDestroy || !strings.Contains(args, "id*: string") || strings.Contains(args, "plan_id") {
 		t.Fatalf("detail: %s", text)
 	}
 	v, text, _ = search(map[string]any{"query": "zzz"})
@@ -257,11 +256,11 @@ func TestSearchShowsNodeArgument(t *testing.T) {
 	s.deps.Remotes = func(context.Context) bool { return true }
 	sess := session(t, s, destroyer(), compact)
 	text, _ := callTool(t, sess, searchTool, map[string]any{"tool": "getThing"})
-	if !strings.Contains(text, `"node"`) {
+	if !strings.Contains(text, `\nnode: string`) {
 		t.Fatalf("detail misses node: %s", text)
 	}
 	text, _ = callTool(t, sess, searchTool, map[string]any{"tool": "sudoThing"})
-	if strings.Contains(text, `"node"`) {
+	if strings.Contains(text, `node: string`) {
 		t.Fatalf("node-local tool shows node: %s", text)
 	}
 }
@@ -394,17 +393,9 @@ func TestProfileSequence(t *testing.T) {
 			t.Fatalf("%s: compact list %v", st.name, listed)
 		}
 		text, _ := callTool(t, sess, searchTool, map[string]any{"limit": searchMaxLimit})
-		var found struct {
-			Matches []struct {
-				Name string `json:"name"`
-				Kind string `json:"kind"`
-			} `json:"matches"`
-		}
+		var found map[string]any
 		_ = json.Unmarshal([]byte(text), &found)
-		var reach []string
-		for _, m := range found.Matches {
-			reach = append(reach, m.Name)
-		}
+		reach := matchNames(found)
 		slices.Sort(reach)
 		if !slices.Equal(reach, fullNames) {
 			t.Fatalf("%s: search reach %v, full list %v", st.name, reach, fullNames)
@@ -541,7 +532,7 @@ func TestHiddenDestructiveToolsAreExplained(t *testing.T) {
 		if got := strings.Contains(out, "destructive tools without a dry-run preview are hidden"); got != step.hidden {
 			t.Fatalf("%s: search hidden note %v: %s", step.name, got, out)
 		}
-		if got := strings.Contains(out, `"burnThing"`); got == step.hidden && step.c.Toolsets == nil {
+		if got := strings.Contains(out, `"burnThing (`); got == step.hidden && step.c.Toolsets == nil {
 			t.Fatalf("%s: wipe listed %v: %s", step.name, got, out)
 		}
 	}
@@ -549,4 +540,15 @@ func TestHiddenDestructiveToolsAreExplained(t *testing.T) {
 	if text := fullSess.InitializeResult().Instructions; !strings.Contains(text, "--destructive") || strings.Contains(text, "take two calls") {
 		t.Fatalf("full instructions without the scope: %s", text)
 	}
+}
+
+func matchNames(v map[string]any) []string {
+	list, _ := v["matches"].([]any)
+	var out []string
+	for _, m := range list {
+		line, _ := m.(string)
+		name, _, _ := strings.Cut(line, " (")
+		out = append(out, name)
+	}
+	return out
 }

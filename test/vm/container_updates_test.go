@@ -51,6 +51,7 @@ FROM %s
 %s
 LABEL version=%s
 HEALTHCHECK --interval=1s --timeout=1s --start-period=1s --retries=2 CMD test -f /ok
+STOPSIGNAL SIGKILL
 CMD ["sleep", "3600"]
 EOF
 docker build -q -t %s/%s:%s . >/dev/null

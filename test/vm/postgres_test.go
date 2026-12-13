@@ -385,37 +385,10 @@ func TestPostgresPITRRclone(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	h.archived(t, p, "insert into items values (3, 'after')")
 
-	type sysTask struct {
-		Key     string `json:"key"`
-		LastRun string `json:"last_run"`
-		Running bool   `json:"running"`
-	}
-	pushTask := func() sysTask {
-		t.Helper()
-		var list struct {
-			Items []sysTask `json:"items"`
-		}
-		h.API(t, "GET", "/cron/system", nil, &list)
-		for _, it := range list.Items {
-			if it.Key == "backups.rclone_push" {
-				return it
-			}
-		}
-		t.Fatal("no backups.rclone_push system task")
-		return sysTask{}
-	}
 	push := func() {
 		t.Helper()
-		time.Sleep(31 * time.Second)
-		before := pushTask()
-		h.API(t, "POST", "/cron/system/backups.rclone_push/run", nil, nil)
-		for range 120 {
-			if task := pushTask(); !task.Running && task.LastRun != before.LastRun {
-				return
-			}
-			time.Sleep(time.Second)
-		}
-		t.Fatal("the upload task did not finish")
+		time.Sleep(walSettleDev + time.Second)
+		h.runTask(t, "backups.rclone_push", 2*time.Minute)
 	}
 	remote := "/srv/vm-dav/pg/pitr/" + p.ID
 	push()

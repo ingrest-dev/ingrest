@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -213,11 +214,18 @@ func runLane(ctx context.Context, binary string, r *laneRun, timeout time.Durati
 		return
 	}
 	defer f.Close()
+	if err := os.Remove(trafficLog(r.Log)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.Err = err
+		return
+	}
 	cmd := exec.CommandContext(ctx, binary, "-test.v", "-test.count=1", "-test.timeout", timeout.String(), "-test.run", runPattern(r.Tests))
 	cmd.Dir = "test/vm"
 	cmd.Env = os.Environ()
 	for k, v := range r.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if traffic, err := filepath.Abs(trafficLog(r.Log)); err == nil {
+		cmd.Env = append(cmd.Env, "VM_TRAFFIC_LOG="+traffic)
 	}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = time.Minute
@@ -301,6 +309,7 @@ func writeReport(path string, runs []laneRun, total time.Duration) bool {
 	if len(failures) > 0 {
 		fmt.Fprintf(&b, "\n## Failures\n\n%s\n", strings.Join(failures, "\n"))
 	}
+	writeTraffic(&b, readTraffic(runs))
 	b.WriteString("\nLogs: one `<lane>.log` per lane next to this file; failed tests keep host logs in `.vmtest/<test>/`.\n")
 	_ = os.WriteFile(path, []byte(b.String()), 0o600)
 	fmt.Print("\n" + b.String())

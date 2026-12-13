@@ -211,6 +211,18 @@ func TestRefreshDB(t *testing.T) {
 	if _, d, _ := s.refreshDB(ctx, tr, scanState{}, []string{down}, logf); calls() != 3 || d != "" {
 		t.Fatalf("a failed check falls back to the trivy schedule after 12 h: calls %d digest %q", calls(), d)
 	}
+
+	s.SetKeepDB(true)
+	digest.Store("sha256:ccc")
+	if meta, d, _ := s.refreshDB(ctx, tr, scanState{}, repos, logf); calls() != 3 || d != "" || meta.UpdatedAt.IsZero() {
+		t.Fatalf("dev keep: a present database is updated: calls %d digest %q", calls(), d)
+	}
+	if err := os.RemoveAll(tr.cache); err != nil {
+		t.Fatal(err)
+	}
+	if _, d, _ := s.refreshDB(ctx, tr, scanState{}, repos, logf); calls() != 4 || d != public+"@sha256:ccc" {
+		t.Fatalf("dev keep: a missing database must still download: calls %d digest %q", calls(), d)
+	}
 }
 
 func TestSources(t *testing.T) {

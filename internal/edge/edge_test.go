@@ -284,8 +284,21 @@ func shellFree(spec engine.ContainerSpec) error {
 	return nil
 }
 
+func testNetwork(spec engine.ContainerSpec) error {
+	if slices.Contains(spec.Cmd, "-t") && !spec.HostNetwork {
+		return fmt.Errorf("config test without host network: listens on host addresses fail: %q", spec.Cmd)
+	}
+	if slices.Contains(spec.Cmd, "daemon on;") && spec.HostNetwork {
+		return fmt.Errorf("probe with host network takes the edge ports: %q", spec.Cmd)
+	}
+	return nil
+}
+
 func (f *fakeRuntime) RunOnce(_ context.Context, spec engine.ContainerSpec) (int, []byte, error) {
 	if err := shellFree(spec); err != nil {
+		return 0, nil, err
+	}
+	if err := testNetwork(spec); err != nil {
 		return 0, nil, err
 	}
 	tested := spec.Cmd[len(spec.Cmd)-1]
@@ -1021,6 +1034,28 @@ func TestConfigHistoryIsBounded(t *testing.T) {
 	}
 	if len(rows) != keepRecords+1 || rows[0].ID != ids[len(ids)-1] || rows[len(rows)-1].ID != ids[0] {
 		t.Fatalf("%d rows kept, want the newest %d and the current one", len(rows), keepRecords)
+	}
+}
+
+func TestPruneDropsStaleStaging(t *testing.T) {
+	m, _ := newTestManager(t, &fakeRuntime{})
+	root := filepath.Join(m.paths.Conf, versionsDir)
+	old, young := filepath.Join(root, ".staging-old"), filepath.Join(root, ".staging-young")
+	for _, d := range []string{old, young} {
+		if err := os.MkdirAll(filepath.Join(d, "http.d"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-stagingStale - time.Minute)
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	m.prune(t.Context(), "")
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("a staging folder left by a crash stays: %v", err)
+	}
+	if _, err := os.Stat(young); err != nil {
+		t.Fatalf("a staging folder of a running apply was removed: %v", err)
 	}
 }
 

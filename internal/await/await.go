@@ -20,8 +20,3 @@ func Do[T any](ctx context.Context, op func() (T, error)) (T, error) {
 		return zero, ctx.Err()
 	}
 }
-
-func Run(ctx context.Context, op func() error) error {
-	_, err := Do(ctx, func() (struct{}, error) { return struct{}{}, op() })
-	return err
-}

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -68,10 +69,40 @@ type Update struct {
 }
 
 type Dev struct {
-	InsecureSkip2FA bool          `yaml:"insecure_skip_2fa,omitempty"`
-	FirewallConfirm time.Duration `yaml:"firewall_confirm,omitempty"`
-	OutboundFlush   time.Duration `yaml:"outbound_flush,omitempty"`
-	RateLimitExempt []string      `yaml:"rate_limit_exempt,omitempty"`
+	InsecureSkip2FA  bool          `yaml:"insecure_skip_2fa,omitempty"`
+	FirewallConfirm  time.Duration `yaml:"firewall_confirm,omitempty"`
+	OutboundFlush    time.Duration `yaml:"outbound_flush,omitempty"`
+	RateLimitExempt  []string      `yaml:"rate_limit_exempt,omitempty"`
+	AlertsEval       time.Duration `yaml:"alerts_eval,omitempty"`
+	DriftEvery       time.Duration `yaml:"drift_every,omitempty"`
+	ReplicaDownWait  time.Duration `yaml:"replica_down_wait,omitempty"`
+	RebootReturn     time.Duration `yaml:"reboot_return,omitempty"`
+	RebootLeadUnit   time.Duration `yaml:"reboot_lead_unit,omitempty"`
+	StorageTimeout   time.Duration `yaml:"storage_timeout,omitempty"`
+	BackupRetry      time.Duration `yaml:"backup_retry,omitempty"`
+	ACMETimeout      time.Duration `yaml:"acme_timeout,omitempty"`
+	UpdateGuard      time.Duration `yaml:"update_guard,omitempty"`
+	DockerRemoveWait time.Duration `yaml:"docker_remove_wait,omitempty"`
+	RecoverEvery     time.Duration `yaml:"recover_every,omitempty"`
+	GitTimeout       time.Duration `yaml:"git_timeout,omitempty"`
+	FirewallTick     time.Duration `yaml:"firewall_tick,omitempty"`
+	WalSettle        time.Duration `yaml:"wal_settle,omitempty"`
+	RestoreFastFail  bool          `yaml:"restore_fast_fail,omitempty"`
+	VulnsDBKeep      bool          `yaml:"vulns_db_keep,omitempty"`
+}
+
+func (d Dev) Timers() []string {
+	var set []string
+	v, t := reflect.ValueOf(d), reflect.TypeFor[Dev]()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		switch f := v.Field(i); {
+		case name == "insecure_skip_2fa", name == "rate_limit_exempt":
+		case f.Type() == reflect.TypeFor[time.Duration]() && f.Int() > 0, f.Kind() == reflect.Bool && f.Bool():
+			set = append(set, name)
+		}
+	}
+	return set
 }
 
 func (d Dev) Set() []string {
@@ -82,13 +113,7 @@ func (d Dev) Set() []string {
 	if len(d.RateLimitExempt) > 0 {
 		on = append(on, "rate_limit_exempt")
 	}
-	if d.FirewallConfirm > 0 {
-		on = append(on, "firewall_confirm")
-	}
-	if d.OutboundFlush > 0 {
-		on = append(on, "outbound_flush")
-	}
-	return on
+	return append(on, d.Timers()...)
 }
 
 func (d Dev) RateExempt(a netip.Addr) bool {

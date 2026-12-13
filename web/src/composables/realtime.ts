@@ -36,8 +36,10 @@ const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 15_000;
 const UNAUTHORIZED = 4401;
 const JOBS_EVERY = 1000;
+const FIRST_OPEN_SLACK_MS = 1000;
 
 const reconnects = createStore(0);
+const firstOpen = createStore(0);
 
 const subs = new Map<string, Subscription>();
 let ws: WebSocket | null = null;
@@ -47,6 +49,7 @@ let pingTimer: ReturnType<typeof setInterval> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let stopped = true;
 let opened = false;
+let awaitingFirst = false;
 
 function url() {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${withNode("/api/v1/ws")}`;
@@ -70,6 +73,10 @@ function connect() {
     backoff = 500;
     if (opened) reconnects.set((n) => n + 1);
     opened = true;
+    if (awaitingFirst) {
+      awaitingFirst = false;
+      firstOpen.set(Date.now());
+    }
     subs.forEach(sendSub);
     pingTimer = setInterval(() => send({ op: "ping" }), PING_MS);
   };
@@ -108,6 +115,7 @@ function connect() {
 }
 
 export function startRealtime() {
+  if (stopped) awaitingFirst = true;
   stopped = false;
   connect();
 }
@@ -353,9 +361,17 @@ function invalidate(qc: QueryClient, keys: string[][] | undefined) {
 export function useLiveInvalidate() {
   const qc = useQueryClient();
   const count = useStore(reconnects);
+  const openedAt = useStore(firstOpen);
   useEffect(() => {
     if (count) void qc.invalidateQueries();
   }, [count, qc]);
+  useEffect(() => {
+    if (!openedAt) return;
+    void qc.invalidateQueries({
+      predicate: (q) =>
+        q.state.dataUpdatedAt > 0 && q.state.dataUpdatedAt < openedAt - FIRST_OPEN_SLACK_MS,
+    });
+  }, [openedAt, qc]);
   useEffect(() => {
     const live = liveChanges(qc);
     const stop = subscribe("changes", (_, data) => {

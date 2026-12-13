@@ -459,6 +459,17 @@ func (t Table) Stale(path string) bool {
 	return g >= 0 && t.fss[g].Stale
 }
 
+func (t Table) Below(dir string) []string {
+	dir = filepath.Clean(dir)
+	var out []string
+	for i, e := range t.entries {
+		if t.visible[i] && e.Mount != dir && fsutil.Within(dir, e.Mount) && !slices.Contains(out, e.Mount) {
+			out = append(out, e.Mount)
+		}
+	}
+	return out
+}
+
 func (t Table) MountPoint(path string) bool {
 	return t.points[filepath.Clean(path)]
 }

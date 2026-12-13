@@ -40,6 +40,7 @@ type tool struct {
 	domain   string
 	params   []param
 	body     bool
+	fields   map[string]bool
 	resource bool
 	known    map[string]bool
 	dryRun   bool
@@ -155,6 +156,40 @@ func responseProps(oapi *huma.OpenAPI, hop *huma.Operation) map[string]*huma.Sch
 	return nil
 }
 
+var metaArgNames = map[string]bool{bodyArg: true, planIDArg: true, dryRunArg: true, nodeArg: true, keyArg: true, offsetArg: true, limitArg: true}
+
+func bodyFields(oapi *huma.OpenAPI, s *huma.Schema, props map[string]any) *huma.Schema {
+	if s.Ref != "" {
+		s = oapi.Components.Schemas.Map()[strings.TrimPrefix(s.Ref, componentPrefix)]
+	}
+	if s == nil || s.Type != "object" || len(s.Properties) == 0 {
+		return nil
+	}
+	if strict, ok := s.AdditionalProperties.(bool); s.AdditionalProperties != nil && (!ok || strict) {
+		return nil
+	}
+	for name, p := range s.Properties {
+		if _, taken := props[name]; !p.ReadOnly && (taken || metaArgNames[name]) {
+			return nil
+		}
+	}
+	return s
+}
+
+func planDef(def *mcp.Tool) *mcp.Tool {
+	schema, _ := def.InputSchema.(map[string]any)
+	required, _ := schema["required"].([]string)
+	if len(required) == 0 {
+		return def
+	}
+	out := *def
+	open := maps.Clone(schema)
+	delete(open, "required")
+	out.InputSchema = open
+	out.Description += "\n\nRequired on the first call: " + strings.Join(required, ", ") + "."
+	return &out
+}
+
 func (t *tool) addNode() {
 	t.known[nodeArg] = true
 	def := *t.def
@@ -191,9 +226,22 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	if hop.RequestBody != nil {
 		if mt := hop.RequestBody.Content["application/json"]; mt != nil && mt.Schema != nil {
 			t.body = true
-			props[bodyArg] = schemaJSON(mt.Schema, hop.RequestBody.Description, refs)
-			if hop.RequestBody.Required {
-				required = append(required, bodyArg)
+			if fields := bodyFields(oapi, mt.Schema, props); fields != nil {
+				t.fields = map[string]bool{}
+				for _, name := range slices.Sorted(maps.Keys(fields.Properties)) {
+					if fields.Properties[name].ReadOnly {
+						continue
+					}
+					t.fields[name] = true
+					props[name] = schemaJSON(fields.Properties[name], "", refs)
+				}
+				required = append(required, fields.Required...)
+				t.known[bodyArg] = true
+			} else {
+				props[bodyArg] = schemaJSON(mt.Schema, hop.RequestBody.Description, refs)
+				if hop.RequestBody.Required {
+					required = append(required, bodyArg)
+				}
 			}
 		}
 	}
@@ -203,7 +251,7 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	}
 	result := responseProps(oapi, hop)
 	if _, ok := result["job_id"]; ok && op.Method != http.MethodGet {
-		desc += "\n\nReturns job_id: follow it with jobs_wait."
+		desc += "\n\nReturns job_id: follow it with jobs_wait id=<job_id> (timeout_s up to 55, after=<next_after> of the last reply) until done is true."
 	}
 	if _, ok := result["run_id"]; ok && op.Method != http.MethodGet {
 		desc += "\n\nReturns run_id: read it with cron_get_run."
@@ -217,12 +265,12 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 		if !ownLimit && !ownOffset {
 			t.paged = true
 			props[offsetArg] = map[string]any{"type": "integer", "minimum": 0, "description": "Items to skip"}
-			props[limitArg] = map[string]any{"type": "integer", "minimum": 1, "description": "Most items to return"}
+			props[limitArg] = map[string]any{"type": "integer", "minimum": 1, "description": "Most items to return, 50 by default"}
 		}
 	}
 	if op.Destructive {
 		props[planIDArg] = map[string]any{"type": "string", "description": "From the first call of this tool"}
-		desc += "\n\nDestructive: the first call returns a plan, the second with the same arguments and plan_id applies it."
+		desc += "\n\nDestructive: the first call returns a plan with a preview of the change; apply it by calling again with only plan_id."
 	}
 	if op.Method == http.MethodPost && !op.Destructive && !op.Idempotent {
 		t.keyed = true
@@ -263,10 +311,89 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 func (t *tool) checkArgs(args map[string]any) error {
 	for name := range args {
 		if !t.known[name] {
-			return fmt.Errorf("unknown argument %q; allowed: %s", name, strings.Join(slices.Sorted(maps.Keys(t.known)), ", "))
+			msg := fmt.Sprintf("unknown argument %q", name)
+			if near := t.nearArg(name); near != "" {
+				msg += fmt.Sprintf("; did you mean %q?", near)
+			}
+			return fmt.Errorf("%s; allowed: %s", msg, strings.Join(slices.Sorted(maps.Keys(t.known)), ", "))
 		}
 	}
 	return nil
+}
+
+var argSynonyms = map[string][]string{
+	"q":     {"query", "search", "filter", "text", "term"},
+	"id":    {"uuid", "name"},
+	"limit": {"count", "max", "size", "n"},
+}
+
+func (t *tool) nearArg(name string) string {
+	low := strings.ToLower(name)
+	for _, k := range slices.Sorted(maps.Keys(t.known)) {
+		if slices.Contains(argSynonyms[k], low) {
+			return k
+		}
+	}
+	stem, isID := strings.CutSuffix(low, "_id")
+	if isID && t.known[stem] {
+		return stem
+	}
+	best, dist := "", 3
+	for _, k := range slices.Sorted(maps.Keys(t.known)) {
+		if d := editDistance(low, k); d < dist {
+			best, dist = k, d
+		}
+	}
+	if best == "" && isID && t.known["id"] && !metaArgNames[low] {
+		return "id"
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+func (t *tool) invalidHint(out []byte) []byte {
+	var doc map[string]any
+	if json.Unmarshal(out, &doc) != nil {
+		return out
+	}
+	errs, _ := doc["errors"].([]any)
+	var hints []string
+	for _, e := range errs {
+		loc, _ := e.(map[string]any)["location"].(string)
+		name, ok := strings.CutPrefix(loc, "path.")
+		if !ok {
+			continue
+		}
+		prop, _ := t.props[name].(map[string]any)
+		desc, _ := prop["description"].(string)
+		if i := strings.LastIndex(desc, "From "); i >= 0 {
+			hints = append(hints, fmt.Sprintf("%s takes the id that %s returns", name, strings.TrimSpace(strings.TrimPrefix(desc[i:], "From "))))
+		}
+	}
+	if len(hints) == 0 {
+		hints = append(hints, "check the argument types with "+searchTool+" tool="+t.def.Name)
+	}
+	doc["hint"] = strings.Join(hints, "; ")
+	return mustJSON(doc)
 }
 
 func schemaJSON(s *huma.Schema, description string, refs map[string]bool) any {

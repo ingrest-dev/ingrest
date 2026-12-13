@@ -121,9 +121,8 @@ func (w *writer) raw(field, text string) {
 		return
 	}
 	w.field(field)
-	for l := range strings.SplitSeq(strings.TrimRight(text, "\n"), "\n") {
-		w.line("%s", strings.TrimRight(l, " \t\r"))
-	}
+	w.b.WriteString(nginxconf.IndentLines(strings.TrimRight(text, "\n"), strings.Repeat("    ", w.depth)))
+	w.b.WriteByte('\n')
 }
 
 func luaQuote(s string) string {
@@ -996,6 +995,8 @@ func tuning(w *writer, kind string, t ProxyTuning) {
 
 const phpSourceGuard = `if ($uri ~* "\.(?:php[0-9]?|phtml|phar|phps)$")`
 
+const phpUploadGuard = `if ($uri ~* "(?:^/(?:pub/)?media|/(?:uploads?|images?|img|tmp|temp|logs|storage|vendor|fileadmin|typo3temp|wp-content/(?:cache|upgrade|blogs\.dir)|sites/[^/]+/files))/.*\.(?:php[0-9]?|phtml|phar|phps)(?:/|$)")`
+
 func phpGuardAction(spa bool) string {
 	if spa {
 		return "rewrite ^ /index.html last;"
@@ -1059,6 +1060,10 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 }
 
 func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 bool) {
+	if cmp.Or(l.Match, "prefix") == "prefix" && l.Action == "inherit" {
+		r.protected(w, s, field, l, utf8)
+		return
+	}
 	w.field(field + ".path")
 	switch l.Match {
 	case "exact":
@@ -1068,6 +1073,64 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 	default:
 		w.open("location %s", locPath(l.Path))
 	}
+	r.locationBody(w, s, field, l, utf8, true)
+	w.close()
+}
+
+func (r Renderer) protected(w *writer, s Site, field string, l Location, utf8 bool) {
+	w.field(field + ".path")
+	w.open("location ^~ %s", locPath(l.Path))
+	if l.Access != nil {
+		r.access(w, s, field+".access", l.Access, s.Spec.Access)
+	}
+	for _, c := range r.regexCopies(s, utf8) {
+		w.field(c.field)
+		indent := strings.Repeat("    ", w.depth)
+		w.b.WriteString(indent + nginxconf.Reindent(c.text, indent) + "\n")
+	}
+	w.field(field)
+	w.open("location %s", locPath(l.Path))
+	r.locationBody(w, s, field, l, utf8, false)
+	w.close()
+	w.close()
+}
+
+type regexCopy struct{ field, text string }
+
+func (r Renderer) regexCopies(s Site, utf8 bool) []regexCopy {
+	var aw writer
+	r.access(&aw, s, "", s.Spec.Access, nil)
+	fill := accessFill{}
+	if af, err := nginxconf.ParseString(aw.b.String() + s.Spec.Raw); err == nil {
+		fill = fillOf(af, af.Nodes)
+	}
+	var out []regexCopy
+	for i, l := range s.Spec.Locations {
+		if l.Match != "regex" {
+			continue
+		}
+		field := fmt.Sprintf("spec.locations[%d]", i)
+		var sw writer
+		sw.open("location ~ %s", quote(l.Path))
+		r.locationBody(&sw, s, field, l, utf8, true)
+		sw.close()
+		out = append(out, regexCopy{field + ".path", nestedCopy(strings.TrimSuffix(sw.b.String(), "\n"), fill)})
+	}
+	rw := writer{depth: 1}
+	rw.raw("spec.raw", s.Spec.Raw)
+	f, err := nginxconf.ParseString(rw.b.String())
+	if err != nil {
+		return out
+	}
+	for _, n := range nginxconf.FindAll(f.Nodes, "location") {
+		if regexLocation(n) {
+			out = append(out, regexCopy{"spec.raw", nestedCopy(f.NodeText(n), fill)})
+		}
+	}
+	return out
+}
+
+func (r Renderer) locationBody(w *writer, s Site, field string, l Location, utf8, own bool) {
 	if l.MaxBodySize != "" {
 		w.field(field + ".max_body_size")
 		w.line("client_max_body_size %s;", l.MaxBodySize)
@@ -1076,13 +1139,14 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 		r.headers(w, "spec.headers", r.serverHeaders(s))
 		r.headers(w, field+".cache", []Header{{Name: "X-Cache-Status", Value: "$upstream_cache_status"}})
 	}
-	if l.Access != nil {
+	if own && l.Access != nil {
 		r.access(w, s, field+".access", l.Access, s.Spec.Access)
 	}
+	access := cmp.Or(l.Access, s.Spec.Access)
 	w.field(field)
 	switch l.Action {
 	case "proxy":
-		r.proxy(w, s, proxyPass{upstream: l.Upstream, https: l.HTTPS, host: l.Host, strip: l.StripPrefix}, l.ProxyTuning, locationCache(s, l), cmp.Or(l.Access, s.Spec.Access))
+		r.proxy(w, s, proxyPass{upstream: l.Upstream, https: l.HTTPS, host: l.Host, strip: l.StripPrefix}, l.ProxyTuning, locationCache(s, l), access)
 		if utf8 {
 			w.line("charset off;")
 		}
@@ -1092,9 +1156,8 @@ func (r Renderer) location(w *writer, s Site, field string, l Location, utf8 boo
 			w.line("charset off;")
 		}
 	case "inherit":
-		r.mainHandler(w, s, cmp.Or(l.Access, s.Spec.Access), locationCache(s, l), true)
+		r.mainHandler(w, s, access, locationCache(s, l), true)
 	}
-	w.close()
 }
 
 func (r Renderer) sniSocket(s Site) string {
@@ -1227,6 +1290,9 @@ func (r Renderer) access(w *writer, s Site, field string, a, parent *Access) {
 }
 
 func (r Renderer) fastcgi(w *writer, s Site, l Location) {
+	w.open("%s", phpUploadGuard)
+	w.line("return 404;")
+	w.close()
 	w.line("fastcgi_pass %s;", UpstreamName(s.Name, l.Upstream))
 	if up := slices.IndexFunc(s.Spec.Upstreams, func(u Upstream) bool { return u.Name == l.Upstream }); up >= 0 && s.Spec.Upstreams[up].fastcgiKeepalive() {
 		w.line("fastcgi_keep_conn on;")

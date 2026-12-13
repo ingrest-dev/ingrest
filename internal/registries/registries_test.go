@@ -51,8 +51,8 @@ func TestStoredPasswordStaysWithItsHost(t *testing.T) {
 		if err != nil || got.Host != host {
 			t.Fatalf("%s: host %+v %v, want %s", step, got, err, host)
 		}
-		if p, err := s.Password(ctx, r.ID); err != nil || p != password {
-			t.Fatalf("%s: password %q %v, want %q", step, p, err, password)
+		if reg, p, err := s.Credential(ctx, r.ID); err != nil || p != password || reg.Host != host {
+			t.Fatalf("%s: credential %+v %q %v, want %s %q", step, reg, p, err, host, password)
 		}
 	}
 	if _, err := s.Update(ctx, r.ID, Spec{Name: "gh", Host: "evil.example", Username: "bot"}); !errors.Is(err, ErrInvalid) {

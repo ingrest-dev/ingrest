@@ -179,9 +179,12 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 		if err != nil {
 			return errorResult(err.Error())
 		}
-		status, out, err := s.exec.Execute(ctx, p, api.Call{Method: t.op.Method, Target: target, Body: body, Node: argNode(args)})
+		status, out, err := s.exec.Execute(audit.WithExtra(ctx, map[string]any{"tool": t.def.Name}), p, api.Call{Method: t.op.Method, Target: target, Body: body, Node: argNode(args)})
 		if err != nil {
 			return errorResult("the preview failed: " + err.Error())
+		}
+		if status == http.StatusUnprocessableEntity {
+			out = t.invalidHint(out)
 		}
 		if status >= 400 {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSpace(out))}}}
@@ -204,7 +207,7 @@ func (s *Server) targetName(ctx context.Context, t *tool, p *auth.Principal, arg
 			path = strings.ReplaceAll(path, "{"+a.name+"}", url.PathEscape(fmt.Sprint(args[a.name])))
 		}
 	}
-	status, out, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: path, Node: argNode(args)})
+	status, out, err := s.exec.Execute(audit.WithExtra(ctx, map[string]any{"tool": t.def.Name}), p, api.Call{Method: http.MethodGet, Target: path, Node: argNode(args)})
 	if err != nil || status >= 400 {
 		return ""
 	}
@@ -265,11 +268,8 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 		"plan_id":    id,
 		"operation":  t.def.Name,
 		"summary":    t.op.Summary,
-		"method":     t.op.Method,
-		"path":       t.op.Path,
-		"arguments":  json.RawMessage(args),
 		"expires_at": expires,
-		"next":       "Review the plan, then " + againHint(ctx, t) + " to apply.",
+		"next":       "Review the plan, then " + againHint(ctx, t, id) + " to apply it.",
 	}
 	if target != "" {
 		out["target"] = target
@@ -279,7 +279,7 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	}
 	if confirm {
 		out["approval"] = StatusPend
-		out["next"] = "A person must approve this plan in the Ingrest panel (API & MCP, approvals) before it expires. Check it with mcp_get_plan, then " + againHint(ctx, t) + "."
+		out["next"] = "A person must approve this plan in the Ingrest panel (API & MCP, approvals) before it expires. Check it with mcp_get_plan, then " + againHint(ctx, t, id) + "."
 		s.changed("mcpApprovalRequested", id)
 		if s.deps.Notify != nil {
 			go s.deps.Notify(context.WithoutCancel(ctx), id, t.op.Summary, p.Actor)
@@ -433,9 +433,25 @@ func (s *Server) Decide(ctx context.Context, id string, approve bool, actor stri
 	return &v, nil
 }
 
-func againHint(ctx context.Context, t *tool) string {
+func againHint(ctx context.Context, t *tool, id string) string {
 	if connFrom(ctx).compact() {
-		return fmt.Sprintf("call %s%s again with tool=%q, identical arguments and plan_id inside arguments", metaPrefix, KindDestroy, t.def.Name)
+		return fmt.Sprintf(`call %s%s with tool=%q and arguments {"plan_id":%q}`, metaPrefix, KindDestroy, t.def.Name, id)
 	}
-	return "call the same tool again with identical arguments and plan_id"
+	return fmt.Sprintf(`call %s again with arguments {"plan_id":%q}`, t.def.Name, id)
+}
+
+func (s *Server) planArgs(ctx context.Context, id string, t *tool, p *auth.Principal) (map[string]any, error) {
+	row, err := s.deps.Store.Q.GetMCPPlan(ctx, id)
+	if err != nil || row.Owner != principalKey(p) || row.Tool != t.def.Name {
+		return nil, errors.New("plan_id is unknown; request a new plan")
+	}
+	plain, err := s.deps.Box.Open(row.Args, planContext)
+	if err != nil {
+		return nil, errors.New("plan_id cannot be read; request a new plan")
+	}
+	args, ok := parseArgs(plain)
+	if !ok {
+		return nil, errors.New("plan_id cannot be read; request a new plan")
+	}
+	return args, nil
 }

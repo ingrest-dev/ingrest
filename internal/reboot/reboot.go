@@ -67,13 +67,24 @@ type Service struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	after func(d time.Duration, f func())
 	mu    sync.Mutex
+	unit  time.Duration
+	back  time.Duration
 }
 
 func New(d Deps) *Service {
 	if d.Kernel == nil {
 		d.Kernel = kernel
 	}
-	return &Service{d: d, now: time.Now, sleep: sleep, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
+	return &Service{d: d, now: time.Now, sleep: sleep, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, unit: time.Minute, back: ReturnWait}
+}
+
+func (s *Service) SetWaits(leadUnit, returnWait time.Duration) {
+	if leadUnit > 0 {
+		s.unit = leadUnit
+	}
+	if returnWait > 0 {
+		s.back = returnWait
+	}
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -95,8 +106,8 @@ func kernel() string {
 	return strings.TrimSpace(string(raw))
 }
 
-func ReportBy(lead int) time.Duration {
-	return time.Duration(lead)*time.Minute + BusyWait + ReturnWait + reportSlack
+func (s *Service) reportBy(lead int) time.Duration {
+	return time.Duration(lead)*s.unit + BusyWait + s.back + reportSlack
 }
 
 func (s *Service) notify(ctx context.Context, n alerts.RebootNotice) {
@@ -111,12 +122,12 @@ func (s *Service) Run(ctx context.Context, p Params, out io.Writer) (func(ok boo
 		return nil, nil
 	}
 	start := s.now()
-	at := start.Add(time.Duration(p.Lead) * time.Minute)
+	at := start.Add(time.Duration(p.Lead) * s.unit)
 	var unsafe []string
 	if s.d.Unsafe != nil {
 		unsafe = s.d.Unsafe(ctx)
 	}
-	s.notify(ctx, alerts.RebootNotice{Stage: alerts.RebootPlan, RunID: p.RunID, JobID: p.JobID, At: at, ReportBy: start.Add(ReportBy(p.Lead)), Unsafe: unsafe})
+	s.notify(ctx, alerts.RebootNotice{Stage: alerts.RebootPlan, RunID: p.RunID, JobID: p.JobID, At: at, ReportBy: start.Add(s.reportBy(p.Lead)), Unsafe: unsafe})
 	if len(unsafe) > 0 {
 		fmt.Fprintf(out, "PostgreSQL with fsync or full_page_writes off: %s\n", strings.Join(unsafe, ", "))
 	}
@@ -220,7 +231,7 @@ func (s *Service) Resume(ctx context.Context) {
 }
 
 func (s *Service) settle(ctx context.Context, want []string) []string {
-	deadline := s.now().Add(ReturnWait)
+	deadline := s.now().Add(s.back)
 	for {
 		have, err := s.d.Containers(ctx)
 		var missing []string

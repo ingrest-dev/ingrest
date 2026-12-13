@@ -64,6 +64,7 @@ type SystemTask struct {
 	Pausable     bool       `json:"pausable"`
 	Paused       bool       `json:"paused"`
 	Running      bool       `json:"running"`
+	Queued       bool       `json:"queued,omitempty" doc:"A manual run is requested and has not started yet"`
 	LastRun      *time.Time `json:"last_run,omitempty"`
 	LastDuration int64      `json:"last_duration_ms,omitempty"`
 	LastError    string     `json:"last_error,omitempty"`
@@ -76,6 +77,7 @@ type entry struct {
 	wake    chan struct{}
 	resched chan struct{}
 	running bool
+	queued  bool
 	last    *time.Time
 	dur     time.Duration
 	err     string
@@ -241,6 +243,9 @@ func (s *Service) exec(ctx context.Context, e *entry, manual bool) {
 		return
 	}
 	e.running = true
+	if manual {
+		e.queued = false
+	}
 	started := s.now()
 	first, prevErr := e.last == nil, e.err
 	s.mu.Unlock()
@@ -297,7 +302,7 @@ func (s *Service) List(ctx context.Context) []SystemTask {
 func (s *Service) view(e *entry) (SystemTask, func(context.Context) *time.Time) {
 	v := SystemTask{
 		Key: e.task.Key, EverySeconds: int64(e.task.every() / time.Second), Pausable: e.task.Pausable,
-		Paused: s.paused[e.task.Key], Running: e.running, LastRun: e.last, LastError: e.err,
+		Paused: s.paused[e.task.Key], Running: e.running, Queued: e.queued, LastRun: e.last, LastError: e.err,
 	}
 	if e.last != nil {
 		v.LastDuration = e.dur.Milliseconds()
@@ -368,17 +373,17 @@ func (s *Service) setPaused(ctx context.Context, key string, paused bool) (Syste
 
 func (s *Service) RunNow(key string) error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.tasks[key]
-	running := ok && e.running
-	s.mu.Unlock()
 	switch {
 	case !ok:
 		return ErrNotFound
-	case running:
+	case e.running:
 		return ErrRunning
 	}
 	select {
 	case e.wake <- struct{}{}:
+		e.queued = true
 		return nil
 	default:
 		return ErrRunning

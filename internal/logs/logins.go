@@ -39,6 +39,9 @@ type Login struct {
 
 func loginOf(e journalEntry) (Login, bool) {
 	if e.str("SYSLOG_IDENTIFIER") == "login" {
+		if !sentBy(e, []string{"login"}, loginUnit) {
+			return Login{}, false
+		}
 		m := consoleLogin.FindStringSubmatch(strings.TrimSpace(e.str("MESSAGE")))
 		if m == nil {
 			return Login{}, false
@@ -49,10 +52,7 @@ func loginOf(e journalEntry) (Login, bool) {
 		}
 		return l, true
 	}
-	if !isSSHD(e) {
-		return Login{}, false
-	}
-	l, ok := sshdLine(e)
+	l, ok := trustedSSHDLine(e)
 	if !ok || l.Fields["action"] != "login" {
 		return Login{}, false
 	}

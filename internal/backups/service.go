@@ -75,6 +75,8 @@ type Service struct {
 	free     func(path string) (int64, error)
 	wake     chan struct{}
 	delay    []time.Duration
+	sshWait  time.Duration
+	settle   time.Duration
 	homes    sync.Map
 	stageMu  sync.Map
 	statusMu sync.Mutex
@@ -90,10 +92,33 @@ type Service struct {
 	safetyMu    sync.Mutex
 	safetyKeyMu sync.Mutex
 	pausedMu    sync.Mutex
+	stagesMu    sync.Mutex
 }
 
 func NewService(deps Deps) *Service {
 	return &Service{deps: deps, now: time.Now, free: freeBytes, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+}
+
+func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
+	if retry > 0 {
+		for i := range s.delay {
+			s.delay[i] = retry
+		}
+	}
+	if ssh > 0 {
+		s.sshWait = ssh
+	}
+	if walSettle > 0 {
+		s.settle = walSettle
+	}
+}
+
+func (s *Service) sshTimeouts() string {
+	connect, alive := 20, 30
+	if n := int(s.sshWait.Seconds()); n > 0 {
+		connect, alive = n, n
+	}
+	return "-o ConnectTimeout=" + strconv.Itoa(connect) + " -o ServerAliveInterval=" + strconv.Itoa(alive)
 }
 
 const (
@@ -1096,7 +1121,8 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 		}
 		sp, err := setSpec(set)
 		if err != nil {
-			b.WriteString("\n# set: " + set.Name + " · its settings could not be read, so its repositories are missing here: " + err.Error() + "\n")
+			b.WriteString("\n")
+			writeNote(&b, "set: ", set.Name, " · its settings could not be read, so its repositories are missing here: ", err.Error())
 			unread = true
 			continue
 		}
@@ -1112,12 +1138,13 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
-			b.WriteString("\n# set: " + set.Name + " · storage: " + st.Name + " (" + st.Kind + ")\n")
+			b.WriteString("\n")
+			writeNote(&b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
 			if v.cfg.VHost {
 				b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
 			}
-			b.WriteString("RESTIC_REPOSITORY='" + r.url + "'\n")
-			b.WriteString("RESTIC_PASSWORD='" + pw + "'\n")
+			writeVar(&b, "RESTIC_REPOSITORY", r.url)
+			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	for _, st := range sts {
@@ -1128,9 +1155,12 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 		if v.kind != KindRclone || !v.cfg.Encrypt {
 			continue
 		}
-		b.WriteString("\n# Archive sets on storage " + st.Name + " are encrypted with rclone crypt.\n")
-		b.WriteString("# Add the storage remote from the storage access export to rclone.conf, then this section:\n")
-		b.WriteString(v.cryptRemote().Conf())
+		b.WriteString("\n")
+		writeNote(&b, "Archive sets on storage ", st.Name, " are encrypted with rclone crypt.")
+		b.WriteString("# Add the storage remote from the storage access export to rclone.conf, then these lines without the leading '# ':\n")
+		for line := range strings.Lines(v.cryptRemote().Conf()) {
+			writeNote(&b, strings.TrimSuffix(line, "\n"))
+		}
 	}
 	complete, err := s.pitrKeys(ctx, &b)
 	if err != nil {
@@ -1148,8 +1178,8 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 				return nil, false, err
 			}
 			b.WriteString("\n# Safety snapshots of volumes taken before risky changes (local)\n")
-			b.WriteString("RESTIC_REPOSITORY='" + s.safetyPath() + "'\n")
-			b.WriteString("RESTIC_PASSWORD='" + pw + "'\n")
+			writeVar(&b, "RESTIC_REPOSITORY", s.safetyPath())
+			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	return []byte(b.String()), complete, nil

@@ -123,3 +123,24 @@ func TestExecErrorBecomesConflict(t *testing.T) {
 		t.Fatalf("got %v", se)
 	}
 }
+
+func TestConsolePathKeepsTheCatalogFirst(t *testing.T) {
+	for in, want := range map[string]string{
+		`"$user", public`:                     `"$user", "public"`,
+		`evil, pg_catalog`:                    `"evil"`,
+		`App ,  "My ""Schema""",pg_temp`:      `"app", "My ""Schema"""`,
+		`"pg_catalog", Pg_Catalog, x`:         `"x"`,
+		`""`:                                  `"$user", public`,
+		`a b`:                                 `"$user", public`,
+		`"open`:                               `"$user", public`,
+		``:                                    ``,
+		`"a,b", c`:                            `"a,b", "c"`,
+		`"x"" ; SET ROLE postgres; --", main`: `"x"" ; SET ROLE postgres; --", "main"`,
+		`Äpp, Public`:                         `"Äpp", "public"`,
+		strings.Repeat("a", 70):               `"` + strings.Repeat("a", 63) + `"`,
+	} {
+		if got := consolePath(in); got != want {
+			t.Fatalf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

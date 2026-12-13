@@ -81,6 +81,7 @@ type Result struct {
 	Changed bool
 	Diff    string
 	Files   []sites.FileConflict
+	Notes   []string
 }
 
 func NewService(st *store.Store, deps Deps) *Service {
@@ -312,8 +313,39 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 	if target != nil {
 		r := *target
 		out.Rule = &r
+		out.Notes = idleNotes(next, r, list)
 	}
 	return out, nil
+}
+
+func idleNotes(cfg Config, r ShieldRule, list []sites.Site) []string {
+	if r.Disabled {
+		return nil
+	}
+	var off, logged []string
+	for _, site := range list {
+		if len(r.Sites) > 0 && !slices.Contains(r.Sites, site.ID) {
+			continue
+		}
+		switch cfg.Mode(site.ID) {
+		case ModeOff:
+			off = append(off, site.Name)
+		case ModeLog:
+			logged = append(logged, site.Name)
+		}
+	}
+	const how = "set the site mode to on or challenge with PUT /shield/sites/{id}"
+	var notes []string
+	switch {
+	case len(r.Sites) == 0 && len(off) == len(list) && len(list) > 0:
+		notes = append(notes, "Shield is off on every site, so this rule acts nowhere: "+how)
+	case len(r.Sites) > 0 && len(off) > 0:
+		notes = append(notes, "Shield is off on "+strings.Join(off, ", ")+", so this rule does not act there: "+how)
+	}
+	if len(r.Sites) > 0 && len(logged) > 0 && r.Action != ActionAllow && !r.LogOnly {
+		notes = append(notes, "Shield only logs on "+strings.Join(logged, ", ")+", so matches there are recorded, not acted on: "+how)
+	}
+	return notes
 }
 
 func relative(err error, cfg Config, target *ShieldRule) error {

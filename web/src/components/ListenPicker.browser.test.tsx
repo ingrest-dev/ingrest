@@ -83,6 +83,31 @@ async function invariants(root: HTMLElement, label: string, value: string[]) {
 }
 
 describe("ListenPicker", () => {
+  it("address mode: a wildcard from the server is every address, not a missing one", async () => {
+    seen = [];
+    family = "any";
+    await using screen = await render(<Harness mode="address" initial={["0.0.0.0", "::"]} />);
+    const root = screen.container;
+    await expect
+      .poll(() => rows(root).map(([t]) => t))
+      .toEqual([
+        "All addresses",
+        "0.0.0.0every IPv4 address",
+        "::every IPv6 address",
+        "192.0.2.10",
+        "2001:db8::10",
+        "100.64.0.2",
+        "fd7a:115c:a1e0::2",
+      ]);
+    expect(root.textContent).not.toContain("Not on this server");
+    await invariants(root, "wildcards", ["0.0.0.0", "::"]);
+    await userEvent.click(page.getByText("192.0.2.10"));
+    await invariants(root, "pick one", ["0.0.0.0", "::", "192.0.2.10"]);
+    await userEvent.click(page.getByRole("tab", { name: "IPv4", exact: true }));
+    await invariants(root, "IPv4 only", ["0.0.0.0", "192.0.2.10"]);
+    expect(seen.at(-1)).toEqual(["0.0.0.0", "192.0.2.10"]);
+  });
+
   it("address mode: family switch drops foreign addresses, gone ones stay", async () => {
     seen = [];
     family = "any";

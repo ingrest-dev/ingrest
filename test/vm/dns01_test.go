@@ -130,7 +130,7 @@ func TestDNS01Propagation(t *testing.T) {
 		h.Run(t, "echo 'nameserver 127.0.0.9' > /etc/resolv.conf")
 		defer h.Run(t, "echo 'nameserver 127.0.0.3' > /etc/resolv.conf")
 		_, job := lab.issue(t)
-		h.waitFailed(t, job, 3*time.Minute)
+		h.waitFailed(t, job, time.Minute)
 		lab.noRecords(t)
 		lab.servers(t, "127.0.0.2")
 		defer lab.servers(t)
@@ -164,7 +164,7 @@ func TestDNS01Propagation(t *testing.T) {
 		renew := h.start(t, "POST", "/certificates/"+id+"/renew", nil)
 		time.Sleep(2 * time.Second)
 		h.cancelJob(t, renew, 20*time.Second)
-		within(t, 40*time.Second, "revoke", func() {
+		within(t, 20*time.Second, "revoke", func() {
 			status, data, err := h.Request("POST", "/certificates/"+id+"/revoke", map[string]any{})
 			if err != nil || status != http.StatusBadGateway {
 				t.Errorf("revoke: %d %v %s", status, err, data)
@@ -178,7 +178,7 @@ func TestDNS01Propagation(t *testing.T) {
 		lab.servers(t, "127.0.0.3")
 		defer lab.servers(t)
 		_, job := lab.issueSilent(t)
-		w := h.waitFailed(t, job, 3*time.Minute)
+		w := h.waitFailed(t, job, time.Minute)
 		if !strings.Contains(w.Job.Error, "time limit") {
 			t.Fatalf("error: %s", w.Job.Error)
 		}

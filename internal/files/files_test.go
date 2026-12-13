@@ -1125,3 +1125,39 @@ func TestPanelDataReadsOnlyInSudo(t *testing.T) {
 		t.Fatal("protected reads must be audited as sudo reads")
 	}
 }
+
+func TestWriteReplyMatchesARead(t *testing.T) {
+	s, base := newTestService(t)
+	dir := filepath.Join(base, "sites", "shm")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.policy.Sensitive = append(s.policy.Sensitive, dir)
+	f := filepath.Join(dir, "state.txt")
+	big := strings.Repeat("line of text\n", (maxRead/13)+1000)
+	steps := []string{"first\n", "bin\x00ary", big, "", "last\n"}
+	for i, content := range steps {
+		c, err := s.Write(f, content, "", i == 0, false)
+		if err != nil {
+			t.Fatalf("step %d: write without sudo: %v", i, err)
+		}
+		if _, err := s.Read(f, false, false); !errors.Is(err, ErrSudo) {
+			t.Fatalf("step %d: read without sudo: %v", i, err)
+		}
+		r, err := s.Read(f, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *c != *r {
+			t.Fatalf("step %d: reply %+v, read %+v", i, trim(c), trim(r))
+		}
+	}
+}
+
+func trim(c *FileContent) FileContent {
+	out := *c
+	if len(out.Content) > 40 {
+		out.Content = out.Content[:40] + "…"
+	}
+	return out
+}

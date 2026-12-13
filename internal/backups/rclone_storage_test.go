@@ -435,7 +435,7 @@ func TestRcloneResticFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(keys, []byte("type = crypt")) || !bytes.Contains(keys, []byte("remote = "+rclone.RemoteName(enc.ID)+":enc")) {
+	if !bytes.Contains(keys, []byte("# type = crypt")) || !bytes.Contains(keys, []byte("# remote = "+rclone.RemoteName(enc.ID)+":enc")) {
 		t.Fatalf("keys file lacks the crypt block:\n%s", keys)
 	}
 	if bytes.Contains(keys, []byte(rclone.RemoteName(st.ID)+"c]")) {

@@ -127,12 +127,14 @@ func pullImage(ctx context.Context, cli Docker, image string, logf func(string, 
 		return nil
 	}
 	logf("Pulling %s", image)
-	rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
-	if err != nil {
-		return fmt.Errorf("pull tetragon: %w", err)
-	}
-	err = rc.Wait(ctx)
-	_ = rc.Close()
+	err := engine.RetryPull(ctx, logf, func() error {
+		rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rc.Close() }()
+		return rc.Wait(ctx)
+	})
 	if err != nil {
 		return fmt.Errorf("pull tetragon: %w", err)
 	}

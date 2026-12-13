@@ -276,6 +276,7 @@ func (s *Service) sweepWork(ctx context.Context) {
 		}
 	}
 	remove(filepath.Join(s.deps.Data, "detect-*"))
+	remove(filepath.Join(s.deps.Data, ".detect-*.clone-*"))
 	for _, r := range rows {
 		remove(filepath.Join(s.deps.Data, "apps", r.ID, "builds", "*"))
 		remove(filepath.Join(s.deps.SitesRoot, r.Name, "releases", ".*"))

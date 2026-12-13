@@ -134,9 +134,9 @@ func TestDiskRuleTargetFollowsTheHoldingFilesystem(t *testing.T) {
 }
 
 func TestTimeSyncSequence(t *testing.T) {
-	synced := true
+	synced, service := true, true
 	var failure error
-	hs := newHostSteps(t, Deps{ClockSynced: func(context.Context) (bool, error) { return synced, failure }},
+	hs := newHostSteps(t, Deps{ClockSynced: func(context.Context) (bool, error) { return synced, failure }, TimeService: func() bool { return service }},
 		AlertRuleInput{Kind: KindTimeSync, Severity: SeverityWarning, Params: AlertRuleParams{Window: 300, Target: "ignored"}})
 	if hs.rule.Params.Target != "" || hs.rule.Expression != "clock.synchronized = no for 5m" {
 		t.Fatalf("rule %+v", hs.rule)
@@ -150,11 +150,19 @@ func TestTimeSyncSequence(t *testing.T) {
 		t.Fatalf("incident %+v", got[0])
 	}
 	failure = errors.New("adjtimex")
-	hs.step("read failed keeps the incident", time.Minute, []string{"clock"}, 1)
+	got = hs.step("read failed keeps the incident", time.Minute, []string{"clock"}, 1)
+	if strings.Contains(got[0].Detail, "No NTP service") {
+		t.Fatalf("detail %q", got[0].Detail)
+	}
 	failure, synced = nil, true
 	hs.step("synced again", time.Minute, nil, 2)
-	synced = false
+	synced, service = false, false
 	hs.step("unsynced again waits a full window", time.Minute, nil, 2)
+	hs.step("still inside the window", 3*time.Minute, nil, 2)
+	got = hs.step("no NTP service past the window", 2*time.Minute, []string{"clock"}, 3)
+	if !strings.HasPrefix(got[0].Detail, "No NTP service is installed") {
+		t.Fatalf("detail %q", got[0].Detail)
+	}
 	if _, err := hs.s.CreateRule(t.Context(), AlertRuleInput{Kind: KindTimeSync, Severity: SeverityWarning, Params: AlertRuleParams{Window: 30}}); err == nil {
 		t.Fatal("a window under a minute was accepted")
 	}

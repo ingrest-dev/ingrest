@@ -3,7 +3,10 @@ package apps
 import (
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func loadPolicyProject(t *testing.T, compose string) (*deployRun, string, string) {
@@ -204,6 +207,53 @@ func TestDeviceVolumeLastModeWins(t *testing.T) {
 	for o, ro := range map[string]bool{"": false, "bind": false, "bind,ro": true, "bind,ro,rw": false, "rw,ro": true, "rbind,rw": false} {
 		if got := readOnlyOpts(o); got != ro {
 			t.Fatalf("%q: read-only %v, want %v", o, got, ro)
+		}
+	}
+}
+
+func TestLabelFileDiscoveryLabels(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, body string
+		fifo, ok   bool
+	}{
+		{"plain labels", "com.example.team=web\n", false, true},
+		{"discovery label after a BOM", "\xEF\xBB\xBFingrest.http.upstreams.shop_app.port=80\n", false, false},
+		{"labels after a BOM", "\xEF\xBB\xBFcom.example.team=web\n", false, true},
+		{"discovery label", "com.example.team=web\ningrest.http.upstreams.shop_app.port=80\n", false, false},
+		{"exported discovery label", "export ingrest.http.upstreams.shop_app.port=80\n", false, false},
+		{"larger than the cap", "a=" + strings.Repeat("x", maxLabelFile) + "\n", false, false},
+		{"fifo", "", true, false},
+		{"unterminated quote", "a=1\nb=\"hunter2-secret\nc=3\n", false, false},
+		{"bad name", "a=1\nhunter2@secret=1\n", false, false},
+	} {
+		d, code, file := loadPolicyProject(t, "services:\n  web:\n    image: nginx:1.29\n    label_file: conf/labels\n")
+		labels := filepath.Join(code, "conf", "labels")
+		var err error
+		if c.fifo {
+			err = syscall.Mkfifo(labels, 0o600)
+		} else {
+			err = os.WriteFile(labels, []byte(c.body), 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := loadComposeAt(t.Context(), "shop", code, code, "compose.yml", nil, nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- d.checkHostReach(p, code, code, file) }()
+		select {
+		case err = <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the check hangs", c.name)
+		}
+		if (err == nil) != c.ok {
+			t.Fatalf("%s: %v, want accepted %v", c.name, err, c.ok)
+		}
+		if err != nil && strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("%s: the error repeats the file: %v", c.name, err)
 		}
 	}
 }

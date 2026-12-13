@@ -847,7 +847,22 @@ func (s *Service) compose(ctx context.Context, row db.Stack, out io.Writer, args
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == "up" {
+		compose.DropInterrupted(ctx, out, rt, projectOf(row), row.Dir, s.stopGraces(ctx, row))
+	}
 	return s.deps.Tool.Run(ctx, s.invocation(row, rt.Socket(), auths, cred, args, out))
+}
+
+func (s *Service) stopGraces(ctx context.Context, row db.Stack) map[string]time.Duration {
+	stops := map[string]time.Duration{}
+	if p, _, ok := s.validOnDisk(ctx, row); ok {
+		for name, sv := range p.Services {
+			if sv.StopGracePeriod != nil {
+				stops[name] = time.Duration(*sv.StopGracePeriod)
+			}
+		}
+	}
+	return stops
 }
 
 func (s *Service) invocation(row db.Stack, socket string, auths []compose.RegistryAuth, cred *syscall.Credential, args []string, out io.Writer) compose.Invocation {

@@ -78,12 +78,14 @@ func pull(ctx context.Context, cli *client.Client, image string, log Logger) err
 		return nil
 	}
 	log.Logf("Pulling %s", image)
-	rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
-	if err != nil {
-		return fmt.Errorf("pull %s: %w", image, err)
-	}
-	defer rc.Close()
-	return engine.DrainJSON(rc)
+	return engine.RetryPull(ctx, log.Logf, func() error {
+		rc, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err != nil {
+			return fmt.Errorf("pull %s: %w", image, err)
+		}
+		defer rc.Close()
+		return engine.DrainJSON(rc)
+	})
 }
 
 func (s *Service) ensureDumpDir(id string) (string, error) {
@@ -274,7 +276,7 @@ func (s *Service) RunCreate(ctx context.Context, log Logger, id string) error {
 		return err
 	}
 	defer closeConn(conn)
-	if _, err := conn.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"); err != nil {
+	if err := createExtension(ctx, conn, "pg_stat_statements"); err != nil {
 		log.Logf("pg_stat_statements: %v", err)
 	}
 	log.Logf("PostgreSQL %s is ready on 127.0.0.1:%d", ImageVersion(r.Image), r.Port)

@@ -36,7 +36,7 @@ import (
 const (
 	runtimeTimeout = 15 * time.Second
 	mutateWait     = 30 * time.Second
-	removeWait     = 2 * time.Minute
+	removeTimeout  = 2 * time.Minute
 	pruneCacheWait = 5 * time.Minute
 	maxDieIDs      = 4096
 	inspectWorkers = 8
@@ -97,6 +97,8 @@ type Service struct {
 	stableWait time.Duration
 	settleWait time.Duration
 	healthPoll time.Duration
+	rmWait     time.Duration
+	recovery   time.Duration
 
 	cacheMu   sync.Mutex
 	cacheGen  uint64
@@ -128,6 +130,17 @@ func NewService(engines Runtimes, broker *events.Broker, deps Deps) *Service {
 	})
 	return s
 }
+
+func (s *Service) SetWaits(remove, recoverEvery time.Duration) {
+	if remove > 0 {
+		s.rmWait = remove
+	}
+	if recoverEvery > 0 {
+		s.recovery = recoverEvery
+	}
+}
+
+func (s *Service) removeWait() time.Duration { return cmp.Or(s.rmWait, removeTimeout) }
 
 type handle struct {
 	rt  engine.Runtime
@@ -808,7 +821,7 @@ func (s *Service) Remove(ctx context.Context, id string, volumes bool) (string, 
 	if err := s.notSwapping(ctx, ins); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, removeWait)
+	ctx, cancel := context.WithTimeout(ctx, s.removeWait())
 	defer cancel()
 	if _, err := h.cli.ContainerRemove(ctx, ins.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: volumes}); err != nil {
 		return "", runtimeErr(err)

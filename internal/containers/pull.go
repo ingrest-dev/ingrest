@@ -14,6 +14,7 @@ import (
 	"github.com/moby/moby/api/types/jsonstream"
 	"github.com/moby/moby/client"
 
+	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
 )
 
@@ -189,19 +190,8 @@ func (s *Service) Pull(ctx context.Context, run *jobs.Run, p PullParams) (*PullR
 		previous = cur.ID
 	}
 	run.Logf("Pulling %s into %s", p.Image, p.Runtime)
-	res, err := h.cli.ImagePull(ctx, p.Image, client.ImagePullOptions{RegistryAuth: auth})
-	if err != nil {
-		return nil, runtimeErr(err)
-	}
-	prog := &pullProgress{logf: run.Logf, progress: run.Progress, layers: map[string]*layerState{}, now: time.Now}
-	for m, err := range res.JSONMessages(ctx) {
-		if err != nil {
-			return nil, err
-		}
-		if m.Error != nil {
-			return nil, errors.New(m.Error.Message)
-		}
-		prog.handle(m)
+	if err := engine.RetryPull(ctx, run.Logf, func() error { return pullStream(ctx, run, h, p.Image, auth) }); err != nil {
+		return nil, err
 	}
 	ins, err := h.cli.ImageInspect(ctx, p.Image)
 	if err != nil {
@@ -212,6 +202,25 @@ func (s *Service) Pull(ctx context.Context, run *jobs.Run, p PullParams) (*PullR
 	run.Progress(100)
 	run.Logf("Done: %s %s", shortID(out.ID), out.Digest)
 	return out, nil
+}
+
+func pullStream(ctx context.Context, run *jobs.Run, h handle, image, auth string) error {
+	res, err := h.cli.ImagePull(ctx, image, client.ImagePullOptions{RegistryAuth: auth})
+	if err != nil {
+		return runtimeErr(err)
+	}
+	defer func() { _ = res.Close() }()
+	prog := &pullProgress{logf: run.Logf, progress: run.Progress, layers: map[string]*layerState{}, now: time.Now}
+	for m, err := range res.JSONMessages(ctx) {
+		if err != nil {
+			return err
+		}
+		if m.Error != nil {
+			return errors.New(m.Error.Message)
+		}
+		prog.handle(m)
+	}
+	return nil
 }
 
 func restoreTag(ctx context.Context, run *jobs.Run, h handle, image, previous string) bool {

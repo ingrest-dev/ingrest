@@ -3,6 +3,7 @@ import { page } from "vite-plus/test/browser";
 import { enableMapSet } from "immer";
 import { act, render } from "../../test/render";
 import ContainersPage from "./ContainersPage";
+import { LOCAL_NODE, NODE_HEADER, setCurrentNode } from "@/composables/node";
 
 function container(name: string, system = false) {
   return {
@@ -116,5 +117,55 @@ describe("ContainersPage selection bar", () => {
     await check();
     await act(() => bar()!.querySelector<HTMLElement>("[aria-label=Close]")!.click());
     await expect.poll(() => bar()).toBeNull();
+  });
+});
+
+describe("ContainersPage bulk actions", () => {
+  afterEach(() => setCurrentNode(LOCAL_NODE));
+
+  it("keeps every request of a batch on the node it started on", async () => {
+    const sent: string[] = [];
+    let gone = 0;
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+      if (input.method === "DELETE" || input.method === "POST") {
+        sent.push(`${input.method} ${path} ${input.headers.get(NODE_HEADER)}`);
+        if (++gone === 1) setCurrentNode(LOCAL_NODE);
+        await new Promise((r) => setTimeout(r, 20));
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/containers")
+        return json({ items: [container("app-1"), container("app-2"), container("app-3")] });
+      if (path.startsWith("/egress") || path.startsWith("/outbound"))
+        return json({ dns: { enabled: false }, connections: { enabled: false } });
+      return json({ items: [] });
+    });
+    setCurrentNode("n1");
+    await page.viewport(1440, 900);
+    await using screen = await render(<ContainersPage />, { path: "/containers" });
+    const boxes = () => [...document.querySelectorAll<HTMLElement>("tbody [role=checkbox]")];
+    await expect.poll(() => boxes().length).toBe(3);
+    for (const b of boxes()) await act(() => b.click());
+    const bar = () =>
+      screen.container.querySelector<HTMLElement>("button[aria-label=Close]")!.parentElement!;
+    const button = (name: string) =>
+      [...bar().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === name)!;
+
+    await act(() => button("Stop").click());
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent.every((s) => s.startsWith("POST ") && s.endsWith(" n1"))).toBe(true);
+
+    sent.length = 0;
+    gone = 0;
+    setCurrentNode("n1");
+    await expect.poll(() => boxes().filter((b) => b.dataset.checked !== undefined).length).toBe(0);
+    for (const b of boxes()) await act(() => b.click());
+    await act(() => button("Delete").click());
+    setCurrentNode(LOCAL_NODE);
+    await screen.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent).toEqual(["app-1", "app-2", "app-3"].map((n) => `DELETE /containers/id-${n} n1`));
   });
 });

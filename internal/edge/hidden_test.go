@@ -26,8 +26,13 @@ func TestHiddenPatternGrammar(t *testing.T) {
 }
 
 func TestHiddenGroupsCompile(t *testing.T) {
+	seen := map[string]string{}
 	for _, g := range HiddenGroups {
-		for _, p := range g.Patterns {
+		for _, p := range slices.Concat(g.Patterns, g.Web) {
+			if k, ok := seen[strings.ToLower(p)]; ok {
+				t.Errorf("%s %q repeats a pattern of %s", g.Key, p, k)
+			}
+			seen[strings.ToLower(p)] = g.Key
 			if err := ParseHidden(p); err != nil {
 				t.Errorf("%s %q: %v", g.Key, p, err)
 			}
@@ -75,6 +80,74 @@ func hiddenMatcher(t interface{ Helper() }, h EdgeHidden) func(string) bool {
 			}
 		}
 		return false
+	}
+}
+
+func TestHiddenGroupListPatterns(t *testing.T) {
+	for i, g := range HiddenGroupList() {
+		if g.Patterns == nil {
+			t.Errorf("group %s: patterns is null in the API", g.Key)
+		}
+		want := len(HiddenGroups[i].Patterns) + len(HiddenGroups[i].Web)
+		if len(g.Patterns) != want {
+			t.Errorf("group %s: %d patterns, want %d", g.Key, len(g.Patterns), want)
+		}
+	}
+}
+
+func TestHiddenWebOnlyDefaults(t *testing.T) {
+	match := hiddenMatcher(t, EdgeHidden{})
+	deny := []string{
+		"/wp-config.txt", "/blog/wp-config.inc", "/db.inc", "/includes/config.INC", "/php.ini", "/my.cnf",
+		"/wg0.conf", "/etc/nginx.conf", "/web.config", "/htaccess.txt", "/app/etc/local.xml", "/config/database.yml", "/phinx.yml",
+		"/sftp-config.json", "/.vscode-x/sftp.json", "/filezilla.xml", "/system/storage/session/sess_a1b2c3", "/secring.gpg",
+		"/AuthKey_ABC.p8", "/google-api-private-key.json", "/backup.tar.zst", "/wwwroot.zip", "/htdocs.tar.gz", "/db_backup.sql",
+		"/db.sql.tgz", "/dump.rdb", "/shop.mdb", "/index.php.bk", "/config.php.txt", "/x.php_bak", "/settings.bkp",
+		"/var/log/app.log.1", "/logs/error.log.gz", "/nohup.out", "/heapdump.hprof", "/_ignition/execute-solution",
+		"/_profiler/phpinfo", "/app_dev.php", "/elmah.axd", "/trace.axd", "/WEB-INF/web.xml", "/api/actuator/env",
+		"/actuator/heapdump", "/debug/pprof/goroutine", "/server-info", "/nginx_status", "/balancer-manager", "/occ",
+		"/core/shipped.json", "/wp-admin/includes/file.php", "/wp-includes/theme-compat/header.php", "/storage/debugbar/x.json",
+		"/var/cache/prod/x.php", "/var/sessions/sess_x", "/Gruntfile.js", "/pom.xml", "/schema.prisma", "/wp-cli.yml",
+		"/media/downloadable/files/links/a/b/book.pdf", "/pub/media/customer/a/b/id.jpg", "/media/import/products.csv",
+		"/system/storage/download/x.zip", "/var/export/customers.csv", "/var/report/123456", "/var/backups/1_filesystem.tgz",
+		"/sites/default/files/private/report.pdf", "/wp-config.old", "/blog/wp-config.php.swp", "/wp-config.txt.gz",
+		"/Dockerfile", "/Dockerfile.prod", "/docker/app.dockerfile", "/Dockerfile-dev", "/Dockerfile_production", "/Dockerfile.staging", "/Dockerfile.worker", "/docker/Dockerfile.alpine",
+		"/build/Dockerfile.ci", "/Dockerfile-base.alpine", "/wp-config-backup.txt", "/wp-config_old.txt", "/wp-config-old", "/wp-config", "/blog/wp-config-bak.php.txt", "/wp-config-copy.zip",
+		"/images/deleted/a/b/x.png", "/images/avatars/upload/x_1.jpg", "/actuator/env/spring.datasource.password",
+		"/app/actuator/jolokia/exec/x", "/actuator/heapdump/", "/elmah.axd/download", "/trace.axd/x", "/app_dev.php/admin",
+		"/index_dev.php/x", "/debug/pprof", "/debug/pprof/", "/pub/media/import/x.csv",
+		"/shop/media/downloadable/files/links/a/b/x.pdf", "/shop/pub/media/customer/a/b/id.jpg", "/store/media/custom_options/quote/x",
+		"/media/customer/a/b/id.jpg", "/actuator/env/", "/actuator/env.json", "/app/actuator/configprops.json", "/actuator/heapdump.hprof",
+	}
+	for _, u := range deny {
+		if !match(u) {
+			t.Errorf("%s is served", u)
+		}
+	}
+	allow := []string{
+		"/graphql", "/install.sh", "/openapi.yaml", "/latest.yml", "/config.json", "/env.js", "/keycloak.json", "/download/app.zip",
+		"/install/", "/data/report.json", "/storage/img.png", "/storage/app/public/x.png", "/media/catalog/product/a/b/x.jpg",
+		"/core/misc/drupal.js", "/core", "/files/doc.pdf", "/images/logo.png", "/var/www/x", "/actuator/health", "/metrics",
+		"/xmlrpc.php", "/wp-admin/upload.php", "/wp-includes/js/jquery/jquery.min.js", "/info.json", "/backup/", "/config/",
+		"/conference", "/settings.conference/x", "/media/customers", "/sessions/1", "/inc/", "/index.copy.html",
+		"/storage/download/manual.pdf", "/blog/media/customer/x.jpg", "/actuator/info", "/debug/vars", "/app_dev.phpx",
+		"/blog/debug/pprof-tutorial/", "/index.php/apps/files_trashbin/preview", "/apps/files_versions/img/app.svg",
+		"/index.php/apps/files_versions/preview", "/wp-config-php-guide/", "/wp-content/plugins/wp-config-file-editor/x.js",
+		"/wp-config-sample.php", "/assets/dockerfile-c55b64af.js", "/tools/dockerfile-linter/",
+		"/docs/actuator/env-variables.html", "/elmah.axd-guide", "/media/customers/x.jpg",
+	}
+	for _, u := range allow {
+		if match(u) {
+			t.Errorf("%s is hidden", u)
+		}
+	}
+	armored := EdgeHidden{}.armorPatterns()
+	for _, g := range HiddenGroups {
+		for _, p := range g.Web {
+			if slices.Contains(armored, p) {
+				t.Errorf("web-only pattern %q reaches the AppArmor profile", p)
+			}
+		}
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
 	"github.com/ingrest-dev/ingrest/internal/tools"
+	"golang.org/x/sys/unix"
 )
 
 type testLog struct {
@@ -326,6 +327,17 @@ func TestResticFlow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "skip.tmp"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	xattrs := unix.Setxattr(filepath.Join(src, "a.txt"), "user.ingrest", []byte("kept"), 0) == nil
+	if err := os.Link(filepath.Join(src, "a.txt"), filepath.Join(src, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(src, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put(t, src, map[string]string{"d/c.txt": "deep", "live/master.key": "OLD", "live/note": "n"})
+	if err := os.Chmod(src, 0o751); err != nil {
+		t.Fatal(err)
+	}
 	panelFile := filepath.Join(t.TempDir(), "config.yaml")
 	_ = os.WriteFile(panelFile, []byte("listen: x"), 0o600)
 	s.deps.Panel = []string{panelFile}
@@ -406,7 +418,15 @@ func TestResticFlow(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(panelDir, s.backupsDir("stage", set.ID), "panel", "ingrest.db")); err != nil || fi.Size() == 0 {
 		t.Fatalf("panel database in a directory restore: %v", err)
 	}
-	_ = os.WriteFile(filepath.Join(src, "a.txt"), []byte("changed"), 0o600)
+	if err := os.Chmod(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	_ = os.WriteFile(outside, []byte("not yours"), 0o600)
+	_ = os.Remove(filepath.Join(src, "a.txt"))
+	if err := os.Symlink(outside, filepath.Join(src, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
 	_ = os.WriteFile(filepath.Join(src, "added.txt"), []byte("new"), 0o600)
 	in = &BackupRestoreInput{Storage: st.ID, Snapshot: snaps[0].ID, Items: []string{"path:" + src}, Mode: "original"}
 	if err := s.PrepareRestore(ctx, set.ID, in); err != nil {
@@ -416,11 +436,75 @@ func TestResticFlow(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(src, "a.txt")); string(b) != "hello" {
 		t.Fatalf("original restore %q", b)
 	}
+	if fi, err := os.Lstat(filepath.Join(src, "a.txt")); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("restored a.txt is not a file: %v", err)
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "not yours" {
+		t.Fatalf("the restore wrote through a link planted in the folder: %q", b)
+	}
+	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o751 {
+		t.Fatalf("restored folder mode: %v %v", fi.Mode(), err)
+	}
+	if xattrs {
+		buf := make([]byte, 16)
+		n, err := unix.Getxattr(filepath.Join(src, "a.txt"), "user.ingrest", buf)
+		if err != nil || string(buf[:n]) != "kept" {
+			t.Fatalf("extended attribute after the restore: %v", err)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(src, "added.txt")); err == nil {
 		t.Fatal("a file added after the snapshot survived the restore")
 	}
 	if ov, err := s.Safety(ctx); err != nil || len(ov.Snapshots) != 1 || !strings.HasPrefix(ov.Snapshots[0].Reason, "restore") {
 		t.Fatalf("safety snapshot of the replaced state: %+v %v", ov, err)
+	}
+
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return true }
+	t.Cleanup(func() { stableDir = saved })
+	s.deps.MasterKey = filepath.Join(src, "live", "master.key")
+	put(t, src, map[string]string{"live/master.key": "KEY", "added.txt": "new"})
+	outsideDir := t.TempDir()
+	for name, to := range map[string]string{"a.txt": outside, "d": outsideDir} {
+		_ = os.RemoveAll(filepath.Join(src, name))
+		if err := os.Symlink(to, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in = &BackupRestoreInput{Storage: st.ID, Snapshot: snaps[0].ID, Items: []string{"path:" + src}, Mode: "original"}
+	if err := s.PrepareRestore(ctx, set.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	run("restore", in)
+	if b, _ := os.ReadFile(outside); string(b) != "not yours" {
+		t.Fatalf("staged restore wrote through a planted link: %q", b)
+	}
+	if entries, _ := os.ReadDir(outsideDir); len(entries) != 0 {
+		t.Fatalf("staged restore wrote into a planted folder link: %v", entries)
+	}
+	for name, want := range map[string]string{"a.txt": "hello", "d/c.txt": "deep", "live/master.key": "KEY", "live/note": "n"} {
+		if b, err := os.ReadFile(filepath.Join(src, name)); err != nil || string(b) != want {
+			t.Fatalf("staged restore: %s = %q %v", name, b, err)
+		}
+	}
+	var sa, sb unix.Stat_t
+	if unix.Lstat(filepath.Join(src, "a.txt"), &sa) != nil || unix.Lstat(filepath.Join(src, "b.txt"), &sb) != nil || sa.Ino != sb.Ino {
+		t.Fatal("staged restore lost the hard link")
+	}
+	if fi, err := os.Lstat(filepath.Join(src, "pipe")); err != nil || fi.Mode()&fs.ModeNamedPipe == 0 {
+		t.Fatalf("staged restore lost the FIFO: %v", err)
+	}
+	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("staged restore changed the mode of a folder that holds the key: %v %v", fi.Mode(), err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "added.txt")); err == nil {
+		t.Fatal("staged restore kept a file added after the snapshot")
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(src), ".ingrest-restore-*")); len(left) != 0 {
+		t.Fatalf("staging folder left: %v", left)
 	}
 	if err := s.PrepareRestore(ctx, set.ID, &BackupRestoreInput{Storage: st.ID, Snapshot: snaps[0].ID, Items: []string{SourcePanel}, Mode: "original"}); fieldOf(err) != "items" {
 		t.Fatalf("panel in place: %v", err)

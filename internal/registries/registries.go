@@ -89,16 +89,23 @@ func (s *Service) Get(ctx context.Context, id string) (*Registry, error) {
 	return &reg, nil
 }
 
-func (s *Service) Password(ctx context.Context, id string) (string, error) {
+func (s *Service) Credential(ctx context.Context, id string) (*Registry, string, error) {
 	r, err := s.st.Q.GetRegistry(ctx, id)
-	if err != nil {
-		return "", ErrNotFound
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", ErrNotFound
 	}
+	if err != nil {
+		return nil, "", err
+	}
+	reg := fromRow(r)
 	if r.Password == nil {
-		return "", nil
+		return &reg, "", nil
 	}
 	pw, err := s.box.Open(r.Password, "registry:"+id)
-	return string(pw), err
+	if err != nil {
+		return nil, "", err
+	}
+	return &reg, string(pw), nil
 }
 
 func (s *Service) Create(ctx context.Context, spec Spec) (*Registry, error) {

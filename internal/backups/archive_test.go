@@ -7,9 +7,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
@@ -206,12 +210,15 @@ func (r *archiveRig) restore(step string, in BackupRestoreInput) *BackupRun {
 
 func TestArchiveSequence(t *testing.T) {
 	r := newArchiveRig(t, BackupKeep{Daily: 2})
-	put(t, r.src, map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "app.log": "noise", "skip/inner/x": "gone", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "cache/blob": "junk"})
+	put(t, r.src, map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "app.log": "noise", "skip/inner/x": "gone", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "cache/blob": "junk", "linked/data": "kept"})
 	if err := os.Symlink("a.txt", filepath.Join(r.src, "link")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("../cache/CACHEDIR.TAG", filepath.Join(r.src, "linked", "CACHEDIR.TAG")); err != nil {
+		t.Fatal(err)
+	}
 	put(t, r.vol, map[string]string{"db/file": "v1", "top": "t1"})
-	wantSrc := map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "link": "-> a.txt"}
+	wantSrc := map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "link": "-> a.txt", "linked/data": "kept", "linked/CACHEDIR.TAG": "-> ../cache/CACHEDIR.TAG"}
 	wantVol := tree(t, r.vol)
 
 	first := r.backup("first backup")
@@ -950,5 +957,401 @@ func TestExtractedFoldersAreReadableUnderUmask(t *testing.T) {
 		if fi.Mode().Perm() != want {
 			t.Errorf("%s: %v, want %v", p, fi.Mode().Perm(), want)
 		}
+	}
+}
+
+func TestArchiveReadsOnlyTheFileItListed(t *testing.T) {
+	base, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "shadow")
+	if err := os.WriteFile(secret, []byte("root only"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "dir", "f"), []byte("root only"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	tree := sourceTree{root: r, base: base}
+	swaps := []struct {
+		name string
+		path string
+		swap func(p string) error
+	}{
+		{"file becomes a link out", "f", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Symlink(secret, p)
+		}},
+		{"file becomes a hard link out", "g", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Link(secret, p)
+		}},
+		{"folder becomes a link out", "dir/f", func(p string) error {
+			if err := os.RemoveAll(filepath.Dir(p)); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(outside, "dir"), filepath.Dir(p))
+		}},
+		{"file becomes a fifo", "h", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return syscall.Mkfifo(p, 0o600)
+		}},
+	}
+	for _, c := range swaps {
+		p := filepath.Join(base, c.path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("user data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.swap(p); err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		st := &tarStats{}
+		done := make(chan error, 1)
+		go func() { done <- tree.copyFileInto(tw, p, info, h, st) }()
+		select {
+		case err = <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the archive hangs", c.name)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if bytes.Contains(buf.Bytes(), []byte("root only")) || len(st.skipped) != 1 || st.files != 0 {
+			t.Fatalf("%s: read the swapped file: skipped %q, files %d", c.name, st.skipped, st.files)
+		}
+	}
+}
+
+func TestTamperedManifestIsRefused(t *testing.T) {
+	good := []BackupItem{
+		{Key: "path:/srv/sites/a", Kind: SourcePath, Paths: []string{"/srv/sites/a"}, File: "paths/srv_sites_a.tar.zst"},
+		{Key: "volume:docker/data", Kind: SourceVolume, Paths: []string{"/var/lib/docker/volumes/data/_data"}, File: "volumes/data-2.tar.zst"},
+		{Key: "pg:main/app", Kind: SourcePG, Paths: []string{"/opt/ingrest/data/backups/stage/s1/pg/main/app.sql"}, File: "postgres/main/app.sql.zst"},
+		{Key: "panel", Kind: SourcePanel, Paths: []string{"/opt/ingrest/data/backups/stage/s1/panel.db", "/opt/ingrest/etc"}, File: "panel.tar.zst"},
+		{Key: "path:/srv/sites/b", Kind: SourcePath, Paths: []string{"/srv/sites/b"}},
+	}
+	bad := map[string]func(it *BackupItem){
+		"path that is not its key": func(it *BackupItem) { it.Paths = []string{"/etc"} },
+		"kind that is not its key": func(it *BackupItem) { it.Kind = SourceVolume },
+		"two paths":                func(it *BackupItem) { it.Paths = append(it.Paths, "/etc") },
+		"no paths":                 func(it *BackupItem) { it.Paths = nil },
+		"file out of the snapshot": func(it *BackupItem) { it.File = "../../other/paths/x.tar.zst" },
+		"file under another kind":  func(it *BackupItem) { it.File = "volumes/x.tar.zst" },
+		"absolute file":            func(it *BackupItem) { it.File = "/etc/paths/x.tar.zst" },
+		"file with dot segments":   func(it *BackupItem) { it.File = "paths/../paths/x.tar.zst" },
+		"file of another type":     func(it *BackupItem) { it.File = "paths/x.sql.zst" },
+		"relative path in the key": func(it *BackupItem) { it.Key, it.Paths = "path:srv", []string{"srv"} },
+		"path with dot segments":   func(it *BackupItem) { it.Key, it.Paths = "path:/srv/../etc", []string{"/srv/../etc"} },
+	}
+	for name, edit := range bad {
+		if edit == nil {
+			continue
+		}
+		it := good[0]
+		it.Paths = slices.Clone(it.Paths)
+		edit(&it)
+		if err := (&manifest{Items: []BackupItem{it}}).check(); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	panel, vol := good[3], good[1]
+	panel.File = "x/panel.tar.zst"
+	vol.Paths = []string{"/var/lib/docker/volumes/data/_data/"}
+	for _, it := range []BackupItem{panel, vol} {
+		if err := (&manifest{Items: []BackupItem{it}}).check(); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%+v: %v", it, err)
+		}
+	}
+	if err := (&manifest{Items: good}).check(); err != nil {
+		t.Fatalf("written manifest: %v", err)
+	}
+
+	st := localStore{root: t.TempDir()}
+	for _, c := range []struct {
+		items []BackupItem
+		ok    bool
+	}{{good, true}, {[]BackupItem{{Key: "path:/srv/sites/a", Kind: SourcePath, Paths: []string{"/etc"}, File: "paths/srv_sites_a.tar.zst"}}, false}} {
+		raw, err := json.Marshal(manifest{Set: "s", Items: c.items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Put(t.Context(), snapDir("set1", "snap1")+archiveManifest, bytes.NewReader(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readArchiveManifest(t.Context(), st, "set1", "snap1"); (err == nil) != c.ok {
+			t.Fatalf("read manifest %+v: %v", c.items, err)
+		}
+	}
+}
+
+func TestPinnedDirSurvivesASwap(t *testing.T) {
+	parent, outside := t.TempDir(), t.TempDir()
+	dir := filepath.Join(parent, "_data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := pinDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pin.Close() })
+	if err := os.Rename(dir, filepath.Join(parent, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := clearDir(pin.path(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	_ = tw.WriteHeader(&tar.Header{Name: "new", Mode: 0o600, Size: 1, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("y"))
+	_ = tw.Close()
+	if err := extractTar(t.Context(), &buf, pin.path(), "", nil, &testLog{t: t}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatalf("cleared the folder the link points to: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
+		t.Fatal("extracted into the folder the link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(parent, "moved", "new")); err != nil || string(b) != "y" {
+		t.Fatalf("pinned folder: %q %v", b, err)
+	}
+
+	link := filepath.Join(parent, "via")
+	userLink(t, parent, link)
+	if _, err := pinDir(filepath.Join(link, "moved")); !errors.Is(err, errForeignLink) {
+		t.Fatalf("a folder behind a user's link: %v", err)
+	}
+	if fi, err := os.Lstat("/bin"); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		p, err := pinDir("/bin")
+		if err != nil {
+			t.Fatalf("root's link /bin: %v", err)
+		}
+		want, _ := os.Stat("/bin")
+		got, _ := p.f.Stat()
+		if !os.SameFile(want, got) {
+			t.Fatal("/bin pinned to another folder")
+		}
+		_ = p.Close()
+	}
+}
+
+func TestPinnedErrorNamesOnlyItsOwnFd(t *testing.T) {
+	e := &pinnedErr{err: errors.New("open /proc/self/fd/12/a: x; /proc/self/fd/123/b; /proc/self/fd/12"), from: "/proc/self/fd/12", to: "/srv/v"}
+	if got, want := e.Error(), "open /srv/v/a: x; /proc/self/fd/123/b; /srv/v"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestMoveIntoReplacesAllButKept(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	put(t, from, map[string]string{"file": "new", "dir-was-file/x": "new", "file-was-dir": "new", "kept/key": "new", "kept/other": "new", "fresh": "new"})
+	put(t, to, map[string]string{"file": "old", "dir-was-file": "old", "file-was-dir/y": "old", "kept/key": "live"})
+	fi, err := os.Stat(filepath.Join(to, "kept", "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := idOf(fi)
+	open := func(dir string) int {
+		fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = unix.Close(fd) })
+		return fd
+	}
+	if err := moveInto(open(from), open(to), map[fileID]bool{id: true}, &testLog{t: t}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"file": "new", "dir-was-file/x": "new", "file-was-dir": "new", "kept/key": "live", "kept/other": "new", "fresh": "new"}
+	got := map[string]string{}
+	for n := range tree(t, to) {
+		if !strings.HasSuffix(n, "/") {
+			b, _ := os.ReadFile(filepath.Join(to, n))
+			got[n] = string(b)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestArchiveRestoreKeepsTheKeyFolders(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, map[string]string{"data/master.key": "KEY", "data/old": "x"})
+	if err := os.Chmod(filepath.Join(dir, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o710); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		key  string
+		root fs.FileMode
+	}{
+		{"key below the root", filepath.Join(dir, "data", "master.key"), 0o710},
+		{"key in another folder", filepath.Join(t.TempDir(), "master.key"), 0o755},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.Chmod(dir, 0o710); err != nil {
+				t.Fatal(err)
+			}
+			keep := keyChain(c.key)
+			var buf bytes.Buffer
+			tw := tar.NewWriter(&buf)
+			_ = tw.WriteHeader(&tar.Header{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir})
+			_ = tw.WriteHeader(&tar.Header{Name: "data/", Mode: 0o755, Typeflag: tar.TypeDir})
+			_ = tw.WriteHeader(&tar.Header{Name: "data/master.key", Mode: 0o644, Size: 3, Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte("OLD"))
+			_ = tw.Close()
+			if err := extractKeeping(t.Context(), &buf, dir, "", nil, keep, &testLog{t: t}); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(dir)
+			if err != nil || fi.Mode().Perm() != c.root {
+				t.Fatalf("root mode %v %v, want %v", fi.Mode().Perm(), err, c.root)
+			}
+			if len(keep) == 0 {
+				return
+			}
+			if fi, err := os.Stat(filepath.Join(dir, "data")); err != nil || fi.Mode().Perm() != 0o700 {
+				t.Fatalf("key folder mode %v %v", fi.Mode().Perm(), err)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dir, "data", "master.key")); string(b) != "KEY" {
+				t.Fatalf("key = %q", b)
+			}
+		})
+	}
+}
+
+func userLink(t *testing.T, to, link string) {
+	t.Helper()
+	if err := os.Symlink(to, link); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		if err := os.Lchown(link, 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRenameNewWithoutRenameat2(t *testing.T) {
+	saved := renameat2
+	t.Cleanup(func() { renameat2 = saved })
+	for _, errno := range []error{unix.EINVAL, unix.ENOSYS, unix.EPERM} {
+		renameat2 = func(int, string, int, string, uint) error { return errno }
+		from, to := t.TempDir(), t.TempDir()
+		put(t, from, map[string]string{"a": "new", "b": "new"})
+		put(t, to, map[string]string{"b": "live"})
+		ff, _ := os.Open(from)
+		tf, _ := os.Open(to)
+		if err := renameNew(int(ff.Fd()), int(tf.Fd()), "a"); err != nil {
+			t.Fatalf("%v: rename: %v", errno, err)
+		}
+		if err := renameNew(int(ff.Fd()), int(tf.Fd()), "b"); !errors.Is(err, unix.EEXIST) {
+			t.Fatalf("%v: rename over an entry: %v", errno, err)
+		}
+		_ = ff.Close()
+		_ = tf.Close()
+		if b, _ := os.ReadFile(filepath.Join(to, "a")); string(b) != "new" {
+			t.Fatalf("%v: moved file = %q", errno, b)
+		}
+		if b, _ := os.ReadFile(filepath.Join(to, "b")); string(b) != "live" {
+			t.Fatalf("%v: replaced an entry: %q", errno, b)
+		}
+	}
+	renameat2 = func(int, string, int, string, uint) error { return unix.EXDEV }
+	from, to := t.TempDir(), t.TempDir()
+	put(t, from, map[string]string{"a": "new"})
+	ff, _ := os.Open(from)
+	tf, _ := os.Open(to)
+	defer ff.Close()
+	defer tf.Close()
+	if err := renameNew(int(ff.Fd()), int(tf.Fd()), "a"); !errors.Is(err, unix.EXDEV) {
+		t.Fatalf("other errors pass through: %v", err)
+	}
+}
+
+func TestArchiveOddNamesAndTypeSwaps(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	put(t, r.src, map[string]string{"caf\xe9/in/f": "latin1", "sub/g": "g"})
+	snap := r.backup("backup")
+	item := []string{sourceKey(BackupSource{Kind: SourcePath, Path: r.src})}
+
+	if err := os.RemoveAll(filepath.Join(r.src, "caf\xe9")); err != nil {
+		t.Fatal(err)
+	}
+	r.restore("restore in place", BackupRestoreInput{Snapshot: snap, Mode: "original", Items: item})
+	if b, _ := os.ReadFile(filepath.Join(r.src, "caf\xe9", "in", "f")); string(b) != "latin1" {
+		t.Fatalf("a folder with a non-UTF-8 name was left out: %q", b)
+	}
+
+	if err := os.RemoveAll(r.src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.src, []byte("now a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.restore("restore a folder over a file", BackupRestoreInput{Snapshot: snap, Mode: "original", Items: item})
+	if fi, err := os.Lstat(r.src); err != nil || !fi.IsDir() {
+		t.Fatalf("folder over a file: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.src, "sub", "g")); string(b) != "g" {
+		t.Fatalf("restored = %q", b)
+	}
+}
+
+func TestStageSizeCountsBlocksAndNodes(t *testing.T) {
+	var c sizeCount
+	lines := `{"struct_type":"snapshot","tree":"x"}
+{"struct_type":"node","type":"dir","path":"/a"}
+{"struct_type":"node","type":"file","path":"/a/x","size":1}
+{"struct_type":"node","type":"file","path":"/a/y","size":4097}
+{"struct_type":"node","type":"symlink","path":"/a/l"}`
+	for _, part := range []string{lines[:50], lines[50:120], lines[120:]} {
+		if _, err := c.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.add(c.buf)
+	if c.nodes != 4 || c.bytes != 4*stageBlock+stageBlock+2*stageBlock {
+		t.Fatalf("nodes %d bytes %d", c.nodes, c.bytes)
 	}
 }

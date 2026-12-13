@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mounts"
 
 	"github.com/google/uuid"
+	"golang.org/x/sys/unix"
 
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
@@ -78,6 +80,9 @@ backup)
 	;;
 ls)
 	for a in "$@"; do dir=$a; done
+	if [ -d "$dir" ]; then
+		echo '{"struct_type":"node","type":"dir","path":"'"$dir"'","uid":'"$(id -u)"',"gid":'"$(id -g)"',"mode":2147484141}'
+	fi
 	find "$dir" -type f | while read -r f; do
 		if [ -f "$ctl/ls_lost" ] && grep -qx "$(basename "$f")" "$ctl/ls_lost"; then
 			continue
@@ -113,6 +118,22 @@ dump)
 	if [ -f "$ctl/dump_fail" ]; then
 		echo "Fatal: dump failed" >&2
 		exit 1
+	fi
+	if [ "$2" = --archive ]; then
+		if [ -f "$ctl/swap" ]; then
+			read -r dir outside < "$ctl/swap"
+			mv "$dir" "$dir.moved" && ln -s "$outside" "$dir"
+		fi
+		if [ -f "$ctl/restore_fail" ]; then
+			printf partial
+			echo "Fatal: connection lost" >&2
+			exit 1
+		fi
+		if [ -d "$ctl/tree" ]; then
+			tar -C "$ctl/tree" -cf - .
+		else
+			tar -cf - -T /dev/null
+		fi
 	fi
 	;;
 restore)
@@ -954,6 +975,43 @@ func TestKeysExportWithStorageDown(t *testing.T) {
 	}
 }
 
+type hostileKeysPG struct {
+	*fakePG
+	marker string
+}
+
+func (h hostileKeysPG) PitrKeys(context.Context) ([]postgres.PitrKey, error) {
+	run := "\ntouch " + h.marker + "\n"
+	return []postgres.PitrKey{{Instance: "main" + run, StorageID: "gone", Sub: "pitr/x" + run, Key: "ab'$(touch " + h.marker + ")'cd", UpdatedAt: time.Now().UTC()}}, nil
+}
+
+func TestKeysFileIsSafeToSource(t *testing.T) {
+	s := newTestService(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	s.deps.PG = hostileKeysPG{&fakePG{}, marker}
+	if _, err := s.CreateStorage(t.Context(), BackupStorageInput{Name: "dav", Kind: KindRclone, Provider: "webdav", Path: "b$(touch " + marker + ")", Encrypt: new(true), Options: map[string]string{"url": "http://127.0.0.1:1", "vendor": "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := s.KeysFile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "keys.txt")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", `. "$1" && printf %s "$WALG_LIBSODIUM_KEY"`, "sh", file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("source the keys file: %v %s\n%s", err, out, raw)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("sourcing the keys file ran a command:\n%s", raw)
+	}
+	if want := "ab'$(touch " + marker + ")'cd"; string(out) != want {
+		t.Fatalf("key %q, want %q", out, want)
+	}
+}
+
 func volumeRig(t *testing.T, ids ...string) (*resticRig, *fakeVolumes, *manifest, BackupItem, target) {
 	t.Helper()
 	r := newResticRig(t, []BackupSource{{Kind: SourcePanel}}, BackupKeep{Daily: 1})
@@ -1002,8 +1060,8 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
 			t.Fatal("restored without a safety snapshot")
 		}
-		if r.calls("restore") != 0 || !slices.Equal(fv.calls, []string{"stop:c1", "start:c1"}) {
-			t.Fatalf("restores %d, calls %v", r.calls("restore"), fv.calls)
+		if r.calls("dump --archive") != 0 || !slices.Equal(fv.calls, []string{"stop:c1", "start:c1"}) {
+			t.Fatalf("restores %d, calls %v", r.calls("dump --archive"), fv.calls)
 		}
 	})
 	t.Run("a failed stop restarts the ones already stopped", func(t *testing.T) {
@@ -1012,7 +1070,7 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
 			t.Fatal("no error")
 		}
-		if !slices.Equal(fv.calls, []string{"stop:c1", "stop:c2", "start:c1"}) || r.calls("restore") != 0 {
+		if !slices.Equal(fv.calls, []string{"stop:c1", "stop:c2", "start:c1"}) || r.calls("dump --archive") != 0 {
 			t.Fatalf("calls %v", fv.calls)
 		}
 	})
@@ -1030,8 +1088,8 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 		if err != nil || len(warns) != 1 || !strings.Contains(warns[0], "port in use") {
 			t.Fatalf("%v %v", warns, err)
 		}
-		if !strings.Contains(r.lastCall("restore"), "--delete") {
-			t.Fatalf("restore without --delete: %s", r.lastCall("restore"))
+		if want := "dump --archive tar " + snap + ":" + it.Paths[0] + " /"; !strings.HasPrefix(r.lastCall("dump"), want) {
+			t.Fatalf("restore %q, want %q", r.lastCall("dump"), want)
 		}
 	})
 }
@@ -1045,6 +1103,68 @@ func (r *resticRig) lastCall(prefix string) string {
 		}
 	}
 	return last
+}
+
+func TestVolumeSwappedDuringRestore(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	for _, f := range []string{filepath.Join(dir, "old"), filepath.Join(outside, "keep")} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree := filepath.Join(r.ctl, "tree")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "restored"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.ctl, "swap"), []byte(dir+" "+outside+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatalf("cleared the folder the swapped link points to: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "restored")); err == nil {
+		t.Fatal("restored into the folder the swapped link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir+".moved", "restored")); err != nil || string(b) != "y" {
+		t.Fatalf("the checked folder was not restored: %q %v", b, err)
+	}
+}
+
+func TestNewVolumeSwappedDuringRestore(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	name := "data-restored-01234567"
+	dir, outside := filepath.Join(fv.root, name), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(r.ctl, "tree")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "restored"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.ctl, "swap"), []byte(dir+" "+outside+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.restoreNewVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "restored")); err == nil {
+		t.Fatal("restored into the folder the swapped link points to")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir+".moved", "restored")); err != nil || string(b) != "y" {
+		t.Fatalf("the new volume was not restored: %q %v", b, err)
+	}
 }
 
 func TestFailedCopyRemovesTheVolume(t *testing.T) {
@@ -1104,7 +1224,7 @@ func TestVerifyPicksNewestAndChecksSpace(t *testing.T) {
 	if _, err := r.s.verify(t.Context(), &testLog{t: t}, r.set, tgt); err == nil || !strings.Contains(err.Error(), "disk space") {
 		t.Fatalf("space check: %v", err)
 	}
-	if r.calls("restore") != 0 {
+	if r.calls("dump --archive") != 0 {
 		t.Fatal("a restore started without space")
 	}
 	r.s.free = func(string) (int64, error) { return 1 << 40, nil }
@@ -2109,5 +2229,227 @@ func TestCanceledPauseKeepsTheRecordTrue(t *testing.T) {
 	unpause()
 	if ids, err := r.s.pausedIDs(t.Context()); err != nil || len(ids) != 0 {
 		t.Fatalf("after unpause: %v %v", ids, err)
+	}
+}
+
+func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	r.s.deps.MasterKey = filepath.Join(dir, "etc", "master.key")
+	put(t, dir, map[string]string{"etc/master.key": "KEY", "old": "x"})
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z", "etc/master.key": "OLD", "etc/other": "o"})
+	for round := range 2 {
+		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if b, err := os.ReadFile(r.s.deps.MasterKey); err != nil || string(b) != "KEY" {
+			t.Fatalf("round %d: live master key %q %v", round, b, err)
+		}
+		if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+			t.Fatalf("round %d: wrote through the planted link: %v", round, entries)
+		}
+		if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {
+			t.Fatalf("round %d: sub is not a folder: %v", round, err)
+		}
+		for name, want := range map[string]string{"sub/new": "y", "top": "z", "etc/other": "o"} {
+			if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+				t.Fatalf("round %d: %s = %q %v", round, name, b, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "old")); err == nil {
+			t.Fatalf("round %d: old file survived", round)
+		}
+		if err := os.RemoveAll(filepath.Join(dir, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStagedVolumeRestore(t *testing.T) {
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return true }
+	t.Cleanup(func() { stableDir = saved })
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	outside := t.TempDir()
+	r.s.deps.MasterKey = filepath.Join(dir, "etc", "master.key")
+	put(t, dir, map[string]string{"etc/master.key": "KEY", "old": "x", "top/inner": "dir"})
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z", "etc/master.key": "OLD", "etc/other": "o"})
+	staged := func() []string {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), ".ingrest-restore-*"))
+		return left
+	}
+
+	put(t, r.ctl, map[string]string{"restore_fail": ""})
+	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	if !errors.Is(err, errUnchanged) {
+		t.Fatalf("failed restic restore: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "old")); err != nil || string(b) != "x" {
+		t.Fatalf("a failed restore touched the volume: %q %v", b, err)
+	}
+	if left := staged(); len(left) != 0 {
+		t.Fatalf("staging folder left: %v", left)
+	}
+
+	if err := os.Remove(filepath.Join(r.ctl, "restore_fail")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"etc/master.key": "KEY", "etc/other": "o", "sub/new": "y", "top": "z"} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+			t.Fatalf("%s = %q %v", name, b, err)
+		}
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {
+		t.Fatalf("sub is not a folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("wrote through the planted link: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); err == nil {
+		t.Fatal("old file survived")
+	}
+	if left := staged(); len(left) != 0 {
+		t.Fatalf("staging folder left: %v", left)
+	}
+}
+
+func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return true }
+	t.Cleanup(func() { stableDir = saved })
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	parent := filepath.Dir(dir)
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"new": "y"})
+	staged := func() []string {
+		left, _ := filepath.Glob(filepath.Join(parent, stagePrefix+"*"))
+		return left
+	}
+	tracked := func() []string {
+		list, err := r.s.stages(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	restore := func() error {
+		_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+		return err
+	}
+
+	put(t, dir, map[string]string{"old": "x", "disk/data": "d"})
+	info := filepath.Join(t.TempDir(), "mountinfo")
+	line := "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:2 / " + filepath.Join(dir, "disk") + " rw - ext4 /dev/sdb1 rw\n"
+	if err := os.WriteFile(info, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prev := mounts.MountinfoPath
+	mounts.MountinfoPath = info
+	err := restore()
+	mounts.MountinfoPath = prev
+	if !errors.Is(err, errUnchanged) || !strings.Contains(err.Error(), "holds other mounts") {
+		t.Fatalf("restore over a nested mount: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "disk", "data")); string(b) != "d" {
+		t.Fatalf("the nested mount was touched: %q", b)
+	}
+	if len(staged()) != 0 || len(tracked()) != 0 {
+		t.Fatalf("stage after a refused restore: %v %v", staged(), tracked())
+	}
+
+	if os.Geteuid() != 0 {
+		ro := filepath.Join(dir, "ro")
+		put(t, ro, map[string]string{"f": "x"})
+		if err := os.Chmod(ro, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+		err := restore()
+		if err == nil || errors.Is(err, errUnchanged) {
+			t.Fatalf("failed clear: %v", err)
+		}
+		if len(staged()) != 0 || len(tracked()) != 0 {
+			t.Fatalf("stage after a failed clear: %v %v", staged(), tracked())
+		}
+		if err := os.Chmod(ro, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "new")); string(b) != "y" {
+		t.Fatalf("restored = %q", b)
+	}
+	if len(staged()) != 0 || len(tracked()) != 0 {
+		t.Fatalf("stage after a restore: %v %v", staged(), tracked())
+	}
+
+	free := r.s.free
+	r.s.free = func(string) (int64, error) { return stageHeadroom - 1, nil }
+	dumps, stages := r.calls("dump --archive tar"), r.calls("restore 0123456789abcdef:")
+	put(t, dir, map[string]string{"late": "z"})
+	err = restore()
+	r.s.free = free
+	if err != nil {
+		t.Fatalf("restore without room for a copy: %v", err)
+	}
+	if r.calls("restore 0123456789abcdef:") != stages || r.calls("dump --archive tar") != dumps+1 {
+		t.Fatalf("restore without room for a copy staged it: %d %d", r.calls("restore 0123456789abcdef:")-stages, r.calls("dump --archive tar")-dumps)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "late")); err == nil {
+		t.Fatal("in-place restore kept a file added after the snapshot")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "new")); string(b) != "y" {
+		t.Fatalf("in-place restore = %q", b)
+	}
+
+	stale := filepath.Join(parent, stagePrefix+"stale1")
+	put(t, stale, map[string]string{"a/b": "x"})
+	for _, p := range []string{stale, "/etc", filepath.Join(parent, stagePrefix+"gone")} {
+		if err := r.s.noteStage(t.Context(), p, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.s.FailStale(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(parent, stagePrefix+"live1")
+	put(t, live, map[string]string{"f": "x"})
+	if err := r.s.noteStage(t.Context(), live, true); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); !slices.Equal(tracked(), []string{live}) && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(live, "f")); err != nil {
+		t.Fatalf("the sweep removed a stage made after the start: %v", err)
+	}
+	if err := r.s.noteStage(t.Context(), live, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale stage not swept: %v", err)
+	}
+	if _, err := os.Stat("/etc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(tracked()) != 0 {
+		t.Fatalf("tracked after the sweep: %v", tracked())
 	}
 }

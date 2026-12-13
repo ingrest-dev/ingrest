@@ -59,6 +59,8 @@ export default {
     change: "Change",
     gone: "not on this server",
     goneGroup: "Not on this server",
+    everyV4: "every IPv4 address",
+    everyV6: "every IPv6 address",
     down: "down",
     noAddresses: "no addresses",
     addAddress: "Add address",
@@ -652,7 +654,7 @@ export default {
         },
         secrets: {
           title: "Secrets and keys",
-          hint: "Environment files, credentials, private keys and password stores.",
+          hint: "Environment files, credentials, private keys, server and PHP configs (*.conf, *.ini, *.inc), FTP client settings and PHP sessions.",
         },
         agents: {
           title: "AI agent files",
@@ -664,13 +666,17 @@ export default {
         },
         dev: {
           title: "Build and development files",
-          hint: "Dockerfiles, compose files, CI and infrastructure state, IDE folders, phpinfo.php.",
+          hint: "Dockerfiles, compose files, CI and infrastructure state, IDE folders, phpinfo.php and debug pages such as Laravel Ignition, the Symfony profiler and Spring actuator.",
         },
         backups: {
           title: "Backups and dumps",
-          hint: "Database dumps, editor leftovers and site archives in the root.",
+          hint: "Database dumps, editor leftovers, copies of PHP files and site archives in the root.",
         },
-        logs: { title: "Logs", hint: "*.log files and PHP error_log." },
+        data: {
+          title: "Shop and app data",
+          hint: "Paid downloads, customer uploads and exports of Magento and OpenCart, and Drupal private files.",
+        },
+        logs: { title: "Logs", hint: "*.log files, rotated logs, PHP error_log and heap dumps." },
         sourcemaps: {
           title: "Source maps",
           hint: "*.map files show the original source of scripts; some sites publish them on purpose.",
@@ -1023,7 +1029,7 @@ export default {
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
       banHint:
-        "Closes the connection (444); autoban adds the address to the firewall blocklist, or bans it in the edge on sites behind a proxy",
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",
@@ -4377,7 +4383,7 @@ export default {
         "Their code runs on this server with this app’s environment and the secrets marked for previews. Leave off for public repositories.",
       database: "Connect previews to the app database",
       databaseHint:
-        "On: pull request code can change production data. Off: previews get no DATABASE_URL, DB_* or PG* variables and do not join an ingrest-pg-* network. Release commands never run in previews.",
+        "On: pull request code can change production data. Off: previews get no DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO* or PG* variables (PGID and PGP_* pass) and do not join an ingrest-pg-* network. Release commands never run in previews.",
       branches: "Target branches",
       branchesHint:
         "Only pull requests into these branches get a preview; globs work: release/*. Empty: every branch.",
@@ -7164,7 +7170,7 @@ export default {
     reconnect: {
       open: "Reconnect",
       title: "Reconnect {{name}}",
-      hint: "For a server whose agent was reinstalled or lost this panel. The code keeps the node, its name and its place in lists.",
+      hint: "For a server whose agent was reinstalled or lost this panel. The code keeps the node, its name and its place in lists. The code is refused and used up while the node is connected or within 3 minutes after it went offline, and while another code moves it or within 3 minutes after that: stop its old agent first and wait. Within 3 minutes after this panel starts, turns on its node endpoint or changes its port the code is refused but stays valid: run it again later.",
     },
     join: {
       title: "Join code for {{name}}",

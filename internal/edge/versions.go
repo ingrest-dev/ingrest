@@ -302,6 +302,11 @@ func (m *Manager) prune(ctx context.Context, keep string) {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 			ids = append(ids, e.Name())
 		}
+		if strings.HasPrefix(e.Name(), ".staging-") {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > stagingStale {
+				os.RemoveAll(filepath.Join(m.paths.Conf, versionsDir, e.Name()))
+			}
+		}
 	}
 	slices.Sort(ids)
 	for i := 0; i < len(ids)-keepVersions; i++ {
@@ -348,6 +353,7 @@ func (m *Manager) testVersion(ctx context.Context, rt engine.Runtime, image, id 
 	}
 	if err != nil {
 		spec := m.testSpec(image)
+		spec.HostNetwork = true
 		spec.Cmd = cmd
 		rctx, cancel := context.WithTimeout(ctx, runTestWait)
 		defer cancel()
@@ -383,6 +389,7 @@ func (m *Manager) execTest(ctx context.Context, rt engine.Runtime, image string,
 }
 
 const (
+	stagingStale = time.Hour
 	execTestWait = time.Minute
 	runTestWait  = 3 * time.Minute
 )

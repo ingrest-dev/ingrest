@@ -2,6 +2,8 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches-ignore: [main]
   push:
     branches: [main, next]
 
@@ -16,6 +18,7 @@ env:
   GOTELEMETRY: "off"
   DO_NOT_TRACK: "1"
   BUN_VERSION: 1.4.5
+  SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' }}
 
 jobs:
   changes:
@@ -32,6 +35,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/next ]; then
+            BASE=$(git merge-base origin/main HEAD || true)
+          fi
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BASE" HEAD)
           else
@@ -46,11 +52,12 @@ jobs:
           echo "go=$go" >>"$GITHUB_OUTPUT"
           echo "web=$web" >>"$GITHUB_OUTPUT"
 
-  go:
+  lint:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     env:
+      GOBUILD: lint
       GOLANGCI_LINT_VERSION: 2.15.0
       GOLANGCI_LINT_SHA256: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
       SQLC_VERSION: 1.31.1
@@ -64,6 +71,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+          cache: false
+      - id: gomod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ hashFiles('go.sum') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ env.GOBUILD }}-${{ github.run_id }}
+          restore-keys: gobuild-${{ env.GOBUILD }}-
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -83,12 +101,80 @@ jobs:
           tar -xzf sqlc.tgz -C bin sqlc
           tar -xzf oasdiff.tgz -C bin oasdiff
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-${{ env.GOLANGCI_LINT_VERSION }}-${{ github.run_id }}
+          restore-keys: golangci-${{ env.GOLANGCI_LINT_VERSION }}-
       - run: cd web && bun install --frozen-lockfile
       - run: make check-gen
       - run: make apicheck
       - run: golangci-lint run ./cmd/... ./internal/... ./web
       - run: golangci-lint run --build-tags vm,dast ./test/...
-      - run: make test-go
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-${{ env.GOLANGCI_LINT_VERSION }}-${{ github.run_id }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ env.GOBUILD }}-${{ github.run_id }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.gomod.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ hashFiles('go.sum') }}
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4, seq]
+    name: test (${{ matrix.part }})
+    env:
+      GOBUILD: test-${{ strategy.job-index }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: gomod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ hashFiles('go.sum') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ env.GOBUILD }}-${{ github.run_id }}
+          restore-keys: gobuild-${{ env.GOBUILD }}-
+      - if: matrix.part == 'seq'
+        run: make test-seq
+      - if: matrix.part != 'seq'
+        run: make test-race SHARD=${{ matrix.part }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ env.GOBUILD }}-${{ github.run_id }}
+
+  go:
+    needs: [changes, lint, test]
+    if: always() && needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+        run: test "$LINT" = success && test "$TEST" = success
 
   web:
     needs: changes

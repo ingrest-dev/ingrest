@@ -536,7 +536,7 @@ func pruneWait(key string) time.Duration {
 	case PruneBuildCache:
 		return pruneCacheWait
 	}
-	return removeWait
+	return removeTimeout
 }
 
 func pruneOne(ctx context.Context, h handle, key string, o PruneObject, age time.Duration) (int64, error) {

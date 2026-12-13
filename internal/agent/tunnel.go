@@ -21,6 +21,7 @@ const (
 	enrollALPN       = "http/1.1"
 	handshakeTimeout = 5 * time.Second
 	peerHandshakes   = 4
+	wideHandshakes   = 16
 )
 
 var errNotConnected = errors.New("the agent of this node is not connected")
@@ -50,8 +51,9 @@ func peerAddr(c net.Conn) netip.Addr {
 }
 
 type inflight struct {
-	mu sync.Mutex
-	n  map[netip.Prefix]int
+	mu  sync.Mutex
+	max int
+	n   map[netip.Prefix]int
 }
 
 func (f *inflight) take(p netip.Prefix) bool {
@@ -60,7 +62,7 @@ func (f *inflight) take(p netip.Prefix) bool {
 	if f.n == nil {
 		f.n = map[netip.Prefix]int{}
 	}
-	if f.n[p] >= peerHandshakes {
+	if f.n[p] >= f.max {
 		return false
 	}
 	f.n[p]++
@@ -75,6 +77,15 @@ func (f *inflight) give(p netip.Prefix) {
 		return
 	}
 	f.n[p]--
+}
+
+func wideKey(ip netip.Addr) netip.Prefix {
+	bits := 24
+	if ip.Is6() {
+		bits = 48
+	}
+	p, _ := ip.Prefix(bits)
+	return p
 }
 
 func peerKey(ip netip.Addr) netip.Prefix {

@@ -564,3 +564,59 @@ func TestPresetLimitNeverShadowsRules(t *testing.T) {
 		}
 	}
 }
+
+func TestRuleNotesFollowSiteModes(t *testing.T) {
+	svc, _ := newService(t, site("s1", "shop"), site("s2", "blog"))
+	ctx := t.Context()
+	notes := func(step string, res *Result, err error, want ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if len(res.Notes) != len(want) {
+			t.Fatalf("%s: notes %q, want %q", step, res.Notes, want)
+		}
+		for i, w := range want {
+			if !strings.Contains(res.Notes[i], w) {
+				t.Fatalf("%s: note %q, want %q", step, res.Notes[i], w)
+			}
+		}
+	}
+	shopRule := blockPath("admin", "/admin")
+	shopRule.Sites = []string{"s1"}
+	res, err := svc.CreateRule(ctx, Options{DryRun: true}, shopRule)
+	notes("dry run on an off site", res, err, "Shield is off on shop")
+	res, err = svc.CreateRule(ctx, Options{}, shopRule)
+	notes("created on an off site", res, err, "Shield is off on shop")
+	id := res.Rule.ID
+	res, err = svc.CreateRule(ctx, Options{}, blockPath("everywhere", "/x"))
+	notes("no sites while every site is off", res, err, "every site")
+	everywhere := res.Rule.ID
+
+	if _, err := svc.SetSiteMode(ctx, Options{}, "s1", ModeOn); err != nil {
+		t.Fatal(err)
+	}
+	res, err = svc.UpdateRule(ctx, Options{}, id, shopRule)
+	notes("site on", res, err)
+	both := shopRule
+	both.Sites = []string{"s1", "s2"}
+	res, err = svc.UpdateRule(ctx, Options{}, id, both)
+	notes("one of two sites off", res, err, "Shield is off on blog")
+	all := blockPath("everywhere", "/x")
+	res, err = svc.UpdateRule(ctx, Options{}, everywhere, all)
+	notes("no sites while one site is on", res, err)
+
+	if _, err := svc.SetSiteMode(ctx, Options{}, "s1", ModeLog); err != nil {
+		t.Fatal(err)
+	}
+	res, err = svc.UpdateRule(ctx, Options{}, id, shopRule)
+	notes("site logs only", res, err, "only logs on shop")
+	allow := shopRule
+	allow.Action = ActionAllow
+	res, err = svc.UpdateRule(ctx, Options{}, id, allow)
+	notes("allow rule on a logging site", res, err)
+	off := shopRule
+	off.Disabled = true
+	res, err = svc.UpdateRule(ctx, Options{}, id, off)
+	notes("disabled rule", res, err)
+}

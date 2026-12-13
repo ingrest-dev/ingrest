@@ -68,6 +68,7 @@ type Host interface {
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, data []byte, perm os.FileMode) error
 	RemoveFile(path string) error
+	ListDir(path string) ([]string, error)
 	Systemctl(ctx context.Context, args ...string) error
 	UnitActive(ctx context.Context, unit string) bool
 	Run(ctx context.Context, name string, args ...string) error

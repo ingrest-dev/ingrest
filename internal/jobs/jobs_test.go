@@ -519,3 +519,62 @@ func TestWaitOthersYieldsToTheGate(t *testing.T) {
 		}
 	})
 }
+
+func TestStaleQueuedRowNeverTakesTheLock(t *testing.T) {
+	_, r, _ := setup(t)
+	ctx := t.Context()
+	ran := 0
+	r.Register(Kind{Name: "quick", Handler: func(context.Context, *Run) (any, error) {
+		ran++
+		return nil, nil
+	}})
+	j, err := r.Submit(ctx, Spec{Kind: "quick", LockKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := r.queued(ctx)
+	if err != nil || len(stale) != 1 {
+		t.Fatalf("queued %d %v", len(stale), err)
+	}
+	r.schedule(ctx)
+	if got := pollDone(t, r, j.ID); got.Status != StatusSucceeded {
+		t.Fatalf("job %s", got.Status)
+	}
+	for deadline := time.Now().Add(5 * time.Second); r.Held("k"); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the job keeps its lock")
+		}
+	}
+	r.dispatch(ctx, stale)
+	if r.Held("k") {
+		t.Fatal("a queued row read before the job ran took its lock again")
+	}
+	r.Wait()
+	if ran != 1 {
+		t.Fatalf("handler ran %d times", ran)
+	}
+	canceled, err := r.Submit(ctx, Spec{Kind: "quick", LockKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err = r.queued(ctx)
+	if err != nil || len(stale) != 1 {
+		t.Fatalf("queued %d %v", len(stale), err)
+	}
+	if err := r.Cancel(ctx, canceled.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.dispatch(ctx, stale)
+	if r.Held("k") {
+		t.Fatal("a queued row read before the job was canceled took its lock")
+	}
+	r.Wait()
+	if ran != 1 {
+		t.Fatalf("handler ran %d times", ran)
+	}
+	r.schedule(ctx)
+	r.schedule(ctx)
+	if len(r.ended) != 0 {
+		t.Fatalf("ended jobs kept after the next pass: %v", r.ended)
+	}
+}

@@ -114,6 +114,37 @@ describe("useLiveInvalidate", () => {
     await act(() => root.unmount());
   });
 
+  it("refetches data loaded well before the first connection, not data loaded just before it", async () => {
+    const client = new QueryClient();
+    const root = createRoot(document.createElement("div"));
+    startRealtime();
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Probe />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(fetches).toBe(1));
+    await wait(1200);
+    FakeSocket.last!.open();
+    await vi.waitFor(() => expect(fetches).toBe(2));
+    await wait(100);
+    expect(fetches).toBe(2);
+
+    reconnectRealtime();
+    await wait(1200);
+    FakeSocket.last!.open();
+    await wait(100);
+    expect(fetches).toBe(2);
+
+    stopRealtime();
+    startRealtime();
+    FakeSocket.last!.open();
+    await vi.waitFor(() => expect(fetches).toBe(3));
+    await act(() => root.unmount());
+  });
+
   it.each([false, true])(
     "refetches once after an own change, again when a fetch began before it (clock tick shared: %s)",
     async (sameTick) => {

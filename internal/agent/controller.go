@@ -46,6 +46,8 @@ const (
 	endpointKey      = "nodes.endpoint"
 	DefaultPort      = 42010
 	maxHandshakes    = 64
+	knownHandshakes  = 16
+	reconnectGrace   = 3 * time.Minute
 	enrollEvery      = 10 * time.Second
 	enrollBurst      = 5
 	connectEvery     = time.Second
@@ -64,6 +66,11 @@ var (
 	ErrEndpointOff  = errors.New("turn on the node endpoint first")
 	ErrNoHost       = errors.New("set the address nodes connect to")
 	errBadCode      = errors.New("bad join code")
+	errNodeLive     = errors.New("node connected")
+	errNodeRecent   = errors.New("node seen recently")
+	errEndpointOpen = errors.New("endpoint opened recently")
+	errNodeMoving   = errors.New("node moving")
+	errNodeMoved    = errors.New("node moved recently")
 )
 
 type ControllerDeps struct {
@@ -105,6 +112,8 @@ type remote struct {
 	row    db.Node
 	sess   *yamux.Session
 	since  time.Time
+	lost   time.Time
+	moved  time.Time
 	client *http.Client
 	timed  *timedTransport
 	proxy  *httputil.ReverseProxy
@@ -170,9 +179,14 @@ type Controller struct {
 	epErr     string
 	listening NodeEndpoint
 	handshake chan struct{}
+	reserved  chan struct{}
+	peers     map[netip.Prefix]struct{}
+	moving    map[string]bool
+	opened    time.Time
 	enrolls   *gate
 	connects  *gate
 	pending   inflight
+	wide      inflight
 
 	rejectMu   sync.Mutex
 	lastReject map[string]time.Time
@@ -187,6 +201,11 @@ func NewController(deps ControllerDeps) (*Controller, error) {
 	return &Controller{
 		deps: deps, id: id, nodes: map[string]*remote{},
 		handshake: make(chan struct{}, maxHandshakes),
+		reserved:  make(chan struct{}, knownHandshakes),
+		peers:     map[netip.Prefix]struct{}{},
+		moving:    map[string]bool{},
+		pending:   inflight{max: peerHandshakes},
+		wide:      inflight{max: wideHandshakes},
 		enrolls:   newGate(enrollEvery, enrollBurst),
 		connects:  newGate(connectEvery, connectBurst),
 		rejects:   rate.NewLimiter(rate.Every(rejectAuditGap), rejectAuditBurst),
@@ -434,10 +453,17 @@ func (c *Controller) load(ctx context.Context) error {
 		}
 		seen[row.ID] = true
 		if old, ok := c.nodes[row.ID]; ok && old.row.Fingerprint == row.Fingerprint {
+			if old.sess != nil {
+				row.Address = old.row.Address
+			}
 			old.row = row
 			continue
 		} else if ok {
 			old.close()
+			r := c.newRemote(row)
+			r.moved = time.Now()
+			c.nodes[row.ID] = r
+			continue
 		}
 		c.nodes[row.ID] = c.newRemote(row)
 	}
@@ -447,7 +473,18 @@ func (c *Controller) load(ctx context.Context) error {
 			delete(c.nodes, id)
 		}
 	}
+	c.indexPeers()
 	return nil
+}
+
+func (c *Controller) indexPeers() {
+	peers := make(map[netip.Prefix]struct{}, len(c.nodes))
+	for _, r := range c.nodes {
+		if a, err := netip.ParseAddr(r.row.Address); err == nil {
+			peers[peerKey(a.Unmap())] = struct{}{}
+		}
+	}
+	c.peers = peers
 }
 
 func (c *Controller) Reload(ctx context.Context) error { return c.load(ctx) }
@@ -837,7 +874,7 @@ func (c *Controller) startListener(ctx context.Context, ep NodeEndpoint) {
 		slog.Warn("node endpoint", "port", ep.Port, "err", err)
 		return
 	}
-	c.ln, c.listening, c.epErr = ln, ep, ""
+	c.ln, c.listening, c.epErr, c.opened = ln, ep, "", time.Now()
 	queue := newConnQueue(ln.Addr())
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+enrollPath, c.serveEnroll)
@@ -888,19 +925,12 @@ func (c *Controller) accept(ctx context.Context, ln net.Listener, queue *connQue
 			_ = conn.Close()
 			continue
 		}
-		peer := peerKey(peerAddr(conn))
-		if !c.pending.take(peer) {
+		release, ok := c.takeSlot(peerAddr(conn))
+		if !ok {
 			_ = conn.Close()
 			continue
 		}
-		select {
-		case c.handshake <- struct{}{}:
-		default:
-			c.pending.give(peer)
-			_ = conn.Close()
-			continue
-		}
-		go c.serveConn(ctx, ln, tls.Server(conn, cfg), queue)
+		go c.serveConn(ctx, ln, tls.Server(conn, cfg), queue, release)
 	}
 }
 
@@ -914,13 +944,88 @@ func (c *Controller) current(ln net.Listener) bool {
 	return c.ln == ln
 }
 
-func (c *Controller) serveConn(ctx context.Context, ln net.Listener, conn *tls.Conn, queue *connQueue) {
+func (c *Controller) takeSlot(addr netip.Addr) (func(), bool) {
+	peer, wide := peerKey(addr), wideKey(addr)
+	if !c.pending.take(peer) {
+		return nil, false
+	}
+	known := c.knownPeer(peer)
+	if !known && !c.wide.take(wide) {
+		c.pending.give(peer)
+		return nil, false
+	}
+	slots, taken := c.handshake, false
+	select {
+	case slots <- struct{}{}:
+		taken = true
+	default:
+	}
+	if !taken && known {
+		slots = c.reserved
+		select {
+		case slots <- struct{}{}:
+			taken = true
+		default:
+		}
+	}
+	if !taken {
+		c.pending.give(peer)
+		if !known {
+			c.wide.give(wide)
+		}
+		return nil, false
+	}
+	return func() {
+		<-slots
+		c.pending.give(peer)
+		if !known {
+			c.wide.give(wide)
+		}
+	}, true
+}
+
+func (c *Controller) knownPeer(peer netip.Prefix) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, ok := c.peers[peer]
+	return ok
+}
+
+func (c *Controller) claim(id string) (bool, error) {
+	c.epMu.Lock()
+	opened := c.opened
+	c.epMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.nodes[id]
+	switch {
+	case c.moving[id]:
+		return false, errNodeMoving
+	case r != nil && time.Since(r.moved) < reconnectGrace:
+		return false, errNodeMoved
+	case r != nil && r.sess != nil && !r.sess.IsClosed():
+		return false, errNodeLive
+	case r != nil && r.sess != nil, r != nil && time.Since(r.lost) < reconnectGrace:
+		return false, errNodeRecent
+	case time.Since(opened) < reconnectGrace:
+		return false, errEndpointOpen
+	}
+	c.moving[id] = true
+	return true, nil
+}
+
+func (c *Controller) unclaim(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.moving, id)
+}
+
+func (c *Controller) serveConn(ctx context.Context, ln net.Listener, conn *tls.Conn, queue *connQueue, release func()) {
 	hctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	err := conn.HandshakeContext(hctx)
 	cancel()
-	<-c.handshake
+	release()
 	peer := peerAddr(conn)
-	c.pending.give(peerKey(peer))
 	if u, ok := errors.AsType[*unknownNode](err); ok && c.auditReject("tunnel", peer) {
 		c.record(ctx, "nodeConnect", peer, "", "", u.fp, http.StatusForbidden)
 	}
@@ -962,13 +1067,15 @@ func (c *Controller) attach(ctx context.Context, ln net.Listener, row db.Node, s
 	}
 	c.mu.Lock()
 	r, ok = c.nodes[row.ID]
-	if !ok || r.row.Fingerprint != row.Fingerprint || !c.current(ln) {
+	if !ok || r.row.Fingerprint != row.Fingerprint || c.moving[row.ID] || !c.current(ln) {
 		c.mu.Unlock()
 		_ = sess.Close()
 		return
 	}
 	old := r.sess
 	r.sess, r.since = sess, time.Now()
+	r.row.Address = peer.String()
+	c.indexPeers()
 	c.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
@@ -986,7 +1093,7 @@ func (c *Controller) attach(ctx context.Context, ln net.Listener, row db.Node, s
 		c.mu.Lock()
 		current := r.sess == sess
 		if current {
-			r.sess, r.since = nil, time.Time{}
+			r.sess, r.since, r.lost = nil, time.Time{}, time.Now()
 		}
 		c.mu.Unlock()
 		if current {
@@ -1102,6 +1209,9 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	var node db.Node
 	var taken db.TakeAgentJoinCodeRow
+	var previous string
+	var refused error
+	claimed := false
 	c.joinMu.Lock()
 	err := c.deps.Store.Tx(ctx, func(q *db.Queries) error {
 		var err error
@@ -1116,6 +1226,22 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 			return fmt.Errorf("%w: this agent is already added as %s", errDuplicate, other.Name)
 		}
 		if taken.NodeID != "" {
+			old, err := q.GetNode(ctx, taken.NodeID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errBadCode
+			}
+			if err != nil {
+				return err
+			}
+			previous = old.Fingerprint
+			if previous != fp {
+				if claimed, refused = c.claim(taken.NodeID); !claimed {
+					if errors.Is(refused, errEndpointOpen) {
+						return refused
+					}
+					return nil
+				}
+			}
 			n, err := q.SetNodeFingerprint(ctx, db.SetNodeFingerprintParams{Fingerprint: fp, ID: taken.NodeID})
 			if err != nil {
 				return err
@@ -1134,7 +1260,32 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	c.joinMu.Unlock()
+	if claimed {
+		defer c.unclaim(taken.NodeID)
+	}
+	if err == nil && refused != nil {
+		err = refused
+	}
 	switch {
+	case errors.Is(err, errEndpointOpen):
+		if c.auditReject("enroll", peer) {
+			c.record(ctx, "nodeEnroll", peer, req.Name, taken.NodeID, fp, http.StatusConflict, map[string]any{"previous_fingerprint": previous})
+		}
+		problem(w, http.StatusConflict, "endpoint_opening", "the node endpoint opened less than 3 minutes ago and nodes may still be reconnecting: run the same code again in 3 minutes")
+		return
+	case errors.Is(err, errNodeLive), errors.Is(err, errNodeRecent), errors.Is(err, errNodeMoving), errors.Is(err, errNodeMoved):
+		c.record(ctx, "nodeEnroll", peer, req.Name, taken.NodeID, fp, http.StatusConflict, map[string]any{"previous_fingerprint": previous})
+		msg := "the node is connected with another agent and this code is now used up: stop that agent, wait 3 minutes after the node shows offline and create a new reconnect code"
+		switch {
+		case errors.Is(err, errNodeRecent):
+			msg = "the node was connected less than 3 minutes ago and this code is now used up: make sure its old agent is stopped, wait 3 minutes and create a new reconnect code"
+		case errors.Is(err, errNodeMoving):
+			msg = "the node is moving to an agent with another reconnect code right now and this code is now used up: if the node does not come online, create a new reconnect code"
+		case errors.Is(err, errNodeMoved):
+			msg = "the node moved to another agent with a reconnect code less than 3 minutes ago and this code is now used up: if it has to move again, create a new code in 3 minutes"
+		}
+		problem(w, http.StatusConflict, "node_connected", msg)
+		return
 	case errors.Is(err, errBadCode):
 		if c.auditReject("enroll", peer) {
 			c.record(ctx, "nodeEnroll", peer, req.Name, "", fp, http.StatusForbidden)
@@ -1149,7 +1300,11 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, "internal", "cannot store the node")
 		return
 	}
-	c.record(ctx, "nodeEnroll", peer, req.Name, node.ID, fp, http.StatusOK)
+	if previous != "" && previous != fp {
+		c.record(ctx, "nodeEnroll", peer, req.Name, node.ID, fp, http.StatusOK, map[string]any{"previous_fingerprint": previous})
+	} else {
+		c.record(ctx, "nodeEnroll", peer, req.Name, node.ID, fp, http.StatusOK)
+	}
 	slog.Info("node enrolled", "node", node.Name, "peer", peer, "fingerprint", fp[:16])
 	if err := c.load(context.WithoutCancel(ctx)); err != nil {
 		slog.Warn("load nodes", "err", err)
@@ -1164,7 +1319,7 @@ func (c *Controller) serveEnroll(w http.ResponseWriter, r *http.Request) {
 
 var errDuplicate = errors.New("duplicate")
 
-func (c *Controller) record(ctx context.Context, op string, peer netip.Addr, actor, target, fp string, status int) {
+func (c *Controller) record(ctx context.Context, op string, peer netip.Addr, actor, target, fp string, status int, extra ...map[string]any) {
 	if c.deps.Audit == nil {
 		return
 	}
@@ -1172,9 +1327,13 @@ func (c *Controller) record(ctx context.Context, op string, peer netip.Addr, act
 	if peer.IsValid() {
 		ip = peer.String()
 	}
+	details := map[string]any{"fingerprint": fp}
+	for _, m := range extra {
+		maps.Copy(details, m)
+	}
 	c.deps.Audit.Record(ctx, audit.Entry{
 		Source: "agent", Actor: cleanName(actor), IP: ip, Operation: op, Target: target, Status: status,
-		Details: map[string]any{"fingerprint": fp},
+		Details: details,
 	})
 }
 

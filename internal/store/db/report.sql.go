@@ -151,6 +151,45 @@ func (q *Queries) ReportFirewallDropSources(ctx context.Context, arg ReportFirew
 	return items, nil
 }
 
+const reportGuardCritical = `-- name: ReportGuardCritical :many
+SELECT rule, COUNT(*) AS total
+FROM guard_findings WHERE node_id = ? AND last_seen >= ? AND severity = 'critical'
+GROUP BY rule ORDER BY total DESC, rule
+`
+
+type ReportGuardCriticalParams struct {
+	NodeID   string
+	LastSeen time.Time
+}
+
+type ReportGuardCriticalRow struct {
+	Rule  string
+	Total int64
+}
+
+func (q *Queries) ReportGuardCritical(ctx context.Context, arg ReportGuardCriticalParams) ([]ReportGuardCriticalRow, error) {
+	rows, err := q.db.QueryContext(ctx, reportGuardCritical, arg.NodeID, arg.LastSeen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportGuardCriticalRow{}
+	for rows.Next() {
+		var i ReportGuardCriticalRow
+		if err := rows.Scan(&i.Rule, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reportGuardFindingsByRule = `-- name: ReportGuardFindingsByRule :many
 SELECT rule, severity, COUNT(*) AS total
 FROM guard_findings WHERE node_id = ? AND last_seen >= ?
@@ -233,13 +272,15 @@ func (q *Queries) ReportGuardFindingsByWorkload(ctx context.Context, arg ReportG
 }
 
 const reportIncidentsOpened = `-- name: ReportIncidentsOpened :many
-SELECT rule_id, severity, COUNT(*) AS total
-FROM alert_incidents WHERE started_at >= ?
-GROUP BY rule_id, severity
+SELECT i.rule_id, COALESCE(r.kind, '') AS kind, i.severity, COUNT(*) AS total
+FROM alert_incidents i LEFT JOIN alert_rules r ON r.id = i.rule_id
+WHERE i.started_at >= ?
+GROUP BY i.rule_id, r.kind, i.severity
 `
 
 type ReportIncidentsOpenedRow struct {
 	RuleID   string
+	Kind     string
 	Severity string
 	Total    int64
 }
@@ -253,7 +294,12 @@ func (q *Queries) ReportIncidentsOpened(ctx context.Context, startedAt time.Time
 	items := []ReportIncidentsOpenedRow{}
 	for rows.Next() {
 		var i ReportIncidentsOpenedRow
-		if err := rows.Scan(&i.RuleID, &i.Severity, &i.Total); err != nil {
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.Kind,
+			&i.Severity,
+			&i.Total,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

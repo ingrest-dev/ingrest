@@ -1,12 +1,15 @@
 package apps
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/compose-spec/compose-go/v2/types"
 
@@ -47,6 +50,31 @@ func (h *hostPaths) resolve(f string) (string, bool) {
 	}
 	_, ok = within(h.realDisk, real)
 	return real, ok
+}
+
+const maxLabelFile = 1 << 20
+
+func (h *hostPaths) labelFile(f string) (map[string]string, error) {
+	real, ok := h.resolve(f)
+	if !ok {
+		return nil, errors.New("not found in the repository")
+	}
+	file, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if fi, err := file.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxLabelFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxLabelFile {
+		return nil, fmt.Errorf("larger than %d MiB", maxLabelFile>>20)
+	}
+	return compose.ParseDotenv(data)
 }
 
 func (h *hostPaths) inCode(f string) bool {
@@ -218,6 +246,22 @@ func previewReach(p *types.Project) error {
 	return nil
 }
 
+func (h *hostPaths) labelFiles(name string, files []string) error {
+	for _, f := range files {
+		if !h.inside(f) {
+			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
+		}
+		labels, err := h.labelFile(f)
+		if err != nil {
+			return fmt.Errorf("service %s: label_file %s: %w", name, f, err)
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(labels)), edge.IsDiscoveryLabel) {
+			return fmt.Errorf("service %s joins site upstreams through discovery labels in label_file %s", name, f)
+		}
+	}
+	return nil
+}
+
 func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, h *hostPaths) error {
 	shared := func(mode string) bool { return mode == "host" || strings.HasPrefix(mode, "container:") }
 	switch {
@@ -246,10 +290,8 @@ func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, 
 			return fmt.Errorf("service %s reads env_file %s outside the repository", name, f.Path)
 		}
 	}
-	for _, f := range svc.LabelFiles {
-		if !h.inside(f) {
-			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
-		}
+	if err := h.labelFiles(name, svc.LabelFiles); err != nil {
+		return err
 	}
 	for _, v := range svc.Volumes {
 		if v.Type == types.VolumeTypeNamedPipe {

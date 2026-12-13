@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -18,11 +19,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/crypto/ssh"
 )
 
-const keysFile = ".ssh/authorized_keys"
+const (
+	keysFile    = ".ssh/authorized_keys"
+	maxKeysFile = 4 << 20
+)
+
+var errKeysTooLarge = errors.New("larger than 4 MiB")
 
 type User struct {
 	Name  string `json:"name"`
@@ -127,12 +134,27 @@ func (s *Service) readLines(u User) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(keysFile)
+	f, err := root.OpenFile(keysFile, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s/%s: %w", u.Home, keysFile, errNotRegular)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxKeysFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > maxKeysFile || len(data) > maxKeysFile {
+		return nil, fmt.Errorf("%s/%s: %w", u.Home, keysFile, errKeysTooLarge)
 	}
 	return strings.Split(strings.TrimRight(string(data), "\n"), "\n"), nil
 }
@@ -238,7 +260,7 @@ func (s *Service) AddKey(name, line string) (*Key, error) {
 	defer s.watchMu.Unlock()
 	s.learnKeyLocked(u.Name, k.Fingerprint, true)
 	if err := s.writeLines(u, append(lines, line)); err != nil {
-		if !slices.Contains(s.fingerprints(u), k.Fingerprint) {
+		if fps, _ := s.fingerprints(u); !slices.Contains(fps, k.Fingerprint) {
 			s.learnKeyLocked(u.Name, k.Fingerprint, false)
 		}
 		return nil, err
@@ -310,7 +332,7 @@ func (s *Service) dropKey(u User, kept []string, fp string) error {
 	if err := s.writeLines(u, kept); err != nil {
 		return err
 	}
-	if fp != "" && !slices.Contains(s.fingerprints(u), fp) {
+	if fps, _ := s.fingerprints(u); fp != "" && !slices.Contains(fps, fp) {
 		s.learnKey(u.Name, fp, false)
 	}
 	return nil

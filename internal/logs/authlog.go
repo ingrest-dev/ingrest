@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ const sshTail = `(?: ssh2(?:: \S+ \S+)?)?(?: \[preauth\])?$`
 
 var (
 	sshdIdents = []string{"sshd", "sshd-session"}
+	sshdComms  = []string{"sshd", "sshd-session", "sshd-auth"}
 
 	sshAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port (\d+)(?: ssh2: (\S+) (SHA256:\S+))?`)
 	sshFailed   = regexp.MustCompile(`^Failed (\S+) for (invalid user )?(.*) from (\S+) port (\d+)` + sshTail)
@@ -41,13 +43,36 @@ var (
 )
 
 func isSSHD(e journalEntry) bool {
-	ident := e.str("SYSLOG_IDENTIFIER")
-	for _, s := range sshdIdents {
-		if ident == s {
-			return true
-		}
+	return slices.Contains(sshdIdents, e.str("SYSLOG_IDENTIFIER")) && sentBy(e, sshdComms, sshdUnit)
+}
+
+func sshdUnit(u string) bool {
+	return u == "ssh.service" || u == "sshd.service" || templated(u, "ssh@") || templated(u, "sshd@")
+}
+
+func loginUnit(u string) bool {
+	return u == "console-getty.service" || templated(u, "getty@") || templated(u, "serial-getty@") || templated(u, "container-getty@")
+}
+
+func templated(unit, prefix string) bool {
+	return strings.HasPrefix(unit, prefix) && strings.HasSuffix(unit, ".service")
+}
+
+func sentBy(e journalEntry, comms []string, unit func(string) bool) bool {
+	if e.str("_UID") != "0" || e.str("CONTAINER_ID") != "" {
+		return false
 	}
-	return false
+	if comm := e.str("_COMM"); comm != "" {
+		return slices.Contains(comms, comm)
+	}
+	return unit(e.str("_SYSTEMD_UNIT"))
+}
+
+func trustedSSHDLine(e journalEntry) (LogEntry, bool) {
+	if !isSSHD(e) {
+		return LogEntry{}, false
+	}
+	return sshdLine(e)
 }
 
 func sshdLine(e journalEntry) (LogEntry, bool) {
@@ -283,7 +308,7 @@ func (s *Service) readAuth(ctx context.Context, a *agg) error {
 		for _, id := range sshdIdents {
 			matches = append(matches, "SYSLOG_IDENTIFIER="+id)
 		}
-		errs = append(errs, s.readJournal(ctx, a, SourceSecurity, matches, maxJournalRead, sshdLine))
+		errs = append(errs, s.readJournal(ctx, a, SourceSecurity, matches, maxJournalRead, trustedSSHDLine))
 	}
 	switch target := s.f2b.get(ctx, s.d.Now()); {
 	case target != "" && !strings.HasPrefix(target, "/") && s.journal != "":

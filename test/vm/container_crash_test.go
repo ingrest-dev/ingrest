@@ -109,9 +109,9 @@ func TestDockerDownPastRecoveryWindow(t *testing.T) {
 	h.killPanel(t)
 	h.Run(t, "systemctl stop docker.socket docker")
 	h.startPanel(t)
-	time.Sleep(4 * time.Minute)
+	time.Sleep(75 * time.Second)
 	h.Run(t, "systemctl start docker")
-	end := time.Now().Add(3 * time.Minute)
+	end := time.Now().Add(time.Minute)
 	for {
 		names := h.Run(t, "docker ps -a --format '{{.Names}} {{.ID}}' | grep -E '^swp' || true")
 		got := strings.TrimSpace(h.Run(t, "docker inspect -f '{{.Id}} {{.State.Running}}' swp 2>/dev/null || true"))

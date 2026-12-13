@@ -31,8 +31,9 @@ type SyntaxError struct {
 func (e *SyntaxError) Error() string { return fmt.Sprintf("line %d: %s", e.Line, e.Msg) }
 
 type lexer struct {
-	src []byte
-	pos int
+	src  []byte
+	pos  int
+	strs [][2]int
 }
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
@@ -127,6 +128,7 @@ func (lx *lexer) luaBlock(open int) (int, error) {
 				if !ok {
 					return 0, lx.errAt(i, "unterminated Lua comment")
 				}
+				lx.strs = append(lx.strs, [2]int{i, end})
 				i = end
 				continue
 			}
@@ -139,6 +141,7 @@ func (lx *lexer) luaBlock(open int) (int, error) {
 				if !ok {
 					return 0, lx.errAt(i, "unterminated Lua string")
 				}
+				lx.strs = append(lx.strs, [2]int{i, end})
 				i = end
 				continue
 			}
@@ -159,6 +162,7 @@ func (lx *lexer) luaBlock(open int) (int, error) {
 				return 0, lx.errAt(s, "unterminated Lua string")
 			}
 			i++
+			lx.strs = append(lx.strs, [2]int{s, i})
 		case c == '{':
 			depth++
 			i++

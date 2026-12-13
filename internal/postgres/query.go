@@ -21,6 +21,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
@@ -520,6 +521,13 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 		}
 		return shown
 	}
+	var def string
+	if err := conn.QueryRow(ctx, "SELECT reset_val FROM pg_catalog.pg_settings WHERE name = 'search_path'", pgx.QueryExecModeSimpleProtocol).Scan(&def); err != nil {
+		return nil, fail(err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, false)", pgx.QueryExecModeSimpleProtocol, consolePath(def)); err != nil {
+		return nil, fail(err)
+	}
 	res := conn.PgConn().Exec(ctx, in.SQL)
 	defer func() { _ = res.Close() }()
 	for res.NextResult() {
@@ -540,6 +548,92 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	}
 	finished = true
 	return out, nil
+}
+
+func consolePath(def string) string {
+	names, ok := splitIdents(def)
+	if !ok {
+		return `"$user", public`
+	}
+	var kept []string
+	for _, n := range names {
+		if n == "pg_catalog" || strings.HasPrefix(n, "pg_temp") {
+			continue
+		}
+		kept = append(kept, `"`+strings.ReplaceAll(n, `"`, `""`)+`"`)
+	}
+	return strings.Join(kept, ", ")
+}
+
+const identSpace = " \t\n\r\f\v"
+
+func splitIdents(s string) ([]string, bool) {
+	var out []string
+	i := 0
+	space := func() {
+		for i < len(s) && strings.IndexByte(identSpace, s[i]) >= 0 {
+			i++
+		}
+	}
+	space()
+	if i == len(s) {
+		return nil, true
+	}
+	for {
+		var name string
+		var ok bool
+		if s[i] == '"' {
+			name, i, ok = quotedIdent(s, i+1)
+		} else {
+			name, i, ok = plainIdent(s, i)
+		}
+		if !ok {
+			return nil, false
+		}
+		out = append(out, textx.Cut(name, 63))
+		space()
+		if i == len(s) {
+			return out, true
+		}
+		if s[i] != ',' {
+			return nil, false
+		}
+		i++
+		space()
+		if i == len(s) {
+			return nil, false
+		}
+	}
+}
+
+func quotedIdent(s string, i int) (string, int, bool) {
+	var name strings.Builder
+	for {
+		j := strings.IndexByte(s[i:], '"')
+		if j < 0 {
+			return "", i, false
+		}
+		name.WriteString(s[i : i+j])
+		i += j + 1
+		if i >= len(s) || s[i] != '"' {
+			return name.String(), i, name.Len() > 0
+		}
+		name.WriteByte('"')
+		i++
+	}
+}
+
+func plainIdent(s string, i int) (string, int, bool) {
+	start := i
+	for i < len(s) && s[i] != ',' && strings.IndexByte(identSpace, s[i]) < 0 {
+		i++
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s[start:i]), i, i > start
 }
 
 func execErr(err error, out *PgExecResult, seconds int) error {

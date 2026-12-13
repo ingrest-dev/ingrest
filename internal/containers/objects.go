@@ -267,7 +267,7 @@ func (s *Service) imageByID(ctx context.Context, kind, id string) (handle, Image
 }
 
 func (s *Service) RemoveImage(ctx context.Context, kind, id string, force bool) (ImageItem, error) {
-	ctx, cancel := context.WithTimeout(ctx, removeWait)
+	ctx, cancel := context.WithTimeout(ctx, s.removeWait())
 	defer cancel()
 	h, it, err := s.imageByID(ctx, kind, id)
 	if err != nil {
@@ -533,7 +533,7 @@ func mountpoint(runtime, path string) string {
 }
 
 func (s *Service) RemoveVolume(ctx context.Context, kind, name string) (VolumeItem, error) {
-	ctx, cancel := context.WithTimeout(ctx, removeWait)
+	ctx, cancel := context.WithTimeout(ctx, s.removeWait())
 	defer cancel()
 	h, err := s.handle(ctx, kind)
 	if err != nil {

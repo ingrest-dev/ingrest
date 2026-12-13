@@ -510,11 +510,11 @@ func TestMCPCompact(t *testing.T) {
 		t.Fatalf("default profile tools %v", names)
 	}
 	found := call(t, s, "ingrest_search", map[string]any{"query": "create site", "limit": 5})
-	if raw, _ := json.Marshal(found["matches"]); !strings.Contains(string(raw), `"sites_create"`) {
+	if raw, _ := json.Marshal(found["matches"]); !strings.Contains(string(raw), `"sites_create (destroy)`) {
 		t.Fatalf("search: %s", raw)
 	}
 	detail := call(t, s, "ingrest_search", map[string]any{"tool": "sites_create"})
-	if detail["kind"] != "destroy" || detail["input_schema"] == nil {
+	if detail["kind"] != "destroy" || detail["args"] == nil {
 		t.Fatalf("detail: %v", detail)
 	}
 	if out, failed := compactCall(t, s, "read", "sites_list", nil); failed || out["items"] == nil {

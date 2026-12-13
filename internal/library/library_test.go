@@ -3,10 +3,12 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,36 +342,42 @@ compose: |
       image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
 `
 	cases := map[string]string{
-		"privileged":      strings.Replace(base, "      image:", "      privileged: true\n      image:", 1),
-		"host bind":       strings.Replace(base, "      image:", "      volumes: [\"/etc:/etc\"]\n      image:", 1),
-		"no digest":       strings.Replace(base, "@sha256:"+strings.Repeat("a", 64), "", 1),
-		"build":           strings.Replace(base, "      image:", "      build: .\n      image:", 1),
-		"web port":        base + "web: {service: a, port: 80}\n",
-		"bad param":       base + "params: {type: object, properties: {INGREST_X: {type: string}}}\n",
-		"cap_add":         strings.Replace(base, "      image:", "      cap_add: [SYS_ADMIN]\n      image:", 1),
-		"ipc host":        strings.Replace(base, "      image:", "      ipc: host\n      image:", 1),
-		"config file":     strings.Replace(base, "  services:", "  configs:\n    c:\n      file: /etc/shadow\n  services:", 1),
-		"logs rw":         "web_logs: true\n" + strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs\"]\n      image:", 1),
-		"logs undeclared": strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs:ro\"]\n      image:", 1),
-		"bad charset":     base + "params: {type: object, properties: {K: {type: string, x-generate: 8, x-generate-charset: b64}}}\n",
-		"include":         strings.Replace(base, "  services:", "  include: [/srv/other/compose.yaml]\n  services:", 1),
-		"extends file":    strings.Replace(base, "      image:", "      extends: {file: /srv/other/compose.yaml, service: b}\n      image:", 1),
-		"env_file":        strings.Replace(base, "      image:", "      env_file: [/etc/hostname]\n      image:", 1),
-		"container net":   strings.Replace(base, "      image:", "      network_mode: \"container:ingrest-edge\"\n      image:", 1),
-		"device rules":    strings.Replace(base, "      image:", "      device_cgroup_rules: [\"b *:* rwm\"]\n      image:", 1),
-		"ingrest label":   strings.Replace(base, "      image:", "      labels: {ingrest.http.upstreams.web_app.port: \"80\"}\n      image:", 1),
-		"public port":     strings.Replace(base, "      image:", "      ports: [\"8080:80\"]\n      image:", 1),
-		"bind volume":     base + "  volumes:\n    d:\n      driver_opts: {type: none, o: bind, device: /}\n",
-		"foreign volume":  base + "  volumes:\n    d:\n      name: other_data\n",
-		"external volume": base + "  volumes:\n    d:\n      external: true\n",
-		"external net":    base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
-		"pooler no pg":    "pooler: transaction\n" + base,
-		"api socket":      strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
-		"discovery label": strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
-		"pre_start":       strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
-		"privileged hook": strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),
-		"label_file":      strings.Replace(base, "      image:", "      label_file: [/etc/hostname]\n      image:", 1),
-		"stack dir bind":  strings.Replace(base, "      image:", "      volumes: [\".:/stack\"]\n      image:", 1),
+		"privileged":                          strings.Replace(base, "      image:", "      privileged: true\n      image:", 1),
+		"host bind":                           strings.Replace(base, "      image:", "      volumes: [\"/etc:/etc\"]\n      image:", 1),
+		"no digest":                           strings.Replace(base, "@sha256:"+strings.Repeat("a", 64), "", 1),
+		"build":                               strings.Replace(base, "      image:", "      build: .\n      image:", 1),
+		"web port":                            base + "web: {service: a, port: 80}\n",
+		"bad param":                           base + "params: {type: object, properties: {INGREST_X: {type: string}}}\n",
+		"cap_add":                             strings.Replace(base, "      image:", "      cap_add: [SYS_ADMIN]\n      image:", 1),
+		"ipc host":                            strings.Replace(base, "      image:", "      ipc: host\n      image:", 1),
+		"config file":                         strings.Replace(base, "  services:", "  configs:\n    c:\n      file: /etc/shadow\n  services:", 1),
+		"logs rw":                             "web_logs: true\n" + strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs\"]\n      image:", 1),
+		"logs undeclared":                     strings.Replace(base, "      image:", "      volumes: [\"${INGREST_WEB_LOGS}:/logs:ro\"]\n      image:", 1),
+		"bad charset":                         base + "params: {type: object, properties: {K: {type: string, x-generate: 8, x-generate-charset: b64}}}\n",
+		"include":                             strings.Replace(base, "  services:", "  include: [/srv/other/compose.yaml]\n  services:", 1),
+		"extends file":                        strings.Replace(base, "      image:", "      extends: {file: /srv/other/compose.yaml, service: b}\n      image:", 1),
+		"env_file":                            strings.Replace(base, "      image:", "      env_file: [/etc/hostname]\n      image:", 1),
+		"container net":                       strings.Replace(base, "      image:", "      network_mode: \"container:ingrest-edge\"\n      image:", 1),
+		"device rules":                        strings.Replace(base, "      image:", "      device_cgroup_rules: [\"b *:* rwm\"]\n      image:", 1),
+		"ingrest label":                       strings.Replace(base, "      image:", "      labels: {ingrest.http.upstreams.web_app.port: \"80\"}\n      image:", 1),
+		"public port":                         strings.Replace(base, "      image:", "      ports: [\"8080:80\"]\n      image:", 1),
+		"bind volume":                         base + "  volumes:\n    d:\n      driver_opts: {type: none, o: bind, device: /}\n",
+		"foreign volume":                      base + "  volumes:\n    d:\n      name: other_data\n",
+		"external volume":                     base + "  volumes:\n    d:\n      external: true\n",
+		"external net":                        base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
+		"pooler no pg":                        "pooler: transaction\n" + base,
+		"api socket":                          strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
+		"discovery label":                     strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
+		"pre_start":                           strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
+		"privileged hook":                     strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),
+		"label_file":                          strings.Replace(base, "      image:", "      label_file: [/etc/hostname]\n      image:", 1),
+		"stack dir bind":                      strings.Replace(base, "      image:", "      volumes: [\".:/stack\"]\n      image:", 1),
+		"privileged service behind a profile": base + "    b:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n      profiles: [extra]\n      privileged: true\n",
+		"host bind behind a profile":          base + "    b:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n      profiles: [extra]\n      volumes: [\"/:/host\"]\n",
+		"second yaml document with include":   base + "  ---\n  include: [/srv/other/compose.yaml]\n",
+		"second yaml document":                base + "  ---\n  services: {b: {image: nginx, privileged: true}}\n",
+		"COMPOSE_PROFILES param":              "params: {type: object, properties: {COMPOSE_PROFILES: {type: string}}}\n" + base,
+		"DOCKER_HOST param":                   "params: {type: object, properties: {DOCKER_HOST: {type: string}}}\n" + base,
 	}
 	for name, raw := range cases {
 		m, err := ParseManifest([]byte(raw))
@@ -883,10 +891,10 @@ compose: |
 	render := func(params map[string]string) stacks.Files {
 		return renderFiles(m, renderInput{name: "x1", port: 30000, params: params})
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"})); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "false"}), nil); err != nil {
 		t.Fatalf("install with the safe value: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"})); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"FAST": "true"}), nil); err == nil {
 		t.Fatal("a boolean param turned on privileged mode at install")
 	}
 	m, err = ParseManifest([]byte(strings.Replace(base, "      privileged: ${FAST}\n", "", 1)))
@@ -896,11 +904,34 @@ compose: |
 	if err := m.Validate(t.Context(), true); err != nil {
 		t.Fatalf("sample DATA=x passes: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"})); err != nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{"DATA": "./data"}), nil); err != nil {
 		t.Fatalf("a path inside the stack: %v", err)
 	}
-	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{})); err == nil {
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(map[string]string{}), nil); err == nil {
 		t.Fatal("an empty param mounted the host root at install")
+	}
+	for _, c := range []struct {
+		env string
+		ok  bool
+	}{
+		{"COMPOSE_PROFILES=extra", false},
+		{"DOCKER_HOST=tcp://192.0.2.1:2375", false},
+		{"DOCKER_CONTEXT=other", false},
+		{"DOCKER_INFLUXDB_INIT_USERNAME=admin", true},
+		{"DOCKER_REGISTRY_MIRROR_URL=https://mirror.example", true},
+	} {
+		files := render(map[string]string{"DATA": "./data"})
+		files.Env += c.env + "\n"
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files, nil); (err == nil) != c.ok {
+			t.Fatalf("rendered env %s: %v, want accepted %v", c.env, err, c.ok)
+		}
+	}
+	influx, err := ParseManifest([]byte(strings.Replace(strings.Replace(base, "      privileged: ${FAST}\n", "", 1), "DATA: {type: string}", "DATA: {type: string}, DOCKER_INFLUXDB_INIT_USERNAME: {type: string, default: admin}", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := influx.Validate(t.Context(), true); err != nil {
+		t.Fatalf("an image variable that starts with DOCKER_: %v", err)
 	}
 }
 
@@ -931,12 +962,12 @@ compose: |
 		return renderFiles(m, renderInput{name: name, port: 30000, params: params})
 	}
 	for name, vol := range map[string]string{"x": "x-data", "x2": "x2-data"} {
-		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol})); err != nil {
+		if err := m.CheckRendered(t.Context(), name, "/srv/stacks/"+name, "", render(name, map[string]string{"VOL": vol}), nil); err != nil {
 			t.Fatalf("%s with %s: %v", name, vol, err)
 		}
 	}
 	for _, vol := range []string{"ingrest-buildkit", "x_d", "x-data"} {
-		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol})); err == nil {
+		if err := m.CheckRendered(t.Context(), "x2", "/srv/stacks/x2", "", render("x2", map[string]string{"VOL": vol}), nil); err == nil {
 			t.Fatalf("a param named the foreign volume %s at install", vol)
 		}
 	}
@@ -1088,5 +1119,188 @@ func TestInstallWarnsOfAPasswordRotatedAfterRender(t *testing.T) {
 	r, err := e.svc.row(ctx, jp.ID)
 	if err != nil || r.Status != StatusInstalled || !strings.Contains(r.Error, "run configure") {
 		t.Fatalf("status %q error %q %v", r.Status, r.Error, err)
+	}
+}
+
+func TestDokployVariablesStayBounded(t *testing.T) {
+	e := newEnv(t)
+	var tpl strings.Builder
+	tpl.WriteString("[variables]\nv0 = \"" + strings.Repeat("x", 100) + "\"\n")
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&tpl, "v%d = \"%s\"\n", i, strings.Repeat(fmt.Sprintf("${v%d}", i-1), 40))
+	}
+	tpl.WriteString("\n[config]\n[config.env]\nBIG = \"${v6}\"\nSMALL = \"${v1}\"\n")
+	dc := "services:\n  web:\n    image: app:1\n    environment:\n      - BIG=${BIG}\n      - SMALL=${SMALL}\n"
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	res, err := e.svc.Import(t.Context(), LibraryImportInput{Kind: "dokploy", Slug: "app", Name: "App", Compose: dc, Template: tpl.String()})
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 64<<20 {
+		t.Fatalf("the import allocated %d MiB", grew>>20)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "BIG grows over") }) {
+		t.Fatalf("no warning for the growing variable: %v", res.Warnings)
+	}
+	if !strings.Contains(res.Manifest, strings.Repeat("x", 4000)) {
+		t.Fatalf("the small variable was not filled in:\n%.2000s", res.Manifest)
+	}
+}
+
+func TestRenderedBindsSkipPlantedLinks(t *testing.T) {
+	raw := `slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      volumes: ["./data/conf:/conf:ro"]
+      env_file: [./env/app.env]
+`
+	m, err := ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "x1")
+	render := func() stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
+		t.Fatalf("fresh install: %v", err)
+	}
+	for _, d := range []string{"data/conf", "env"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "env", "app.env"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
+		t.Fatalf("plain folders: %v", err)
+	}
+	for _, c := range []struct{ link, target string }{
+		{"data/conf", "/etc"},
+		{"data", "/"},
+		{"env/app.env", "/etc/shadow"},
+		{"env", "/root"},
+	} {
+		p := filepath.Join(dir, c.link)
+		saved := p + ".saved"
+		if err := os.Rename(p, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(c.target, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err == nil {
+			t.Fatalf("%s -> %s passed", c.link, c.target)
+		}
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(saved, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", render(), nil); err != nil {
+			t.Fatalf("after %s was put back: %v", c.link, err)
+		}
+	}
+}
+
+func TestBindsInsideWritableBindsAreRefused(t *testing.T) {
+	manifest := func(volumes, envFile string) *LibraryManifest {
+		env := ""
+		if envFile != "" {
+			env = "\n      env_file: [" + envFile + "]"
+		}
+		m, err := ParseManifest([]byte(`slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      volumes: ` + volumes + env + `
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	render := func(m *LibraryManifest) stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	for _, c := range []struct {
+		name     string
+		deployed string
+		volumes  string
+		envFile  string
+		ok       bool
+	}{
+		{"separate folders", "", `["./data:/data", "./conf:/conf:ro"]`, "", true},
+		{"same folder twice", "", `["./data:/data", "./data:/backup"]`, "", true},
+		{"inside a read-only bind", "", `["./data:/data:ro", "./data/conf:/conf"]`, "", true},
+		{"inside a writable bind", "", `["./data:/data", "./data/conf:/conf:ro"]`, "", false},
+		{"deeper inside", "", `["./data:/data", "./data/a/b:/b"]`, "", false},
+		{"whole stack folder", "", `["./:/app", "./conf:/conf:ro"]`, "", false},
+		{"env file inside", "", `["./data:/data"]`, "./data/app.env", false},
+		{"env file beside", "", `["./data:/data"]`, "./env/app.env", true},
+		{"prefix is not a parent", "", `["./data:/data", "./data2:/d2"]`, "", true},
+		{"running stack writes the parent", `["./data:/data"]`, `["./data/conf:/conf:ro"]`, "", false},
+		{"running stack reads the parent", `["./data:/data:ro"]`, `["./data/conf:/conf"]`, "", true},
+		{"running stack writes the env file folder", `["./env:/env"]`, `["./data:/data"]`, "./env/app.env", false},
+		{"same layout again", `["./data:/data"]`, `["./data:/data"]`, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var deployed *stacks.StackFiles
+			if c.deployed != "" {
+				deployed = &stacks.StackFiles{StackBundle: stacks.Simple(render(manifest(c.deployed, "")))}
+			}
+			dir := filepath.Join(t.TempDir(), "x1")
+			err := manifest(c.volumes, c.envFile).CheckRendered(t.Context(), "x1", dir, "", render(manifest(c.volumes, c.envFile)), deployed)
+			if (err == nil) != c.ok {
+				t.Fatalf("ok %v, got %v", c.ok, err)
+			}
+		})
+	}
+}
+
+func TestRunningStackBundleCountsForBinds(t *testing.T) {
+	m, err := ParseManifest([]byte(`slug: x
+name: X
+version: "1"
+category: other
+description: d
+compose: |
+  services:
+    a:
+      image: nginx:1@sha256:` + strings.Repeat("a", 64) + `
+      env_file: [./conf/app.env]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := renderFiles(m, renderInput{name: "x1", port: 30000})
+	dir := filepath.Join(t.TempDir(), "x1")
+	override := stacks.StackFile{Path: "override.yml", Kind: "compose", Content: "services:\n  a:\n    volumes: [\"./conf:/conf\"]\n"}
+	for _, c := range []struct {
+		name  string
+		files []stacks.StackFile
+		ok    bool
+	}{
+		{"plain stack", stacks.Simple(files).Files, true},
+		{"override writes the env file folder", append(stacks.Simple(files).Files, override), false},
+		{"stack that does not load", append(stacks.Simple(files).Files, stacks.StackFile{Path: "broken.yml", Kind: "compose", Content: "services: ["}), false},
+	} {
+		deployed := &stacks.StackFiles{StackBundle: stacks.StackBundle{Files: c.files}}
+		err := m.CheckRendered(t.Context(), "x1", dir, "", files, deployed)
+		if (err == nil) != c.ok {
+			t.Fatalf("%s: ok %v, got %v", c.name, c.ok, err)
+		}
 	}
 }

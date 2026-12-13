@@ -43,7 +43,7 @@ func TestDNSProviderErrorsHideSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wrapped := cleansUpAfterCancel(prov)
+		wrapped := cleansUpAfterCancel(prov, 0)
 		for name, err := range map[string]error{
 			"present": wrapped.Present(context.Background(), "a.test", "", "k"),
 			"cleanup": wrapped.CleanUp(context.Background(), "a.test", "", "k"),

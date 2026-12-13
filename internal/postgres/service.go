@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -114,6 +115,9 @@ type Service struct {
 	stall        time.Duration
 	rpcWait      time.Duration
 	fetchBackoff time.Duration
+	downWait     time.Duration
+	driftEvery   time.Duration
+	fastFail     bool
 }
 
 func NewService(deps Deps) *Service {
@@ -136,6 +140,22 @@ func NewService(deps Deps) *Service {
 	s.rpcWait = rpcTimeout * time.Second
 	return s
 }
+
+func (s *Service) SetReplicaDownWait(d time.Duration) {
+	if d > 0 {
+		s.downWait = d
+	}
+}
+
+func (s *Service) SetRestoreFastFail(on bool) { s.fastFail = on }
+
+func (s *Service) SetDriftEvery(d time.Duration) {
+	if d > 0 {
+		s.driftEvery = d
+	}
+}
+
+func (s *Service) DriftInterval() time.Duration { return cmp.Or(s.driftEvery, DriftEvery) }
 
 func (s *Service) changed(op, target string) {
 	if s.deps.OnChange != nil {
@@ -171,6 +191,55 @@ func connString(host string, port int, user, password, dbname, sslmode string) s
 	return u.String()
 }
 
+const adminSearchPath = "pg_catalog, pg_temp"
+
+func createExtension(ctx context.Context, conn *pgx.Conn, name string) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	schema, err := extensionSchema(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, true)", ident(schema)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(name)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func extensionSchema(ctx context.Context, tx pgx.Tx) (string, error) {
+	var def, user string
+	if err := tx.QueryRow(ctx, "SELECT reset_val, current_user FROM pg_catalog.pg_settings WHERE name = 'search_path'").Scan(&def, &user); err != nil {
+		return "", err
+	}
+	names, _ := splitIdents(def)
+	for _, n := range names {
+		if n == "$user" {
+			n = user
+		}
+		if n == "pg_catalog" || strings.HasPrefix(n, "pg_temp") {
+			continue
+		}
+		var super bool
+		err := tx.QueryRow(ctx, "SELECT r.rolsuper FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner WHERE n.nspname = $1", n).Scan(&super)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if super {
+			return n, nil
+		}
+	}
+	return "public", nil
+}
+
 func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (*pgx.Conn, error) {
 	pw, err := s.password(r)
 	if err != nil {
@@ -182,6 +251,9 @@ func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (
 	cfg, err := pgx.ParseConfig(connString(r.Host, int(r.Port), r.Username, pw, dbname, r.Sslmode))
 	if err != nil {
 		return nil, err
+	}
+	cfg.AfterConnect = func(ctx context.Context, c *pgconn.PgConn) error {
+		return c.Exec(ctx, "SET search_path = "+adminSearchPath).Close()
 	}
 	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()

@@ -331,7 +331,7 @@ func (s *Service) runDropLog(ctx context.Context) {
 		defer close(done)
 		s.listenDrops(ctx, packets)
 	}()
-	flush := time.NewTicker(dropLogFlush)
+	flush := time.NewTicker(s.every(dropLogFlush))
 	defer flush.Stop()
 	for {
 		select {

@@ -472,3 +472,35 @@ func TestOnlyNetworkFilesystemsAreRemote(t *testing.T) {
 		}
 	}
 }
+
+func TestBelowListsMountsInsideAFolder(t *testing.T) {
+	tab := Group(Parse(lxc))
+	for dir, want := range map[string][]string{
+		"/opt":          {"/opt/docker/overlay2/abc/merged"},
+		"/opt/":         {"/opt/docker/overlay2/abc/merged"},
+		"/opt/docker":   {"/opt/docker/overlay2/abc/merged"},
+		"/srv":          nil,
+		"/op":           nil,
+		"/proc":         {"/proc/cpuinfo"},
+		"/home/artisan": nil,
+		"/run/docker":   {"/run/docker/netns/default"},
+	} {
+		if got := tab.Below(dir); !slices.Equal(got, want) {
+			t.Errorf("Below(%s) = %v, want %v", dir, got, want)
+		}
+	}
+	if got := tab.Below("/"); len(got) != 10 {
+		t.Errorf("Below(/) = %v", got)
+	}
+	over := Group(Parse(`1 0 8:1 / / rw - ext4 /dev/sda1 rw
+2 1 8:2 / /srv/data/x rw - ext4 /dev/sdb1 rw
+3 1 8:3 / /srv/data rw - ext4 /dev/sdc1 rw
+4 3 8:4 / /srv/data/y rw - ext4 /dev/sdd1 rw
+`))
+	if got := over.Below("/srv/data"); !slices.Equal(got, []string{"/srv/data/y"}) {
+		t.Errorf("a mount hidden under /srv/data counts: %v", got)
+	}
+	if got := over.Below("/srv"); !slices.Equal(got, []string{"/srv/data", "/srv/data/y"}) {
+		t.Errorf("Below(/srv) = %v", got)
+	}
+}

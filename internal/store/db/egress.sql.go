@@ -241,6 +241,66 @@ func (q *Queries) DeleteEgressRule(ctx context.Context, arg DeleteEgressRulePara
 	return result.RowsAffected()
 }
 
+const egressASNKnown = `-- name: EgressASNKnown :one
+SELECT COUNT(*) FROM egress_destinations
+WHERE node_id = ? AND workload = ? AND binary = ? AND asn = ? AND port = ? AND proto = ? AND first_seen < ?
+`
+
+type EgressASNKnownParams struct {
+	NodeID    string
+	Workload  string
+	Binary    string
+	Asn       int64
+	Port      int64
+	Proto     string
+	FirstSeen time.Time
+}
+
+func (q *Queries) EgressASNKnown(ctx context.Context, arg EgressASNKnownParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, egressASNKnown,
+		arg.NodeID,
+		arg.Workload,
+		arg.Binary,
+		arg.Asn,
+		arg.Port,
+		arg.Proto,
+		arg.FirstSeen,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const egressHostKnown = `-- name: EgressHostKnown :one
+SELECT COUNT(*) FROM egress_destinations
+WHERE node_id = ? AND workload = ? AND binary = ? AND host = ? AND port = ? AND proto = ? AND first_seen < ?
+`
+
+type EgressHostKnownParams struct {
+	NodeID    string
+	Workload  string
+	Binary    string
+	Host      string
+	Port      int64
+	Proto     string
+	FirstSeen time.Time
+}
+
+func (q *Queries) EgressHostKnown(ctx context.Context, arg EgressHostKnownParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, egressHostKnown,
+		arg.NodeID,
+		arg.Workload,
+		arg.Binary,
+		arg.Host,
+		arg.Port,
+		arg.Proto,
+		arg.FirstSeen,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const egressKnownBefore = `-- name: EgressKnownBefore :one
 SELECT COUNT(*) FROM egress_destinations WHERE node_id = ? AND workload = ? AND first_seen < ?
 `

@@ -132,15 +132,26 @@ func TestFail2banFileRotations(t *testing.T) {
 func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 	log, base := f2bFixture(t)
 	now := base.Add(50 * time.Hour).UTC()
-	entry := func(d time.Duration, ident, msg string) string {
-		b, _ := json.Marshal(map[string]string{"__REALTIME_TIMESTAMP": jsonMicros(now.Add(-d)), "SYSLOG_IDENTIFIER": ident, "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": msg, "PRIORITY": "6"})
+	sent := func(d time.Duration, ident, msg string, trusted map[string]string) string {
+		e := map[string]string{"__REALTIME_TIMESTAMP": jsonMicros(now.Add(-d)), "SYSLOG_IDENTIFIER": ident, "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": msg, "PRIORITY": "6"}
+		maps.Copy(e, trusted)
+		b, _ := json.Marshal(e)
 		return string(b) + "\n"
+	}
+	entry := func(d time.Duration, ident, msg string) string {
+		return sent(d, ident, msg, map[string]string{"_UID": "0", "_COMM": ident})
 	}
 	out := filepath.Join(t.TempDir(), "out.json")
 	body := entry(time.Minute, "sshd-session", "Accepted publickey for root from 198.51.100.25 port 43200 ssh2: ED25519 SHA256:x") +
 		entry(2*time.Minute, "sshd-session", "Failed password for invalid user admin from 203.0.113.45 port 41234 ssh2") +
 		entry(3*time.Minute, "sshd-session", "pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)") +
-		entry(4*time.Minute, "sshd", "Invalid user pi from 198.51.100.197 port 60000")
+		entry(4*time.Minute, "sshd", "Invalid user pi from 198.51.100.197 port 60000") +
+		sent(5*time.Minute, "sshd-session", "Failed password for root from 192.0.2.10 port 1 ssh2", map[string]string{"_UID": "0"}) +
+		sent(5*time.Minute, "sshd", "Accepted password for root from 192.0.2.65 port 1 ssh2", map[string]string{"_UID": "0", "_SYSTEMD_UNIT": "cron.service"}) +
+		sent(6*time.Minute, "sshd", "Accepted password for root from 192.0.2.66 port 1 ssh2", map[string]string{"_UID": "1000", "_COMM": "logger"}) +
+		sent(7*time.Minute, "sshd", "Accepted password for root from 192.0.2.67 port 1 ssh2", map[string]string{"_UID": "0", "_COMM": "dockerd", "CONTAINER_ID": "0123456789ab"}) +
+		sent(8*time.Minute, "sshd", "Accepted password for root from 192.0.2.68 port 1 ssh2", map[string]string{"_UID": "0", "CONTAINER_ID": "0123456789ab"}) +
+		sent(9*time.Minute, "sshd", "Accepted password for root from 192.0.2.69 port 1 ssh2", nil)
 	if err := os.WriteFile(out, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -161,13 +172,13 @@ func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 		}
 		return lines
 	}
-	if got := strings.Join(search("", false), ", "); got != "fail2ban ban 198.51.100.197, fail2ban ban 203.0.113.45, fail2ban unban 203.0.113.45, sshd invalid 198.51.100.197, sshd fail 203.0.113.45, sshd login 198.51.100.25" {
+	if got := strings.Join(search("", false), ", "); got != "fail2ban ban 198.51.100.197, fail2ban ban 203.0.113.45, fail2ban unban 203.0.113.45, sshd fail 192.0.2.10, sshd invalid 198.51.100.197, sshd fail 203.0.113.45, sshd login 198.51.100.25" {
 		t.Fatalf("all: %s", got)
 	}
 	if got := strings.Join(search("ip:203.0.113.45", false), ", "); got != "fail2ban ban 203.0.113.45, fail2ban unban 203.0.113.45, sshd fail 203.0.113.45" {
 		t.Fatalf("by address: %s", got)
 	}
-	if got := strings.Join(search("user:root", false), ", "); got != "sshd login 198.51.100.25" {
+	if got := strings.Join(search("user:root", false), ", "); got != "sshd fail 192.0.2.10, sshd login 198.51.100.25" {
 		t.Fatalf("by user: %s", got)
 	}
 	if got := strings.Join(search("jail:recidive", false), ", "); got != "fail2ban ban 198.51.100.197" {
@@ -184,7 +195,7 @@ func TestSecuritySearchReadsSSHAndBans(t *testing.T) {
 
 func TestShipperRoutesAuthLines(t *testing.T) {
 	sh := &shipper{s: NewService(Deps{}), sources: set(Sources), skip: map[string]bool{}}
-	e := journalEntry{"SYSLOG_IDENTIFIER": "sshd-session", "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": "Accepted publickey for root from 1.2.3.4 port 5 ssh2", "__REALTIME_TIMESTAMP": "1"}
+	e := journalEntry{"SYSLOG_IDENTIFIER": "sshd-session", "_UID": "0", "_COMM": "sshd-session", "_SYSTEMD_UNIT": "ssh.service", "MESSAGE": "Accepted publickey for root from 1.2.3.4 port 5 ssh2", "__REALTIME_TIMESTAMP": "1"}
 	got := sh.journalLines(e)
 	if len(got) != 2 || got[0].Source != SourceSystem || got[1].Source != SourceSecurity || got[1].Fields["user"] != "root" {
 		t.Fatalf("%+v", got)

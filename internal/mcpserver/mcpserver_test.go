@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -56,6 +57,9 @@ func (f *fakeExec) Execute(ctx context.Context, _ *auth.Principal, c api.Call) (
 	f.keys = append(f.keys, c.Key)
 	f.bodies = append(f.bodies, string(c.Body))
 	f.extra = append(f.extra, audit.Extra(ctx))
+	if f.status != 0 && f.reply != "" {
+		return f.status, []byte(f.reply), nil
+	}
 	if f.status != 0 {
 		return f.status, []byte(`{"detail":"refused"}`), nil
 	}
@@ -372,8 +376,8 @@ func TestPlanCarriesPreview(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].ID != id || items[0].Target != "web" || !strings.Contains(items[0].Preview, "-old") {
 		t.Fatalf("approvals %+v %v", items, err)
 	}
-	exec.status = http.StatusUnprocessableEntity
-	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a2"}); !isErr || !strings.Contains(out, "refused") {
+	exec.status, exec.reply = http.StatusUnprocessableEntity, ""
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a2"}); !isErr || !strings.Contains(out, "refused") || !strings.Contains(out, "hint") {
 		t.Fatalf("failed preview made a plan: %s", out)
 	}
 	if items, _ := s.Approvals(t.Context(), StatusPend, 10); len(items) != 1 {
@@ -760,7 +764,7 @@ func TestOutputIsCutOpenly(t *testing.T) {
 	exec.reply = string(mustJSON(map[string]any{"items": all}))
 	var seen []string
 	offset := 0
-	for range 20 {
+	for range 100 {
 		text, isErr := call(t, s, p, "listThings", map[string]any{"offset": offset})
 		if isErr || len(text) > maxOutput {
 			t.Fatalf("page at %d: %d bytes", offset, len(text))
@@ -818,5 +822,188 @@ func TestForeignOrigin(t *testing.T) {
 	}
 	if got := send("https://panel.test"); got != http.StatusUnauthorized {
 		t.Fatalf("same origin: %d", got)
+	}
+}
+
+func TestPlanShortcutSequence(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	p := &auth.Principal{Source: auth.SourceToken, Actor: "token:bot", TokenID: "t1", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	planOf := func(step string, args map[string]any) string {
+		t.Helper()
+		out, isErr := call(t, s, p, "wipeThing", args)
+		var plan map[string]any
+		if isErr || json.Unmarshal([]byte(out), &plan) != nil || plan["plan_id"] == nil || plan["preview"] == nil {
+			t.Fatalf("%s: plan %s", step, out)
+		}
+		for _, k := range []string{"arguments", "method", "path"} {
+			if _, ok := plan[k]; ok {
+				t.Fatalf("%s: plan echoes %s: %s", step, k, out)
+			}
+		}
+		if !strings.Contains(plan["next"].(string), plan["plan_id"].(string)) {
+			t.Fatalf("%s: next %v", step, plan["next"])
+		}
+		return plan["plan_id"].(string)
+	}
+	wantWrites := func(step string, n int, body string) {
+		t.Helper()
+		w, last := exec.writes(), ""
+		for i, c := range exec.calls {
+			if !strings.HasPrefix(c, "GET ") && !strings.Contains(c, "dry_run=true") {
+				last = exec.bodies[i]
+			}
+		}
+		if len(w) != n || w[n-1] != "POST /things/a1/wipe" || last != body {
+			t.Fatalf("%s: writes %v bodies %v", step, w, exec.bodies)
+		}
+	}
+
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true}); isErr || strings.Contains(out, "plan_id") || len(exec.writes()) != 0 {
+		t.Fatalf("dry run %s %v", out, exec.calls)
+	}
+	id := planOf("plan", map[string]any{"id": "a1", "password": "x", "size": 3})
+	if out, _ := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true, "plan_id": id}); len(exec.writes()) != 0 {
+		t.Fatalf("dry run with plan_id applied %s %v", out, exec.calls)
+	}
+	other := &auth.Principal{Source: auth.SourceToken, Actor: "token:other", TokenID: "t2", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	if out, isErr := call(t, s, other, "wipeThing", map[string]any{"plan_id": id}); !isErr || !strings.Contains(out, "unknown") || len(exec.writes()) != 0 {
+		t.Fatalf("foreign plan %s", out)
+	}
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"plan_id": id}); isErr {
+		t.Fatalf("apply by plan_id %s", out)
+	}
+	wantWrites("apply by plan_id", 1, `{"password":"x","size":3}`)
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"plan_id": id}); !isErr || !strings.Contains(out, "already applied") {
+		t.Fatalf("replay %s", out)
+	}
+
+	id = planOf("wrapped body", map[string]any{"id": "a1", "body": map[string]any{"password": "y"}})
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "body": map[string]any{"password": "y"}, "plan_id": id}); isErr {
+		t.Fatalf("apply with identical arguments %s", out)
+	}
+	wantWrites("wrapped body", 2, `{"password":"y"}`)
+
+	id = planOf("flat fields", map[string]any{"id": "a1", "password": "z"})
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "z", "dry_run": false, "plan_id": id}); isErr {
+		t.Fatalf("apply with flat fields %s", out)
+	}
+	wantWrites("flat fields", 3, `{"password":"z"}`)
+
+	id = planOf("changed", map[string]any{"id": "a1", "password": "w"})
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "v", "plan_id": id}); !isErr || !strings.Contains(out, "arguments changed") {
+		t.Fatalf("changed arguments %s", out)
+	}
+	wantWrites("changed", 3, `{"password":"z"}`)
+
+	reader := &auth.Principal{Source: auth.SourceToken, Actor: "token:ro", TokenID: "t3", Scopes: []string{"*"}}
+	out, isErr := call(t, s, reader, "wipeThing", map[string]any{"id": "a1", "password": "q", "dry_run": true})
+	if isErr || strings.Contains(out, "plan_id") || !strings.Contains(exec.calls[len(exec.calls)-1], "dry_run=true") {
+		t.Fatalf("dry run without the destructive scope %s %v", out, exec.calls)
+	}
+	if out, isErr := call(t, s, reader, "wipeThing", map[string]any{"id": "a1", "password": "q"}); !isErr || !strings.Contains(out, "mcp:destructive") {
+		t.Fatalf("apply without the destructive scope %s", out)
+	}
+	wantWrites("no scope", 3, `{"password":"z"}`)
+}
+
+func TestArgHints(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	p := fullPrincipal()
+	for _, c := range []struct{ arg, want string }{
+		{"uuid", `did you mean "id"?`},
+		{"idd", `did you mean "id"?`},
+		{"job_id", `did you mean "id"?`},
+		{"zzzzzz", "allowed: id"},
+	} {
+		out, isErr := call(t, s, p, "getThing", map[string]any{c.arg: "a"})
+		if !isErr || !strings.Contains(out, c.want) {
+			t.Fatalf("%s: %s", c.arg, out)
+		}
+	}
+	for _, arg := range []string{"zzzzzz", "plan_id"} {
+		if out, _ := call(t, s, p, "getThing", map[string]any{arg: "a"}); strings.Contains(out, "did you mean") {
+			t.Fatalf("%s got a suggestion: %s", arg, out)
+		}
+	}
+	if out, _ := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "size_id": 3}); !strings.Contains(out, `did you mean "size"?`) {
+		t.Fatalf("size_id: %s", out)
+	}
+	exec.status = http.StatusUnprocessableEntity
+	exec.reply = `{"status":422,"errors":[{"message":"expected uuid","location":"path.id","value":"x"}]}`
+	out, isErr := call(t, s, p, "getThing", map[string]any{"id": "x"})
+	if !isErr || !strings.Contains(out, `"hint":"id takes the id that listThings returns"`) {
+		t.Fatalf("path hint: %s", out)
+	}
+	exec.reply = `{"status":422,"errors":[{"message":"expected object","location":"body.size","value":"x"}]}`
+	out, _ = call(t, s, p, "getThing", map[string]any{"id": "x"})
+	if !strings.Contains(out, "check the argument types with ingrest_search tool=getThing") {
+		t.Fatalf("body hint: %s", out)
+	}
+}
+
+func TestListsPageByDefault(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	p := fullPrincipal()
+	for _, c := range []struct {
+		n, size, offset, limit, want, next int
+	}{
+		{30, 0, 0, 0, 30, 0},
+		{50, 0, 0, 0, 50, 0},
+		{120, 0, 0, 0, 50, 50},
+		{120, 0, 100, 0, 20, 0},
+		{120, 0, 500, 0, 0, 0},
+		{120, 0, 0, 70, 70, 70},
+		{200, 2000, 0, 0, -1, -1},
+		{200, 3000, 180, 0, -1, -1},
+	} {
+		items := make([]string, c.n)
+		for i := range items {
+			items[i] = strings.Repeat("x", c.size)
+		}
+		exec.reply = string(mustJSON(map[string]any{"items": items}))
+		args := map[string]any{}
+		if c.offset > 0 {
+			args["offset"] = c.offset
+		}
+		if c.limit > 0 {
+			args["limit"] = c.limit
+		}
+		text, _ := call(t, s, p, "listThings", args)
+		type mark struct {
+			Total      int `json:"total"`
+			NextOffset int `json:"next_offset"`
+		}
+		var v struct {
+			Items     []string `json:"items"`
+			Truncated *mark    `json:"truncated"`
+			Page      *mark    `json:"page"`
+		}
+		if json.Unmarshal([]byte(text), &v) != nil {
+			t.Fatalf("%+v: %s", c, text)
+		}
+		if c.want >= 0 && (len(v.Items) != c.want || (c.next == 0) != (v.Truncated == nil) || v.Truncated != nil && v.Truncated.NextOffset != c.next) {
+			t.Fatalf("%+v: %s", c, text)
+		}
+		if c.want < 0 && (v.Truncated == nil || v.Truncated.NextOffset != c.offset+len(v.Items) || len(v.Items) == 0) {
+			t.Fatalf("%+v: %s", c, text)
+		}
+		paged := c.offset > 0 || c.n > max(c.limit, 50)
+		if m := cmp.Or(v.Truncated, v.Page); paged && (m == nil || m.Total != c.n) || v.Truncated != nil && v.Page != nil {
+			t.Fatalf("%+v: total lost: %s", c, text)
+		}
+	}
+}
+
+func TestPlanApplyFitsSchema(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	for _, tl := range listTools(t, s, fullPrincipal()).Tools {
+		schema := tl.InputSchema.(map[string]any)
+		req, _ := schema["required"].([]any)
+		switch {
+		case tl.Name == "wipeThing" && (len(req) > 0 || !strings.Contains(tl.Description, "Required on the first call: id")):
+			t.Fatalf("plan_id alone does not fit %v: %s", schema, tl.Description)
+		case tl.Name == "getThing" && len(req) == 0:
+			t.Fatalf("getThing lost its required args: %v", schema)
+		}
 	}
 }

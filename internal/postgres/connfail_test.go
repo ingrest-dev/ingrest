@@ -164,6 +164,8 @@ func TestConnectionLostMidQuery(t *testing.T) {
 					return
 				}
 				be.Send(&pgproto3.AuthenticationOk{})
+				be.Send(&pgproto3.ParameterStatus{Name: "standard_conforming_strings", Value: "on"})
+				be.Send(&pgproto3.ParameterStatus{Name: "client_encoding", Value: "UTF8"})
 				be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 				if be.Flush() != nil {
 					return
@@ -172,6 +174,18 @@ func TestConnectionLostMidQuery(t *testing.T) {
 					msg, err := be.Receive()
 					if err != nil {
 						return
+					}
+					if q, ok := msg.(*pgproto3.Query); ok && strings.Contains(q.String, "search_path") {
+						if strings.Contains(q.String, "reset_val") {
+							be.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{{Name: []byte("reset_val"), DataTypeOID: 25, DataTypeSize: -1, TypeModifier: -1}}})
+							be.Send(&pgproto3.DataRow{Values: [][]byte{[]byte(`"$user", public`)}})
+						}
+						be.Send(&pgproto3.CommandComplete{CommandTag: []byte("SET")})
+						be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+						if be.Flush() != nil {
+							return
+						}
+						continue
 					}
 					if code := fatal.Load(); code != nil {
 						if _, ok := msg.(*pgproto3.Query); ok {

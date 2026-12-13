@@ -43,7 +43,19 @@ type fakeContainer struct {
 	Mounts   []fakeMount
 	Config   string
 	Restart  string
+	Created  bool
+	Born     int64
 	ln       net.Listener
+}
+
+func (c *fakeContainer) state() string {
+	switch {
+	case c.Running:
+		return "running"
+	case c.Created:
+		return "created"
+	}
+	return "exited"
 }
 
 type fakeMount struct {
@@ -297,7 +309,7 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 				match = match && c.Labels[k] == v
 			}
 			if match {
-				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels})
+				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels, "State": c.state(), "Created": c.Born})
 			}
 		}
 		reply(http.StatusOK, out)
@@ -321,6 +333,14 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			f.removed = append(f.removed, c.Name)
 			delete(f.byID, c.ID)
+			w.WriteHeader(http.StatusNoContent)
+		case action == "rename":
+			name := r.URL.Query().Get("name")
+			if f.find(name) != nil {
+				reply(http.StatusConflict, map[string]string{"message": "name in use"})
+				return
+			}
+			c.Name = name
 			w.WriteHeader(http.StatusNoContent)
 		case action == "start":
 			if err := f.listen(c); err != nil {
@@ -1045,17 +1065,18 @@ func TestSweepInterruptedWork(t *testing.T) {
 	tmp := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", ".tmp-3")
 	keep := filepath.Join(r.svc.deps.SitesRoot, "shop", "releases", "3")
 	detect := filepath.Join(r.svc.deps.Data, "detect-1")
+	stage := filepath.Join(r.svc.deps.Data, ".detect-1.clone-2", ".git")
 	r.svc.deps.AppsRoot = filepath.Join(t.TempDir(), "apps")
 	composeTmp := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", ".4-aaaaaaa")
 	composeKeep := filepath.Join(r.svc.deps.AppsRoot, "shop", "releases", "3-bbbbbbb")
 	shared := filepath.Join(r.svc.deps.AppsRoot, "shop", "shared", ".env")
-	for _, p := range []string{builds, tmp, keep, detect, composeTmp, composeKeep, shared} {
+	for _, p := range []string{builds, tmp, keep, detect, stage, composeTmp, composeKeep, shared} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.svc.sweepWork(t.Context())
-	for _, p := range []string{builds, tmp, detect, composeTmp} {
+	for _, p := range []string{builds, tmp, detect, filepath.Dir(stage), composeTmp} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s left", p)
 		}
@@ -1502,18 +1523,47 @@ func TestCheckSiteFailsBeforeAnyWork(t *testing.T) {
 
 func TestPreviewEnvDropsOnlyDatabaseVariables(t *testing.T) {
 	env := func() []EnvVar {
-		return []EnvVar{{Key: "API", Value: "a"}, {Key: "DATABASE_URL", Value: "postgres://prod"}, {Key: "STRIPE", Value: "s", Secret: true, Preview: new(true)}, {Key: "DATABASE_DIRECT_URL", Value: "postgres://prod-direct"}, {Key: "PGPASSWORD", Value: "pw"}, {Key: "DB_HOST", Value: "ingrest-pg-main"}}
+		return []EnvVar{
+			{Key: "API", Value: "a"},
+			{Key: "DATABASE_URL", Value: "postgres://prod"},
+			{Key: "STRIPE", Value: "s", Secret: true, Preview: new(true)},
+			{Key: "DATABASE_DIRECT_URL", Value: "postgres://prod-direct"},
+			{Key: "PGPASSWORD", Value: "pw"},
+			{Key: "DB_HOST", Value: "ingrest-pg-main"},
+			{Key: "DB_PASSWORD_FILE", Value: "/run/secrets/db"},
+			{Key: "PGSERVICEFILE", Value: "/etc/pg"},
+			{Key: "DATABASE_PASSWORD", Value: "pw"},
+			{Key: "MY_DB_HOST", Value: "kept"},
+			{Key: "POSTGRES_URL", Value: "postgres://prod"},
+			{Key: "MYSQL_PASSWORD", Value: "pw"},
+			{Key: "MONGODB_URI", Value: "mongodb://prod"},
+			{Key: "PGUSER", Value: "app"},
+			{Key: "PGSSLROOTCERT", Value: "/ca"},
+			{Key: "PUID", Value: "1000"},
+			{Key: "PGID", Value: "1000"},
+			{Key: "PG_PASSWORD", Value: "pw"},
+			{Key: "PGP_KEY", Value: "k"},
+			{Key: "PGRST_DB_URI", Value: "postgres://prod"},
+		}
 	}
 	var logged []string
 	logf := func(f string, _ ...any) { logged = append(logged, f) }
 	got := previewEnv(env(), &AppPreview{}, logf)
-	if len(got) != 2 || got[0].Key != "API" || got[1].Key != "STRIPE" || len(logged) != 4 {
-		t.Fatalf("off: %+v %v", got, logged)
+	keys := func(env []EnvVar) []string {
+		out := []string{}
+		for _, e := range env {
+			out = append(out, e.Key)
+		}
+		return out
 	}
-	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 6 {
+	kept := []string{"API", "STRIPE", "MY_DB_HOST", "PUID", "PGID", "PGP_KEY"}
+	if !slices.Equal(keys(got), kept) || len(logged) != 14 {
+		t.Fatalf("off: %v %v", keys(got), logged)
+	}
+	if got := previewEnv(env(), &AppPreview{Database: true}, logf); len(got) != 20 {
 		t.Fatalf("on: %+v", got)
 	}
-	if got := previewEnv(env(), nil, logf); len(got) != 2 {
+	if got := previewEnv(env(), nil, logf); !slices.Equal(keys(got), kept) {
 		t.Fatalf("no preview settings: %+v", got)
 	}
 }

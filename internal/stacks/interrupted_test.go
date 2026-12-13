@@ -1,0 +1,97 @@
+package stacks
+
+import (
+	"bytes"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/jobs"
+)
+
+func TestComposeUpDropsInterruptedApply(t *testing.T) {
+	svc, row := newTestService(t)
+	list := []fakeContainer{
+		{project: "demo", service: "a", dir: row.Dir},
+		{project: "demo", service: "a", dir: row.Dir, name: "aaaaaaaaaaaa_demo-a-1", state: "created", replace: "a-1"},
+		{project: "demo", service: "b", dir: "/srv/stacks/other"},
+		{project: "demo", service: "b", dir: "/srv/stacks/other", name: "aaaaaaaaaaaa_demo-b-1", state: "created", replace: "b-1"},
+	}
+	svc.deps.Engines = fakeDocker(t, &list)
+	svc.deps.Tool = fakeCompose(t)
+	if err := os.MkdirAll(row.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	removedIDs()
+	var out bytes.Buffer
+	for _, args := range [][]string{{"pull"}, {"down"}, {"config"}} {
+		if err := svc.compose(t.Context(), row, &out, args...); err != nil {
+			t.Fatal(err)
+		}
+		if got := removedIDs(); len(got) != 0 {
+			t.Fatalf("compose %v touched %v", args, got)
+		}
+	}
+	if err := svc.compose(t.Context(), row, &out, "up", "-d"); err != nil {
+		t.Fatal(err)
+	}
+	if got := removedIDs(); !slices.Equal(got, []string{"bbbbbbbbbbbb"}) {
+		t.Fatalf("compose up dropped %v, want only the copy in this stack's folder:\n%s", got, out.String())
+	}
+}
+
+func TestSyncRecoversInterruptedApply(t *testing.T) {
+	svc, row := newTestService(t)
+	ctx := t.Context()
+	list := []fakeContainer{
+		{project: "demo", service: "a", dir: row.Dir, state: "exited"},
+		{project: "demo", service: "a", dir: row.Dir, name: "aaaaaaaaaaaa_demo-a-1", state: "created", replace: "a-1"},
+		{project: "demo", service: "b", dir: row.Dir},
+		{project: "demo", service: "c", dir: row.Dir, state: "exited"},
+	}
+	svc.deps.Engines = fakeDocker(t, &list)
+	svc.deps.Tool = fakeCompose(t)
+	svc.runner = jobs.NewRunner(svc.deps.Store, events.NewBroker(), 1)
+	if err := os.MkdirAll(row.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	removedIDs()
+	release, ok := svc.runner.TryHold("stack:" + row.ID)
+	if !ok {
+		t.Fatal("stack lock taken")
+	}
+	_ = svc.Sync(ctx, false)
+	if got := removedIDs(); len(got) != 0 {
+		t.Fatalf("sync touched a stack with a running job: %v", got)
+	}
+	release()
+	_ = svc.Sync(ctx, false)
+	if got := removedIDs(); !slices.Equal(got, []string{"bbbbbbbbbbbb"}) {
+		t.Fatalf("sync after an interrupted apply drops the copy and starts nothing: %v", got)
+	}
+	if _, ok := svc.runner.TryHold("stack:" + row.ID); !ok {
+		t.Fatal("sync kept the stack lock")
+	}
+}
+
+func TestRecoverSkipsAStackGoneMeanwhile(t *testing.T) {
+	svc, row := newTestService(t)
+	list := []fakeContainer{
+		{project: "demo", service: "a", dir: row.Dir, state: "exited"},
+		{project: "demo", service: "a", dir: row.Dir, name: "aaaaaaaaaaaa_demo-a-1", state: "created", replace: "a-1"},
+	}
+	svc.deps.Engines = fakeDocker(t, &list)
+	prs, err := svc.projects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.deps.Store.DB.ExecContext(t.Context(), "DELETE FROM stacks WHERE id = ?", row.ID); err != nil {
+		t.Fatal(err)
+	}
+	removedIDs()
+	svc.recoverInterrupted(t.Context(), row.ID, prs)
+	if got := removedIDs(); len(got) != 0 {
+		t.Fatalf("recovery touched containers of a stack the panel no longer manages: %v", got)
+	}
+}

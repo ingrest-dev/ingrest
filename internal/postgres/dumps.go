@@ -594,7 +594,7 @@ func (s *Service) restoreList(ctx context.Context, log Logger, r db.PgInstance, 
 		log.Logf("Extensions: %s", strings.Join(exts, ", "))
 		if err := s.with(ctx, r.ID, database, func(c *pgx.Conn, _ db.PgInstance) error {
 			for _, e := range exts {
-				if _, err := c.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(e)); err != nil {
+				if err := createExtension(ctx, c, e); err != nil {
 					return fmt.Errorf("extension %s: %w", e, sqlErr(err))
 				}
 			}

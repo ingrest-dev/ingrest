@@ -95,8 +95,7 @@ func TestDockerControl(t *testing.T) {
 			t.Errorf("%s with docker stopped: %d %v", p, status, err)
 		}
 	}
-	h.API(t, "POST", "/cron/system/apps.builder/run", nil, nil)
-	time.Sleep(20 * time.Second)
+	h.runTask(t, "apps.builder", time.Minute)
 	h.unitsDown(t, "panel calls while stopped")
 	var tasks struct {
 		Items []struct {
@@ -203,10 +202,7 @@ func TestBuilderStopsWhenIdle(t *testing.T) {
 		}
 		return out
 	}
-	runTask := func() {
-		h.API(t, "POST", "/cron/system/apps.builder/run", nil, nil)
-		time.Sleep(15 * time.Second)
-	}
+	runTask := func() { h.runTask(t, "apps.builder", time.Minute) }
 	runTask()
 	if got := state(); got != "running" {
 		t.Fatalf("stopped right after a build: %s", got)

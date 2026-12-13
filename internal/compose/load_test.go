@@ -112,3 +112,19 @@ func TestLoadNamesTheBrokenFile(t *testing.T) {
 		t.Fatalf("merge: %+v %v", p, err)
 	}
 }
+
+func TestEnvErrorsHideValues(t *testing.T) {
+	for _, env := range []string{
+		"A=1\nTOKEN=\"s3cr3t-value\n",
+		"A=1\nTOKEN s3cr3t-value=x\n",
+		"A=1\nTO$KEN=s3cr3t-value\n",
+	} {
+		_, err := ParseEnv(env)
+		if err == nil {
+			t.Fatalf("%q parsed", env)
+		}
+		if strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), "line ") {
+			t.Fatalf("%q: %v", env, err)
+		}
+	}
+}

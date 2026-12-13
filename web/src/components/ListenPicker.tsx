@@ -23,6 +23,8 @@ type Props = {
   className?: string;
 };
 
+const wildcards = ["0.0.0.0", "::"];
+
 export function sameListen(a: string[], b: string[]) {
   const x = [...a].sort();
   const y = [...b].sort();
@@ -77,10 +79,14 @@ export default function ListenPicker({
     mode === "interface"
       ? interfaces.map((i) => i.name)
       : interfaces.flatMap((i) => i.addresses.map((a) => a.address));
+  const wilds =
+    mode === "address" ? value.filter((v) => wildcards.includes(v) && fitsFamily(v, family)) : [];
   const gone = value.filter(
-    (v) => !known.includes(v) && (mode === "interface" || fitsFamily(v, family)),
+    (v) =>
+      !known.includes(v) && !wilds.includes(v) && (mode === "interface" || fitsFamily(v, family)),
   );
   const order = [
+    ...wilds,
     ...groups.flatMap((g) => (mode === "interface" ? [g.name] : g.addresses.map((a) => a.address))),
     ...gone,
   ];
@@ -139,6 +145,14 @@ export default function ListenPicker({
               {allLabel}
             </Row>
           )}
+          {wilds.map((v) => (
+            <Row key={v} checked disabled={disabled} onCheckedChange={(on) => toggle(v, on)}>
+              <span className="font-mono">{v}</span>
+              <span className="text-muted-foreground">
+                {t(v === "::" ? "listen.everyV6" : "listen.everyV4")}
+              </span>
+            </Row>
+          ))}
           {mode === "interface"
             ? groups.map((i) => (
                 <Row

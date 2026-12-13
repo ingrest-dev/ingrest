@@ -18,6 +18,14 @@ ORDER BY last_seen DESC, id LIMIT @lim;
 -- name: EgressKnownBefore :one
 SELECT COUNT(*) FROM egress_destinations WHERE node_id = ? AND workload = ? AND first_seen < ?;
 
+-- name: EgressHostKnown :one
+SELECT COUNT(*) FROM egress_destinations
+WHERE node_id = ? AND workload = ? AND binary = ? AND host = ? AND port = ? AND proto = ? AND first_seen < ?;
+
+-- name: EgressASNKnown :one
+SELECT COUNT(*) FROM egress_destinations
+WHERE node_id = ? AND workload = ? AND binary = ? AND asn = ? AND port = ? AND proto = ? AND first_seen < ?;
+
 -- name: ListEgressPatterns :many
 SELECT DISTINCT host FROM egress_destinations WHERE node_id = ? AND workload = ? AND host != '' AND uncertain = 0;
 

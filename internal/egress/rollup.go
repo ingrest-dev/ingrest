@@ -207,7 +207,7 @@ func (s *Service) flush(ctx context.Context, st stored) {
 			h.conns += v.conns
 			found = append(found, outsidePolicy(k, host, policies, now)...)
 			if first.Equal(now) {
-				found = append(found, s.judge(ctx, q, k, host, uncertain, st, now)...)
+				found = append(found, s.judge(ctx, q, k, host, uncertain, geo.asn, st, now)...)
 			}
 		}
 		for k, v := range names {
@@ -246,7 +246,7 @@ func (s *Service) flush(ctx context.Context, st stored) {
 		return
 	}
 	s.addFindings(s.keepResolved(ctx, st, found))
-	s.nxSpikes(names, now)
+	s.nxSpikes(names, s.search(ctx), now)
 	s.changed()
 }
 

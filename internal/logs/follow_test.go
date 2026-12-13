@@ -20,7 +20,7 @@ func TestJournalFollow(t *testing.T) {
 	entry := func(cursor, unit, ident, msg string) string {
 		b, _ := json.Marshal(map[string]string{
 			"__CURSOR": cursor, "__REALTIME_TIMESTAMP": jsonMicros(now), "_SYSTEMD_UNIT": unit,
-			"SYSLOG_IDENTIFIER": ident, "MESSAGE": msg, "PRIORITY": "6",
+			"SYSLOG_IDENTIFIER": ident, "_UID": "0", "_COMM": ident, "MESSAGE": msg, "PRIORITY": "6",
 		})
 		return string(b)
 	}

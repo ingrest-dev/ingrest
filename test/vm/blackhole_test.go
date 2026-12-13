@@ -11,7 +11,18 @@ import (
 	"time"
 )
 
-const internetDrop = `ip daddr != { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } drop`
+const (
+	internetDrop  = `ip daddr != { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } drop`
+	internet6Drop = `ip6 daddr != { ::1, fc00::/7, fe80::/10, ff00::/8 } drop`
+)
+
+func internetCut(chains ...string) []string {
+	var rules []string
+	for _, c := range chains {
+		rules = append(rules, c+" "+internetDrop, c+" meta l4proto ipv6-icmp accept", c+" "+internet6Drop)
+	}
+	return rules
+}
 
 func (h *Host) blackhole(t *testing.T, rules ...string) (lift func()) {
 	t.Helper()
@@ -137,7 +148,7 @@ func TestToolDownloadSilent(t *testing.T) {
 		h.API(t, "DELETE", "/backups/storages/"+storage.ID, nil, nil)
 	})
 	h.Job(t, "POST", "/backups/sets/"+set.ID+"/run", map[string]string{"kind": "backup"})
-	lift := h.blackhole(t, "out "+internetDrop)
+	lift := h.blackhole(t, append(internetCut("out"), h.cacheBlock(t, "drop")...)...)
 	defer lift()
 	h.Run(t, "rm -f /opt/ingrest/data/tools/wal-g-*")
 	job := h.start(t, "POST", "/postgres/"+p.ID+"/pitr/backup", nil)
@@ -154,7 +165,7 @@ func TestRegistrySilent(t *testing.T) {
 	h := failureHost(t)
 	unblock := "sed -i '/^192.0.2.1 /d' /etc/hosts"
 	t.Cleanup(func() { _, _ = h.Try(unblock) })
-	lift := h.blackhole(t, "out ip daddr 192.0.2.1 drop", "pass ip daddr 192.0.2.1 drop")
+	lift := h.blackhole(t, append([]string{"out ip daddr 192.0.2.1 drop", "pass ip daddr 192.0.2.1 drop"}, h.cacheBlock(t, "drop")...)...)
 	defer lift()
 	h.Run(t, "for n in registry-1.docker.io auth.docker.io production.cloudflare.docker.com; do echo \"192.0.2.1 $n\" >> /etc/hosts; done; docker rmi busybox:1.36.0 >/dev/null 2>&1 || true")
 	var created struct {
@@ -163,7 +174,7 @@ func TestRegistrySilent(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"stack"`
 	}
-	const compose = "services:\n  app:\n    image: busybox:1.36.0\n    command: sleep 600\n"
+	const compose = "services:\n  app:\n    image: busybox:1.36.0\n    command: sleep 600\n    init: true\n    stop_grace_period: 1s\n"
 	h.API(t, "POST", "/stacks", map[string]any{"name": "regsilent", "deploy": true, "compose": compose, "env": ""}, &created)
 	t.Cleanup(func() { h.Job(t, "DELETE", "/stacks/"+created.Stack.ID+"?purge=true", nil) })
 	time.Sleep(3 * time.Second)
@@ -226,7 +237,7 @@ func TestBackupStorageSilent(t *testing.T) {
 	}
 	lift := h.blackhole(t, "in tcp dport 2022 drop")
 	defer lift()
-	h.waitFailed(t, job, 4*time.Minute)
+	h.waitFailed(t, job, 2*time.Minute)
 	h.answers(t, 5*time.Second, "/backups", "/backups/storages")
 	lift()
 	h.Job(t, "POST", "/backups/sets/"+set.ID+"/run", map[string]string{"kind": "backup"})
@@ -269,9 +280,10 @@ func TestWalArchiveSilent(t *testing.T) {
 func TestNetworkSilent(t *testing.T) {
 	h := failureHost(t)
 	paths := readPaths(t)
+	caches := h.cacheBlock(t, "drop")
 	h.Run(t, "cp -P /etc/resolv.conf /root/resolv.silent; rm -f /etc/resolv.conf; echo 'nameserver 127.0.0.2' > /etc/resolv.conf")
 	t.Cleanup(func() { _, _ = h.Try("mv -f /root/resolv.silent /etc/resolv.conf; sed -i '/^192.0.2.1 /d' /etc/hosts") })
-	lift := h.blackhole(t, "out "+internetDrop, "pass "+internetDrop, "in ip daddr 127.0.0.2 drop")
+	lift := h.blackhole(t, slices.Concat(internetCut("out", "pass"), []string{"in ip daddr 127.0.0.2 drop"}, caches)...)
 	defer lift()
 
 	h.answers(t, 30*time.Second, paths...)

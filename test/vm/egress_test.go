@@ -54,7 +54,7 @@ func TestEgress(t *testing.T) {
 	})
 	h.Run(t, "systemctl is-active ingrest-dns && nft list table inet ingrest-egress >/dev/null")
 
-	h.Run(t, "docker run -d --name egress-app --restart unless-stopped "+testImage+" sleep 86400")
+	h.Run(t, "docker run -d --init --name egress-app --restart unless-stopped "+testImage+" sleep 86400")
 	t.Cleanup(func() { _, _ = h.Try("docker rm -f egress-app") })
 	resolv, err := h.inApp(t, "cat /etc/resolv.conf")
 	if err != nil || !strings.Contains(resolv, "10.253.") {

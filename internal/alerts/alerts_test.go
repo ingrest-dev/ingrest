@@ -613,7 +613,7 @@ func TestNotificationsRead(t *testing.T) {
 }
 
 func TestDriftMessages(t *testing.T) {
-	for _, code := range []string{"firewall_removed", "firewall_changed", "forward_removed", "only_shrunk", "firewall_ssh", "firewall_other", "cert_missing", "cert_lost", "backup_repo", "app_stopped", "app_missing", "pg_missing", "pg_stopped", "pg_crashing", "pg_auth", "pg_standby_down", "pg_standby_failed", "pg_fenced", "pg_fenced_running", "pg_replica_down", "pg_slot_lost", "pitr_failing", "rootless_linger", "terminal_user_missing", "terminal_user_replaced", "terminal_user_shell", "terminal_user_sudo", "terminal_user_sudo_added", "net_docker", "net_docker_restarted", "guard_agent_down"} {
+	for _, code := range []string{"firewall_removed", "firewall_changed", "forward_removed", "only_shrunk", "firewall_ssh", "firewall_other", "cert_missing", "cert_lost", "backup_repo", "app_stopped", "app_missing", "pg_missing", "pg_stopped", "pg_crashing", "pg_auth", "pg_standby_down", "pg_standby_failed", "pg_fenced", "pg_fenced_running", "pg_replica_down", "pg_slot_lost", "pitr_failing", "rootless_linger", "terminal_user_missing", "terminal_user_replaced", "terminal_user_shell", "terminal_user_sudo", "terminal_user_sudo_added", "net_docker", "net_docker_restarted", "guard_agent_down", "dns_host", "dns_host_override"} {
 		for _, lang := range []string{"en", "ru"} {
 			if catalog[lang]["drift."+code] == "" {
 				t.Errorf("%s: no text for drift.%s", lang, code)

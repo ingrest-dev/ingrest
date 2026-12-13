@@ -183,25 +183,56 @@ func TestCleanUpSurvivesCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	rec := &recordingProvider{}
-	if err := cleansUpAfterCancel(rec).CleanUp(ctx, "x", "", "k"); err != nil {
+	if err := cleansUpAfterCancel(rec, 0).CleanUp(ctx, "x", "", "k"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestProviderTraitsSurviveWrapping(t *testing.T) {
-	timed := cleansUpAfterCancel(&timedProvider{}).(challenge.ProviderTimeout)
+	timed := cleansUpAfterCancel(&timedProvider{}, 0).(challenge.ProviderTimeout)
 	if limit, every := timed.Timeout(); limit != time.Hour || every != time.Minute {
 		t.Fatalf("own timeout lost: %v %v", limit, every)
 	}
-	plain := cleansUpAfterCancel(&recordingProvider{}).(challenge.ProviderTimeout)
+	plain := cleansUpAfterCancel(&recordingProvider{}, 0).(challenge.ProviderTimeout)
 	if limit, every := plain.Timeout(); limit != dns01.DefaultPropagationTimeout || every != dns01.DefaultPollingInterval {
 		t.Fatalf("defaults changed: %v %v", limit, every)
 	}
-	if _, ok := cleansUpAfterCancel(&recordingProvider{}).(sequentialProvider); ok {
+	if _, ok := cleansUpAfterCancel(&recordingProvider{}, 0).(sequentialProvider); ok {
 		t.Fatal("a parallel provider became sequential")
 	}
-	ordered, ok := cleansUpAfterCancel(&orderedProvider{}).(sequentialProvider)
+	ordered, ok := cleansUpAfterCancel(&orderedProvider{}, 0).(sequentialProvider)
 	if !ok || ordered.Sequential() != 7*time.Second {
 		t.Fatal("sequential order lost")
+	}
+}
+
+func TestPropagationLimit(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		prov  challenge.Provider
+		every time.Duration
+	}{
+		{"own timeout", &timedProvider{}, time.Minute},
+		{"default timeout", &recordingProvider{}, dns01.DefaultPollingInterval},
+		{"sequential", &orderedProvider{}, dns01.DefaultPollingInterval},
+	} {
+		wrapped := cleansUpAfterCancel(c.prov, 10*time.Second)
+		if limit, every := wrapped.(challenge.ProviderTimeout).Timeout(); limit != 10*time.Second || every != c.every {
+			t.Errorf("%s: %v %v, want 10s %v", c.name, limit, every, c.every)
+		}
+	}
+	if _, ok := cleansUpAfterCancel(&orderedProvider{}, 10*time.Second).(sequentialProvider); !ok {
+		t.Error("the limit dropped the sequential order")
+	}
+}
+
+func TestRevokeErrNamesLimit(t *testing.T) {
+	if err := revokeErr(context.DeadlineExceeded, 10*time.Second); !errors.Is(err, ErrCA) || !strings.Contains(err.Error(), "did not answer in 10s") {
+		t.Fatalf("revoke timeout: %v", err)
+	}
+	s := &Service{}
+	s.SetACMETimeout(0)
+	if s.acmeWait != 0 {
+		t.Fatalf("zero changed the wait to %s", s.acmeWait)
 	}
 }

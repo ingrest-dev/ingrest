@@ -18,18 +18,18 @@ function row(page: Page, text: string) {
   return page.getByRole("row").filter({ hasText: text });
 }
 
-function listenOnce(file: string) {
+function listen(file: string) {
   onHost(
-    `nohup python3 -c "
+    `nohup timeout 120 python3 -c "
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        open('${file}', 'wb').write(self.rfile.read(int(self.headers['Content-Length'])))
+        open('${file}', 'ab').write(self.rfile.read(int(self.headers['Content-Length'])) + b'\\n')
         self.send_response(200)
         self.end_headers()
     def log_message(self, *a):
         pass
-http.server.HTTPServer(('127.0.0.1', ${hookPort}), H).handle_request()
+http.server.HTTPServer(('127.0.0.1', ${hookPort}), H).serve_forever()
 " >/dev/null 2>&1 &`,
   );
 }
@@ -64,11 +64,11 @@ test("alerts: channel and rule", async ({ page }) => {
   await expect(page.getByText(`Channel “${channel}” added`).first()).toBeVisible();
   await expect(row(page, channel)).toBeVisible();
 
-  listenOnce(got);
+  listen(got);
   await expect.poll(() => onHost(`ss -ltn | grep -c ':${hookPort} ' || true`)).toBe("1");
   await row(page, channel).getByRole("button", { name: "Test" }).click();
   await expect(page.getByText(`Test sent to “${channel}”`).first()).toBeVisible();
-  await expect.poll(() => onHost(`cat ${got} 2>/dev/null || true`)).toContain("message");
+  await expect.poll(() => onHost(`cat ${got} 2>/dev/null || true`)).toContain("Test notification");
 
   await page.reload();
   await row(page, channel).click();

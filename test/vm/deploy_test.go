@@ -26,6 +26,11 @@ type app struct {
 
 func (h *Host) createApp(t *testing.T, token, name, domain string, build map[string]any) app {
 	t.Helper()
+	return h.createAppWith(t, token, name, domain, build, "branch")
+}
+
+func (h *Host) createAppWith(t *testing.T, token, name, domain string, build map[string]any, trigger string) app {
+	t.Helper()
 	var key struct {
 		KeyID     string `json:"key_id"`
 		PublicKey string `json:"public_key"`
@@ -36,7 +41,7 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 		t.Fatal(err)
 	}
 	h.gitea(t, token, "POST", "/repos/vm/"+name+"/keys", string(deployKey))
-	source := map[string]any{"url": forgejoSSH + name + ".git", "branch": "main", "provider": "gitea", "auth": "key", "trigger": "branch"}
+	source := map[string]any{"url": forgejoSSH + name + ".git", "branch": "main", "provider": "gitea", "auth": "key", "trigger": trigger}
 	var check struct {
 		OK      bool   `json:"ok"`
 		Error   string `json:"error"`
@@ -50,6 +55,10 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 		App   app    `json:"app"`
 		JobID string `json:"job_id"`
 	}
+	run := map[string]any{"port": 8080, "domain": domain, "health": "/", "health_timeout": 20, "drain": 1}
+	if build["builder"] == "compose" {
+		run["service"] = "web"
+	}
 	h.API(t, "POST", "/apps", map[string]any{
 		"name":     name,
 		"deploy":   true,
@@ -58,7 +67,7 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 		"spec": map[string]any{
 			"source": source,
 			"build":  build,
-			"run":    map[string]any{"port": 8080, "domain": domain, "health": "/", "health_timeout": 20, "drain": 1},
+			"run":    run,
 		},
 	}, &out)
 	t.Cleanup(func() {

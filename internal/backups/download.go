@@ -26,9 +26,13 @@ type Download struct {
 func (d *Download) Write(ctx context.Context, w io.Writer) error { return d.run(ctx, w) }
 
 type lsNode struct {
-	Type string `json:"type"`
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+	Type  string    `json:"type"`
+	Path  string    `json:"path"`
+	Size  int64     `json:"size"`
+	UID   int       `json:"uid"`
+	GID   int       `json:"gid"`
+	Mode  uint32    `json:"mode"`
+	Mtime time.Time `json:"mtime"`
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -119,7 +123,7 @@ func (s *Service) snapshotNode(ctx context.Context, t target, snapshot, p string
 			return n, nil
 		}
 	}
-	return lsNode{}, fmt.Errorf("%s is not in snapshot %s", p, snapshot)
+	return lsNode{}, fmt.Errorf("%s is not in snapshot %s: %w", p, snapshot, errNotInSnapshot)
 }
 
 func (s *Service) dumpInto(ctx context.Context, t target, snapshot string, n lsNode, prefix string, tw *tar.Writer) error {

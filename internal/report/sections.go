@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/alerts"
 	"github.com/ingrest-dev/ingrest/internal/egress"
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/logs"
@@ -27,6 +29,10 @@ const (
 	sshFailuresKept   = 30 * day
 	diskDaysWarn      = 7
 	diskDaysCritical  = 2
+	diskUsedWarn      = 90
+	diskUsedCritical  = 95
+	ackedStale        = 3 * day
+	noisyPerDay       = 20
 	certDaysWarn      = 14
 	certDaysCritical  = 3
 	backupStale       = 48 * time.Hour
@@ -118,7 +124,7 @@ func (s *Sources) host(ctx context.Context, w Window, r *ReportHost) error {
 	r.From, r.Partial = &from, from.After(w.From)
 	r.Series = map[string]ReportStat{}
 	for series, name := range hostSeries {
-		if st, ok := stats[series]; ok {
+		if st, ok := stats[series]; ok && st.Max != 0 {
 			r.Series[name] = ReportStat{Avg: st.Avg, P95: st.P95, Max: st.Max}
 		}
 	}
@@ -166,8 +172,12 @@ func (s *Sources) disk(ctx context.Context, w Window, r *ReportDisk) error {
 		switch {
 		case m.Days > 0 && m.Days < diskDaysCritical:
 			r.flag("critical", "disk", "disk_get", "%s fills up in %.1f days", m.Path, m.Days)
+		case pct >= diskUsedCritical:
+			r.flag("critical", "disk", "disk_get", "%s is %.1f%% full", m.Path, pct)
 		case m.Days > 0 && m.Days < diskDaysWarn:
 			r.flag("warning", "disk", "disk_get", "%s fills up in %.1f days", m.Path, m.Days)
+		case pct >= diskUsedWarn:
+			r.flag("warning", "disk", "disk_get", "%s is %.1f%% full", m.Path, pct)
 		}
 	}
 	r.MountsTotal = len(r.Mounts)
@@ -203,6 +213,14 @@ type ReportSites struct {
 	S5xx     int64               `json:"s5xx,omitempty"`
 	Blocked  int64               `json:"blocked,omitempty"`
 	Top      []ReportSiteTraffic `json:"top,omitempty" doc:"Busiest sites"`
+}
+
+func round1(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	r := math.Round(*v*10) / 10
+	return &r
 }
 
 func pct(part, whole int64) float64 {
@@ -241,7 +259,7 @@ func (s *Sources) sites(ctx context.Context, w Window, r *ReportSites) error {
 		r.Blocked += t.Blocked
 		share := pct(t.S5xx, t.Requests)
 		if len(r.Top) < topN {
-			r.Top = append(r.Top, ReportSiteTraffic{Site: clipName(t.Site), Requests: t.Requests, S5xx: t.S5xx, ErrorPct: share, P95: t.P95})
+			r.Top = append(r.Top, ReportSiteTraffic{Site: clipName(t.Site), Requests: t.Requests, S5xx: t.S5xx, ErrorPct: share, P95: round1(t.P95)})
 		}
 		if t.Requests >= errorShareMinReqs && share > errorShare*100 {
 			r.flag("warning", "sites", "sites_get_analytics", "%s answers 5xx to %.1f%% of %d requests", t.Site, share, t.Requests)
@@ -303,12 +321,36 @@ func (s *Sources) certificates(ctx context.Context, w Window, r *ReportCertifica
 	return nil
 }
 
+type ReportShieldTotals struct {
+	Requests   int64 `json:"requests,omitempty"`
+	Blocked    int64 `json:"blocked,omitempty"`
+	Limited    int64 `json:"limited,omitempty"`
+	Logged     int64 `json:"logged,omitempty"`
+	Challenged int64 `json:"challenged,omitempty"`
+	Passed     int64 `json:"passed,omitempty" doc:"Solved browser checks"`
+}
+
+type ReportShieldRule struct {
+	RuleID string `json:"rule_id,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Hits   int64  `json:"hits,omitempty"`
+}
+
 type ReportShield struct {
 	ReportFrame
-	Totals  shield.ShieldTotals     `json:"totals,omitzero"`
-	Banned  int                     `json:"banned,omitempty" doc:"Addresses in the firewall blocklist added by Shield now"`
-	Rules   []shield.ShieldRuleHits `json:"rules,omitempty" doc:"Rules with the most hits"`
-	Sources []shield.ShieldSource   `json:"sources,omitempty" doc:"Networks and countries with the most events"`
+	Totals  ReportShieldTotals   `json:"totals,omitzero"`
+	Banned  int                  `json:"banned,omitempty" doc:"Addresses in the firewall blocklist added by Shield now"`
+	Rules   []ReportShieldRule   `json:"rules,omitempty" doc:"Rules with the most hits"`
+	Sources []ReportShieldSource `json:"sources,omitempty" doc:"Networks and countries with the most events"`
+}
+
+type ReportShieldSource struct {
+	Key     string `json:"key,omitempty" doc:"AS number with the AS prefix, or a country code"`
+	Kind    string `json:"kind,omitempty" enum:"asn,country"`
+	Name    string `json:"name,omitempty" doc:"Organization of the autonomous system"`
+	Country string `json:"country,omitempty"`
+	Events  int64  `json:"events,omitempty"`
+	IPs     int64  `json:"ips,omitempty"`
 }
 
 func (s *Sources) shield(ctx context.Context, w Window, r *ReportShield) error {
@@ -318,23 +360,38 @@ func (s *Sources) shield(ctx context.Context, w Window, r *ReportShield) error {
 	if err != nil {
 		return err
 	}
-	r.Totals, r.Banned = ov.Totals, ov.Banned
+	r.Totals, r.Banned = ReportShieldTotals(ov.Totals), ov.Banned
 	rules := slices.Clone(ov.RuleHits)
 	slices.SortStableFunc(rules, func(a, b shield.ShieldRuleHits) int { return cmp.Compare(b.Hits, a.Hits) })
-	r.Rules = top(rules, topN)
+	names := map[string]string{}
+	if s.ShieldConfig != nil {
+		cfg, err := s.ShieldConfig(ctx)
+		if err != nil {
+			return err
+		}
+		for _, rule := range cfg.Rules {
+			names[rule.ID] = rule.Name
+		}
+	}
+	r.Rules = []ReportShieldRule{}
+	for _, h := range top(rules, topN) {
+		r.Rules = append(r.Rules, ReportShieldRule{RuleID: h.RuleID, Name: clipName(names[h.RuleID]), Hits: h.Hits})
+	}
 	src, err := s.ShieldTop(ctx, hours, topN)
 	if err != nil {
 		return err
 	}
-	for i := range src {
-		src[i].Name = clipName(src[i].Name)
+	r.Sources = []ReportShieldSource{}
+	for _, x := range top(src, topN) {
+		x.Name = clipName(x.Name)
+		r.Sources = append(r.Sources, ReportShieldSource(x))
 	}
-	r.Sources = top(src, topN)
 	return nil
 }
 
 type ReportCounter struct {
 	Key     string `json:"key,omitempty"`
+	Name    string `json:"name,omitempty" doc:"Name of the IP list for list:<id> keys"`
 	Packets int64  `json:"packets,omitempty"`
 }
 
@@ -378,10 +435,18 @@ func (s *Sources) firewall(ctx context.Context, w Window, r *ReportFirewall) err
 	if err != nil {
 		return err
 	}
+	lists, err := s.FirewallLists(ctx)
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	for _, l := range lists {
+		names["list:"+l.ID] = l.Name
+	}
 	slices.SortStableFunc(counters, func(a, b firewall.Counter) int { return cmp.Compare(b.Packets, a.Packets) })
 	r.Counters = []ReportCounter{}
 	for _, c := range top(counters, topN) {
-		r.Counters = append(r.Counters, ReportCounter{Key: clipName(c.Key), Packets: c.Packets})
+		r.Counters = append(r.Counters, ReportCounter{Key: clipName(c.Key), Name: clipName(names[c.Key]), Packets: c.Packets})
 	}
 	from := w.To.Add(-dropsKept)
 	if from.Before(w.From) {
@@ -402,10 +467,6 @@ func (s *Sources) firewall(ctx context.Context, w Window, r *ReportFirewall) err
 	r.DropPorts = []ReportDropPort{}
 	for _, d := range ports {
 		r.DropPorts = append(r.DropPorts, ReportDropPort(d))
-	}
-	lists, err := s.FirewallLists(ctx)
-	if err != nil {
-		return err
 	}
 	r.ListErrors = []ReportListError{}
 	for _, l := range lists {
@@ -471,6 +532,7 @@ func (s *Sources) ssh(ctx context.Context, w Window, r *ReportSSH) error {
 
 type ReportRuleCount struct {
 	RuleID   string `json:"rule_id,omitempty"`
+	Kind     string `json:"kind,omitempty" doc:"Kind of the alert rule"`
 	Severity string `json:"severity,omitempty"`
 	Total    int64  `json:"total,omitempty"`
 }
@@ -501,10 +563,15 @@ func (s *Sources) alerts(ctx context.Context, w Window, r *ReportAlerts) error {
 	r.Opened, r.Rules = map[string]int64{}, []ReportRuleCount{}
 	for _, o := range opened {
 		r.Opened[o.Severity] += o.Total
-		r.Rules = append(r.Rules, ReportRuleCount(o))
+		r.Rules = append(r.Rules, ReportRuleCount{RuleID: o.RuleID, Kind: o.Kind, Severity: o.Severity, Total: o.Total})
 	}
 	slices.SortStableFunc(r.Rules, func(a, b ReportRuleCount) int { return cmp.Compare(b.Total, a.Total) })
 	r.Rules = top(r.Rules, topN)
+	days := max(1, int64(w.Span()/day))
+	if len(r.Rules) > 0 && r.Rules[0].Total >= noisyPerDay*days {
+		n := r.Rules[0]
+		r.flag("info", "alerts", "alerts_get", "rule %s opened %d incidents; tune it if they are noise", cmp.Or(n.Kind, n.RuleID), n.Total)
+	}
 	resolved, err := s.Q.ReportIncidentsResolved(ctx, sql.NullTime{Time: w.From, Valid: true})
 	if err != nil {
 		return err
@@ -518,15 +585,31 @@ func (s *Sources) alerts(ctx context.Context, w Window, r *ReportAlerts) error {
 		return err
 	}
 	r.Firing, r.Open = len(firing), []ReportIncident{}
-	critical := 0
+	critical, warning := 0, 0
+	var firstWarning, stale *alerts.AlertIncident
 	for _, i := range firing {
 		if i.AckedAt == nil {
 			r.Unacked++
 		}
-		if i.Severity == "critical" {
+		switch {
+		case i.Severity == "critical":
 			critical++
+		case i.Severity == "warning" && i.AckedAt == nil:
+			warning++
+			if firstWarning == nil || i.StartedAt.Before(firstWarning.StartedAt) {
+				firstWarning = &i
+			}
+		}
+		if i.AckedAt != nil && w.To.Sub(i.StartedAt) >= ackedStale && (stale == nil || i.StartedAt.Before(stale.StartedAt)) {
+			stale = &i
 		}
 		r.Open = append(r.Open, ReportIncident{Title: clipName(i.Title), Severity: i.Severity, Since: i.StartedAt.UTC(), Acked: i.AckedAt != nil})
+	}
+	if warning > 0 {
+		r.flag("warning", "alerts", "alerts_get", "%d warning incidents open and not acknowledged, oldest: %s", warning, firstWarning.Title)
+	}
+	if stale != nil {
+		r.flag("warning", "alerts", "alerts_get", "acknowledged incident still firing for %d days: %s", int(w.To.Sub(stale.StartedAt)/day), stale.Title)
 	}
 	slices.SortStableFunc(r.Open, func(a, b ReportIncident) int {
 		return cmp.Or(cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]), a.Since.Compare(b.Since))
@@ -588,6 +671,19 @@ func (s *Sources) runtime(ctx context.Context, w Window, r *ReportRuntime) error
 	for _, x := range rules {
 		r.Rules = append(r.Rules, ReportRuleCount{RuleID: x.Rule, Severity: x.Severity, Total: x.Total})
 	}
+	crit, err := s.Q.ReportGuardCritical(ctx, db.ReportGuardCriticalParams{NodeID: store.LocalNode, LastSeen: w.From})
+	if err != nil {
+		return err
+	}
+	var critical int64
+	var critRules []string
+	for _, x := range crit {
+		critical += x.Total
+		critRules = append(critRules, x.Rule)
+	}
+	if critical > 0 {
+		r.flag("critical", "runtime", "guard_list_findings", "%d critical runtime findings: %s", critical, strings.Join(critRules, ", "))
+	}
 	wl, err := s.Q.ReportGuardFindingsByWorkload(ctx, db.ReportGuardFindingsByWorkloadParams{NodeID: store.LocalNode, LastSeen: w.From, Limit: topN})
 	if err != nil {
 		return err
@@ -638,13 +734,23 @@ func (s *Sources) vulns(ctx context.Context, w Window, r *ReportVulns) error {
 
 type ReportOutbound struct {
 	ReportFrame
-	Conns           int64                         `json:"conns,omitempty"`
-	Queries         int64                         `json:"queries,omitempty"`
-	NXDomain        int64                         `json:"nxdomain,omitempty"`
-	ServFail        int64                         `json:"servfail,omitempty"`
-	Blocked         int64                         `json:"blocked,omitempty"`
-	NewDestinations int64                         `json:"new_destinations,omitempty" doc:"Destinations first seen in the window"`
-	Workloads       []egress.OutboundWorkloadStat `json:"workloads,omitempty" doc:"Workloads with the most connections"`
+	Conns           int64                    `json:"conns,omitempty"`
+	Queries         int64                    `json:"queries,omitempty"`
+	NXDomain        int64                    `json:"nxdomain,omitempty"`
+	ServFail        int64                    `json:"servfail,omitempty"`
+	Blocked         int64                    `json:"blocked,omitempty"`
+	NewDestinations int64                    `json:"new_destinations,omitempty" doc:"Destinations first seen in the window"`
+	Workloads       []ReportOutboundWorkload `json:"workloads,omitempty" doc:"Workloads with the most connections"`
+}
+
+type ReportOutboundWorkload struct {
+	Workload string `json:"workload,omitempty"`
+	Conns    int64  `json:"conns,omitempty"`
+	Queries  int64  `json:"queries,omitempty"`
+	NXDomain int64  `json:"nxdomain,omitempty"`
+	ServFail int64  `json:"servfail,omitempty"`
+	Blocked  int64  `json:"blocked,omitempty"`
+	Cached   int64  `json:"cached,omitempty"`
 }
 
 func outboundRange(span time.Duration) (string, time.Duration) {
@@ -677,10 +783,11 @@ func (s *Sources) outbound(ctx context.Context, w Window, r *ReportOutbound) err
 	}
 	wl := slices.Clone(sum.Workloads)
 	slices.SortStableFunc(wl, func(a, b egress.OutboundWorkloadStat) int { return cmp.Compare(b.Conns, a.Conns) })
-	for i := range wl {
-		wl[i].Workload = clipName(wl[i].Workload)
+	r.Workloads = []ReportOutboundWorkload{}
+	for _, x := range top(wl, topN) {
+		x.Workload = clipName(x.Workload)
+		r.Workloads = append(r.Workloads, ReportOutboundWorkload(x))
 	}
-	r.Workloads = top(wl, topN)
 	r.NewDestinations, err = s.Q.ReportNewDestinations(ctx, db.ReportNewDestinationsParams{NodeID: store.LocalNode, FirstSeen: from})
 	return err
 }

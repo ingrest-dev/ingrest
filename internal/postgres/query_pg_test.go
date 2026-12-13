@@ -64,6 +64,9 @@ func live(t *testing.T) *liveDB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := conn.Exec(ctx, "RESET search_path"); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		bg := context.Background()
 		closeConn(conn)

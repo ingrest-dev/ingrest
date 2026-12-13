@@ -59,6 +59,7 @@ type event struct {
 	Proc      proc
 	Parent    proc
 	Ancestors []string
+	AncCtrs   []string
 	Path      string
 	Policy    string
 	Addr      netip.Addr
@@ -94,7 +95,7 @@ var (
 	shell         = regexp.MustCompile(`^` + shellNames + `$`)
 	appShellBin   = regexp.MustCompile(`^` + appShellNames + `$`)
 	hostShellBin  = regexp.MustCompile(`^` + hostShellNames + `$`)
-	launchers     = regexp.MustCompile(`^(containerd-shim.*|runc.*|docker-init|tini|dumb-init)$`)
+	containerInit = []string{"docker-init", "tini", "dumb-init"}
 	interactive   = []string{"sshd", "sshd-session", "login", "su", "sudo", "doas", "tmux", "tmux: server", "screen", "SCREEN", "cron", "crond", "anacron", "atd", "run-parts"}
 	hostServices  = []string{"systemd", "init", "needrestart", "unattended-upgrade"}
 	mailer        = regexp.MustCompile(`^-c\s+["']?(?:/usr/lib/|(?:/usr|/usr/local)?/s?bin/)?(sendmail|msmtp|ssmtp|exim4?|postfix)(\s|["']|$)`)
@@ -139,6 +140,9 @@ func (j judge) by(ev event, names []string) bool {
 
 func (j judge) eval(ev event) (hit, bool) {
 	if ev.Proc.Container != "" && j.skipCtr != nil && j.skipCtr(ev.Proc.Container) {
+		return hit{}, false
+	}
+	if ev.Kind == "write" && buildStep(ev) {
 		return hit{}, false
 	}
 	h := hit{Container: ev.Proc.Container, Binary: ev.Proc.Binary, Args: ev.Proc.Args, Parent: ev.Parent.Binary, Chain: ev.Ancestors, UID: ev.Proc.UID}
@@ -207,7 +211,25 @@ func (j judge) edgeExec(ev event) bool {
 func (j judge) spawn(ev event) bool {
 	child, parent := base(ev.Proc.Binary), base(ev.Parent.Binary)
 	return ev.Parent.Binary != "" && !strings.HasPrefix(ev.Parent.Binary, "[") && child != parent &&
-		!shell.MatchString(parent) && !launchers.MatchString(parent)
+		!shell.MatchString(parent) && !launcher(ev) && !runStep(ev)
+}
+
+func runtimeBin(p string) bool {
+	b := base(p)
+	return (strings.HasPrefix(b, "runc") || strings.HasPrefix(b, "containerd-shim")) && slices.Contains(systemDirs, path.Dir(p)+"/")
+}
+
+func launcher(ev event) bool {
+	if ev.Parent.Container == "" && runtimeBin(ev.Parent.Binary) {
+		return true
+	}
+	return slices.Contains(containerInit, base(ev.Parent.Binary)) && len(ev.Ancestors) > 0 && len(ev.AncCtrs) > 0 &&
+		ev.AncCtrs[0] == "" && runtimeBin(ev.Ancestors[0])
+}
+
+func runStep(ev event) bool {
+	return ev.Proc.Container == "" && systemBin(ev.Parent.Binary, []string{"buildkit-runc"}) &&
+		len(ev.Ancestors) > 0 && systemBin(ev.Ancestors[0], []string{"buildkitd"})
 }
 
 func (j judge) appShell(ev event) bool {
@@ -231,6 +253,19 @@ func (j judge) hostShell(ev event) bool {
 
 func systemBin(p string, names []string) bool {
 	return slices.Contains(names, base(p)) && slices.Contains(systemDirs, path.Dir(p)+"/")
+}
+
+func buildStep(ev event) bool {
+	if ev.Proc.Container != "" {
+		return false
+	}
+	chain := append([]string{ev.Parent.Binary}, ev.Ancestors...)
+	for i := range len(chain) - 1 {
+		if systemBin(chain[i], []string{"buildkit-runc"}) && systemBin(chain[i+1], []string{"buildkitd"}) {
+			return true
+		}
+	}
+	return false
 }
 
 func (j judge) byUnit(ev event) bool {

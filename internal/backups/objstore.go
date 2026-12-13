@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -20,10 +21,13 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -161,12 +165,50 @@ func newS3Store(c storageConfig, sec storageSecret) (*s3Store, error) {
 		RetryMaxAttempts:           5,
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+		APIOptions:                 []func(*middleware.Stack) error{capS3Replies},
 	})
 	if prefix != "" {
 		prefix = strings.Trim(prefix, "/") + "/"
 	}
 	return &s3Store{client: client, bucket: bucket, prefix: prefix}, nil
 }
+
+const maxS3Reply = 4 << 20
+
+var errS3ReplyTooLarge = fmt.Errorf("the storage sent a reply over %d MiB", maxS3Reply>>20)
+
+func capS3Replies(stack *middleware.Stack) error {
+	return stack.Deserialize.Add(middleware.DeserializeMiddlewareFunc("IngrestCapReply", func(ctx context.Context, in middleware.DeserializeInput, next middleware.DeserializeHandler) (middleware.DeserializeOutput, middleware.Metadata, error) {
+		out, md, err := next.HandleDeserialize(ctx, in)
+		resp, ok := out.RawResponse.(*smithyhttp.Response)
+		if err != nil || !ok || (awsmiddleware.GetOperationName(ctx) == "GetObject" && resp.StatusCode < 300) {
+			return out, md, err
+		}
+		if resp.ContentLength > maxS3Reply && resp.Request.Method != http.MethodHead {
+			_ = resp.Body.Close()
+			return out, md, errS3ReplyTooLarge
+		}
+		resp.Body = &cappedBody{r: io.LimitReader(resp.Body, maxS3Reply+1), c: resp.Body}
+		return out, md, nil
+	}), middleware.After)
+}
+
+type cappedBody struct {
+	r io.Reader
+	c io.Closer
+	n int64
+}
+
+func (b *cappedBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n += int64(n)
+	if b.n > maxS3Reply {
+		return 0, errS3ReplyTooLarge
+	}
+	return n, err
+}
+
+func (b *cappedBody) Close() error { return b.c.Close() }
 
 func (s *s3Store) key(name string) (string, error) {
 	c, err := cleanObj(name)
