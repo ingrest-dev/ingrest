@@ -230,7 +230,7 @@ func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot,
 		return false
 	}
 	if need := c.nodes + c.nodes/10; st.Files > 0 && need > st.Ffree {
-		log.Logf("A copy of %s needs %d inodes, %d are free: restoring in place", src, c.nodes, st.Ffree)
+		log.Logf("A copy of %s needs %d inodes, %d are free: restoring in place", src, need, st.Ffree)
 		return false
 	}
 	return true
