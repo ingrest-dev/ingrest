@@ -36,7 +36,7 @@ func checkPHPGuard(t *testing.T, step, conf string) {
 		if !strings.HasPrefix(strings.TrimSpace(l), "try_files $uri $uri/ ") {
 			continue
 		}
-		if i < 3 || strings.TrimSpace(lines[i-3]) != phpSourceGuard+" {" || strings.TrimSpace(lines[i-2]) != phpGuardAction(strings.HasSuffix(l, "/index.html;")) {
+		if i < 3 || strings.TrimSpace(lines[i-3]) != phpSourceGuard+" {" || strings.TrimSpace(lines[i-2]) != phpGuardAction(spaFallback(strings.HasSuffix(l, "/index.html;"))) {
 			t.Fatalf("%s: a location serving files from disk has no PHP source guard:\n%s", step, conf)
 		}
 	}

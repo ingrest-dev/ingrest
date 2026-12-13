@@ -500,16 +500,22 @@ func readProxy(f *nginxconf.File, s *Site) bool {
 	return readTuning(block, "proxy", &s.Spec.Proxy.ProxyTuning)
 }
 
-func spaOf(block []*node) (bool, bool) {
+func fallbackOf(block []*node) (fallback, bool) {
 	n := find(block, "try_files")
 	if n == nil {
-		return false, false
+		return fallbackNone, false
 	}
 	v := n.Values()
 	if len(v) == 0 {
-		return false, false
+		return fallbackNone, false
 	}
-	return v[len(v)-1] == "/index.html", true
+	switch v[len(v)-1] {
+	case "/index.html":
+		return fallbackSPA, true
+	case phpFrontTry:
+		return fallbackPHP, true
+	}
+	return fallbackNone, true
 }
 
 func readStatic(f *nginxconf.File, s *Site) bool {
@@ -517,11 +523,12 @@ func readStatic(f *nginxconf.File, s *Site) bool {
 	if s.Spec.Static == nil || block == nil || hasRootLocation(s) || s.Spec.Maintenance {
 		return false
 	}
-	spa, ok := spaOf(block)
+	fb, ok := fallbackOf(block)
 	if !ok {
 		return false
 	}
-	s.Spec.Static.SPA = spa
+	s.Spec.Static.SPA = fb == fallbackSPA
+	s.Spec.Static.FrontController = fb == fallbackPHP
 	s.Spec.Static.Listing = isOn(find(block, "autoindex"), "autoindex")
 	return true
 }

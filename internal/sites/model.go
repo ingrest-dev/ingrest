@@ -215,8 +215,9 @@ type ProxyTuning struct {
 }
 
 type Static struct {
-	SPA     bool `json:"spa,omitempty" doc:"Serve index.html for unknown paths"`
-	Listing bool `json:"listing,omitempty"`
+	SPA             bool `json:"spa,omitempty" doc:"Serve index.html for unknown paths"`
+	FrontController bool `json:"front_controller,omitempty" doc:"Send unknown paths and folders without an index file to /index.php through a PHP-FPM route (Laravel, Symfony, WordPress); needs a fastcgi location, the site root must hold index.php"`
+	Listing         bool `json:"listing,omitempty"`
 }
 
 type Redirect struct {
@@ -349,6 +350,9 @@ func (v validator) site(s *Site) error {
 	case TypeStatic:
 		if sp.Static == nil {
 			sp.Static = &Static{}
+		}
+		if err := validFront(sp); err != nil {
+			return err
 		}
 	case TypeRedirect:
 		if sp.Redirect == nil {
@@ -852,6 +856,21 @@ func validLocation(field string, l *Location, refUp func(string, string) error) 
 		return invalid(field+".action", "must be proxy, fastcgi or inherit; write other locations in spec.raw")
 	}
 	return validSize(field+".max_body_size", l.MaxBodySize)
+}
+
+func validFront(sp *Spec) error {
+	if !sp.Static.FrontController {
+		return nil
+	}
+	if sp.Static.SPA {
+		return invalid("spec.static.front_controller", "choose either the SPA fallback or the PHP front controller")
+	}
+	php := slices.ContainsFunc(sp.Locations, func(l Location) bool { return l.Action == "fastcgi" }) ||
+		strings.Contains(sp.Raw, "fastcgi_pass") || strings.Contains(sp.Custom, "fastcgi_pass")
+	if !php {
+		return invalid("spec.static.front_controller", "needs a PHP-FPM route that serves /index.php")
+	}
+	return nil
 }
 
 func validHostHeader(h string) bool {

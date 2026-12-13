@@ -997,23 +997,56 @@ const phpSourceGuard = `if ($uri ~* "\.(?:php[0-9]?|phtml|phar|phps)$")`
 
 const phpUploadGuard = `if ($uri ~* "(?:^/(?:pub/)?media|/(?:uploads?|images?|img|tmp|temp|logs|storage|vendor|fileadmin|typo3temp|wp-content/(?:cache|upgrade|blogs\.dir)|sites/[^/]+/files))/.*\.(?:php[0-9]?|phtml|phar|phps)(?:/|$)")`
 
-func phpGuardAction(spa bool) string {
+type fallback int
+
+const (
+	fallbackNone fallback = iota
+	fallbackSPA
+	fallbackPHP
+)
+
+const phpFrontTry = "/index.php$is_args$args"
+
+func spaFallback(spa bool) fallback {
 	if spa {
+		return fallbackSPA
+	}
+	return fallbackNone
+}
+
+func (st *Static) fallback() fallback {
+	switch {
+	case st == nil:
+		return fallbackNone
+	case st.FrontController:
+		return fallbackPHP
+	}
+	return spaFallback(st.SPA)
+}
+
+func phpGuardAction(f fallback) string {
+	if f == fallbackSPA {
 		return "rewrite ^ /index.html last;"
 	}
 	return "return 404;"
 }
 
-func serveFiles(w *writer, spa bool) {
+func serveFiles(w *writer, f fallback) {
+	if f == fallbackPHP {
+		w.line("index index.php index.html;")
+	}
 	w.open("%s", phpSourceGuard)
-	w.line("%s", phpGuardAction(spa))
+	w.line("%s", phpGuardAction(f))
 	w.close()
-	w.line("%s", tryFiles(spa))
+	w.line("%s", tryFiles(f))
 }
 
-func tryFiles(spa bool) string {
-	if spa {
+func tryFiles(f fallback) string {
+	switch f {
+	case fallbackSPA:
 		return "try_files $uri $uri/ /index.html;"
+	case fallbackPHP:
+		return "try_files $uri $uri/ " + phpFrontTry + ";"
 	}
 	return "try_files $uri $uri/ =404;"
 }
@@ -1046,7 +1079,7 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 		if mark {
 			staticMark(w, s)
 		}
-		serveFiles(w, sp.Static.SPA)
+		serveFiles(w, sp.Static.fallback())
 		if sp.Static.Listing {
 			w.line("autoindex on;")
 		}

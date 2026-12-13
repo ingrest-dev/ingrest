@@ -11682,6 +11682,10 @@ export type State = {
 };
 
 export type Static = {
+    /**
+     * Send unknown paths and folders without an index file to /index.php through a PHP-FPM route (Laravel, Symfony, WordPress); needs a fastcgi location, the site root must hold index.php
+     */
+    front_controller?: boolean;
     listing?: boolean;
     /**
      * Serve index.html for unknown paths

@@ -27711,6 +27711,10 @@
       "Static": {
         "additionalProperties": false,
         "properties": {
+          "front_controller": {
+            "description": "Send unknown paths and folders without an index file to /index.php through a PHP-FPM route (Laravel, Symfony, WordPress); needs a fastcgi location, the site root must hold index.php",
+            "type": "boolean"
+          },
           "listing": {
             "type": "boolean"
           },
