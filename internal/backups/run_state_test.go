@@ -2327,7 +2327,7 @@ func TestStagedVolumeRestore(t *testing.T) {
 	}
 }
 
-func TestRestoreStagesAreRefusedKeptOrSwept(t *testing.T) {
+func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
 	saved := stableDir
 	stableDir = func(*unix.Stat_t) bool { return true }
 	t.Cleanup(func() { stableDir = saved })
@@ -2379,23 +2379,13 @@ func TestRestoreStagesAreRefusedKeptOrSwept(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
 		err := restore()
-		if err == nil || errors.Is(err, errUnchanged) || !strings.Contains(err.Error(), "the restored copy is in") {
+		if err == nil || errors.Is(err, errUnchanged) {
 			t.Fatalf("failed clear: %v", err)
 		}
-		left := staged()
-		if len(left) != 1 || !strings.Contains(err.Error(), left[0]) {
-			t.Fatalf("stage after a failed clear: %v", left)
-		}
-		if b, err := os.ReadFile(filepath.Join(left[0], "new")); err != nil || string(b) != "y" {
-			t.Fatalf("kept copy: %q %v", b, err)
-		}
-		if len(tracked()) != 0 {
-			t.Fatalf("a kept copy is still tracked: %v", tracked())
+		if len(staged()) != 0 || len(tracked()) != 0 {
+			t.Fatalf("stage after a failed clear: %v %v", staged(), tracked())
 		}
 		if err := os.Chmod(ro, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.RemoveAll(left[0]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2419,6 +2409,9 @@ func TestRestoreStagesAreRefusedKeptOrSwept(t *testing.T) {
 	}
 	if err := r.s.FailStale(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); len(tracked()) != 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
 	}
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale stage not swept: %v", err)

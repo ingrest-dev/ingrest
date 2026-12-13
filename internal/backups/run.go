@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ingrest-dev/ingrest/internal/crash"
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
@@ -1496,7 +1497,10 @@ func (s *Service) FailStale(ctx context.Context) error {
 	}
 	s.resumePaused(ctx)
 	s.sweepTemp()
-	s.sweepStages(ctx)
+	go func() {
+		defer crash.Recover("backups.sweepStages", nil)
+		s.sweepStages(context.WithoutCancel(ctx))
+	}()
 	return nil
 }
 

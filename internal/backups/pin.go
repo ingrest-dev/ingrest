@@ -200,23 +200,19 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 	}))
 }
 
-func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) (err error) {
+func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) error {
 	name := stagePrefix + rand.Text()[:12]
 	stage := filepath.Join(parent.name, name)
 	if err := s.noteStage(ctx, stage, true); err != nil {
 		return fmt.Errorf("staging folder: %w; %w", err, errUnchanged)
 	}
-	touched := false
 	defer func() {
-		bg := context.WithoutCancel(ctx)
-		if err != nil && touched {
-			err = fmt.Errorf("%w; the restored copy is in %s", err, stage)
-		} else if rerr := removeIn(parent.fd(), name); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-			slog.Warn("remove restore staging folder", "path", stage, "err", rerr)
+		if err := removeIn(parent.fd(), name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("remove restore staging folder", "path", stage, "err", err)
 			return
 		}
-		if nerr := s.noteStage(bg, stage, false); nerr != nil {
-			slog.Warn("untrack restore staging folder", "path", stage, "err", nerr)
+		if err := s.noteStage(context.WithoutCancel(ctx), stage, false); err != nil {
+			slog.Warn("untrack restore staging folder", "path", stage, "err", err)
 		}
 	}()
 	if err := unix.Mkdirat(parent.fd(), name, 0o700); err != nil {
@@ -230,7 +226,6 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = unix.Close(from) }()
-	touched = true
 	if clear {
 		if err := clearDir(pin.path(), keep); err != nil {
 			return err
