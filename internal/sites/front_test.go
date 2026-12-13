@@ -56,6 +56,10 @@ func TestFrontControllerEditSequence(t *testing.T) {
 			s.Spec.Locations = []Location{{Path: "/api.php", Match: "exact", Action: "fastcgi", Upstream: "php"}}
 			s.Spec.Static.FrontController = true
 		}, "spec.static.front_controller"},
+		{"front on a raw prefix php block", func(s *Site) {
+			s.Spec.Raw = "location /legacy/ {\n    fastcgi_pass 127.0.0.1:9000;\n}"
+			s.Spec.Static.FrontController = true
+		}, "spec.static.front_controller"},
 		{"front on a commented php line", func(s *Site) {
 			s.Spec.Raw = "# fastcgi_pass 127.0.0.1:9000;"
 			s.Spec.Static.FrontController = true
@@ -168,12 +172,21 @@ func TestServesFront(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]bool{
-		"location ~ \\.php$ {\n  fastcgi_pass php:9000;\n}": true,
-		"# fastcgi_pass php:9000;":                          false,
-		"return 404; # fastcgi_pass later":                  false,
-		"":                                                  false,
+		"location ~ \\.php$ {\n  fastcgi_pass php:9000;\n}":                               true,
+		"location ~* \\.PHP$ {\n  fastcgi_pass php:9000;\n}":                              true,
+		"location =/index.php {\n  fastcgi_pass php:9000;\n}":                             true,
+		"location ~ \\.php$ {\n  if ($x) {\n    fastcgi_pass php:9000;\n  }\n}":           true,
+		"location / {\n  location ~ \\.php$ {\n    fastcgi_pass php:9000;\n  }\n}":        true,
+		"location ~ \\.php$ { fastcgi_param X \"a#b\"; fastcgi_pass php:9000; }":          true,
+		"server {\n  location ~ \\.php$ {\n    fastcgi_pass php:9000;\n  }\n}":            true,
+		"location /legacy/ {\n  fastcgi_pass php:9000;\n}":                                false,
+		"location /legacy/ {\n  location ~ \\.php$ {\n    fastcgi_pass php:9000;\n  }\n}": false,
+		"location @php {\n  fastcgi_pass php:9000;\n}":                                    false,
+		"location ~ \\.php$ {\n  # fastcgi_pass php:9000;\n}":                             false,
+		"# fastcgi_pass php:9000;":                                                        false,
+		"":                                                                                false,
 	} {
-		if got := passesFastCGI(text); got != want {
+		if got := rawServesFront(text); got != want {
 			t.Errorf("%q: got %v, want %v", text, got, want)
 		}
 	}

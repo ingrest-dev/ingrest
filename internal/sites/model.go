@@ -865,7 +865,7 @@ func validFront(sp *Spec) error {
 	if sp.Static.SPA {
 		return invalid("spec.static.front_controller", "choose either the SPA fallback or the PHP front controller")
 	}
-	php := slices.ContainsFunc(sp.Locations, servesFront) || passesFastCGI(sp.Raw) || passesFastCGI(sp.Custom)
+	php := slices.ContainsFunc(sp.Locations, servesFront) || rawServesFront(sp.Raw) || rawServesFront(sp.Custom)
 	if !php {
 		return invalid("spec.static.front_controller", "needs a PHP-FPM route that serves /index.php")
 	}
@@ -875,24 +875,67 @@ func validFront(sp *Spec) error {
 const frontScript = "/index.php"
 
 func servesFront(l Location) bool {
-	if l.Action != "fastcgi" {
-		return false
-	}
-	switch l.Match {
+	return l.Action == "fastcgi" && matchesFront(l.Match, l.Path)
+}
+
+func matchesFront(match, p string) bool {
+	switch match {
 	case "exact":
-		return l.Path == frontScript
-	case "regex":
-		re, err := regexp.Compile(l.Path)
+		return p == frontScript
+	case "regex", "iregex":
+		if match == "iregex" {
+			p = "(?i)" + p
+		}
+		re, err := regexp.Compile(p)
 		return err != nil || re.MatchString(frontScript)
 	default:
-		return strings.HasPrefix(frontScript, l.Path)
+		return strings.HasPrefix(frontScript, p)
 	}
 }
 
-func passesFastCGI(text string) bool {
-	for line := range strings.Lines(text) {
-		code, _, _ := strings.Cut(line, "#")
-		if strings.Contains(code, "fastcgi_pass") {
+func rawServesFront(text string) bool {
+	if !strings.Contains(text, "fastcgi_pass") {
+		return false
+	}
+	f, err := nginxconf.ParseString(text)
+	if err != nil {
+		return false
+	}
+	found := false
+	nginxconf.Walk(f.Nodes, func(n *nginxconf.Node) bool {
+		if found || n.Name != "location" {
+			return !found
+		}
+		match, p, ok := locationMatch(n.Values())
+		if !ok || !matchesFront(match, p) {
+			return false
+		}
+		found = passesFastCGI(n.Block)
+		return !found
+	})
+	return found
+}
+
+func locationMatch(v []string) (match, p string, ok bool) {
+	mods := map[string]string{"=": "exact", "~*": "iregex", "~": "regex", "^~": "prefix"}
+	switch len(v) {
+	case 2:
+		match, ok = mods[v[0]]
+		return match, v[1], ok
+	case 1:
+		for _, m := range []string{"=", "~*", "^~", "~"} {
+			if rest, cut := strings.CutPrefix(v[0], m); cut {
+				return mods[m], rest, rest != ""
+			}
+		}
+		return "prefix", v[0], strings.HasPrefix(v[0], "/")
+	}
+	return "", "", false
+}
+
+func passesFastCGI(nodes []*nginxconf.Node) bool {
+	for _, n := range nodes {
+		if n.Name == "fastcgi_pass" || n.Name != "location" && passesFastCGI(n.Block) {
 			return true
 		}
 	}
