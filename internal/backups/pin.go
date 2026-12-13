@@ -2,8 +2,10 @@ package backups
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/mounts"
 	"github.com/ingrest-dev/ingrest/internal/store"
 
@@ -185,7 +188,9 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 	target := pin.path()
 	if parent, ok := pin.stageParent(); ok {
 		defer func() { _ = parent.Close() }()
-		return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+		if s.stageFits(ctx, log, t, snapshot, src, parent) {
+			return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+		}
 	}
 	return pin.named(s.resticTree(ctx, log, t, snapshot, src, func(br *bufio.Reader) error {
 		if clear {
@@ -198,6 +203,62 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		}
 		return top.applyUnlessKept(pin, keep)
 	}))
+}
+
+const stageHeadroom = 64 << 20
+
+func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot, src string, parent *pinnedDir) bool {
+	size, err := s.treeSize(ctx, t, snapshot, src)
+	if err != nil {
+		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
+		return false
+	}
+	free, err := s.free(parent.path())
+	if err != nil {
+		log.Logf("warning: free space beside %s: %v; restoring in place", src, err)
+		return false
+	}
+	if need := size + size/10 + stageHeadroom; need > free {
+		log.Logf("A copy of %s needs %s, %s is free: restoring in place", src, fsutil.HumanBytes(need), fsutil.HumanBytes(free))
+		return false
+	}
+	return true
+}
+
+func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) (int64, error) {
+	var c sizeCount
+	if err := s.restic(ctx, t.repo, &c, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, src); err != nil {
+		return 0, err
+	}
+	c.add(c.buf)
+	return c.total, nil
+}
+
+type sizeCount struct {
+	buf   []byte
+	total int64
+}
+
+func (c *sizeCount) Write(p []byte) (int, error) {
+	c.buf = append(c.buf, p...)
+	for {
+		i := bytes.IndexByte(c.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		c.add(c.buf[:i])
+		c.buf = c.buf[i+1:]
+	}
+}
+
+func (c *sizeCount) add(line []byte) {
+	var n struct {
+		Type string `json:"type"`
+		Size int64  `json:"size"`
+	}
+	if json.Unmarshal(line, &n) == nil && n.Type == "file" {
+		c.total += n.Size
+	}
 }
 
 func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) error {
@@ -365,9 +426,11 @@ func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
 	return nil
 }
 
+var renameat2 = unix.Renameat2
+
 func renameNew(from, to int, name string) error {
-	err := unix.Renameat2(from, name, to, name, unix.RENAME_NOREPLACE)
-	if !errors.Is(err, unix.EINVAL) {
+	err := renameat2(from, name, to, name, unix.RENAME_NOREPLACE)
+	if !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EPERM) {
 		return err
 	}
 	var st unix.Stat_t

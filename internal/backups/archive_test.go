@@ -1268,3 +1268,40 @@ func userLink(t *testing.T, to, link string) {
 		}
 	}
 }
+
+func TestRenameNewWithoutRenameat2(t *testing.T) {
+	saved := renameat2
+	t.Cleanup(func() { renameat2 = saved })
+	for _, errno := range []error{unix.EINVAL, unix.ENOSYS, unix.EPERM} {
+		renameat2 = func(int, string, int, string, uint) error { return errno }
+		from, to := t.TempDir(), t.TempDir()
+		put(t, from, map[string]string{"a": "new", "b": "new"})
+		put(t, to, map[string]string{"b": "live"})
+		ff, _ := os.Open(from)
+		tf, _ := os.Open(to)
+		if err := renameNew(int(ff.Fd()), int(tf.Fd()), "a"); err != nil {
+			t.Fatalf("%v: rename: %v", errno, err)
+		}
+		if err := renameNew(int(ff.Fd()), int(tf.Fd()), "b"); !errors.Is(err, unix.EEXIST) {
+			t.Fatalf("%v: rename over an entry: %v", errno, err)
+		}
+		_ = ff.Close()
+		_ = tf.Close()
+		if b, _ := os.ReadFile(filepath.Join(to, "a")); string(b) != "new" {
+			t.Fatalf("%v: moved file = %q", errno, b)
+		}
+		if b, _ := os.ReadFile(filepath.Join(to, "b")); string(b) != "live" {
+			t.Fatalf("%v: replaced an entry: %q", errno, b)
+		}
+	}
+	renameat2 = func(int, string, int, string, uint) error { return unix.EXDEV }
+	from, to := t.TempDir(), t.TempDir()
+	put(t, from, map[string]string{"a": "new"})
+	ff, _ := os.Open(from)
+	tf, _ := os.Open(to)
+	defer ff.Close()
+	defer tf.Close()
+	if err := renameNew(int(ff.Fd()), int(tf.Fd()), "a"); !errors.Is(err, unix.EXDEV) {
+		t.Fatalf("other errors pass through: %v", err)
+	}
+}

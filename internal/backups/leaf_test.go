@@ -142,6 +142,38 @@ func TestLeafRestoresStayInsideTheirFolder(t *testing.T) {
 		t.Fatalf("restored folder mode: %v %v", fi, err)
 	}
 
+	if err := os.RemoveAll(sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sub, []byte("now a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore("original", "", sub); err != nil {
+		t.Fatalf("restore a folder over a file: %v", err)
+	}
+	if fi, err := os.Lstat(sub); err != nil || !fi.IsDir() || read(filepath.Join(sub, "g.txt")) != "g" {
+		t.Fatalf("folder restored over a file: %v %v", fi, err)
+	}
+	if os.Geteuid() == 0 {
+		elsewhere := filepath.Join(src, "elsewhere")
+		put(t, elsewhere, map[string]string{"keep": "k"})
+		if err := os.RemoveAll(sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := restore("original", "", sub); err != nil {
+			t.Fatalf("restore a folder over a root link: %v", err)
+		}
+		if fi, err := os.Lstat(sub); err != nil || !fi.IsDir() {
+			t.Fatalf("the link at the folder's place stayed: %v %v", fi, err)
+		}
+		if entries, _ := os.ReadDir(elsewhere); len(entries) != 1 {
+			t.Fatalf("restored through the link: %v", entries)
+		}
+	}
+
 	into := t.TempDir()
 	away := t.TempDir()
 	first, _, _ := strings.Cut(strings.TrimPrefix(src, "/"), "/")

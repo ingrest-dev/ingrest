@@ -2400,6 +2400,25 @@ func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
 		t.Fatalf("stage after a restore: %v %v", staged(), tracked())
 	}
 
+	free := r.s.free
+	r.s.free = func(string) (int64, error) { return stageHeadroom - 1, nil }
+	dumps, stages := r.calls("dump --archive tar"), r.calls("restore 0123456789abcdef:")
+	put(t, dir, map[string]string{"late": "z"})
+	err = restore()
+	r.s.free = free
+	if err != nil {
+		t.Fatalf("restore without room for a copy: %v", err)
+	}
+	if r.calls("restore 0123456789abcdef:") != stages || r.calls("dump --archive tar") != dumps+1 {
+		t.Fatalf("restore without room for a copy staged it: %d %d", r.calls("restore 0123456789abcdef:")-stages, r.calls("dump --archive tar")-dumps)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "late")); err == nil {
+		t.Fatal("in-place restore kept a file added after the snapshot")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "new")); string(b) != "y" {
+		t.Fatalf("in-place restore = %q", b)
+	}
+
 	stale := filepath.Join(parent, stagePrefix+"stale1")
 	put(t, stale, map[string]string{"a/b": "x"})
 	for _, p := range []string{stale, "/etc", filepath.Join(parent, stagePrefix+"gone")} {

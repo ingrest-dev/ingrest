@@ -31,14 +31,6 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 		return err
 	}
 	defer func() { _ = pin.Close() }()
-	if t.obj != nil {
-		r, err := openItem(ctx, t.obj, t.set, snapshot, it)
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		return pin.named(extractTar(ctx, r, pin.path(), stripRoot(base), []string{stripRoot(p)}, log))
-	}
 	root, err := os.OpenRoot(pin.path())
 	if err != nil {
 		return pin.named(err)
@@ -48,7 +40,21 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 	if err != nil {
 		return err
 	}
-	return pin.named(s.resticInto(ctx, log, t, snapshot, p, root, filepath.ToSlash(rel)))
+	rel = filepath.ToSlash(rel)
+	if fi, err := root.Lstat(rel); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		if err := root.Remove(rel); err != nil {
+			return pin.named(err)
+		}
+	}
+	if t.obj != nil {
+		r, err := openItem(ctx, t.obj, t.set, snapshot, it)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		return pin.named(extractTar(ctx, r, pin.path(), stripRoot(base), []string{stripRoot(p)}, log))
+	}
+	return pin.named(s.resticInto(ctx, log, t, snapshot, p, root, rel))
 }
 
 func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot, src string, root *os.Root, rel string) error {
@@ -63,6 +69,11 @@ func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot
 	}
 	switch n.Type {
 	case "dir":
+		if fi, err := root.Lstat(rel); err == nil && !fi.IsDir() {
+			if err := root.Remove(rel); err != nil {
+				return err
+			}
+		}
 		if err := root.Mkdir(rel, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
