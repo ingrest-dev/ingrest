@@ -26,12 +26,11 @@ const (
 	nucleiFPMPort  = 19901
 	browserUA      = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 	nucleiDir      = "/root/nu"
-	frontRaw       = "index index.php index.html;\nlocation / {\n    try_files $uri $uri/ /index.php?$query_string;\n}\n"
 )
 
 type nucleiSite struct {
-	name, root, raw string
-	php, project    bool
+	name, root          string
+	php, project, front bool
 }
 
 func (s nucleiSite) domain() string { return s.name + ".test.lan" }
@@ -39,7 +38,7 @@ func (s nucleiSite) domain() string { return s.name + ".test.lan" }
 var nucleiSites = []nucleiSite{
 	{name: "nu-root", root: "app", php: true, project: true},
 	{name: "nu-public", root: "app/public", php: true},
-	{name: "nu-front", root: "app/public", raw: frontRaw, php: true},
+	{name: "nu-front", root: "app/public", php: true, front: true},
 	{name: "nu-spa", root: "app", project: true},
 }
 
@@ -350,8 +349,8 @@ func (h *Host) nucleiTargets(t *testing.T) []string {
 	var ids []string
 	for _, s := range nucleiSites {
 		spec := map[string]any{"domains": []string{s.domain()}, "root": s.root}
-		if s.raw != "" {
-			spec["raw"] = s.raw
+		if s.front {
+			spec["static"] = map[string]any{"front_controller": true}
 		}
 		if s.php {
 			spec["upstreams"] = []map[string]any{{"name": "fpm", "servers": []map[string]any{{"address": fmt.Sprintf("127.0.0.1:%d", nucleiFPMPort)}}}}
@@ -575,8 +574,8 @@ func nucleiSetup(framework string) string {
 		switch {
 		case !s.php:
 			setup = "SPA project tree with secrets and agent files"
-		case s.raw != "":
-			setup += ", raw `try_files` front controller"
+		case s.front:
+			setup += ", front controller (`/index.php` for unknown paths)"
 		}
 		if s.project {
 			setup += " (web root on the project folder)"

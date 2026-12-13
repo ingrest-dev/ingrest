@@ -17,7 +17,6 @@ const (
 	mariadbImage = "mariadb:11.8.10@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24"
 	wpFPMPort    = 19931
 	wpRoot       = "/srv/sites/wp/app"
-	wpFront      = "index index.php index.html;\nlocation / {\n    try_files $uri $uri/ /index.php?$args;\n}\n"
 )
 
 var wpSite = leakSite{name: "wp", project: "wp", baits: withAgents([]bait{
@@ -90,7 +89,7 @@ func (h *Host) wordpress(t *testing.T) string {
 		"max_body_size": "64m",
 		"upstreams":     []map[string]any{{"name": "fpm", "servers": []map[string]any{{"address": fmt.Sprintf("127.0.0.1:%d", wpFPMPort)}}}},
 		"locations":     []map[string]any{{"path": `\.php$`, "match": "regex", "action": "fastcgi", "upstream": "fpm", "script_root": "/var/www/html"}},
-		"raw":           wpFront,
+		"static":        map[string]any{"front_controller": true},
 	}}, &created)
 	h.dropSiteLater(t, wpSite.name)
 	h.API(t, "PUT", "/shield/sites/"+created.Site.ID, map[string]any{"mode": "off"}, nil)
@@ -128,7 +127,7 @@ func TestWordPressScan(t *testing.T) {
 	ids := []string{id}
 	nr := nucleiReport{
 		started: time.Now(), tag: tag, tplSHA: tplSHA, accepted: wpAccepted,
-		setup: fmt.Sprintf("WordPress 7.1.5 (`%s`), MariaDB 11.8.10, installed with wp-cli, pretty permalinks, one page; site `wp`: root on the WordPress folder, `\\.php$` fastcgi route, raw `try_files $uri $uri/ /index.php?$args` front controller, default security headers. Bait files from backup plugins, editors and agents in the tree.\n", wpImage),
+		setup: fmt.Sprintf("WordPress 7.1.5 (`%s`), MariaDB 11.8.10, installed with wp-cli, pretty permalinks, one page; site `wp`: root on the WordPress folder, `\\.php$` fastcgi route, front controller (`/index.php` for unknown paths), default security headers. Bait files from backup plugins, editors and agents in the tree.\n", wpImage),
 	}
 	nr.crs = h.nucleiRestore(t, ids)
 	nr.passes = h.nucleiModes(t, scanner, ids, wpSite.domain(), []string{"generic", "api"}, wpAccepted, func(t *testing.T, mode string) {
