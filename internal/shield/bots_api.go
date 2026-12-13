@@ -35,6 +35,12 @@ type shieldPreviewIn struct {
 	Body  struct {
 		Sites      []string          `json:"sites,omitempty" doc:"Site ids; empty checks every site"`
 		Conditions []ShieldCondition `json:"conditions" minItems:"1" maxItems:"8"`
+		Name       string            `json:"name,omitempty" maxLength:"80" doc:"Ignored, like the other rule fields: a create body previews as is"`
+		Disabled   bool              `json:"disabled,omitempty" doc:"Ignored"`
+		LogOnly    bool              `json:"log_only,omitempty" doc:"Ignored"`
+		Action     string            `json:"action,omitempty" enum:"allow,block,limit,challenge" doc:"Ignored"`
+		Ban        bool              `json:"ban,omitempty" doc:"Ignored"`
+		Limit      *ShieldLimit      `json:"limit,omitempty" doc:"Ignored"`
 	}
 }
 

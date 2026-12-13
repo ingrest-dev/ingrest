@@ -10678,7 +10678,31 @@ export type ShieldPresetItem = {
 };
 
 export type ShieldPreviewInBody = {
+    /**
+     * Ignored
+     */
+    action?: 'allow' | 'block' | 'limit' | 'challenge';
+    /**
+     * Ignored
+     */
+    ban?: boolean;
     conditions: Array<ShieldCondition>;
+    /**
+     * Ignored
+     */
+    disabled?: boolean;
+    /**
+     * Ignored
+     */
+    limit?: ShieldLimit;
+    /**
+     * Ignored
+     */
+    log_only?: boolean;
+    /**
+     * Ignored, like the other rule fields: a create body previews as is
+     */
+    name?: string;
     /**
      * Site ids; empty checks every site
      */

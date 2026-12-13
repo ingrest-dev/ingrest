@@ -337,6 +337,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if t.paged {
 			out, offset = pageItems(out, args)
 		}
+		if status < http.StatusBadRequest {
+			out = t.compactReply(out, args)
+		}
 		text := shape(t, out, offset)
 		if text == "" {
 			text = fmt.Sprintf(`{"status":%d}`, status)

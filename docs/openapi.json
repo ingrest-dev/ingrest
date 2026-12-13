@@ -25413,6 +25413,20 @@
       "ShieldPreviewInBody": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "description": "Ignored",
+            "enum": [
+              "allow",
+              "block",
+              "limit",
+              "challenge"
+            ],
+            "type": "string"
+          },
+          "ban": {
+            "description": "Ignored",
+            "type": "boolean"
+          },
           "conditions": {
             "items": {
               "$ref": "#/components/schemas/ShieldCondition"
@@ -25420,6 +25434,23 @@
             "maxItems": 8,
             "minItems": 1,
             "type": "array"
+          },
+          "disabled": {
+            "description": "Ignored",
+            "type": "boolean"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/ShieldLimit",
+            "description": "Ignored"
+          },
+          "log_only": {
+            "description": "Ignored",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Ignored, like the other rule fields: a create body previews as is",
+            "maxLength": 80,
+            "type": "string"
           },
           "sites": {
             "description": "Site ids; empty checks every site",
@@ -63272,7 +63303,7 @@
         "x-ingrest-destructive": false,
         "x-ingrest-external": true,
         "x-ingrest-idempotent": true,
-        "x-ingrest-read-only": false,
+        "x-ingrest-read-only": true,
         "x-ingrest-scope": "sites:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
