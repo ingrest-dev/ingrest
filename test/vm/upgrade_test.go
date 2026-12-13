@@ -165,6 +165,7 @@ const (
 func (h *Host) upgradePHP(t *testing.T) (string, bool) {
 	t.Helper()
 	h.WriteFile(t, "/srv/sites/upphp/public/index.php", "<?php echo \"php-ok\\n\";\n")
+	h.WriteFile(t, "/srv/sites/upphp/public/uploads/shell.php", "<?php echo \"shell-ran\\n\";\n")
 	h.Run(t, "docker rm -f up-fpm >/dev/null 2>&1; docker run -d --name up-fpm -p 127.0.0.1:19902:9000 -v /srv/sites/upphp/public:/var/www/html:ro "+fpmImage+" >/dev/null")
 	t.Cleanup(func() { _, _ = h.Try("docker rm -f up-fpm") })
 	var created struct {
@@ -188,6 +189,9 @@ func (h *Host) upgradePHP(t *testing.T) (string, bool) {
 	h.API(t, "PUT", "/sites/"+id+"/conf", map[string]any{"conf": conf[:at] + upgradeOwnPHP + conf[at:], "base_updated_at": updated}, nil)
 	h.waitBody(t, upgradePHPHost, "/index.php", "php-ok")
 	h.waitBody(t, upgradePHPHost, "/api.php", "php-ok")
+	if strings.TrimSpace(h.Run(t, "grep -c 'uploads?|images?' "+upgradePHPConf+" || true")) == "0" {
+		h.waitBody(t, upgradePHPHost, "/uploads/shell.php", "shell-ran")
+	}
 	switch n := strings.TrimSpace(h.Run(t, "grep -c 'fastcgi_keep_conn on;' "+upgradePHPConf)); n {
 	case "2":
 		return id, true
@@ -212,6 +216,7 @@ func (h *Host) checkUpgradePHP(t *testing.T, id string, oldGen bool) {
 	if config.GeneratorUpdate != oldGen || len(config.Drift) > 0 {
 		t.Fatalf("after the upgrade: generator update %v drift %v, want update offered %v", config.GeneratorUpdate, config.Drift, oldGen)
 	}
+	h.checkUploadGuard(t, "after the upgrade")
 	if oldGen {
 		if n := keepConn(); n != "2" {
 			t.Fatalf("the upgrade changed keep_conn lines before the generator update: %s\n%s", n, h.Run(t, "cat "+upgradePHPConf))
@@ -233,6 +238,7 @@ func (h *Host) checkUpgradePHP(t *testing.T, id string, oldGen bool) {
 		t.Fatalf("after the generator update: pending %v drift %v", config.GeneratorUpdate, config.Drift)
 	}
 	h.waitBody(t, upgradePHPHost, "/api.php", "php-ok")
+	h.checkUploadGuard(t, "after the generator update")
 
 	var mu sync.Mutex
 	var failed []string
@@ -257,5 +263,37 @@ func (h *Host) checkUpgradePHP(t *testing.T, id string, oldGen bool) {
 	t.Logf("PHP under 64 parallel clients: 2560 requests, %d failed, slowest %s", len(failed), slowest.Round(time.Millisecond))
 	if len(failed) > 0 || slowest > 5*time.Second {
 		t.Fatalf("PHP stalls after the upgrade: %d failed (%v), slowest %s", len(failed), failed[:min(len(failed), 5)], slowest)
+	}
+}
+
+func (h *Host) checkUploadGuard(t *testing.T, step string) {
+	t.Helper()
+	if n := strings.TrimSpace(h.Run(t, "grep -c 'uploads?|images?' "+upgradePHPConf+" || true")); n != "1" {
+		t.Fatalf("%s: %s upload guards, want one in the generated route\n%s", step, n, h.Run(t, "cat "+upgradePHPConf))
+	}
+	if own := h.Run(t, "sed -n '/location = \\/api.php/,/^    }/p' "+upgradePHPConf); !strings.Contains(own, "fastcgi_pass") || strings.Contains(own, "uploads?") {
+		t.Fatalf("%s: own location got the upload guard:\n%s", step, own)
+	}
+	get := func() (int, string, error) {
+		return rawGet(t.Context(), h.IP, upgradePHPHost, "/uploads/shell.php")
+	}
+	end := time.Now().Add(30 * time.Second)
+	for {
+		status, body, err := get()
+		if err == nil && status == http.StatusNotFound {
+			break
+		}
+		if ctxErr := t.Context().Err(); ctxErr != nil {
+			t.Fatalf("%s: uploaded PHP check stopped: %v", step, ctxErr)
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s: uploaded PHP after 30 s: %d %v %.200q", step, status, err, body)
+		}
+		time.Sleep(time.Second)
+	}
+	for range 5 {
+		if status, body, err := get(); err != nil || status != http.StatusNotFound {
+			t.Fatalf("%s: uploaded PHP after the guard answered 404: %d %v %.200q", step, status, err, body)
+		}
 	}
 }
