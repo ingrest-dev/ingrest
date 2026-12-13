@@ -62,6 +62,16 @@ func archives(names, exts []string) []string {
 	return out
 }
 
+func dockerfiles() []string {
+	var out []string
+	for _, sep := range []string{"-", "_"} {
+		for _, env := range []string{"dev", "prod", "stag", "test", "local", "ci", "build", "base", "release"} {
+			out = append(out, "Dockerfile"+sep+env+"*")
+		}
+	}
+	return out
+}
+
 func webArchives() []string {
 	return slices.Concat(archives(webArchNames, archiveExts), archives(slices.Concat(archiveNames, webArchNames), webArchExts))
 }
@@ -97,7 +107,7 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"packages.lock.json", "node_modules/", "vendor/composer/",
 	}},
 	{Key: "dev", On: true, Patterns: []string{
-		"Dockerfile*", "Containerfile", "docker-compose*", "compose.yml", "compose.yaml", "compose.override.yml", "compose.override.yaml",
+		"Dockerfile", "Containerfile", "docker-compose*", "compose.yml", "compose.yaml", "compose.override.yml", "compose.override.yaml",
 		"Makefile", "Procfile", "Vagrantfile", "Jenkinsfile", "bitbucket-pipelines.yml", "azure-pipelines.yml", "buildspec.yml",
 		"appspec.yml", "*.tfstate", "*.tfstate.backup", "*.tfvars", "ansible.cfg", "vault.yml", "serverless.yml", "kustomization.yaml",
 		"phpunit.xml", "phpunit.xml.dist", "artisan", "storage/logs/", "storage/framework/", "storage/app/private/",
@@ -106,7 +116,8 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"babel.config.*", "eslint.config.*", "tsconfig.json", "jsconfig.json", "CVS/", "_darcs/", "__pycache__/", "*.pyc",
 		"__MACOSX/", "desktop.ini", "*.sublime-project", "*.sublime-workspace", "*.code-workspace", "nbproject/",
 		".git", ".git/", ".svn/", ".hg/", ".bzr/", ".gitlab-ci.yml", ".idea/", ".vscode/", ".DS_Store", "phpinfo.php", "/server-status",
-	}, Web: []string{
+	}, Web: append([]string{
+		"Dockerfile.*", "*.dockerfile",
 		"kustomization.yml", "serverless.yaml", "buildspec.yaml", "appspec.yaml", "Chart.yaml", "*.tfvars.json", "appveyor.yml",
 		"Gruntfile.js", "Gulpfile.js", "Rakefile", "Capfile", "Guardfile", "karma.conf.js", "webpack.mix.js", "pom.xml", "build.gradle",
 		"build.xml", "phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "psalm.xml", "behat.yml", "codeception.yml", "symfony.lock",
@@ -119,7 +130,7 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"actuator/heapdump.*", "actuator/env.*", "actuator/threaddump.*", "actuator/configprops.*", "actuator/logfile.*", "actuator/jolokia.*",
 		"wp-admin/includes/", "wp-includes/theme-compat/", "/occ",
 		"core/shipped.json", "/server-info", "/nginx_status", "/nginx-status", "/balancer-manager", "/jkstatus",
-	}},
+	}, dockerfiles()...)},
 	{Key: "backups", On: true, Patterns: append([]string{
 		"*.sql", "*.sql.gz", "*.sql.zip", "*.sql.bz2", "*.sql.xz", "*.sql.7z", "*.sql.tar.gz", "*.dump", "*.sqlite", "*.sqlite3", "*.db",
 		"*.bak", "*.backup", "*.old", "*.orig", "*.rej", "*.save", "*.swp", "*.swo", "*.tmp", "*~",

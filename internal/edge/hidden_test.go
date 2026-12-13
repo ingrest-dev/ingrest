@@ -111,7 +111,8 @@ func TestHiddenWebOnlyDefaults(t *testing.T) {
 		"/media/downloadable/files/links/a/b/book.pdf", "/pub/media/customer/a/b/id.jpg", "/media/import/products.csv",
 		"/system/storage/download/x.zip", "/var/export/customers.csv", "/var/report/123456", "/var/backups/1_filesystem.tgz",
 		"/sites/default/files/private/report.pdf", "/wp-config.old", "/blog/wp-config.php.swp", "/wp-config.txt.gz",
-		"/wp-config-backup.txt", "/wp-config_old.txt", "/wp-config-old", "/wp-config", "/blog/wp-config-bak.php.txt", "/wp-config-copy.zip",
+		"/Dockerfile", "/Dockerfile.prod", "/docker/app.dockerfile", "/Dockerfile-dev", "/Dockerfile_production", "/Dockerfile.staging", "/Dockerfile.worker", "/docker/Dockerfile.alpine",
+		"/build/Dockerfile.ci", "/Dockerfile-base.alpine", "/wp-config-backup.txt", "/wp-config_old.txt", "/wp-config-old", "/wp-config", "/blog/wp-config-bak.php.txt", "/wp-config-copy.zip",
 		"/images/deleted/a/b/x.png", "/images/avatars/upload/x_1.jpg", "/actuator/env/spring.datasource.password",
 		"/app/actuator/jolokia/exec/x", "/actuator/heapdump/", "/elmah.axd/download", "/trace.axd/x", "/app_dev.php/admin",
 		"/index_dev.php/x", "/debug/pprof", "/debug/pprof/", "/pub/media/import/x.csv",
@@ -132,7 +133,8 @@ func TestHiddenWebOnlyDefaults(t *testing.T) {
 		"/storage/download/manual.pdf", "/blog/media/customer/x.jpg", "/actuator/info", "/debug/vars", "/app_dev.phpx",
 		"/blog/debug/pprof-tutorial/", "/index.php/apps/files_trashbin/preview", "/apps/files_versions/img/app.svg",
 		"/index.php/apps/files_versions/preview", "/wp-config-php-guide/", "/wp-content/plugins/wp-config-file-editor/x.js",
-		"/wp-config-sample.php", "/docs/actuator/env-variables.html", "/elmah.axd-guide", "/media/customers/x.jpg",
+		"/wp-config-sample.php", "/assets/dockerfile-c55b64af.js", "/tools/dockerfile-linter/",
+		"/docs/actuator/env-variables.html", "/elmah.axd-guide", "/media/customers/x.jpg",
 	}
 	for _, u := range allow {
 		if match(u) {
