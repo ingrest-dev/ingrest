@@ -415,12 +415,7 @@ func (n lsNode) applyTo(dir string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	fm := fs.FileMode(n.Mode)
-	mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
-	if err := root.Lchown(".", n.UID, n.GID); err != nil && !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	return root.Chmod(".", mode)
+	return n.applyIn(root, ".")
 }
 
 func (s *Service) resticTree(ctx context.Context, log Logger, t target, snapshot, src string, into func(*bufio.Reader) error) error {

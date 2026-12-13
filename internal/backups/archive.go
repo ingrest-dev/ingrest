@@ -942,6 +942,10 @@ func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, all
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	return extractIn(ctx, r, root, strip, allow, keep, log)
+}
+
+func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, allow []string, keep map[fileID]bool, log Logger) error {
 	tr := tar.NewReader(r)
 	type dirTime struct {
 		name string
@@ -1224,27 +1228,47 @@ func (s *Service) itemToFile(ctx context.Context, t target, setID, snap string, 
 	return errors.Join(err, f.Close())
 }
 
-func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, dir string) error {
+func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, root *os.Root) error {
 	for _, it := range items {
 		log.Logf("Extracting %s", it.File)
-		dst := dir
-		switch it.Kind {
-		case SourcePG:
-			dst = filepath.Join(dir, strings.TrimSuffix(filepath.FromSlash(it.File), ".zst"))
-		case SourceVolume:
-			dst = filepath.Join(dir, "volumes", downloadName(it.Label))
-		}
-		err := foreignLinkIn(dst)
-		if err == nil && it.Kind == SourcePG {
-			err = s.itemToFile(ctx, t, setID, snap, it, dst)
-		} else if err == nil {
-			err = s.extractItem(ctx, log, t, setID, snap, it, dst, nil)
-		}
+		err := s.archiveItemIn(ctx, log, t, setID, snap, it, root)
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.Label, err)
 		}
 	}
 	return nil
+}
+
+func (s *Service) archiveItemIn(ctx context.Context, log Logger, t target, setID, snap string, it BackupItem, root *os.Root) error {
+	r, err := openItem(ctx, t.obj, setID, snap, it)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if it.Kind == SourcePG {
+		name := strings.TrimSuffix(it.File, ".zst")
+		if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
+			return err
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, r)
+		return errors.Join(err, f.Close())
+	}
+	sub := root
+	if it.Kind == SourceVolume {
+		name := "volumes/" + downloadName(it.Label)
+		if err := root.MkdirAll(name, 0o700); err != nil {
+			return err
+		}
+		if sub, err = root.OpenRoot(name); err != nil {
+			return err
+		}
+		defer func() { _ = sub.Close() }()
+	}
+	return extractIn(ctx, r, sub, "", nil, nil, log)
 }
 
 func (s *Service) archiveDownload(set db.BackupSet, sp BackupSetSpec, storageID, snapshot string, it BackupItem, at time.Time) *Download {

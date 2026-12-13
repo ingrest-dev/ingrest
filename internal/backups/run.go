@@ -1262,26 +1262,41 @@ func (s *Service) restoreDir(ctx context.Context, log Logger, t target, snapshot
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
-	if t.obj != nil {
-		log.Logf("Restoring %d item(s) into %s", len(items), dir)
-		if err := s.archiveIntoDir(ctx, log, t, t.set, snapshot, items, dir); err != nil {
-			return result{status: "failed", err: err.Error()}
-		}
-		log.Logf("Restored into %s", dir)
-		return result{status: "succeeded", warnings: []string{"restored into " + dir}}
-	}
-	args := []string{"restore", snapshot, "--target", dir}
-	for _, it := range items {
-		for _, p := range it.Paths {
-			args = append(args, "--include", p)
-		}
-	}
 	log.Logf("Restoring %d item(s) into %s", len(items), dir)
-	if err := s.restic(ctx, t.repo, nil, log, args...); err != nil {
+	if err := s.restoreIntoDir(ctx, log, t, snapshot, items, dir); err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
 	log.Logf("Restored into %s", dir)
 	return result{status: "succeeded", warnings: []string{"restored into " + dir}}
+}
+
+func (s *Service) restoreIntoDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, dir string) error {
+	pin, err := pinDir(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = pin.Close() }()
+	root, err := os.OpenRoot(pin.path())
+	if err != nil {
+		return pin.named(err)
+	}
+	defer func() { _ = root.Close() }()
+	if t.obj != nil {
+		return pin.named(s.archiveIntoDir(ctx, log, t, t.set, snapshot, items, root))
+	}
+	for _, it := range items {
+		for _, p := range it.Paths {
+			err := s.resticInto(ctx, log, t, snapshot, p, root, stripRoot(p))
+			if errors.Is(err, errNotInSnapshot) {
+				log.Logf("warning: %s is not in the snapshot", p)
+				continue
+			}
+			if err != nil {
+				return pin.named(err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) restorePG(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, m *manifest, actor string, copyDB bool) error {
@@ -1416,12 +1431,8 @@ func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapsho
 		return err
 	}
 	fi, err := os.Lstat(path)
-	own := []string{stripRoot(path)}
 	if errors.Is(err, os.ErrNotExist) {
-		if t.obj != nil {
-			return s.extractItem(ctx, log, t, t.set, snapshot, it, "/", own)
-		}
-		return s.restic(ctx, t.repo, nil, log, "restore", snapshot, "--target", "/", "--include", path)
+		return s.restoreLeaf(ctx, log, t, snapshot, it)
 	}
 	if err != nil {
 		return err
@@ -1436,12 +1447,10 @@ func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapsho
 	switch {
 	case t.obj != nil && fi.IsDir():
 		rerr = s.replaceTree(ctx, log, t, snapshot, it, path, stripRoot(path))
-	case t.obj != nil:
-		rerr = s.extractItem(ctx, log, t, t.set, snapshot, it, "/", own)
 	case fi.IsDir():
 		rerr = s.replaceTree(ctx, log, t, snapshot, it, path, "")
 	default:
-		rerr = s.restic(ctx, t.repo, nil, log, "restore", snapshot, "--target", "/", "--include", path)
+		rerr = s.restoreLeaf(ctx, log, t, snapshot, it)
 	}
 	if err := rerr; err != nil {
 		return fmt.Errorf("%w; the state before the restore is in safety snapshot %s", err, saved)
