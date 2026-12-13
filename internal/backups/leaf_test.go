@@ -96,9 +96,7 @@ func TestLeafRestoresStayInsideTheirFolder(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, file); err != nil {
-		t.Fatal(err)
-	}
+	userLink(t, outside, file)
 	if err := restore("original", "", file); err == nil || !strings.Contains(err.Error(), "symlink owned by another user") {
 		t.Fatalf("restore onto a user's link: %v", err)
 	}

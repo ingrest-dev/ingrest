@@ -1150,9 +1150,7 @@ func TestPinnedDirSurvivesASwap(t *testing.T) {
 	}
 
 	link := filepath.Join(parent, "via")
-	if err := os.Symlink(parent, link); err != nil {
-		t.Fatal(err)
-	}
+	userLink(t, parent, link)
 	if _, err := pinDir(filepath.Join(link, "moved")); !errors.Is(err, errForeignLink) {
 		t.Fatalf("a folder behind a user's link: %v", err)
 	}
@@ -1256,5 +1254,17 @@ func TestArchiveRestoreKeepsTheKeyFolders(t *testing.T) {
 				t.Fatalf("key = %q", b)
 			}
 		})
+	}
+}
+
+func userLink(t *testing.T, to, link string) {
+	t.Helper()
+	if err := os.Symlink(to, link); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		if err := os.Lchown(link, 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
