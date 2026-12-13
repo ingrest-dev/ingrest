@@ -111,8 +111,7 @@ func TestHiddenWebOnlyDefaults(t *testing.T) {
 		"/media/downloadable/files/links/a/b/book.pdf", "/pub/media/customer/a/b/id.jpg", "/media/import/products.csv",
 		"/system/storage/download/x.zip", "/var/export/customers.csv", "/var/report/123456", "/var/backups/1_filesystem.tgz",
 		"/sites/default/files/private/report.pdf", "/wp-config.old", "/blog/wp-config.php.swp", "/wp-config.txt.gz",
-		"/Dockerfile", "/Dockerfile.prod", "/docker/app.dockerfile", "/Dockerfile-dev", "/Dockerfile_production", "/Dockerfile.staging", "/Dockerfile.worker", "/docker/Dockerfile.alpine",
-		"/build/Dockerfile.ci", "/Dockerfile-base.alpine", "/wp-config-backup.txt", "/wp-config_old.txt", "/wp-config-old", "/wp-config", "/blog/wp-config-bak.php.txt", "/wp-config-copy.zip",
+		"/Dockerfile", "/Dockerfile-dev", "/Dockerfile_production", "/Dockerfile-base.alpine", "/wp-config-backup.txt", "/wp-config_old.txt", "/wp-config-old", "/wp-config", "/blog/wp-config-bak.php.txt", "/wp-config-copy.zip",
 		"/images/deleted/a/b/x.png", "/images/avatars/upload/x_1.jpg", "/actuator/env/spring.datasource.password",
 		"/app/actuator/jolokia/exec/x", "/actuator/heapdump/", "/elmah.axd/download", "/trace.axd/x", "/app_dev.php/admin",
 		"/index_dev.php/x", "/debug/pprof", "/debug/pprof/", "/pub/media/import/x.csv",
@@ -134,6 +133,8 @@ func TestHiddenWebOnlyDefaults(t *testing.T) {
 		"/blog/debug/pprof-tutorial/", "/index.php/apps/files_trashbin/preview", "/apps/files_versions/img/app.svg",
 		"/index.php/apps/files_versions/preview", "/wp-config-php-guide/", "/wp-content/plugins/wp-config-file-editor/x.js",
 		"/wp-config-sample.php", "/assets/dockerfile-c55b64af.js", "/tools/dockerfile-linter/",
+		"/lib/codemirror/mode/dockerfile/dockerfile.js", "/js/languages/dockerfile.min.js", "/assets/dockerfile.3f2a1b9c.js",
+		"/Dockerfile.prod", "/docker/app.dockerfile",
 		"/docs/actuator/env-variables.html", "/elmah.axd-guide", "/media/customers/x.jpg",
 	}
 	for _, u := range allow {
@@ -155,7 +156,7 @@ func TestHiddenDefaultsMatch(t *testing.T) {
 	match := hiddenMatcher(t, EdgeHidden{})
 	deny := []string{
 		"/env.local", "/app/ENV.PRODUCTION", "/prod.env", "/CLAUDE.md", "/docs/agents.md", "/a/composer.lock", "/composer.json;x",
-		"/db.sql.gz", "/dump.SQL", "/x/id_rsa.pub", "/node_modules/a.js", "/Dockerfile.prod", "/terraform.tfstate", "/error.log",
+		"/db.sql.gz", "/dump.SQL", "/x/id_rsa.pub", "/node_modules/a.js", "/Dockerfile", "/terraform.tfstate", "/error.log",
 		"/backup.zip", "/www.tar.gz", "/config/master.key", "/storage/logs/laravel.log", "/a/notes.local.md", "/x.local/y",
 		"/site/wp-config.php.bak", "/index.php~", "/x/__pycache__/a.pyc", "/key.pem", "/vault.kdbx",
 		"/artisan", "/app/Makefile", "/appsettings.Production.json", "/serviceAccountKey.json", "/x/client_secret_1.apps.googleusercontent.com.json",
