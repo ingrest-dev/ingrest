@@ -1,4 +1,5 @@
 import type { Spec, Upstream } from "@/api/gen";
+import type { Fallback } from "./FallbackField";
 import type { SiteType } from "./site";
 
 export type TlsMode = "auto" | "existing" | "none";
@@ -12,7 +13,9 @@ export const blankWizard = () => ({
   upstream: { name: "app", servers: [{ address: "" }] } as Upstream,
   readTimeout: undefined as number | undefined,
   root: "",
-  spa: false,
+  fallback: "none" as Fallback,
+  phpAddress: "",
+  scriptRoot: "",
   listing: false,
   url: "",
   status: 301,
@@ -46,8 +49,22 @@ export function wizardSpec(form: WizardForm, withTls: boolean): Spec {
     s.upstreams = [up];
     s.proxy = { upstream: up.name, read_timeout: form.readTimeout || undefined };
   } else if (form.type === "static") {
-    s.static = { spa: form.spa, listing: form.listing };
     s.root = form.root || undefined;
+    if (form.fallback === "php") {
+      s.static = { front_controller: true, listing: form.listing };
+      s.upstreams = [{ name: "php", servers: [{ address: form.phpAddress.trim() }] }];
+      s.locations = [
+        {
+          path: "\\.php$",
+          match: "regex",
+          action: "fastcgi",
+          upstream: "php",
+          script_root: form.scriptRoot.trim() || undefined,
+        },
+      ];
+    } else {
+      s.static = { spa: form.fallback === "spa", listing: form.listing };
+    }
   } else if (form.type === "redirect") {
     s.redirect = { url: form.url, status: form.status as 301, preserve_path: form.preservePath };
   } else {

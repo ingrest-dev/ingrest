@@ -35,12 +35,47 @@ test("proxy points at its upstream and drops blank servers", () => {
 });
 
 test("static keeps root and options, no upstream", () => {
-  expect(wizardSpec(form({ type: "static", root: "public", spa: true }), false)).toEqual({
+  expect(wizardSpec(form({ type: "static", root: "public", fallback: "spa" }), false)).toEqual({
     domains: ["a.example.com"],
     static: { spa: true, listing: false },
     root: "public",
     compression: true,
   });
+});
+
+test("PHP app gets a PHP-FPM route and the front controller", () => {
+  const spec = wizardSpec(
+    form({
+      type: "static",
+      fallback: "php",
+      phpAddress: " php:9000 ",
+      scriptRoot: "/app/public",
+      listing: true,
+    }),
+    false,
+  );
+  expect(spec).toEqual({
+    domains: ["a.example.com"],
+    root: undefined,
+    static: { front_controller: true, listing: true },
+    upstreams: [{ name: "php", servers: [{ address: "php:9000" }] }],
+    locations: [
+      {
+        path: "\\.php$",
+        match: "regex",
+        action: "fastcgi",
+        upstream: "php",
+        script_root: "/app/public",
+      },
+    ],
+    compression: true,
+  });
+  expect(
+    wizardSpec(form({ type: "static", fallback: "php" }), false).locations?.[0]?.script_root,
+  ).toBeUndefined();
+  expect(wizardSpec(form({ type: "static", fallback: "none" }), false)).not.toHaveProperty(
+    "locations",
+  );
 });
 
 test("redirect sends its target", () => {

@@ -3,6 +3,7 @@ import { useImmer } from "use-immer";
 import type { Redirect, Static } from "@/api/gen";
 import { tx } from "@/i18n";
 import FormActions from "@/components/FormActions";
+import FallbackField, { fallbackOf, withFallback } from "@/components/sites/FallbackField";
 import SegmentedControl from "@/components/SegmentedControl";
 import { useSiteEditor } from "@/components/sites/editor";
 import {
@@ -40,6 +41,9 @@ export default function RootSheet({ open, onOpenChange, onSave }: Props) {
     redirect: draft.spec.redirect,
   });
   const st = value.static;
+  const phpReady =
+    (draft.spec.locations ?? []).some((l) => l.action === "fastcgi") ||
+    /\bfastcgi_pass\b/.test(draft.spec.raw ?? "");
   const rd = value.redirect;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -62,21 +66,17 @@ export default function RootSheet({ open, onOpenChange, onSave }: Props) {
             <SheetSection>
               {st && (
                 <>
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldLabel htmlFor="root-spa">{t("sites.spa")}</FieldLabel>
-                      <FieldDescription>{t("sites.spaHint")}</FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id="root-spa"
-                      checked={!!st.spa}
-                      onCheckedChange={(v) => {
-                        setValue((d) => {
-                          d.static!.spa = v || undefined;
-                        });
-                      }}
-                    />
-                  </Field>
+                  <FallbackField
+                    id="root-fallback"
+                    value={fallbackOf(st)}
+                    phpReady={phpReady}
+                    error={errors["spec.static.front_controller"]}
+                    onValueChange={(f) => {
+                      setValue((d) => {
+                        d.static = withFallback(d.static!, f);
+                      });
+                    }}
+                  />
                   <Field orientation="horizontal">
                     <FieldContent>
                       <FieldLabel htmlFor="root-listing">{t("sites.listing")}</FieldLabel>

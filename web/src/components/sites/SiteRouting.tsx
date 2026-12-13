@@ -343,6 +343,8 @@ export default function SiteRouting() {
                 <Badge variant="outline">HTTPS</Badge>
               ) : draft.type === "static" && spec.static?.spa ? (
                 <Badge variant="outline">SPA</Badge>
+              ) : draft.type === "static" && spec.static?.front_controller ? (
+                <Badge variant="outline">index.php</Badge>
               ) : undefined
             }
             onEdit={

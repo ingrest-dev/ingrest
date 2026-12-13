@@ -2131,8 +2131,17 @@ export default {
     publicRoot: "Public folder",
     proxyRootHint:
       "Folder for files your own location blocks serve (root in Routes); the web server can read it. Relative to the site directory, created on apply.",
-    spa: "SPA fallback",
-    spaHint: "Unknown paths serve /index.html.",
+    fallback: {
+      label: "Unknown paths",
+      none: "Not found (404)",
+      noneHint: "Paths without a file answer 404.",
+      spa: "/index.html (SPA)",
+      spaHint: "Unknown paths serve /index.html.",
+      php: "/index.php (PHP app)",
+      phpHint:
+        "Unknown paths and folders without an index file go to /index.php through the PHP-FPM route: Laravel, Symfony, WordPress. The site folder must hold index.php.",
+      needsPhp: "needs a PHP-FPM route",
+    },
     listing: "Directory listing",
     listingHint: "Show folder contents when there is no index file.",
     url: "Target URL",
@@ -2742,6 +2751,8 @@ export default {
       domainRequired: "Add a domain on the first step",
       urlRequired: "Enter a URL starting with http:// or https://",
       portRequired: "Enter a port",
+      phpRequired: "Enter the PHP-FPM address",
+      phpAddress: "PHP-FPM address",
       certRequired: "Choose a certificate",
       tlsModes: {
         auto: "Let's Encrypt",

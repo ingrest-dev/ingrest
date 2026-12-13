@@ -2191,8 +2191,17 @@ export default {
     publicRoot: "Публичная папка",
     proxyRootHint:
       "Папка для файлов, которые отдают ваши location-блоки (root в разделе «Маршруты»); веб-сервер может её читать. Путь относительно папки сайта, создаётся при применении.",
-    spa: "SPA-фолбэк",
-    spaHint: "Неизвестные пути отдают /index.html.",
+    fallback: {
+      label: "Неизвестные пути",
+      none: "Не найдено (404)",
+      noneHint: "Пути без файла отвечают 404.",
+      spa: "/index.html (SPA)",
+      spaHint: "Неизвестные пути отдают /index.html.",
+      php: "/index.php (PHP-приложение)",
+      phpHint:
+        "Неизвестные пути и папки без index-файла уходят в /index.php через маршрут PHP-FPM: Laravel, Symfony, WordPress. В папке сайта должен лежать index.php.",
+      needsPhp: "нужен маршрут PHP-FPM",
+    },
     listing: "Список файлов",
     listingHint: "Показывать содержимое папок без index-файла.",
     url: "Куда",
@@ -2813,6 +2822,8 @@ export default {
       domainRequired: "Добавьте домен на первом шаге",
       urlRequired: "Укажите URL, начинающийся с http:// или https://",
       portRequired: "Укажите порт",
+      phpRequired: "Укажите адрес PHP-FPM",
+      phpAddress: "Адрес PHP-FPM",
       certRequired: "Выберите сертификат",
       tlsModes: {
         auto: "Let's Encrypt",

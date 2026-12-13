@@ -29,6 +29,7 @@ import {
 import CodeView from "@/components/CodeView";
 import SegmentedControl from "@/components/SegmentedControl";
 import DnsCheck from "@/components/sites/DnsCheck";
+import FallbackField from "@/components/sites/FallbackField";
 import UpstreamEditor from "@/components/sites/UpstreamEditor";
 import { siteTypes, slugify, sourceText, typeIcons } from "@/components/sites/site";
 import {
@@ -187,6 +188,8 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
         return t("sites.wizard.urlRequired");
       if (form.type === "stream" && !form.passthrough && !form.port)
         return t("sites.wizard.portRequired");
+      if (form.type === "static" && form.fallback === "php" && !form.phpAddress.trim())
+        return t("sites.wizard.phpRequired");
     }
     if (step === 2 && form.tlsMode === "existing" && !form.certId)
       return t("sites.wizard.certRequired");
@@ -311,6 +314,8 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
         step: 1,
       },
     ];
+    if (form.type === "static" && form.fallback === "php")
+      rows.push({ k: t("sites.routes.kinds.fastcgi"), v: form.phpAddress.trim() || "—", step: 1 });
     if (!isStream) {
       const tls =
         form.tlsMode === "auto"
@@ -509,21 +514,62 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
                     <FieldDescription>{t("sites.rootHint")}</FieldDescription>
                     {err("spec.root") && <FieldError>{err("spec.root")}</FieldError>}
                   </Field>
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldLabel htmlFor="w-spa">{t("sites.spa")}</FieldLabel>
-                      <FieldDescription>{t("sites.spaHint")}</FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id="w-spa"
-                      checked={form.spa}
-                      onCheckedChange={(v) =>
-                        updateForm((d) => {
-                          d.spa = v;
-                        })
-                      }
-                    />
-                  </Field>
+                  <FallbackField
+                    id="w-fallback"
+                    value={form.fallback}
+                    phpReady
+                    error={err("spec.static.front_controller")}
+                    onValueChange={(f) => {
+                      updateForm((d) => {
+                        d.fallback = f;
+                      });
+                    }}
+                  />
+                  {form.fallback === "php" && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field
+                        data-invalid={!!err("spec.upstreams[0].servers[0].address") || undefined}
+                      >
+                        <FieldLabel htmlFor="w-php">{t("sites.wizard.phpAddress")}</FieldLabel>
+                        <Input
+                          id="w-php"
+                          className="font-mono"
+                          value={form.phpAddress}
+                          required
+                          placeholder="127.0.0.1:9000"
+                          spellCheck="false"
+                          onChange={(e) => {
+                            updateForm((d) => {
+                              d.phpAddress = e.target.value;
+                            });
+                          }}
+                        />
+                        <FieldDescription>{t("sites.fastcgi.upstreamHint")}</FieldDescription>
+                        {err("spec.upstreams[0].servers[0].address") && (
+                          <FieldError>{err("spec.upstreams[0].servers[0].address")}</FieldError>
+                        )}
+                      </Field>
+                      <Field data-invalid={!!err("spec.locations[0].script_root") || undefined}>
+                        <FieldLabel htmlFor="w-script">{t("sites.fastcgi.scriptRoot")}</FieldLabel>
+                        <Input
+                          id="w-script"
+                          className="font-mono"
+                          value={form.scriptRoot}
+                          placeholder="/var/www/html/public"
+                          spellCheck="false"
+                          onChange={(e) => {
+                            updateForm((d) => {
+                              d.scriptRoot = e.target.value;
+                            });
+                          }}
+                        />
+                        <FieldDescription>{t("sites.fastcgi.scriptRootHint")}</FieldDescription>
+                        {err("spec.locations[0].script_root") && (
+                          <FieldError>{err("spec.locations[0].script_root")}</FieldError>
+                        )}
+                      </Field>
+                    </div>
+                  )}
                   <Field orientation="horizontal">
                     <FieldContent>
                       <FieldLabel htmlFor="w-listing">{t("sites.listing")}</FieldLabel>
