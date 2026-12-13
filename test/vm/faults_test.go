@@ -265,7 +265,7 @@ func TestDockerStopsDuringPitrRestore(t *testing.T) {
 	h.archived(t, p, "insert into items values (2, 'kept')")
 	job := h.start(t, "POST", "/postgres/"+p.ID+"/pitr/restore", map[string]any{"mode": "inplace"})
 	h.waitLine(t, job, 5)
-	t.Cleanup(func() { _, _ = h.Try("systemctl start docker") })
+	t.Cleanup(func() { _, _ = h.Try("systemctl reset-failed docker.socket docker; systemctl start docker") })
 	h.Run(t, "systemctl stop docker.socket docker")
 	h.waitFailed(t, job, 3*time.Minute)
 	h.Run(t, "systemctl start docker")
@@ -305,7 +305,7 @@ func TestSiteChangeWithoutDocker(t *testing.T) {
 		t.Fatalf("create with no docker: %d %v\n%s", status, err, data)
 	}
 	h.dropSiteLater(t, "nodocker")
-	h.Run(t, "systemctl start docker")
+	h.Run(t, "systemctl reset-failed docker.socket docker; systemctl start docker")
 	h.eventuallyServes(t, 2*time.Minute)
 	if status < 300 {
 		h.Run(t, "echo nodocker-ok > /srv/sites/nodocker/public/index.html")
