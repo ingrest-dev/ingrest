@@ -865,12 +865,38 @@ func validFront(sp *Spec) error {
 	if sp.Static.SPA {
 		return invalid("spec.static.front_controller", "choose either the SPA fallback or the PHP front controller")
 	}
-	php := slices.ContainsFunc(sp.Locations, func(l Location) bool { return l.Action == "fastcgi" }) ||
-		strings.Contains(sp.Raw, "fastcgi_pass") || strings.Contains(sp.Custom, "fastcgi_pass")
+	php := slices.ContainsFunc(sp.Locations, servesFront) || passesFastCGI(sp.Raw) || passesFastCGI(sp.Custom)
 	if !php {
 		return invalid("spec.static.front_controller", "needs a PHP-FPM route that serves /index.php")
 	}
 	return nil
+}
+
+const frontScript = "/index.php"
+
+func servesFront(l Location) bool {
+	if l.Action != "fastcgi" {
+		return false
+	}
+	switch l.Match {
+	case "exact":
+		return l.Path == frontScript
+	case "regex":
+		re, err := regexp.Compile(l.Path)
+		return err != nil || re.MatchString(frontScript)
+	default:
+		return strings.HasPrefix(frontScript, l.Path)
+	}
+}
+
+func passesFastCGI(text string) bool {
+	for line := range strings.Lines(text) {
+		code, _, _ := strings.Cut(line, "#")
+		if strings.Contains(code, "fastcgi_pass") {
+			return true
+		}
+	}
+	return false
 }
 
 func validHostHeader(h string) bool {

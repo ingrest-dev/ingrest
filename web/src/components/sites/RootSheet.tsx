@@ -3,7 +3,11 @@ import { useImmer } from "use-immer";
 import type { Redirect, Static } from "@/api/gen";
 import { tx } from "@/i18n";
 import FormActions from "@/components/FormActions";
-import FallbackField, { fallbackOf, withFallback } from "@/components/sites/FallbackField";
+import FallbackField, {
+  fallbackOf,
+  frontReady,
+  withFallback,
+} from "@/components/sites/FallbackField";
 import SegmentedControl from "@/components/SegmentedControl";
 import { useSiteEditor } from "@/components/sites/editor";
 import {
@@ -41,9 +45,7 @@ export default function RootSheet({ open, onOpenChange, onSave }: Props) {
     redirect: draft.spec.redirect,
   });
   const st = value.static;
-  const phpReady =
-    (draft.spec.locations ?? []).some((l) => l.action === "fastcgi") ||
-    /\bfastcgi_pass\b/.test(draft.spec.raw ?? "");
+  const phpReady = frontReady(draft.spec);
   const rd = value.redirect;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

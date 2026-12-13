@@ -46,6 +46,20 @@ func TestFrontControllerEditSequence(t *testing.T) {
 		refused string
 	}{
 		{"front without a php route", func(s *Site) { s.Spec.Static.FrontController = true }, "spec.static.front_controller"},
+		{"front on a prefix php route", func(s *Site) {
+			s.Spec.Upstreams = []Upstream{php}
+			s.Spec.Locations = []Location{{Path: "/legacy/", Action: "fastcgi", Upstream: "php"}}
+			s.Spec.Static.FrontController = true
+		}, "spec.static.front_controller"},
+		{"front on an exact php route", func(s *Site) {
+			s.Spec.Upstreams = []Upstream{php}
+			s.Spec.Locations = []Location{{Path: "/api.php", Match: "exact", Action: "fastcgi", Upstream: "php"}}
+			s.Spec.Static.FrontController = true
+		}, "spec.static.front_controller"},
+		{"front on a commented php line", func(s *Site) {
+			s.Spec.Raw = "# fastcgi_pass 127.0.0.1:9000;"
+			s.Spec.Static.FrontController = true
+		}, "spec.static.front_controller"},
 		{"php route", func(s *Site) { s.Spec.Upstreams, s.Spec.Locations = []Upstream{php}, []Location{route} }, ""},
 		{"front", func(s *Site) { s.Spec.Static.FrontController = true }, ""},
 		{"protected path", func(s *Site) {
@@ -131,5 +145,36 @@ func TestFrontControllerRead(t *testing.T) {
 	}
 	if d := c.disk("bare"); !strings.Contains(d, frontTry) {
 		t.Fatalf("hand edit lost:\n%s", d)
+	}
+}
+
+func TestServesFront(t *testing.T) {
+	for _, c := range []struct {
+		loc  Location
+		want bool
+	}{
+		{Location{Path: `\.php$`, Match: "regex", Action: "fastcgi"}, true},
+		{Location{Path: `^/index\.php`, Match: "regex", Action: "fastcgi"}, true},
+		{Location{Path: `(?<=x)\.php$`, Match: "regex", Action: "fastcgi"}, true},
+		{Location{Path: `\.phtml$`, Match: "regex", Action: "fastcgi"}, false},
+		{Location{Path: `\.php$`, Match: "regex", Action: "proxy"}, false},
+		{Location{Path: "/index.php", Match: "exact", Action: "fastcgi"}, true},
+		{Location{Path: "/api.php", Match: "exact", Action: "fastcgi"}, false},
+		{Location{Path: "/index", Match: "prefix", Action: "fastcgi"}, true},
+		{Location{Path: "/legacy/", Action: "fastcgi"}, false},
+	} {
+		if got := servesFront(c.loc); got != c.want {
+			t.Errorf("%s %q: got %v, want %v", c.loc.Match, c.loc.Path, got, c.want)
+		}
+	}
+	for text, want := range map[string]bool{
+		"location ~ \\.php$ {\n  fastcgi_pass php:9000;\n}": true,
+		"# fastcgi_pass php:9000;":                          false,
+		"return 404; # fastcgi_pass later":                  false,
+		"":                                                  false,
+	} {
+		if got := passesFastCGI(text); got != want {
+			t.Errorf("%q: got %v, want %v", text, got, want)
+		}
 	}
 }

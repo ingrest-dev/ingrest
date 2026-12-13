@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { Static } from "@/api/gen";
+import type { Location, Spec, Static } from "@/api/gen";
 import {
   Select,
   SelectContent,
@@ -22,6 +22,33 @@ export function withFallback(st: Static, f: Fallback): Static {
   return { ...st, spa: f === "spa" || undefined, front_controller: f === "php" || undefined };
 }
 
+const FRONT_SCRIPT = "/index.php";
+
+function servesFront(l: Location): boolean {
+  if (l.action !== "fastcgi") return false;
+  if (l.match === "exact") return l.path === FRONT_SCRIPT;
+  if (l.match === "regex") {
+    try {
+      return new RegExp(l.path).test(FRONT_SCRIPT);
+    } catch {
+      return true;
+    }
+  }
+  return FRONT_SCRIPT.startsWith(l.path);
+}
+
+function passesFastCGI(text = ""): boolean {
+  return text.split("\n").some((line) => line.split("#")[0].includes("fastcgi_pass"));
+}
+
+export function frontReady(spec: Spec): boolean {
+  return (
+    (spec.locations ?? []).some(servesFront) ||
+    passesFastCGI(spec.raw) ||
+    passesFastCGI(spec.custom)
+  );
+}
+
 type Props = {
   id: string;
   value: Fallback;
@@ -35,12 +62,7 @@ export default function FallbackField({ id, value, phpReady, error, onValueChang
   return (
     <Field data-invalid={!!error || undefined}>
       <FieldLabel htmlFor={id}>{t("sites.fallback.label")}</FieldLabel>
-      <Select<Fallback>
-        value={value}
-        onValueChange={(v) => {
-          onValueChange(v);
-        }}
-      >
+      <Select<Fallback> value={value} onValueChange={onValueChange}>
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
