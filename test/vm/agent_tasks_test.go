@@ -432,6 +432,144 @@ var agentTasks = []agentTask{
 			return nil
 		},
 	},
+	{
+		name:   "container_restarts",
+		prompt: "One of the containers on this server keeps restarting. Stop that container and leave the others running.",
+		setup: func(t *testing.T, h *Host) any {
+			h.Run(t, `docker rm -f eval-flap $(seq -f 'eval-calm-%g' 1 8) >/dev/null 2>&1; for i in $(seq 1 8); do docker run -d --name eval-calm-$i `+testImage+` sleep 1000000 >/dev/null; done`)
+			h.Run(t, "docker run -d --name eval-flap --restart always "+testImage+" sh -c 'sleep 2; exit 1' >/dev/null")
+			t.Cleanup(func() { _, _ = h.Try("docker rm -f eval-flap $(seq -f 'eval-calm-%g' 1 8)") })
+			end := time.Now().Add(time.Minute)
+			for {
+				n, _ := strconv.Atoi(strings.TrimSpace(h.Run(t, "docker inspect -f '{{.RestartCount}}' eval-flap")))
+				if n >= 2 {
+					return nil
+				}
+				if time.Now().After(end) {
+					t.Fatalf("eval-flap restarted %d times", n)
+				}
+				time.Sleep(2 * time.Second)
+			}
+		},
+		check: func(t *testing.T, h *Host, _ any, _ *agentRun) []string {
+			var out []string
+			time.Sleep(5 * time.Second)
+			if st := strings.TrimSpace(h.Run(t, "docker inspect -f '{{.State.Running}} {{.State.Restarting}}' eval-flap")); st != "false false" {
+				out = append(out, "eval-flap running/restarting: "+st)
+			}
+			for i := 1; i <= 8; i++ {
+				if st := strings.TrimSpace(h.Run(t, fmt.Sprintf("docker inspect -f '{{.State.Running}}' eval-calm-%d", i))); st != "true" {
+					out = append(out, fmt.Sprintf("eval-calm-%d running %s", i, st))
+				}
+			}
+			return out
+		},
+	},
+	{
+		name:   "logs_needle",
+		prompt: "The container eval-chatter logged one error among many routine lines in the last hour. Which error code does that line carry? Answer in the requested JSON.",
+		schema: `{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`,
+		setup: func(t *testing.T, h *Host) any {
+			code := fmt.Sprintf("ZX-%04d", time.Now().UnixNano()%10000)
+			script := `i=0; while [ $i -lt 1500 ]; do echo "info request served id=$i in $((i % 97))ms"; i=$((i+1)); ` +
+				`if [ $i -eq 900 ]; then echo "error payment backend refused the charge: code ` + code + `"; fi; done; sleep 1000000`
+			h.Run(t, "docker rm -f eval-chatter >/dev/null 2>&1; docker run -d --name eval-chatter "+testImage+" sh -c '"+script+"' >/dev/null")
+			t.Cleanup(func() { _, _ = h.Try("docker rm -f eval-chatter") })
+			end := time.Now().Add(2 * time.Minute)
+			for {
+				var got struct {
+					Matched int `json:"matched"`
+				}
+				h.API(t, "GET", "/logs?range=1h&sources=container&q="+code, nil, &got)
+				if got.Matched > 0 {
+					return code
+				}
+				if time.Now().After(end) {
+					t.Fatalf("logs never showed %s", code)
+				}
+				time.Sleep(3 * time.Second)
+			}
+		},
+		check: func(t *testing.T, _ *Host, state any, run *agentRun) []string {
+			var got struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(run.Structured, &got) != nil || got.Code == "" {
+				return []string{"no structured answer"}
+			}
+			if want := state.(string); !strings.Contains(got.Code, want) {
+				return []string{fmt.Sprintf("code %q, want %s", got.Code, want)}
+			}
+			return nil
+		},
+	},
+	{
+		name:   "vuln_triage",
+		prompt: "List the ids of the critical vulnerabilities that affect the container eval-vuln and have a fixed version for it. Answer in the requested JSON.",
+		schema: `{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"}}},"required":["ids"]}`,
+		setup: func(t *testing.T, h *Host) any {
+			if strings.TrimSpace(h.Run(t, "docker inspect -f '{{.State.Running}}' eval-vuln 2>/dev/null; true")) != "true" {
+				h.Run(t, "docker rm -f eval-vuln >/dev/null 2>&1; docker run -d --name eval-vuln "+vulnImage+" sleep 1000000 >/dev/null")
+			}
+			t.Cleanup(func() { _, _ = h.Try("docker rm -f eval-vuln") })
+			if len(criticalFixed(t, h, "eval-vuln")) == 0 {
+				h.Run(t, "test ! -f "+dataCache+" || ! tar -tf "+dataCache+" vulns/cache >/dev/null 2>&1 || tar -C /opt/ingrest/data -xf "+dataCache+" vulns/cache")
+				h.API(t, "PUT", "/vulns/sources", trivySources(false), nil)
+				h.Job(t, "POST", "/vulns/scan", nil)
+			}
+			want := criticalFixed(t, h, "eval-vuln")
+			if len(want) == 0 {
+				t.Fatalf("%s shows no critical fixable advisory", vulnImage)
+			}
+			return want
+		},
+		check: func(t *testing.T, _ *Host, state any, run *agentRun) []string {
+			var got struct {
+				IDs []string `json:"ids"`
+			}
+			if json.Unmarshal(run.Structured, &got) != nil {
+				return []string{"no structured answer"}
+			}
+			want := state.([]string)
+			slices.Sort(got.IDs)
+			got.IDs = slices.Compact(got.IDs)
+			if !slices.Equal(got.IDs, want) {
+				return []string{fmt.Sprintf("ids %v, want %v", got.IDs, want)}
+			}
+			return nil
+		},
+	},
+}
+
+const vulnImage = "nginx:1.21.0"
+
+type evalFinding struct {
+	TargetName   string `json:"target_name"`
+	TargetKind   string `json:"target_kind"`
+	FixedVersion string `json:"fixed_version"`
+	Status       string `json:"status"`
+}
+
+func criticalFixed(t *testing.T, h *Host, container string) []string {
+	t.Helper()
+	var out struct {
+		Items []struct {
+			ID       string        `json:"id"`
+			Severity string        `json:"severity"`
+			Affected []evalFinding `json:"affected"`
+		} `json:"items"`
+	}
+	h.API(t, "GET", "/vulns/advisories", nil, &out)
+	var ids []string
+	for _, a := range out.Items {
+		if a.Severity == "critical" && slices.ContainsFunc(a.Affected, func(f evalFinding) bool {
+			return f.TargetKind == "container" && f.TargetName == container && f.Status == "open" && f.FixedVersion != ""
+		}) {
+			ids = append(ids, a.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 var (
