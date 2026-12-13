@@ -22,11 +22,16 @@ func TestLeafRestoresStayInsideTheirFolder(t *testing.T) {
 	if err := os.MkdirAll(s.deps.Tools.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(bin, s.deps.Tools.Path(Restic)); err != nil {
+	dumpFail := filepath.Join(t.TempDir(), "dump_fail")
+	wrapper := "#!/bin/sh\nfor a; do if [ \"$a\" = --archive ] && [ -f " + dumpFail + " ]; then exit 1; fi; done\nexec " + bin + " \"$@\"\n"
+	if err := os.WriteFile(s.deps.Tools.Path(Restic), []byte(wrapper), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	src := filepath.Join(t.TempDir(), "site")
 	put(t, src, map[string]string{"f.txt": "v1", "sub/g.txt": "g", "sub/deep/h.txt": "h"})
+	if err := os.Chmod(src, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	file, link, sub := filepath.Join(src, "f.txt"), filepath.Join(src, "ln"), filepath.Join(src, "sub")
 	if err := os.Chmod(file, 0o640); err != nil {
 		t.Fatal(err)
@@ -141,12 +146,27 @@ func TestLeafRestoresStayInsideTheirFolder(t *testing.T) {
 	if fi, err := os.Stat(sub); err != nil || fi.Mode().Perm() != 0o750 {
 		t.Fatalf("restored folder mode: %v %v", fi, err)
 	}
+	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("recreated parent mode: %v %v", fi, err)
+	}
 
 	if err := os.RemoveAll(sub); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(sub, []byte("now a file"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(dumpFail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore("original", "", sub); err == nil {
+		t.Fatal("restore with a failing dump succeeded")
+	}
+	if err := os.Remove(dumpFail); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(sub); err != nil || !fi.Mode().IsRegular() || read(sub) != "now a file" {
+		t.Fatalf("a failed restore removed the live file: %v %v", fi, err)
 	}
 	if err := restore("original", "", sub); err != nil {
 		t.Fatalf("restore a folder over a file: %v", err)

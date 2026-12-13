@@ -205,38 +205,50 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 	}))
 }
 
-const stageHeadroom = 64 << 20
+const (
+	stageHeadroom = 64 << 20
+	stageBlock    = 4096
+)
 
 func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot, src string, parent *pinnedDir) bool {
-	size, err := s.treeSize(ctx, t, snapshot, src)
+	c, err := s.treeSize(ctx, t, snapshot, src)
 	if err != nil {
 		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
 		return false
 	}
-	free, err := s.free(parent.path())
+	free, err := s.free(parent.name)
+	var st unix.Statfs_t
+	if err == nil {
+		err = unix.Fstatfs(parent.fd(), &st)
+	}
 	if err != nil {
 		log.Logf("warning: free space beside %s: %v; restoring in place", src, err)
 		return false
 	}
-	if need := size + size/10 + stageHeadroom; need > free {
+	if need := c.bytes + c.bytes/10 + stageHeadroom; need > free {
 		log.Logf("A copy of %s needs %s, %s is free: restoring in place", src, fsutil.HumanBytes(need), fsutil.HumanBytes(free))
+		return false
+	}
+	if need := c.nodes + c.nodes/10; st.Files > 0 && need > st.Ffree {
+		log.Logf("A copy of %s needs %d inodes, %d are free: restoring in place", src, c.nodes, st.Ffree)
 		return false
 	}
 	return true
 }
 
-func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) (int64, error) {
+func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) (sizeCount, error) {
 	var c sizeCount
 	if err := s.restic(ctx, t.repo, &c, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, src); err != nil {
-		return 0, err
+		return c, err
 	}
 	c.add(c.buf)
-	return c.total, nil
+	return c, nil
 }
 
 type sizeCount struct {
 	buf   []byte
-	total int64
+	bytes int64
+	nodes uint64
 }
 
 func (c *sizeCount) Write(p []byte) (int, error) {
@@ -253,11 +265,17 @@ func (c *sizeCount) Write(p []byte) (int, error) {
 
 func (c *sizeCount) add(line []byte) {
 	var n struct {
-		Type string `json:"type"`
-		Size int64  `json:"size"`
+		StructType string `json:"struct_type"`
+		Type       string `json:"type"`
+		Size       int64  `json:"size"`
 	}
-	if json.Unmarshal(line, &n) == nil && n.Type == "file" {
-		c.total += n.Size
+	if json.Unmarshal(line, &n) != nil || n.StructType != "node" {
+		return
+	}
+	c.nodes++
+	c.bytes += stageBlock
+	if n.Type == "file" {
+		c.bytes += (n.Size + stageBlock - 1) / stageBlock * stageBlock
 	}
 }
 

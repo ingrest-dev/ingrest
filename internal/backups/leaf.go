@@ -41,11 +41,6 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 		return err
 	}
 	rel = filepath.ToSlash(rel)
-	if fi, err := root.Lstat(rel); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-		if err := root.Remove(rel); err != nil {
-			return pin.named(err)
-		}
-	}
 	if t.obj != nil {
 		r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 		if err != nil {
@@ -62,32 +57,22 @@ func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot
 	if err != nil {
 		return err
 	}
-	if d := path.Dir(rel); d != "." {
-		if err := mkdirsIn(root, d); err != nil {
-			return err
-		}
+	if err := s.parentsIn(ctx, t, snapshot, root, rel, src); err != nil {
+		return err
 	}
 	switch n.Type {
 	case "dir":
-		if fi, err := root.Lstat(rel); err == nil && !fi.IsDir() {
-			if err := root.Remove(rel); err != nil {
+		return s.resticTree(ctx, log, t, snapshot, src, func(br *bufio.Reader) error {
+			sub, err := dirIn(root, rel)
+			if err != nil {
 				return err
 			}
-		}
-		if err := root.Mkdir(rel, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
-		}
-		sub, err := root.OpenRoot(rel)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = sub.Close() }()
-		if err := s.resticTree(ctx, log, t, snapshot, src, func(br *bufio.Reader) error {
-			return extractIn(ctx, br, sub, "", nil, nil, log)
-		}); err != nil {
-			return err
-		}
-		return n.applyIn(sub, ".")
+			defer func() { _ = sub.Close() }()
+			if err := extractIn(ctx, br, sub, "", nil, nil, log); err != nil {
+				return err
+			}
+			return n.applyIn(sub, ".")
+		})
 	case "file", "symlink":
 		tmp := path.Join(path.Dir(rel), stagePrefix+rand.Text()[:12])
 		if err := s.leafInto(ctx, log, t, snapshot, n, root, tmp); err != nil {
@@ -97,6 +82,45 @@ func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot
 		return root.Rename(tmp, rel)
 	}
 	return fmt.Errorf("%s is a %s in the snapshot: only files, folders and links restore", src, n.Type)
+}
+
+func (s *Service) parentsIn(ctx context.Context, t target, snapshot string, root *os.Root, rel, src string) error {
+	parts := strings.Split(rel, "/")
+	cur := ""
+	for i, part := range parts[:len(parts)-1] {
+		cur = path.Join(cur, part)
+		err := root.Mkdir(cur, 0o700)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		from := src
+		for range len(parts) - 1 - i {
+			from = path.Dir(from)
+		}
+		n, err := s.snapshotNode(ctx, t, snapshot, from)
+		if err != nil || n.Type != "dir" {
+			n = lsNode{Mode: 0o755}
+		}
+		if err := n.applyIn(root, cur); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func dirIn(root *os.Root, name string) (*os.Root, error) {
+	if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
+		if err := root.Remove(name); err != nil {
+			return nil, err
+		}
+	}
+	if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	return root.OpenRoot(name)
 }
 
 func (s *Service) leafInto(ctx context.Context, log Logger, t target, snapshot string, n lsNode, root *os.Root, name string) error {
@@ -143,7 +167,7 @@ func (s *Service) linkTarget(ctx context.Context, t target, snapshot, p string) 
 			return to, nil
 		}
 	}
-	return "", fmt.Errorf("link target of %s: %w", p, errNotInSnapshot)
+	return "", fmt.Errorf("restic ls shows no link target for %s", p)
 }
 
 func (n lsNode) perm() fs.FileMode {
