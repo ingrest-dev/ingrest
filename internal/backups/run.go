@@ -1457,6 +1457,9 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = pin.Close() }()
+	if err := pin.noMounts(); err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
 	target, keep := pin.path(), keyChain(s.deps.MasterKey)
 	if t.obj == nil {
 		return s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, true, keep)
@@ -1493,6 +1496,7 @@ func (s *Service) FailStale(ctx context.Context) error {
 	}
 	s.resumePaused(ctx)
 	s.sweepTemp()
+	s.sweepStages(ctx)
 	return nil
 }
 

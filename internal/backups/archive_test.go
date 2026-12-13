@@ -1209,3 +1209,52 @@ func TestMoveIntoReplacesAllButKept(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestArchiveRestoreKeepsTheKeyFolders(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, map[string]string{"data/master.key": "KEY", "data/old": "x"})
+	if err := os.Chmod(filepath.Join(dir, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o710); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		key  string
+		root fs.FileMode
+	}{
+		{"key below the root", filepath.Join(dir, "data", "master.key"), 0o710},
+		{"key in another folder", filepath.Join(t.TempDir(), "master.key"), 0o755},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.Chmod(dir, 0o710); err != nil {
+				t.Fatal(err)
+			}
+			keep := keyChain(c.key)
+			var buf bytes.Buffer
+			tw := tar.NewWriter(&buf)
+			_ = tw.WriteHeader(&tar.Header{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir})
+			_ = tw.WriteHeader(&tar.Header{Name: "data/", Mode: 0o755, Typeflag: tar.TypeDir})
+			_ = tw.WriteHeader(&tar.Header{Name: "data/master.key", Mode: 0o644, Size: 3, Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte("OLD"))
+			_ = tw.Close()
+			if err := extractKeeping(t.Context(), &buf, dir, "", nil, keep, &testLog{t: t}); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(dir)
+			if err != nil || fi.Mode().Perm() != c.root {
+				t.Fatalf("root mode %v %v, want %v", fi.Mode().Perm(), err, c.root)
+			}
+			if len(keep) == 0 {
+				return
+			}
+			if fi, err := os.Stat(filepath.Join(dir, "data")); err != nil || fi.Mode().Perm() != 0o700 {
+				t.Fatalf("key folder mode %v %v", fi.Mode().Perm(), err)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dir, "data", "master.key")); string(b) != "KEY" {
+				t.Fatalf("key = %q", b)
+			}
+		})
+	}
+}

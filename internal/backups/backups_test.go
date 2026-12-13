@@ -497,8 +497,8 @@ func TestResticFlow(t *testing.T) {
 	if fi, err := os.Lstat(filepath.Join(src, "pipe")); err != nil || fi.Mode()&fs.ModeNamedPipe == 0 {
 		t.Fatalf("staged restore lost the FIFO: %v", err)
 	}
-	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o751 {
-		t.Fatalf("staged restore folder mode: %v %v", fi.Mode(), err)
+	if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("staged restore changed the mode of a folder that holds the key: %v %v", fi.Mode(), err)
 	}
 	if _, err := os.Stat(filepath.Join(src, "added.txt")); err == nil {
 		t.Fatal("staged restore kept a file added after the snapshot")

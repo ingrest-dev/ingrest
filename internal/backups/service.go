@@ -92,6 +92,7 @@ type Service struct {
 	safetyMu    sync.Mutex
 	safetyKeyMu sync.Mutex
 	pausedMu    sync.Mutex
+	stagesMu    sync.Mutex
 }
 
 func NewService(deps Deps) *Service {

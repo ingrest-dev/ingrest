@@ -8,10 +8,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ingrest-dev/ingrest/internal/mounts"
+	"github.com/ingrest-dev/ingrest/internal/store"
 
 	"golang.org/x/sys/unix"
 )
@@ -191,17 +196,32 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		if err := extractKeeping(ctx, br, target, "", nil, keep, log); err != nil {
 			return err
 		}
-		return top.applyTo(target)
+		return top.applyUnlessKept(pin, keep)
 	}))
 }
 
-func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) error {
-	name := ".ingrest-restore-" + rand.Text()[:12]
+func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) (err error) {
+	name := stagePrefix + rand.Text()[:12]
+	stage := filepath.Join(parent.name, name)
+	if err := s.noteStage(ctx, stage, true); err != nil {
+		return fmt.Errorf("staging folder: %w; %w", err, errUnchanged)
+	}
+	touched := false
+	defer func() {
+		bg := context.WithoutCancel(ctx)
+		if err != nil && touched {
+			err = fmt.Errorf("%w; the restored copy is in %s", err, stage)
+		} else if rerr := removeIn(parent.fd(), name); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+			slog.Warn("remove restore staging folder", "path", stage, "err", rerr)
+			return
+		}
+		if nerr := s.noteStage(bg, stage, false); nerr != nil {
+			slog.Warn("untrack restore staging folder", "path", stage, "err", nerr)
+		}
+	}()
 	if err := unix.Mkdirat(parent.fd(), name, 0o700); err != nil {
 		return fmt.Errorf("staging folder: %w; %w", err, errUnchanged)
 	}
-	stage := filepath.Join(parent.name, name)
-	defer func() { _ = os.RemoveAll(stage) }()
 	if err := s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+src, "--target", stage, "--sparse"); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
@@ -210,6 +230,7 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = unix.Close(from) }()
+	touched = true
 	if clear {
 		if err := clearDir(pin.path(), keep); err != nil {
 			return err
@@ -218,7 +239,87 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 	if err := moveInto(from, pin.fd(), keep, log); err != nil {
 		return err
 	}
-	return top.applyTo(pin.path())
+	return top.applyUnlessKept(pin, keep)
+}
+
+var errNotStage = errors.New("not a restore staging folder")
+
+const (
+	stagePrefix   = ".ingrest-restore-"
+	stagesSetting = "backups.restore_stages"
+)
+
+func (s *Service) stages(ctx context.Context) ([]string, error) {
+	var list []string
+	if _, err := store.LoadJSON(ctx, s.deps.Store.Q, stagesSetting, &list); err != nil && !errors.Is(err, store.ErrDamaged) {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (s *Service) noteStage(ctx context.Context, p string, add bool) error {
+	s.stagesMu.Lock()
+	defer s.stagesMu.Unlock()
+	list, err := s.stages(ctx)
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(v string) bool { return v == p })
+	if add {
+		list = append(list, p)
+	}
+	if len(list) == 0 {
+		return s.deps.Store.Q.DeleteSetting(ctx, stagesSetting)
+	}
+	return store.SaveJSON(ctx, s.deps.Store.Q, stagesSetting, list)
+}
+
+func (s *Service) sweepStages(ctx context.Context) {
+	list, err := s.stages(ctx)
+	if err != nil {
+		slog.Warn("read restore staging folders", "err", err)
+		return
+	}
+	for _, p := range list {
+		if err := removeStage(p); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotStage) {
+			slog.Warn("remove restore staging folder", "path", p, "err", err)
+			continue
+		}
+		if err := s.noteStage(ctx, p, false); err != nil {
+			slog.Warn("untrack restore staging folder", "path", p, "err", err)
+		}
+	}
+}
+
+func removeStage(p string) error {
+	base := filepath.Base(p)
+	if !filepath.IsAbs(p) || !strings.HasPrefix(base, stagePrefix) || len(base) == len(stagePrefix) {
+		return fmt.Errorf("%s: %w", p, errNotStage)
+	}
+	parent, err := pinDir(filepath.Dir(p))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	if !parent.stable {
+		return fmt.Errorf("%s is no longer a root-only folder", filepath.Dir(p))
+	}
+	return removeIn(parent.fd(), base)
+}
+
+func (p *pinnedDir) noMounts() error {
+	real, err := os.Readlink(p.path())
+	if err != nil {
+		return err
+	}
+	tab, err := mounts.Load()
+	if err != nil {
+		return err
+	}
+	if in := tab.Below(real); len(in) > 0 {
+		return fmt.Errorf("%s holds other mounts (%s): unmount them first", p.name, strings.Join(in, ", "))
+	}
+	return nil
 }
 
 func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
@@ -308,6 +409,14 @@ func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error
 	}
 	defer func() { _ = unix.Close(b) }()
 	return moveInto(a, b, keep, log)
+}
+
+func (n lsNode) applyUnlessKept(pin *pinnedDir, keep map[fileID]bool) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(pin.fd(), &st); err != nil || keep[fileID{dev: st.Dev, ino: st.Ino}] {
+		return err
+	}
+	return n.applyTo(pin.path())
 }
 
 func (n lsNode) applyTo(dir string) error {

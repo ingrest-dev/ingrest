@@ -2326,3 +2326,107 @@ func TestStagedVolumeRestore(t *testing.T) {
 		t.Fatalf("staging folder left: %v", left)
 	}
 }
+
+func TestRestoreStagesAreRefusedKeptOrSwept(t *testing.T) {
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return true }
+	t.Cleanup(func() { stableDir = saved })
+	r, fv, m, it, tgt := volumeRig(t)
+	dir := fv.vols[0].Mountpoint
+	parent := filepath.Dir(dir)
+	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"new": "y"})
+	staged := func() []string {
+		left, _ := filepath.Glob(filepath.Join(parent, stagePrefix+"*"))
+		return left
+	}
+	tracked := func() []string {
+		list, err := r.s.stages(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	restore := func() error {
+		_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+		return err
+	}
+
+	put(t, dir, map[string]string{"old": "x", "disk/data": "d"})
+	info := filepath.Join(t.TempDir(), "mountinfo")
+	line := "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:2 / " + filepath.Join(dir, "disk") + " rw - ext4 /dev/sdb1 rw\n"
+	if err := os.WriteFile(info, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prev := mounts.MountinfoPath
+	mounts.MountinfoPath = info
+	err := restore()
+	mounts.MountinfoPath = prev
+	if !errors.Is(err, errUnchanged) || !strings.Contains(err.Error(), "holds other mounts") {
+		t.Fatalf("restore over a nested mount: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "disk", "data")); string(b) != "d" {
+		t.Fatalf("the nested mount was touched: %q", b)
+	}
+	if len(staged()) != 0 || len(tracked()) != 0 {
+		t.Fatalf("stage after a refused restore: %v %v", staged(), tracked())
+	}
+
+	if os.Geteuid() != 0 {
+		ro := filepath.Join(dir, "ro")
+		put(t, ro, map[string]string{"f": "x"})
+		if err := os.Chmod(ro, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+		err := restore()
+		if err == nil || errors.Is(err, errUnchanged) || !strings.Contains(err.Error(), "the restored copy is in") {
+			t.Fatalf("failed clear: %v", err)
+		}
+		left := staged()
+		if len(left) != 1 || !strings.Contains(err.Error(), left[0]) {
+			t.Fatalf("stage after a failed clear: %v", left)
+		}
+		if b, err := os.ReadFile(filepath.Join(left[0], "new")); err != nil || string(b) != "y" {
+			t.Fatalf("kept copy: %q %v", b, err)
+		}
+		if len(tracked()) != 0 {
+			t.Fatalf("a kept copy is still tracked: %v", tracked())
+		}
+		if err := os.Chmod(ro, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(left[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "new")); string(b) != "y" {
+		t.Fatalf("restored = %q", b)
+	}
+	if len(staged()) != 0 || len(tracked()) != 0 {
+		t.Fatalf("stage after a restore: %v %v", staged(), tracked())
+	}
+
+	stale := filepath.Join(parent, stagePrefix+"stale1")
+	put(t, stale, map[string]string{"a/b": "x"})
+	for _, p := range []string{stale, "/etc", filepath.Join(parent, stagePrefix+"gone")} {
+		if err := r.s.noteStage(t.Context(), p, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.s.FailStale(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale stage not swept: %v", err)
+	}
+	if _, err := os.Stat("/etc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(tracked()) != 0 {
+		t.Fatalf("tracked after the sweep: %v", tracked())
+	}
+}

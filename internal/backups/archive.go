@@ -976,10 +976,12 @@ func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, all
 			if h.Typeflag != tar.TypeDir {
 				return fmt.Errorf("%s is not a folder in the archive", h.Name)
 			}
-			_ = root.Lchown(".", h.Uid, h.Gid)
-			_ = root.Chmod(".", h.FileInfo().Mode().Perm())
-			setXattrs(root, ".", h.PAXRecords, log)
-			dirs = append(dirs, dirTime{".", h.ModTime})
+			if !keptIn(root, ".", keep) {
+				_ = root.Lchown(".", h.Uid, h.Gid)
+				_ = root.Chmod(".", h.FileInfo().Mode().Perm())
+				setXattrs(root, ".", h.PAXRecords, log)
+				dirs = append(dirs, dirTime{".", h.ModTime})
+			}
 			continue
 		}
 		if !safeEntry(name) {
@@ -994,8 +996,8 @@ func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, all
 			}
 			made[d] = true
 		}
-		if h.Typeflag != tar.TypeDir && keptIn(root, name, keep) {
-			if log != nil {
+		if keptIn(root, name, keep) {
+			if log != nil && h.Typeflag != tar.TypeDir {
 				log.Logf("Kept the live %s", name)
 			}
 			continue
