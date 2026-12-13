@@ -1305,3 +1305,50 @@ func TestRenameNewWithoutRenameat2(t *testing.T) {
 		t.Fatalf("other errors pass through: %v", err)
 	}
 }
+
+func TestArchiveOddNamesAndTypeSwaps(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	put(t, r.src, map[string]string{"caf\xe9/in/f": "latin1", "sub/g": "g"})
+	snap := r.backup("backup")
+	item := []string{sourceKey(BackupSource{Kind: SourcePath, Path: r.src})}
+
+	if err := os.RemoveAll(filepath.Join(r.src, "caf\xe9")); err != nil {
+		t.Fatal(err)
+	}
+	r.restore("restore in place", BackupRestoreInput{Snapshot: snap, Mode: "original", Items: item})
+	if b, _ := os.ReadFile(filepath.Join(r.src, "caf\xe9", "in", "f")); string(b) != "latin1" {
+		t.Fatalf("a folder with a non-UTF-8 name was left out: %q", b)
+	}
+
+	if err := os.RemoveAll(r.src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.src, []byte("now a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.restore("restore a folder over a file", BackupRestoreInput{Snapshot: snap, Mode: "original", Items: item})
+	if fi, err := os.Lstat(r.src); err != nil || !fi.IsDir() {
+		t.Fatalf("folder over a file: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.src, "sub", "g")); string(b) != "g" {
+		t.Fatalf("restored = %q", b)
+	}
+}
+
+func TestStageSizeCountsBlocksAndNodes(t *testing.T) {
+	var c sizeCount
+	lines := `{"struct_type":"snapshot","tree":"x"}
+{"struct_type":"node","type":"dir","path":"/a"}
+{"struct_type":"node","type":"file","path":"/a/x","size":1}
+{"struct_type":"node","type":"file","path":"/a/y","size":4097}
+{"struct_type":"node","type":"symlink","path":"/a/l"}`
+	for _, part := range []string{lines[:50], lines[50:120], lines[120:]} {
+		if _, err := c.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.add(c.buf)
+	if c.nodes != 4 || c.bytes != 4*stageBlock+stageBlock+2*stageBlock {
+		t.Fatalf("nodes %d bytes %d", c.nodes, c.bytes)
+	}
+}

@@ -336,13 +336,64 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 	if !top.IsDir() {
 		return visit(root, fs.FileInfoToDirEntry(top), nil)
 	}
-	return fs.WalkDir(r.FS(), ".", func(fp string, d fs.DirEntry, err error) error {
+	return walkRoot(r, func(fp string, d fs.DirEntry, err error) error {
 		p := root
 		if fp != "." {
 			p = filepath.Join(root, filepath.FromSlash(fp))
 		}
 		return visit(p, d, err)
 	})
+}
+
+func walkRoot(r *os.Root, fn fs.WalkDirFunc) error {
+	info, err := r.Lstat(".")
+	if err != nil {
+		err = fn(".", nil, err)
+	} else {
+		err = walkRootDir(r, ".", fs.FileInfoToDirEntry(info), fn)
+	}
+	if errors.Is(err, fs.SkipDir) || errors.Is(err, fs.SkipAll) {
+		return nil
+	}
+	return err
+}
+
+func walkRootDir(r *os.Root, name string, d fs.DirEntry, fn fs.WalkDirFunc) error {
+	if err := fn(name, d, nil); err != nil || !d.IsDir() {
+		if errors.Is(err, fs.SkipDir) && d.IsDir() {
+			err = nil
+		}
+		return err
+	}
+	ents, err := readRootDir(r, name)
+	if err != nil {
+		if err = fn(name, d, err); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				err = nil
+			}
+			return err
+		}
+	}
+	for _, e := range ents {
+		if err := walkRootDir(r, path.Join(name, e.Name()), e, fn); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				break
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func readRootDir(r *os.Root, name string) ([]fs.DirEntry, error) {
+	f, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ents, err := f.ReadDir(-1)
+	slices.SortFunc(ents, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return ents, err
 }
 
 func (st *tarStats) skip(p string, err error) error {
@@ -1010,6 +1061,11 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, al
 		mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
 		switch h.Typeflag {
 		case tar.TypeDir:
+			if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
+				if err := root.Remove(name); err != nil {
+					return err
+				}
+			}
 			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 				return err
 			}
