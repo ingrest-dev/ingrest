@@ -472,3 +472,24 @@ func TestOnlyNetworkFilesystemsAreRemote(t *testing.T) {
 		}
 	}
 }
+
+func TestBelowListsMountsInsideAFolder(t *testing.T) {
+	tab := Group(Parse(lxc))
+	for dir, want := range map[string][]string{
+		"/opt":          {"/opt/docker/overlay2/abc/merged"},
+		"/opt/":         {"/opt/docker/overlay2/abc/merged"},
+		"/opt/docker":   {"/opt/docker/overlay2/abc/merged"},
+		"/srv":          nil,
+		"/op":           nil,
+		"/proc":         {"/proc/cpuinfo"},
+		"/home/artisan": nil,
+		"/run/docker":   {"/run/docker/netns/default"},
+	} {
+		if got := tab.Below(dir); !slices.Equal(got, want) {
+			t.Errorf("Below(%s) = %v, want %v", dir, got, want)
+		}
+	}
+	if got := tab.Below("/"); len(got) != 10 {
+		t.Errorf("Below(/) = %v", got)
+	}
+}
