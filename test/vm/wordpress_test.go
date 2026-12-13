@@ -42,6 +42,12 @@ var wpSite = leakSite{name: "wp", project: "wp", baits: withAgents([]bait{
 	{"/wp-content/uploads/backwpup-0a1b2c-backups/backwpup_0a1b2c_2026-12-08.tar.gz", baitSecret},
 	{"/wp-content/uploads/2026/12/notes.txt", baitPublic},
 	{"/wp-content/uploads/2026/12/avatar.jpg", baitUpload},
+	{"/wp-content/uploads/2026/12/shell.php", baitUpload},
+	{"/wp-content/cache/shell.php", baitUpload},
+	{"/wp-content/upgrade/plugin-x/shell.php", baitUpload},
+	{"/wp-config.txt", baitSecret},
+	{"/wp-config-backup.txt", baitSecret},
+	{"/wp-config.php.bk", baitSecret},
 	{"/wp-content/plugins/probe-plugin/probe-plugin.php", baitCode},
 	{"/wp-content/themes/probe/functions.php", baitCode},
 })}

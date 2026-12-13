@@ -412,6 +412,9 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 			m.c.checkHand(m.id, "app")
 			site, content := *m.site(t), m.c.config(m.id).Content
 			checkGuardedPaths(t, site, content)
+			if _, ok := unguardedFastCGI("app", content); !ok {
+				t.Fatalf("a FastCGI route runs PHP from upload folders:\n%s", content)
+			}
 			for _, l := range site.Spec.Locations {
 				if h := "add_header X-Own-" + strings.Trim(l.Path, "/") + " 1;"; strings.Count(content, "# own "+l.Path) != strings.Count(content, h) || strings.Count(content, h) > 1 {
 					t.Fatalf("hand edit of %s lost or doubled:\n%s", l.Path, content)

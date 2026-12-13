@@ -87,6 +87,7 @@ func addBanGuard(text string) string {
 var (
 	staticTryFiles = regexp.MustCompile(`^[ \t]*try_files \$uri \$uri/ (?:=404|/index\.html);$`)
 	staticField    = regexp.MustCompile(`^# field: spec\.(?:static|locations\[\d+\]\.path)$`)
+	routeField     = regexp.MustCompile(`^# field: spec\.locations\[\d+\]$`)
 )
 
 func staticHeads(bases ...string) []string {
@@ -127,12 +128,55 @@ func addPHPGuard(text string, heads []string) string {
 	return strings.Join(out, "\n")
 }
 
+func fastcgiHeads(bases ...string) []string {
+	var heads []string
+	for _, base := range bases {
+		head, marked := "", false
+		lines := strings.Split(base, "\n")
+		for i, l := range lines {
+			t := strings.TrimSpace(l)
+			switch {
+			case marked && strings.HasPrefix(t, "location "):
+				head = t
+			case i > 0 && head != "" && strings.HasPrefix(t, "fastcgi_pass ") && routeField.MatchString(strings.TrimSpace(lines[i-1])) && !slices.Contains(heads, head):
+				heads = append(heads, head)
+			}
+			marked = staticField.MatchString(t)
+		}
+	}
+	return heads
+}
+
+func addUploadGuard(text string, heads []string) string {
+	if text == "" || len(heads) == 0 || strings.Contains(text, phpUploadGuard) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines)+3*len(heads))
+	block := ""
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+		switch {
+		case block == "" && slices.Contains(heads, t):
+			block = indent + "}"
+		case block != "" && l == block:
+			block = ""
+		case block != "" && strings.HasPrefix(t, "fastcgi_pass "):
+			out = append(out, indent+phpUploadGuard+" {", indent+"    return 404;", indent+"}")
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
 func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 	old := cmp.Or(generatedSoftware(f.Base), generatedSoftware(f.GenFrom))
 	up := func(s string) string { return replaceSoftware(s, old) }
 	if !strings.Contains(f.Base, "# field: spec.custom") {
 		hidden, ban, php := !strings.Contains(f.Base, edge.HiddenVar), !strings.Contains(f.Base, edge.BanVar), !strings.Contains(f.Base, phpSourceGuard)
-		heads := staticHeads(f.Base, f.GenFrom)
+		uploads := !strings.Contains(f.Base, phpUploadGuard)
+		heads, fcgi := staticHeads(f.Base, f.GenFrom), fastcgiHeads(f.Base, f.GenFrom)
 		up = func(s string) string {
 			s = replaceSoftware(s, old)
 			if hidden {
@@ -143,6 +187,9 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 			}
 			if php {
 				s = addPHPGuard(s, heads)
+			}
+			if uploads {
+				s = addUploadGuard(s, fcgi)
 			}
 			for _, l := range edge.OldBanLines {
 				s = strings.ReplaceAll(s, l, edge.BanLines[1])

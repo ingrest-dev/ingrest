@@ -108,7 +108,7 @@ func TestProtectedPathRender(t *testing.T) {
 	checkGuardedPaths(t, s, conf)
 	for _, want := range []string{
 		"    location ^~ /wp-admin/ {\n        # field: spec.locations[0].access\n        allow 10.0.0.0/8;\n        deny all;\n        auth_basic \"wp\";",
-		"        location ~ \"\\\\.php$\" {\n            # field: spec.locations[1]\n            fastcgi_pass wp_php;",
+		"        location ~ \"\\\\.php$\" {\n            # field: spec.locations[1]\n            " + phpUploadGuard + " {\n                return 404;\n            }\n            fastcgi_pass wp_php;",
 		"        location ~ \"\\\\.bak$\" {\n            satisfy all;\n            auth_basic off;\n            # field: spec.locations[3].access\n            deny all;",
 		"        # field: spec.raw\n        location ~*\\.phar$ {\n            return 404;\n        }\n        # field: spec.locations[0]\n        location /wp-admin/ {\n",
 		"    location /open/ {\n",

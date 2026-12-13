@@ -995,6 +995,8 @@ func tuning(w *writer, kind string, t ProxyTuning) {
 
 const phpSourceGuard = `if ($uri ~* "\.(?:php[0-9]?|phtml|phar|phps)$")`
 
+const phpUploadGuard = `if ($uri ~* "(?:^/(?:pub/)?media|/(?:uploads?|images?|img|tmp|temp|logs|storage|vendor|fileadmin|typo3temp|wp-content/(?:cache|upgrade|blogs\.dir)|sites/[^/]+/files))/.*\.(?:php[0-9]?|phtml|phar|phps)(?:/|$)")`
+
 func phpGuardAction(spa bool) string {
 	if spa {
 		return "rewrite ^ /index.html last;"
@@ -1288,6 +1290,9 @@ func (r Renderer) access(w *writer, s Site, field string, a, parent *Access) {
 }
 
 func (r Renderer) fastcgi(w *writer, s Site, l Location) {
+	w.open("%s", phpUploadGuard)
+	w.line("return 404;")
+	w.close()
 	w.line("fastcgi_pass %s;", UpstreamName(s.Name, l.Upstream))
 	if up := slices.IndexFunc(s.Spec.Upstreams, func(u Upstream) bool { return u.Name == l.Upstream }); up >= 0 && s.Spec.Upstreams[up].fastcgiKeepalive() {
 		w.line("fastcgi_keep_conn on;")
