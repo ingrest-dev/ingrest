@@ -88,4 +88,20 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	super("disable extension")
+
+	l.exec(t, "CREATE SCHEMA ext")
+	l.exec(t, "ALTER DATABASE "+ident(l.db)+" SET search_path = evil, ext, public")
+	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", true); err != nil {
+		t.Fatal(err)
+	}
+	super("enable extension in a root schema")
+	if err := l.conn.QueryRow(ctx, "SELECT n.nspname FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'citext'").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if schema != "ext" {
+		t.Fatalf("citext went to schema %s, want ext", schema)
+	}
+	if err := l.svc.SetExtension(ctx, l.id, l.db, "citext", false); err != nil {
+		t.Fatal(err)
+	}
 }

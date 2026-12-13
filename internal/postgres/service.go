@@ -199,13 +199,45 @@ func createExtension(ctx context.Context, conn *pgx.Conn, name string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "SET LOCAL search_path = public"); err != nil {
+	schema, err := extensionSchema(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, true)", ident(schema)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(name)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func extensionSchema(ctx context.Context, tx pgx.Tx) (string, error) {
+	var def, user string
+	if err := tx.QueryRow(ctx, "SELECT reset_val, current_user FROM pg_catalog.pg_settings WHERE name = 'search_path'").Scan(&def, &user); err != nil {
+		return "", err
+	}
+	names, _ := splitIdents(def)
+	for _, n := range names {
+		if n == "$user" {
+			n = user
+		}
+		if n == "pg_catalog" || strings.HasPrefix(n, "pg_temp") {
+			continue
+		}
+		var super bool
+		err := tx.QueryRow(ctx, "SELECT r.rolsuper FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner WHERE n.nspname = $1", n).Scan(&super)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if super {
+			return n, nil
+		}
+	}
+	return "public", nil
 }
 
 func (s *Service) connect(ctx context.Context, r db.PgInstance, dbname string) (*pgx.Conn, error) {
