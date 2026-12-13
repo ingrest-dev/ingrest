@@ -210,12 +210,15 @@ func (r *archiveRig) restore(step string, in BackupRestoreInput) *BackupRun {
 
 func TestArchiveSequence(t *testing.T) {
 	r := newArchiveRig(t, BackupKeep{Daily: 2})
-	put(t, r.src, map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "app.log": "noise", "skip/inner/x": "gone", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "cache/blob": "junk"})
+	put(t, r.src, map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "app.log": "noise", "skip/inner/x": "gone", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "cache/blob": "junk", "linked/data": "kept"})
 	if err := os.Symlink("a.txt", filepath.Join(r.src, "link")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("../cache/CACHEDIR.TAG", filepath.Join(r.src, "linked", "CACHEDIR.TAG")); err != nil {
+		t.Fatal(err)
+	}
 	put(t, r.vol, map[string]string{"db/file": "v1", "top": "t1"})
-	wantSrc := map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "link": "-> a.txt"}
+	wantSrc := map[string]string{"b\xffad.txt": "bytes", "a.txt": "one", "sub/b.txt": "two", "skip/keep": "kept", "cache/CACHEDIR.TAG": cacheTagSig + "\n", "link": "-> a.txt", "linked/data": "kept", "linked/CACHEDIR.TAG": "-> ../cache/CACHEDIR.TAG"}
 	wantVol := tree(t, r.vol)
 
 	first := r.backup("first backup")

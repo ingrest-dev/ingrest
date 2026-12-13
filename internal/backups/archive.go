@@ -445,12 +445,16 @@ func (t sourceTree) cacheTagged(dir string) bool {
 	if err != nil {
 		return false
 	}
+	link, err := t.root.Lstat(rel)
+	if err != nil || !link.Mode().IsRegular() {
+		return false
+	}
 	f, err := t.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+	if fi, err := f.Stat(); err != nil || !os.SameFile(fi, link) {
 		return false
 	}
 	head := make([]byte, len(cacheTagSig))
