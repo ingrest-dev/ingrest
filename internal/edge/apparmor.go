@@ -183,7 +183,7 @@ func (in profileInput) denyRules(dotBases []string, byPattern map[string]*denyTa
 			out = append(out, `audit deny "`+bases+"/{,**/}."+seg+`{,/**}" rw,`)
 		}
 	}
-	for _, p := range in.hidden.patterns() {
+	for _, p := range in.hidden.armorPatterns() {
 		t := byPattern[p]
 		if t == nil {
 			continue
@@ -266,7 +266,7 @@ func (in profileInput) effective(site HiddenSite, used []string) (bool, []string
 	if in.hidden.Off || site.Off {
 		return false, nil
 	}
-	dots, patterns := in.hidden.dots(), in.hidden.patterns()
+	dots, patterns := in.hidden.dots(), in.hidden.armorPatterns()
 	if len(site.Allow) == 0 && len(used) == 0 {
 		return dots, patterns
 	}

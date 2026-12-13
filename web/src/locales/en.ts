@@ -654,7 +654,7 @@ export default {
         },
         secrets: {
           title: "Secrets and keys",
-          hint: "Environment files, credentials, private keys and password stores.",
+          hint: "Environment files, credentials, private keys, server and PHP configs (*.conf, *.ini, *.inc), FTP client settings and PHP sessions.",
         },
         agents: {
           title: "AI agent files",
@@ -666,13 +666,17 @@ export default {
         },
         dev: {
           title: "Build and development files",
-          hint: "Dockerfiles, compose files, CI and infrastructure state, IDE folders, phpinfo.php.",
+          hint: "Dockerfiles, compose files, CI and infrastructure state, IDE folders, phpinfo.php and debug pages such as Laravel Ignition, the Symfony profiler and Spring actuator.",
         },
         backups: {
           title: "Backups and dumps",
-          hint: "Database dumps, editor leftovers and site archives in the root.",
+          hint: "Database dumps, editor leftovers, copies of PHP files and site archives in the root.",
         },
-        logs: { title: "Logs", hint: "*.log files and PHP error_log." },
+        data: {
+          title: "Shop and app data",
+          hint: "Paid downloads, customer uploads and exports of Magento and OpenCart, and Drupal private files.",
+        },
+        logs: { title: "Logs", hint: "*.log files, rotated logs, PHP error_log and heap dumps." },
         sourcemaps: {
           title: "Source maps",
           hint: "*.map files show the original source of scripts; some sites publish them on purpose.",

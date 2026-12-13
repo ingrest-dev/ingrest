@@ -23,6 +23,7 @@ type EdgeHiddenGroup struct {
 	On       bool     `json:"on" doc:"Default state"`
 	Dots     bool     `json:"dots,omitempty" doc:"Any path segment that starts with a dot, except /.well-known/ and /.ingrest/ at the root"`
 	Patterns []string `json:"patterns"`
+	Web      []string `json:"-"`
 }
 
 const (
@@ -44,14 +45,25 @@ const (
 
 var hiddenCharsRe = regexp.MustCompile(`^[A-Za-z0-9._~@+=,/-]+$`)
 
-func archives() []string {
+var (
+	archiveNames = []string{"backup", "backups", "site", "www", "public_html", "db", "dump", "database", "html", "web"}
+	archiveExts  = []string{"zip", "tar", "tar.gz", "tgz", "gz", "7z", "rar", "bz2", "xz"}
+	webArchNames = []string{"wwwroot", "htdocs", "website", "sql", "mysql", "dbdump", "db_backup"}
+	webArchExts  = []string{"tar.bz2", "tar.xz", "tar.zst", "zst", "lz"}
+)
+
+func archives(names, exts []string) []string {
 	var out []string
-	for _, n := range []string{"backup", "backups", "site", "www", "public_html", "db", "dump", "database", "html", "web"} {
-		for _, e := range []string{"zip", "tar", "tar.gz", "tgz", "gz", "7z", "rar", "bz2", "xz"} {
+	for _, n := range names {
+		for _, e := range exts {
 			out = append(out, "/"+n+"."+e)
 		}
 	}
 	return out
+}
+
+func webArchives() []string {
+	return slices.Concat(archives(webArchNames, archiveExts), archives(slices.Concat(archiveNames, webArchNames), webArchExts))
 }
 
 var HiddenGroups = []EdgeHiddenGroup{
@@ -65,6 +77,12 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"service-account-key.json", "serviceAccountKey.json", "auth.json",
 		"htpasswd", ".htpasswd", "kubeconfig", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".aws/", ".ssh/", ".docker/",
 		".kube/", ".s3cfg", ".boto",
+	}, Web: []string{
+		"database.yml", "databases.yml", "phinx.yml", "phinx.yaml", "user_secrets.yml", "secret_token.rb", "wp-config", "wp-config.*", "wp-config_*", "wp-config-backup*",
+		"wp-config-bak*", "wp-config-old*", "wp-config-copy*", "wp-config-orig*", "wp-config-save*", "wp-config-prod*", "wp-config-live*", "app/etc/",
+		"*.inc", "*.ini", "*.cnf", "*.conf", "*.config", "htaccess.txt", "sess_*", "sftp-config.json", "sftp.json", "ftp-sync.json",
+		"ftpsync.settings", "filezilla.xml", "sitemanager.xml", "recentservers.xml", "serviceAccountCredentials.json",
+		"service-account-credentials.json", "google-api-private-key.json", "oauth-credentials.json", "credentials.xml", "secring.*", "*.p8",
 	}},
 	{Key: "agents", On: true, Patterns: []string{
 		"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "AGENT.md", "GEMINI.md", "QWEN.md", "CRUSH.md", "WARP.md",
@@ -88,14 +106,37 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"babel.config.*", "eslint.config.*", "tsconfig.json", "jsconfig.json", "CVS/", "_darcs/", "__pycache__/", "*.pyc",
 		"__MACOSX/", "desktop.ini", "*.sublime-project", "*.sublime-workspace", "*.code-workspace", "nbproject/",
 		".git", ".git/", ".svn/", ".hg/", ".bzr/", ".gitlab-ci.yml", ".idea/", ".vscode/", ".DS_Store", "phpinfo.php", "/server-status",
+	}, Web: []string{
+		"kustomization.yml", "serverless.yaml", "buildspec.yaml", "appspec.yaml", "Chart.yaml", "*.tfvars.json", "appveyor.yml",
+		"Gruntfile.js", "Gulpfile.js", "Rakefile", "Capfile", "Guardfile", "karma.conf.js", "webpack.mix.js", "pom.xml", "build.gradle",
+		"build.xml", "phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "psalm.xml", "behat.yml", "codeception.yml", "symfony.lock",
+		"bower.json", "schema.prisma", "wp-cli.yml", "_notes/", "*.iml", "jsdeps.json", "composer.json-dist", "storage/debugbar/",
+		"storage/clockwork/", "var/cache/", "var/sessions/", "_ignition/", "_profiler/", "app_dev.php", "app_dev.php/", "index_dev.php", "index_dev.php/", "frontend_dev.php",
+		"frontend_dev.php/",
+		"elmah.axd", "elmah.axd/", "trace.axd", "trace.axd/", "WEB-INF/", "META-INF/", "debug/pprof", "debug/pprof/",
+		"actuator/heapdump", "actuator/heapdump/", "actuator/env", "actuator/env/", "actuator/threaddump", "actuator/threaddump/",
+		"actuator/configprops", "actuator/configprops/", "actuator/logfile", "actuator/logfile/", "actuator/jolokia", "actuator/jolokia/",
+		"actuator/heapdump.*", "actuator/env.*", "actuator/threaddump.*", "actuator/configprops.*", "actuator/logfile.*", "actuator/jolokia.*",
+		"wp-admin/includes/", "wp-includes/theme-compat/", "/occ",
+		"core/shipped.json", "/server-info", "/nginx_status", "/nginx-status", "/balancer-manager", "/jkstatus",
 	}},
 	{Key: "backups", On: true, Patterns: append([]string{
 		"*.sql", "*.sql.gz", "*.sql.zip", "*.sql.bz2", "*.sql.xz", "*.sql.7z", "*.sql.tar.gz", "*.dump", "*.sqlite", "*.sqlite3", "*.db",
 		"*.bak", "*.backup", "*.old", "*.orig", "*.rej", "*.save", "*.swp", "*.swo", "*.tmp", "*~",
 		"*.wpress", "wp-content/ai1wm-backups/", "wp-content/updraft/", "wp-content/backups-dup-lite/", "wp-content/backups-dup-pro/",
 		"wp-content/backup-db/", "wp-snapshots/", "uploads/backwpup-*", "uploads/backupbuddy_backups/",
-	}, archives()...)},
-	{Key: "logs", On: true, Patterns: []string{"*.log", "npm-debug.log*", "error_log", "access_log"}},
+	}, archives(archiveNames, archiveExts)...), Web: append([]string{
+		"*.sql.tar", "*.sql.tgz", "*.sql.rar", "*.sql.zst", "*.mysql", "*.pgsql", "*.sqlitedb", "*.db3", "*.rdb", "*.mdb", "*.accdb",
+		"*.bk", "*.bkp", "*.bck", "*.copy", "*.sav", "*.swn", "*.php.txt", "*.php.dist", "*.php.new", "*.php_bak", "*_bak",
+	}, webArchives()...)},
+	{Key: "data", On: true, Patterns: []string{}, Web: []string{
+		"media/downloadable/", "media/customer_address/", "media/custom_options/", "pub/media/customer/", "pub/media/import/",
+		"/media/customer/", "/media/import/", "system/storage/", "var/report/", "var/export/", "var/backups/", "var/importexport/", "var/import_history/",
+		"files/private/", "images/deleted/", "images/avatars/upload/",
+	}},
+	{Key: "logs", On: true, Patterns: []string{"*.log", "npm-debug.log*", "error_log", "access_log"}, Web: []string{
+		"*.log.1", "*.log.gz", "*.log.zip", "*.log.bz2", "nohup.out", "dead.letter", "DEADJOE", "*.hprof",
+	}},
 	{Key: "sourcemaps", On: false, Patterns: []string{"*.map"}},
 	{Key: "docs", On: false, Patterns: []string{"README*", "CHANGELOG*", "CHANGES*", "LICENSE*", "readme.html"}},
 }
@@ -200,7 +241,7 @@ func fileTerm(lit string) string {
 
 var secretNames = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{}
-	for _, p := range hiddenGroup("secrets").Patterns {
+	for _, p := range slices.Concat(hiddenGroup("secrets").Patterns, hiddenGroup("secrets").Web) {
 		if !strings.ContainsAny(p, "*/") {
 			out[strings.ToLower(p)] = true
 		}
@@ -475,9 +516,28 @@ func (h EdgeHidden) patterns() []string {
 	for _, g := range HiddenGroups {
 		if h.on(g) {
 			out = append(out, g.Patterns...)
+			out = append(out, g.Web...)
 		}
 	}
 	return append(out, h.Extra...)
+}
+
+func (h EdgeHidden) armorPatterns() []string {
+	var out []string
+	for _, g := range HiddenGroups {
+		if h.on(g) {
+			out = append(out, g.Patterns...)
+		}
+	}
+	return append(out, h.Extra...)
+}
+
+func HiddenGroupList() []EdgeHiddenGroup {
+	out := slices.Clone(HiddenGroups)
+	for i := range out {
+		out[i].Patterns = append(slices.Clip(out[i].Patterns), out[i].Web...)
+	}
+	return out
 }
 
 func (h EdgeHidden) dots() bool {

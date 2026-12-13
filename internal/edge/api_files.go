@@ -60,7 +60,7 @@ func RegisterFiles(r *api.Registry, m *Manager) {
 		}
 		out := &filesOut{}
 		out.Body.EdgeFiles = f
-		out.Body.Groups = HiddenGroups
+		out.Body.Groups = HiddenGroupList()
 		return out, nil
 	})
 
