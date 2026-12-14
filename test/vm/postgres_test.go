@@ -5,10 +5,13 @@ package vm
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/postgres"
 )
 
 type pgInstance struct {
@@ -328,27 +331,112 @@ func TestPostgresMajorUpgrade(t *testing.T) {
 	if len(info.Majors) < 2 {
 		t.Skipf("majors: %v", info.Majors)
 	}
-	old, next := info.Majors[0], info.Majors[len(info.Majors)-1]
-	for _, m := range info.Majors {
-		old = min(old, m)
-		next = max(next, m)
+	old, next := slices.Min(info.Majors), slices.Max(info.Majors)
+	p, _ := h.pitrInstanceOf(t, "maj", old)
+	p.sql(t, "shop", `create extension pg_trgm;
+create index items_trgm on items using gin (title gin_trgm_ops);
+create index items_fts on items using gin (to_tsvector('simple', title));
+create role app login password 'app-pass-12345';
+grant select, insert on items to app;`)
+	h.Job(t, "PUT", "/postgres/"+p.ID+"/pooler", map[string]any{"pool_mode": "session"})
+	pooled := func(step, query, want string) {
+		t.Helper()
+		var pl struct {
+			Host  string `json:"host"`
+			State string `json:"state"`
+		}
+		h.API(t, "GET", "/postgres/"+p.ID+"/pooler", nil, &pl)
+		cmd := fmt.Sprintf("docker exec -e PGPASSWORD=app-pass-12345 ingrest-pg-%s psql -h %s -p %d -U app -d shop -tAc %q", p.Name, pl.Host, postgres.PoolerPort, query)
+		end := time.Now().Add(60 * time.Second)
+		var got string
+		for time.Now().Before(end) {
+			out, err := h.Try(cmd)
+			got = strings.TrimSpace(out)
+			if err == nil && got == want {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+		t.Fatalf("%s: through the pooler (%s): %q, want %q", step, pl.State, got, want)
 	}
-	p := h.newPg(t, "maj", old)
-	p.sql(t, "postgres", "create database shop")
-	p.sql(t, "shop", "create table items(id int primary key, title text); insert into items values (1, 'kept');")
+	version := func(step string, major int) {
+		t.Helper()
+		if got := p.sql(t, "shop", "show server_version_num"); !strings.HasPrefix(got, strconv.Itoa(major)) {
+			t.Fatalf("%s: server version %s, want %d", step, got, major)
+		}
+	}
+	pooled("before", "select title from items where id = 1", "first")
+	h.Job(t, "POST", "/postgres/"+p.ID+"/pitr/backup", nil)
+	h.archived(t, p, "insert into items values (2, 'before upgrade')")
+	time.Sleep(2 * time.Second)
+	before := strings.TrimSpace(h.Run(t, "date -u +%Y-%m-%dT%H:%M:%SZ"))
+	time.Sleep(2 * time.Second)
+	h.archived(t, p, "insert into items values (3, 'last on old')")
 
-	h.Job(t, "POST", "/postgres/"+p.ID+"/major-upgrade", map[string]any{"major": next})
-	p.waitSQL(t, "shop", "select title from items", "kept")
-	if got := p.sql(t, "shop", "show server_version_num"); !strings.HasPrefix(got, strconv.Itoa(next)) {
-		t.Fatalf("server version after upgrade: %s", got)
+	var check struct {
+		Problems []string `json:"problems"`
+		Notes    []string `json:"notes"`
 	}
-	p.sql(t, "shop", "insert into items values (2, 'on new major')")
+	h.API(t, "GET", fmt.Sprintf("/postgres/%s/major-upgrade?major=%d", p.ID, next), nil, &check)
+	if len(check.Problems) > 0 {
+		t.Fatalf("check: %q", check.Problems)
+	}
+	if next >= 19 && old < 19 && !slices.ContainsFunc(check.Notes, func(n string) bool { return strings.Contains(n, "rebuilt after the upgrade (2)") }) {
+		t.Fatalf("notes: %q", check.Notes)
+	}
+
+	var started struct {
+		JobID string `json:"job_id"`
+	}
+	h.API(t, "POST", "/postgres/"+p.ID+"/major-upgrade", map[string]any{"major": next}, &started)
+	status, errText, log := h.JobResult(t, started.JobID)
+	if status != "succeeded" {
+		t.Fatalf("upgrade %s: %s\n%s", status, errText, log)
+	}
+	order := []string{"Writing changed pages to disk before the stop", "Stopping ", "Pooler resumed", ": index ", "Collecting planner statistics", "Point-in-time recovery: earlier base backups"}
+	for i := 1; i < len(order); i++ {
+		if a, b := strings.Index(log, order[i-1]), strings.Index(log, order[i]); a < 0 || b < a {
+			t.Fatalf("upgrade steps out of order: %q before %q\n%s", order[i-1], order[i], log)
+		}
+	}
+	p.waitSQL(t, "shop", "select count(*) from items", "3")
+	version("upgrade", next)
+	pooled("after upgrade", "select count(*) from items where title % 'before upgrad'", "1")
+	pooled("after upgrade, text search", "select count(*) from items where to_tsvector('simple', title) @@ 'upgrade'::tsquery", "1")
+	type baseBackup struct {
+		Major int `json:"major"`
+	}
+	var pitr struct {
+		Backups   []baseBackup `json:"backups"`
+		LastError string       `json:"last_error"`
+	}
+	h.API(t, "GET", "/postgres/"+p.ID+"/pitr", nil, &pitr)
+	if pitr.LastError != "" || !slices.ContainsFunc(pitr.Backups, func(b baseBackup) bool { return b.Major == next }) {
+		t.Fatalf("no base backup of %d after the upgrade: %+v", next, pitr)
+	}
+	h.archived(t, p, "insert into items values (4, 'on new major')")
+
+	h.Job(t, "POST", "/postgres/"+p.ID+"/pitr/restore", map[string]any{"mode": "new", "name": "majold", "time": before})
+	h.dropPgLater(t, "majold")
+	copied := h.pgByName(t, "majold")
+	copied.waitSQL(t, "shop", "select count(*) from items", "2")
+	if got := copied.sql(t, "shop", "show server_version_num"); !strings.HasPrefix(got, strconv.Itoa(old)) {
+		t.Fatalf("restore before the upgrade runs %s, want %d", got, old)
+	}
 
 	h.Job(t, "POST", "/postgres/"+p.ID+"/major-upgrade/rollback", nil)
-	p.waitSQL(t, "shop", "select count(*) from items", "1")
-	if got := p.sql(t, "shop", "show server_version_num"); !strings.HasPrefix(got, strconv.Itoa(old)) {
-		t.Fatalf("server version after rollback: %s", got)
+	p.waitSQL(t, "shop", "select count(*) from items", "3")
+	version("rollback", old)
+	pooled("after rollback", "select count(*) from items", "3")
+
+	h.Job(t, "POST", "/postgres/"+p.ID+"/major-upgrade", map[string]any{"major": next})
+	p.waitSQL(t, "shop", "select count(*) from items", "3")
+	version("second upgrade", next)
+	h.API(t, "DELETE", "/postgres/"+p.ID+"/major-upgrade/previous", nil, nil)
+	if _, err := h.Try(fmt.Sprintf("docker volume inspect ingrest-pg-%s.pg%d", p.Name, old)); err == nil {
+		t.Fatal("the pre-upgrade volume stays after keep")
 	}
+	pooled("after keep", "select count(*) from items", "3")
 }
 
 func TestPostgresPITRRclone(t *testing.T) {
