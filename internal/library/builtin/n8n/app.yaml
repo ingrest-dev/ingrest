@@ -1,6 +1,6 @@
 slug: n8n
 name: n8n
-version: 2.48.5
+version: 2.50.11
 category: automation
 description: Visual workflows and integrations, stored in a managed PostgreSQL database.
 website: https://n8n.io
@@ -21,7 +21,7 @@ notes: Open the app and create the owner account. Without TLS set the domain lat
 compose: |
   services:
     n8n:
-      image: n8nio/n8n:2.48.5@sha256:c0ea1246a81a34ce8e2b3cfb1f718b97de64b0a1b3747ad24d6d431826bb71ad
+      image: n8nio/n8n:2.50.11@sha256:7c7e05379833719a0956c63d4c729420cb47e872614557df03521b81c0ab0fa5
       restart: unless-stopped
       ports:
         - 127.0.0.1:${INGREST_PORT}:5678

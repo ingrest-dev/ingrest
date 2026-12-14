@@ -1,6 +1,6 @@
 slug: valkey
 name: Valkey
-version: 9.1.3
+version: 9.2.2
 category: databases
 description: BSD-licensed Redis fork for caches and queues, with append-only persistence.
 website: https://valkey.io
@@ -18,7 +18,7 @@ notes: Listens on 127.0.0.1 at the app port; containers reach it through the hos
 compose: |
   services:
     valkey:
-      image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+      image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
       restart: unless-stopped
       stop_grace_period: 60s
       command: ["valkey-server", "--requirepass", "${PASSWORD}", "--appendonly", "yes", "--maxmemory", "${MAXMEMORY}"]

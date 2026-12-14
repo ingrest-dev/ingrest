@@ -1,6 +1,6 @@
 slug: grafana
 name: Grafana
-version: 13.3.1
+version: 13.4.0
 category: monitoring
 description: Dashboards and alerts on top of VictoriaMetrics, Prometheus, Loki and SQL sources.
 website: https://grafana.com
@@ -18,7 +18,7 @@ notes: Sign in as admin with the generated password; it is shown in the app para
 compose: |
   services:
     grafana:
-      image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+      image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
       restart: unless-stopped
       ports:
         - 127.0.0.1:${INGREST_PORT}:3000

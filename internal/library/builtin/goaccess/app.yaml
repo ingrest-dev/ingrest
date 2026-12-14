@@ -1,6 +1,6 @@
 slug: goaccess
 name: GoAccess
-version: 1.12.0-2
+version: 1.13.0-1
 category: analytics
 description: Traffic report built from the web server access log with visitors, pages, referrers, browsers and status codes; no tracking script.
 website: https://goaccess.io
@@ -19,7 +19,7 @@ notes: The report reads the access log of all sites read-only and is rebuilt eve
 compose: |
   services:
     goaccess:
-      image: allinurl/goaccess:1.12@sha256:9e6dfd4abce94bd7c2907c1840b7b35f666587d56b24ffbb930b4782a87ea172
+      image: allinurl/goaccess:1.13@sha256:8b8851a9308949fa1349bfb0bca6eec1bfb7dae1e5bb5d4b0f165560d43f5516
       restart: unless-stopped
       cpus: ${INGREST_CPUS}
       mem_limit: ${INGREST_MEMORY}

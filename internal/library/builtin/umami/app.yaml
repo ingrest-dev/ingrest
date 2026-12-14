@@ -1,6 +1,6 @@
 slug: umami
 name: Umami
-version: 3.5.0
+version: 3.5.1
 category: analytics
 description: Cookie-free web analytics that complements the built-in log analytics.
 website: https://umami.is
@@ -19,7 +19,7 @@ notes: Sign in with admin / umami and change the password right away.
 compose: |
   services:
     umami:
-      image: ghcr.io/umami-software/umami:3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
+      image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
       restart: unless-stopped
       ports:
         - 127.0.0.1:${INGREST_PORT}:3000

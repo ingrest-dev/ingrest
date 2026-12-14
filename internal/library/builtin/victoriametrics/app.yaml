@@ -1,6 +1,6 @@
 slug: victoriametrics
 name: VictoriaMetrics
-version: 1.156.0
+version: 1.158.0
 category: monitoring
 description: Prometheus-compatible time series database that is light on memory and disk.
 website: https://victoriametrics.com
@@ -17,7 +17,7 @@ notes: The HTTP API has no authentication. Keep it without a domain or limit acc
 compose: |
   services:
     victoriametrics:
-      image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+      image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
       restart: unless-stopped
       command:
         - -storageDataPath=/storage

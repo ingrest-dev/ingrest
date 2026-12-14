@@ -1,6 +1,6 @@
 slug: plausible
 name: Plausible
-version: 3.2.1-1
+version: 3.2.2-1
 category: analytics
 description: Privacy-friendly web analytics without cookies, with goals, funnels and an events database in ClickHouse.
 website: https://plausible.io
@@ -56,7 +56,7 @@ compose: |
 
   services:
     plausible:
-      image: ghcr.io/plausible/community-edition:v3.2.1@sha256:33e60bfb40f2df5da00f8753b76fad04f67dba3abe6d73eb516e440e3fb62985
+      image: ghcr.io/plausible/community-edition:v3.2.2@sha256:f92a0d7f608187ae6163fb9a033281d0a0c1d4fcb895205676432eff82c9aec4
       restart: unless-stopped
       command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
       depends_on:
