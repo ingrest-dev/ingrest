@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"archive/tar"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,6 +49,7 @@ type PgMajorCheck struct {
 	Extensions []string `json:"extensions"`
 	Pitr       bool     `json:"pitr" doc:"Point-in-time recovery is on; a new base backup is taken after the upgrade"`
 	Problems   []string `json:"problems" doc:"Reasons the upgrade cannot start"`
+	Notes      []string `json:"notes,omitempty" doc:"What changes with the new major and what the upgrade does about it"`
 }
 
 type MajorParams struct {
@@ -103,7 +106,15 @@ func (s *Service) CheckMajor(ctx context.Context, id string, major int) (*PgMajo
 	if err != nil {
 		return nil, err
 	}
-	out := &PgMajorCheck{From: int(r.Major), To: major, Image: image, Extensions: []string{}, Problems: []string{}}
+	out := &PgMajorCheck{From: int(r.Major), To: major, Image: image, Extensions: []string{}, Problems: []string{}, Notes: []string{}}
+	if err := s.writable(ctx, r.ID); err != nil {
+		out.Problems = append(out.Problems, err.Error()+": upgrade the primary, then add the replica again")
+	}
+	if has, err := s.hasReplicas(ctx, r.ID); err != nil {
+		return nil, err
+	} else if has {
+		out.Problems = append(out.Problems, "replicas follow this instance and cannot follow a new major: remove them first and add them again after the upgrade")
+	}
 	cli, err := s.client(ctx, r)
 	if err != nil {
 		return nil, err
@@ -130,15 +141,34 @@ func (s *Service) CheckMajor(ctx context.Context, id string, major int) (*PgMajo
 		return out, nil
 	}
 	defer closeConn(conn)
-	dbs, err := databases(ctx, conn)
-	if err != nil {
+	if err := s.checkDatabases(ctx, r, conn, crossesInto19(int(r.Major), major), out); err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+func (s *Service) checkDatabases(ctx context.Context, r db.PgInstance, conn *pgx.Conn, cross bool, out *PgMajorCheck) error {
+	dbs, err := databases(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if cross {
+		if err := clusterNotes(ctx, conn, out); err != nil {
+			return err
+		}
+	}
 	seen := map[string]bool{}
+	var text textCheck
 	for _, name := range dbs {
 		dconn, err := s.connect(ctx, r, name)
 		if err != nil {
 			continue
+		}
+		if cross {
+			if err := text.add(ctx, dconn, name); err != nil {
+				closeConn(dconn)
+				return err
+			}
 		}
 		rows, err := dconn.Query(ctx, "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY 1")
 		if err == nil {
@@ -152,7 +182,8 @@ func (s *Service) CheckMajor(ctx context.Context, id string, major int) (*PgMajo
 		}
 		closeConn(dconn)
 	}
-	return out, nil
+	text.apply(out)
+	return nil
 }
 
 func databases(ctx context.Context, conn *pgx.Conn) ([]string, error) {
@@ -163,54 +194,122 @@ func databases(ctx context.Context, conn *pgx.Conn) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-const stripAutoScript = `strip_auto() {
+const stripConfScript = `strip_conf() {
   i=0
   while [ $i -lt 100 ] && ! gosu postgres postgres -D "$NEW" -C max_connections >"$WORK/conf-check" 2>&1; do
     i=$((i+1))
-    line=$(sed -n 's/.*in file ".*postgresql\.auto\.conf" line \([0-9][0-9]*\).*/\1/p' "$WORK/conf-check" | head -n 1)
-    [ -n "$line" ] || return 0
-    [ -f "$NEW/postgresql.auto.conf.pg$OLDMAJOR" ] || cp "$NEW/postgresql.auto.conf" "$NEW/postgresql.auto.conf.pg$OLDMAJOR"
-    echo "WARNING: PostgreSQL $NEWMAJOR does not accept this line of postgresql.auto.conf, it is removed: $(sed -n "${line}p" "$NEW/postgresql.auto.conf")"
-    sed -i "${line}d" "$NEW/postgresql.auto.conf"
+    hit=$(sed -n 's/.*in file ".*\/\(postgresql\(\.auto\)\{0,1\}\.conf\)" line \([0-9][0-9]*\).*/\1 \3/p' "$WORK/conf-check" | head -n 1)
+    [ -n "$hit" ] || return 0
+    name=${hit% *}
+    line=${hit#* }
+    [ -f "$NEW/$name.pg$OLDMAJOR" ] || { cp "$NEW/$name" "$NEW/$name.pg$OLDMAJOR" && chown postgres:postgres "$NEW/$name.pg$OLDMAJOR"; }
+    echo "WARNING: PostgreSQL $NEWMAJOR does not accept this line of $name, it is removed: $(sed -n "${line}p" "$NEW/$name")"
+    sed -i "${line}d" "$NEW/$name"
   done
+}
+`
+
+const doubleLocksScript = `double_locks() {
+  [ "$OLDMAJOR" -lt 19 ] && [ "$NEWMAJOR" -ge 19 ] && [ -f "$1" ] || return 0
+  v=$(sed -n "s/^[[:space:]]*max_locks_per_transaction[[:space:]]*=[[:space:]]*'\{0,1\}\([0-9][0-9]*\)'\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\1/p" "$1" | tail -n 1)
+  [ -n "$v" ] || return 0
+  sed -i "s/^[[:space:]]*max_locks_per_transaction[[:space:]]*=.*/max_locks_per_transaction = '$((v * 2))'/" "$1"
+  echo "max_locks_per_transaction $v becomes $((v * 2)) in $(basename "$1"): PostgreSQL $NEWMAJOR counts locks in half the space"
 }
 `
 
 const upgradeScript = `set -eu
 WORK=/pg/work
-` + stripAutoScript + `OLD="/pg/old/$OLDREL"
+` + stripConfScript + doubleLocksScript + `OLD="/pg/old/$OLDREL"
 NEW="/pg/new/$NEWREL"
 mkdir -p "$NEW"
 chown -R postgres:postgres /pg/new
 chmod 700 "$NEW"
 chown postgres:postgres /pg/work
-CS=$(/local/bin/pg_controldata "$OLD" | awk -F: '/checksum version/ {gsub(/ /, "", $2); print $2}')
+mkdir -p /local/wrap
+for f in /local/bin/*; do
+  printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lib exec %s "$@"\n' "$f" >"/local/wrap/${f##*/}"
+  chmod 755 "/local/wrap/${f##*/}"
+done
+CS=$(/local/wrap/pg_controldata "$OLD" | awk -F: '/checksum version/ {gsub(/ /, "", $2); print $2}')
 if [ "$CS" = "0" ]; then FLAGS="--no-data-checksums"; else FLAGS="--data-checksums"; fi
 if [ "$NEWMAJOR" -lt 18 ] && [ "$CS" = "0" ]; then FLAGS=""; fi
 echo "Initializing the PostgreSQL $NEWMAJOR cluster (data checksums: ${CS:-0})"
 gosu postgres initdb -D "$NEW" -U "$PGUSER" --encoding=UTF8 --locale-provider=icu --icu-locale=und $FLAGS >/dev/null
 cd /pg/work
 echo "Running pg_upgrade --check"
-gosu postgres pg_upgrade -b /local/bin -B /usr/local/bin -d "$OLD" -D "$NEW" -U "$PGUSER" --check
+gosu postgres pg_upgrade -b /local/wrap -B /usr/local/bin -d "$OLD" -D "$NEW" -U "$PGUSER" -o "-c jit=off" --check
 echo "Running pg_upgrade"
-gosu postgres pg_upgrade -b /local/bin -B /usr/local/bin -d "$OLD" -D "$NEW" -U "$PGUSER" --copy
+gosu postgres pg_upgrade -b /local/wrap -B /usr/local/bin -d "$OLD" -D "$NEW" -U "$PGUSER" -o "-c jit=off" --copy
 cp "$OLD/pg_hba.conf" "$NEW/pg_hba.conf"
 if [ -f "$OLD/postgresql.auto.conf" ]; then cp "$OLD/postgresql.auto.conf" "$NEW/postgresql.auto.conf"; fi
 chown postgres:postgres "$NEW/pg_hba.conf" "$NEW/postgresql.auto.conf"
-strip_auto
 if [ -f "$OLD/postgresql.conf" ]; then
   cp "$NEW/postgresql.conf" /pg/work/postgresql.conf.clean
   cp "$OLD/postgresql.conf" "$NEW/postgresql.conf"
   chown postgres:postgres "$NEW/postgresql.conf"
-  if ! gosu postgres postgres -D "$NEW" -C max_connections >/pg/work/conf-check 2>&1; then
-    echo "WARNING: postgresql.conf does not fit PostgreSQL $NEWMAJOR, using the default file; the old one is postgresql.conf.pg$OLDMAJOR"
-    grep -E 'LOG:|FATAL:' /pg/work/conf-check || true
-    mv "$NEW/postgresql.conf" "$NEW/postgresql.conf.pg$OLDMAJOR"
-    cp /pg/work/postgresql.conf.clean "$NEW/postgresql.conf"
-    chown postgres:postgres "$NEW/postgresql.conf"
-  fi
 fi
+strip_conf
+if [ -f /pg/work/postgresql.conf.clean ] && ! gosu postgres postgres -D "$NEW" -C max_connections >/pg/work/conf-check 2>&1; then
+  echo "WARNING: postgresql.conf does not fit PostgreSQL $NEWMAJOR, using the default file; the old one is postgresql.conf.pg$OLDMAJOR"
+  grep -E 'LOG:|FATAL:' /pg/work/conf-check || true
+  if [ -f "$NEW/postgresql.conf.pg$OLDMAJOR" ]; then rm "$NEW/postgresql.conf"; else mv "$NEW/postgresql.conf" "$NEW/postgresql.conf.pg$OLDMAJOR"; fi
+  cp /pg/work/postgresql.conf.clean "$NEW/postgresql.conf"
+  chown postgres:postgres "$NEW/postgresql.conf"
+fi
+double_locks "$NEW/postgresql.auto.conf"
+double_locks "$NEW/postgresql.conf"
 `
+
+type treeCopy struct {
+	from, to string
+	skip     func(name string) bool
+}
+
+var oldTrees = []treeCopy{
+	{from: "/usr/local", to: "/"},
+	{from: "/usr/lib", to: "/opt", skip: func(name string) bool { return strings.HasPrefix(path.Base(name), "libLLVM") }},
+	{from: "/usr/share/icu", to: "/usr/share"},
+}
+
+func copyTree(ctx context.Context, cli *client.Client, from, to string, c treeCopy) error {
+	res, err := cli.CopyFromContainer(ctx, from, client.CopyFromContainerOptions{SourcePath: c.from})
+	if err != nil {
+		return err
+	}
+	defer res.Content.Close()
+	var body io.Reader = res.Content
+	if c.skip != nil {
+		pr, pw := io.Pipe()
+		go func() { pw.CloseWithError(filterTar(res.Content, pw, c.skip)) }()
+		defer func() { _ = pr.Close() }()
+		body = pr
+	}
+	_, err = cli.CopyToContainer(ctx, to, client.CopyToContainerOptions{DestinationPath: c.to, Content: body})
+	return err
+}
+
+func filterTar(in io.Reader, out io.Writer, skip func(string) bool) error {
+	tr, tw := tar.NewReader(in), tar.NewWriter(out)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return tw.Close()
+		}
+		if err != nil {
+			return err
+		}
+		if skip(h.Name) {
+			continue
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+		if _, err := io.CopyN(tw, tr, h.Size); err != nil {
+			return err
+		}
+	}
+}
 
 func (s *Service) runUpgradeHelper(ctx context.Context, cli *client.Client, r db.PgInstance, image string, major int, workVol string, log Logger) error {
 	oldName := ContainerName(r.Name)
@@ -247,15 +346,11 @@ func (s *Service) runUpgradeHelper(ctx context.Context, cli *client.Client, r db
 	defer func() {
 		engine.ForceRemove(ctx, cli, helper.ID, true)
 	}()
-	log.Logf("Copying the PostgreSQL %d binaries", r.Major)
-	tar, err := cli.CopyFromContainer(ctx, src.ID, client.CopyFromContainerOptions{SourcePath: "/usr/local"})
-	if err != nil {
-		return fmt.Errorf("copy old binaries: %w", err)
-	}
-	_, err = cli.CopyToContainer(ctx, helper.ID, client.CopyToContainerOptions{DestinationPath: "/", Content: tar.Content})
-	_ = tar.Content.Close()
-	if err != nil {
-		return fmt.Errorf("copy old binaries: %w", err)
+	log.Logf("Copying the PostgreSQL %d binaries with their libraries", r.Major)
+	for _, c := range oldTrees {
+		if err := copyTree(ctx, cli, src.ID, helper.ID, c); err != nil {
+			return fmt.Errorf("copy old binaries: %w", err)
+		}
 	}
 	if _, err := cli.ContainerStart(ctx, helper.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start upgrade container: %w", err)
@@ -320,8 +415,16 @@ func (s *Service) RunMajorUpgrade(ctx context.Context, log Logger, p MajorParams
 		return err
 	}
 	done := s.holdPooler(ctx, log, r)
-	defer func() { done(err == nil) }()
-	return s.swapMajor(ctx, cli, r, image, p.Major, log)
+	err = s.swapMajor(ctx, cli, r, image, p.Major, log)
+	done(err == nil)
+	if err != nil {
+		return err
+	}
+	up := r
+	up.Major, up.Image = int64(p.Major), image
+	s.afterMajor(ctx, up, int(r.Major), log)
+	log.Logf("PostgreSQL %s is running on %d; the PostgreSQL %d data stays in volume %s until you keep the upgrade or roll back", r.Name, p.Major, r.Major, prevVolume(r.Name, int(r.Major)))
+	return nil
 }
 
 func (s *Service) helperVolumes(ctx context.Context, cli *client.Client, r db.PgInstance, names ...string) error {
@@ -362,6 +465,7 @@ func (s *Service) swapMajor(ctx context.Context, cli *client.Client, r db.PgInst
 		}
 		return cause
 	}
+	s.checkpoint(ctx, r, log)
 	if p, perr := s.appliedRow(ctx, r.ID); perr == nil && p.Enabled == 1 {
 		if ferr := s.flushWAL(ctx, log, r); ferr != nil {
 			log.Logf("warning: the newest WAL of PostgreSQL %d may not reach the archive: %v", r.Major, ferr)
@@ -402,9 +506,20 @@ func (s *Service) swapMajor(ctx context.Context, cli *client.Client, r db.PgInst
 	}
 	_, _ = cli.VolumeRemove(bg, work, client.VolumeRemoveOptions{Force: true})
 	s.changed("upgradePgMajor", r.Name)
-	s.afterMajor(ctx, r, int(old.Major), log)
-	log.Logf("PostgreSQL %s is running on %d; the PostgreSQL %d data stays in volume %s until you keep the upgrade or roll back", r.Name, major, old.Major, prev)
 	return nil
+}
+
+func (s *Service) checkpoint(ctx context.Context, r db.PgInstance, log Logger) {
+	conn, err := s.connect(ctx, r, "")
+	if err != nil {
+		log.Logf("warning: no checkpoint before the stop: %v", err)
+		return
+	}
+	defer closeConn(conn)
+	log.Logf("Writing changed pages to disk before the stop")
+	if _, err := conn.Exec(ctx, "CHECKPOINT"); err != nil {
+		log.Logf("warning: no checkpoint before the stop: %v", err)
+	}
 }
 
 func (s *Service) afterMajor(ctx context.Context, r db.PgInstance, oldMajor int, log Logger) {
@@ -419,6 +534,7 @@ func (s *Service) afterMajor(ctx context.Context, r db.PgInstance, oldMajor int,
 		log.Logf("Post-upgrade steps skipped: %v", err)
 		return
 	}
+	var busy []*indexRebuild
 	for _, name := range dbs {
 		dconn, err := s.connect(ctx, r, name)
 		if err != nil {
@@ -436,6 +552,9 @@ func (s *Service) afterMajor(ctx context.Context, r db.PgInstance, oldMajor int,
 				}
 			}
 		}
+		if b := planRebuild(ctx, dconn, name, oldMajor, int(r.Major), log); b != nil && !b.run(ctx, dconn, reindexLockTimeout, false, log) {
+			busy = append(busy, b)
+		}
 		closeConn(dconn)
 	}
 	log.Logf("Collecting planner statistics")
@@ -448,6 +567,16 @@ func (s *Service) afterMajor(ctx context.Context, r db.PgInstance, oldMajor int,
 	}
 	log.Logf("Point-in-time recovery: earlier base backups belong to PostgreSQL %d", oldMajor)
 	s.freshBaseBackup(ctx, r, log)
+	for _, b := range busy {
+		dconn, err := s.connect(ctx, r, b.database)
+		if err != nil {
+			log.Logf("%s: %v", b.database, err)
+			continue
+		}
+		log.Logf("%s: rebuilding the indexes that were busy; this waits for long transactions", b.database)
+		b.run(ctx, dconn, reindexRetryTimeout, true, log)
+		closeConn(dconn)
+	}
 }
 
 func (s *Service) freshBaseBackup(ctx context.Context, r db.PgInstance, log Logger) {

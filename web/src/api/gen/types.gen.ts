@@ -7636,6 +7636,10 @@ export type PgMajorCheck = {
      */
     needed: number;
     /**
+     * What changes with the new major and what the upgrade does about it
+     */
+    notes?: Array<string>;
+    /**
      * Point-in-time recovery is on; a new base backup is taken after the upgrade
      */
     pitr: boolean;

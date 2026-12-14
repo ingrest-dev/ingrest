@@ -333,6 +333,21 @@ exit 0
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows %d %v", len(rows), err)
 	}
+	if err := r.st.Q.SetPgPrevious(t.Context(), db.SetPgPreviousParams{PrevMajor: 17, PrevImage: "postgres:17.1", PrevVolume: prevVolume("x", 17), PrevAt: "2020-06-01T00:00:00Z", UpdatedAt: store.Now(), ID: "pg1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.svc.PreparePitrRestore(t.Context(), "pg1", PgPitrRestoreInput{Mode: "new", Name: "copy", Time: &at}); err != nil {
+		t.Fatalf("new with the kept 17 image: %v", err)
+	}
+	rows, err = r.st.Q.ListPgInstances(t.Context(), store.LocalNode)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows %d %v", len(rows), err)
+	}
+	for _, cp := range rows {
+		if cp.Name == "copy" && (cp.Major != 17 || cp.Image != "postgres:17.1") {
+			t.Fatalf("copy %d %s", cp.Major, cp.Image)
+		}
+	}
 }
 
 func TestPrepareRestoreOnDroppedMajorKeepsImage(t *testing.T) {

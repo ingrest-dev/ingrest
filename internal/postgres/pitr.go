@@ -1136,6 +1136,19 @@ func checkAbandoned(raw string, at *time.Time) error {
 	return nil
 }
 
+func restoreImage(r db.PgInstance, major int) (string, bool) {
+	if major == int(r.Major) {
+		return r.Image, true
+	}
+	if image, ok := CurrentImage(major); ok {
+		return image, true
+	}
+	if major == int(r.PrevMajor) && r.PrevImage != "" {
+		return r.PrevImage, true
+	}
+	return "", false
+}
+
 func (s *Service) PreparePitrRestore(ctx context.Context, id string, in PgPitrRestoreInput) (*PitrRestoreParams, string, error) {
 	if err := s.writable(ctx, id); err != nil {
 		return nil, "", err
@@ -1194,12 +1207,10 @@ func (s *Service) PreparePitrRestore(ctx context.Context, id string, in PgPitrRe
 	if in.Mode != "new" {
 		return nil, "", invalid("mode", "use new or inplace")
 	}
-	major, image := backupMajor(b, int(r.Major)), r.Image
-	if major != int(r.Major) {
-		var ok bool
-		if image, ok = CurrentImage(major); !ok {
-			return nil, "", invalid("time", "PostgreSQL %d is not supported any more", major)
-		}
+	major := backupMajor(b, int(r.Major))
+	image, ok := restoreImage(r, major)
+	if !ok {
+		return nil, "", invalid("time", "PostgreSQL %d is not supported any more", major)
 	}
 	inst, err := s.prepareManaged(ctx, PgCreateInput{Name: in.Name, Major: major, Port: in.Port, Runtime: r.Runtime}, image)
 	if err != nil {

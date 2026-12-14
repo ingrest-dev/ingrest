@@ -309,6 +309,9 @@ export default function PgMajorUpgrade({ instance }: Props) {
                   </>
                 ) : null}
                 <li>{t("postgres.major.stepApps")}</li>
+                {(check.data.notes ?? []).map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
               </ul>
               {check.data.problems.length ? (
                 <Alert variant="destructive">

@@ -18462,6 +18462,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "notes": {
+            "description": "What changes with the new major and what the upgrade does about it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "pitr": {
             "description": "Point-in-time recovery is on; a new base backup is taken after the upgrade",
             "type": "boolean"

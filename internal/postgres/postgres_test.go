@@ -72,11 +72,14 @@ func TestImages(t *testing.T) {
 	if _, ok := Images[DefaultMajor()]; !ok {
 		t.Fatal("default major has no image")
 	}
-	if got := Majors(); !slices.Equal(got, []int{18}) {
+	if got := Majors(); !slices.Equal(got, []int{18, 19}) {
 		t.Fatalf("majors %v", got)
 	}
 	if got := ImageVersion(Images[18]); got != "18.7" {
 		t.Fatalf("version %s", got)
+	}
+	if got := ImageVersion(Images[19]); got != "19.0" || DefaultMajor() != 19 {
+		t.Fatalf("19: version %s, default %d", got, DefaultMajor())
 	}
 	m := Majors()
 	for i := 1; i < len(m); i++ {

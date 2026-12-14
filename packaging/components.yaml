@@ -1,6 +1,8 @@
 entries:
   - name: postgres-18
     image: docker.io/library/postgres:18.7-alpine3.25
+  - name: postgres-19
+    image: docker.io/library/postgres:19.0-alpine3.25
   - name: pgbouncer
     image: ghcr.io/cloudnative-pg/pgbouncer:1.26.1-202611251233-trixie
   - name: tetragon
