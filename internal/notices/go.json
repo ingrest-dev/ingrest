@@ -14,13 +14,13 @@
     },
     {
       "name": "github.com/AdguardTeam/dnsproxy",
-      "version": "v0.86.0",
+      "version": "v0.87.1",
       "spdx": "Apache-2.0",
       "license": "5c39a4a620f0"
     },
     {
       "name": "github.com/AdguardTeam/golibs",
-      "version": "v0.35.20",
+      "version": "v0.35.22",
       "spdx": "Unlicense",
       "license": "79d0fc447160"
     },
@@ -44,73 +44,73 @@
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream",
-      "version": "v1.7.29",
+      "version": "v1.7.31",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/config",
-      "version": "v1.33.26",
+      "version": "v1.34.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/credentials",
-      "version": "v1.21.7",
+      "version": "v1.22.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/feature/ec2/imds",
-      "version": "v1.20.12",
+      "version": "v1.20.14",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager",
-      "version": "v0.6.2",
+      "version": "v0.6.6",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/internal/configsources",
-      "version": "v1.5.15",
+      "version": "v1.5.17",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2",
-      "version": "v2.8.15",
+      "version": "v2.8.17",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/internal/v4a",
-      "version": "v1.5.15",
+      "version": "v1.5.17",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding",
-      "version": "v1.13.27",
+      "version": "v1.13.29",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/internal/checksum",
-      "version": "v1.11.16",
+      "version": "v1.11.18",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/internal/presigned-url",
-      "version": "v1.14.15",
+      "version": "v1.14.17",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/internal/s3shared",
-      "version": "v1.20.15",
+      "version": "v1.20.17",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
@@ -122,44 +122,44 @@
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/s3",
-      "version": "v1.117.1",
+      "version": "v1.118.1",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/signin",
-      "version": "v1.14.3",
+      "version": "v1.16.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/sso",
-      "version": "v1.39.8",
+      "version": "v1.41.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/ssooidc",
-      "version": "v1.44.8",
+      "version": "v1.46.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2/service/sts",
-      "version": "v1.54.0",
+      "version": "v1.57.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2",
-      "version": "v1.49.0",
+      "version": "v1.50.0",
       "spdx": "Apache-2.0 AND BSD-3-Clause",
       "license": "6cd92ea35c6d",
       "notice": "84d46d3cdc02"
     },
     {
       "name": "github.com/aws/smithy-go",
-      "version": "v1.28.13",
+      "version": "v1.30.1",
       "spdx": "Apache-2.0 AND BSD-3-Clause",
       "license": "91ac4e2861dd",
       "notice": "120d77a203a6"
@@ -208,13 +208,13 @@
     },
     {
       "name": "github.com/coder/websocket",
-      "version": "v1.8.15",
+      "version": "v1.8.16",
       "spdx": "ISC",
       "license": "f5b036075a5a"
     },
     {
       "name": "github.com/compose-spec/compose-go/v2",
-      "version": "v2.17.0",
+      "version": "v2.18.0",
       "spdx": "Apache-2.0 AND MIT",
       "license": "705972deda8c",
       "notice": "144f13d35faa"
@@ -305,7 +305,7 @@
     },
     {
       "name": "github.com/go-acme/lego/v5",
-      "version": "v5.8.2",
+      "version": "v5.10.3",
       "spdx": "MIT",
       "license": "62bc88d13b9d"
     },
@@ -425,7 +425,7 @@
     },
     {
       "name": "github.com/gorilla/websocket",
-      "version": "v1.5.4-0.20240701034025-d67f41855da4",
+      "version": "v1.5.4-0.20250319132907-e064f32e3674",
       "spdx": "BSD-2-Clause",
       "license": "d3a93421c57d"
     },
@@ -533,7 +533,7 @@
     },
     {
       "name": "github.com/klauspost/compress",
-      "version": "v1.20.5",
+      "version": "v1.21.0",
       "spdx": "BSD-3-Clause AND Apache-2.0 AND MIT",
       "license": "40ddf6843bee"
     },
@@ -599,31 +599,31 @@
     },
     {
       "name": "github.com/moby/moby/api",
-      "version": "v1.57.0",
+      "version": "v1.57.1",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/moby/moby/client",
-      "version": "v0.6.3",
+      "version": "v0.6.4",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997"
     },
     {
       "name": "github.com/modelcontextprotocol/go-sdk",
-      "version": "v1.9.0",
+      "version": "v1.9.1",
       "spdx": "Apache-2.0 AND MIT",
       "license": "d426d9220d23"
     },
     {
       "name": "github.com/ncruces/go-sqlite3-wasm/v6",
-      "version": "v6.7.35401",
+      "version": "v6.8.35500",
       "spdx": "MIT-0",
       "license": "a84f5a37873b"
     },
     {
       "name": "github.com/ncruces/go-sqlite3",
-      "version": "v0.38.2",
+      "version": "v0.39.0",
       "spdx": "MIT",
       "license": "e4b4f3870ace"
     },
@@ -635,7 +635,7 @@
     },
     {
       "name": "github.com/nicholas-fedor/shoutrrr",
-      "version": "v0.25.1",
+      "version": "v0.26.0",
       "spdx": "MIT",
       "license": "3ab8f5494c3f"
     },
@@ -665,7 +665,7 @@
     },
     {
       "name": "github.com/oschwald/maxminddb-golang/v2",
-      "version": "v2.9.1",
+      "version": "v2.10.0",
       "spdx": "ISC",
       "license": "43bb4800521c"
     },
@@ -1005,7 +1005,7 @@
     },
     {
       "name": "google.golang.org/grpc",
-      "version": "v1.85.0",
+      "version": "v1.86.0",
       "spdx": "Apache-2.0",
       "license": "283ea6cc2997",
       "notice": "9adbb7dfa641"
