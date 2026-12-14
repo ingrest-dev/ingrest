@@ -383,6 +383,21 @@ func TestPlanCarriesPreview(t *testing.T) {
 	if items, _ := s.Approvals(t.Context(), StatusPend, 10); len(items) != 1 {
 		t.Fatalf("plans %d", len(items))
 	}
+	exec.status, exec.reply = http.StatusBadRequest, `{"status":400,"code":"unknown_parameter","detail":"this node does not know the query parameter \"dry_run\" of wipeThing: update it to the controller's version"}`
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a3"}); isErr || !strings.Contains(out, "plan_id") || !strings.Contains(out, "no preview: the node is older") {
+		t.Fatalf("older node: %s", out)
+	}
+	exec.reply = `{"status":400,"code":"unknown_parameter","detail":"this node does not know the query parameter \"force\" of wipeThing"}`
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a4"}); !isErr || strings.Contains(out, "plan_id") {
+		t.Fatalf("other unknown parameter made a plan: %s", out)
+	}
+	exec.reply = `{"status":400,"code":"bad_request","detail":"dry_run"}`
+	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a5"}); !isErr || strings.Contains(out, "plan_id") {
+		t.Fatalf("other 400 made a plan: %s", out)
+	}
+	if items, _ := s.Approvals(t.Context(), StatusPend, 10); len(items) != 2 || len(exec.writes()) != 0 {
+		t.Fatalf("plans %d, writes %v", len(items), exec.writes())
+	}
 }
 
 func TestPlanNeedsRightsFirst(t *testing.T) {

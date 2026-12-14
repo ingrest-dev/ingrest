@@ -1111,7 +1111,7 @@ export const updateApp = <ThrowOnError extends boolean = true>(options: Options<
 /**
  * Deploy the app
  *
- * Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo.
+ * Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo. dry_run returns the plan instead: current and target commit, builder, strategy (recreate stops the live release first), health check and release command.
  */
 export const deployApp = <ThrowOnError extends boolean = true>(options: Options<DeployAppData, ThrowOnError>): RequestResult<DeployAppResponses, DeployAppErrors, ThrowOnError> => (options.client ?? client).post<DeployAppResponses, DeployAppErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

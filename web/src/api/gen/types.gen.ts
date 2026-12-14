@@ -743,6 +743,68 @@ export type AppDeployInBody = {
     ref?: string;
 };
 
+export type AppDeployOutBody = {
+    /**
+     * Follow it with GET /jobs/{id}/wait (MCP tool jobs_wait)
+     */
+    job_id: string;
+    /**
+     * Set on dry runs; no job is started
+     */
+    plan?: AppDeployPlan;
+    status: string;
+};
+
+export type AppDeployPlan = {
+    auto_rollback?: boolean;
+    builder: string;
+    /**
+     * Live release; absent on the first deploy
+     */
+    current?: AppDeployPoint;
+    domain?: string;
+    /**
+     * The live release stops before the new one passes its health check
+     */
+    downtime: boolean;
+    /**
+     * HTTP path checked before the switch, or tcp when the port only has to accept connections
+     */
+    health?: string;
+    health_timeout?: number;
+    /**
+     * A release queued or building now; this deploy waits for it
+     */
+    pending?: AppDeployPoint;
+    port?: number;
+    /**
+     * Runs once in the new image before traffic switches, such as database migrations
+     */
+    release_command?: string;
+    runtime?: string;
+    /**
+     * The target commit, or an image pinned by digest, is live already; the deploy builds and rolls it out again. A tag of an image app may point to a new image: not marked
+     */
+    same?: boolean;
+    /**
+     * zero: the new release starts next to the live one; recreate: the live one stops first (compose apps restart the services that changed)
+     */
+    strategy?: string;
+    target: AppDeployPoint;
+};
+
+export type AppDeployPoint = {
+    commit?: string;
+    /**
+     * Why the target commit is not known
+     */
+    error?: string;
+    image?: string;
+    message?: string;
+    ref?: string;
+    seq?: number;
+};
+
 export type AppDetectOutBody = {
     builder?: 'railpack' | 'dockerfile' | 'static' | 'compose';
     command?: string;
@@ -15461,7 +15523,12 @@ export type DeployAppData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Return the deploy plan (current and target commit, strategy, health check, release command) without deploying
+         */
+        dry_run?: boolean;
+    };
     url: '/apps/{id}/deploy';
 };
 
@@ -15478,7 +15545,7 @@ export type DeployAppResponses = {
     /**
      * Accepted
      */
-    202: AcceptedBody;
+    202: AppDeployOutBody;
 };
 
 export type DeployAppResponse = DeployAppResponses[keyof DeployAppResponses];

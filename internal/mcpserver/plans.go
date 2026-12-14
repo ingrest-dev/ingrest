@@ -186,15 +186,27 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}
-		if status >= 400 {
+		switch {
+		case status == http.StatusBadRequest && olderNode(out):
+			preview = []byte("no preview: the node is older than the controller and has no dry run here; update the node to see one")
+		case status >= 400:
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSpace(out))}}}
+		default:
+			preview = bytes.TrimSpace(out)
 		}
-		preview = bytes.TrimSpace(out)
 		if len(preview) > maxPreview {
 			preview = append(bytes.Clone(preview[:maxPreview]), []byte("\n[preview cut]")...)
 		}
 	}
 	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, confirm)
+}
+
+func olderNode(body []byte) bool {
+	var e struct {
+		Code   string `json:"code"`
+		Detail string `json:"detail"`
+	}
+	return json.Unmarshal(body, &e) == nil && e.Code == "unknown_parameter" && strings.Contains(e.Detail, `"`+dryRunArg+`"`)
 }
 
 func (s *Server) targetName(ctx context.Context, t *tool, p *auth.Principal, args map[string]any) string {

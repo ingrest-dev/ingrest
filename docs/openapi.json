@@ -1864,6 +1864,115 @@
         },
         "type": "object"
       },
+      "AppDeployOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "Follow it with GET /jobs/{id}/wait (MCP tool jobs_wait)",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/AppDeployPlan",
+            "description": "Set on dry runs; no job is started"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "AppDeployPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_rollback": {
+            "type": "boolean"
+          },
+          "builder": {
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/AppDeployPoint",
+            "description": "Live release; absent on the first deploy"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "downtime": {
+            "description": "The live release stops before the new one passes its health check",
+            "type": "boolean"
+          },
+          "health": {
+            "description": "HTTP path checked before the switch, or tcp when the port only has to accept connections",
+            "type": "string"
+          },
+          "health_timeout": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/AppDeployPoint",
+            "description": "A release queued or building now; this deploy waits for it"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "release_command": {
+            "description": "Runs once in the new image before traffic switches, such as database migrations",
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "same": {
+            "description": "The target commit, or an image pinned by digest, is live already; the deploy builds and rolls it out again. A tag of an image app may point to a new image: not marked",
+            "type": "boolean"
+          },
+          "strategy": {
+            "description": "zero: the new release starts next to the live one; recreate: the live one stops first (compose apps restart the services that changed)",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AppDeployPoint"
+          }
+        },
+        "required": [
+          "builder",
+          "downtime",
+          "target"
+        ],
+        "type": "object"
+      },
+      "AppDeployPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the target commit is not known",
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "AppDetectOutBody": {
         "additionalProperties": false,
         "properties": {
@@ -35739,7 +35848,7 @@
     },
     "/apps/{id}/deploy": {
       "post": {
-        "description": "Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo.",
+        "description": "Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo. dry_run returns the plan instead: current and target commit, builder, strategy (recreate stops the live release first), health check and release command.",
         "operationId": "deployApp",
         "parameters": [
           {
@@ -35749,6 +35858,16 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "Return the deploy plan (current and target commit, strategy, health check, release command) without deploying",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Return the deploy plan (current and target commit, strategy, health check, release command) without deploying",
+              "type": "boolean"
             }
           }
         ],
@@ -35766,7 +35885,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AcceptedBody"
+                  "$ref": "#/components/schemas/AppDeployOutBody"
                 }
               }
             },
