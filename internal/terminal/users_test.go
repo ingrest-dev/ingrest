@@ -114,6 +114,22 @@ func (h *fakeHost) sshd(_ context.Context, name string, args ...string) ([]byte,
 		yes := map[bool]string{true: "yes", false: "no"}
 		return fmt.Appendf(nil, "port 22\npasswordauthentication %s\npermitrootlogin %s\n", yes[h.password], h.root), nil
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case filepath.Base(name) == "sudo" && len(args) == 7 && args[1] == "-l":
+		root := slices.ContainsFunc(strings.Split(h.read(h.paths.Group), "\n"), func(l string) bool {
+			f := strings.Split(l, ":")
+			return len(f) == 4 && f[0] == "sudo" && slices.Contains(strings.Split(f[3], ","), args[3])
+		})
+		if !root {
+			return nil, sudoExit()
+		}
+	case name == "env" && len(args) > 3 && filepath.Base(args[1]) == "runuser":
+		return []byte("sudo: a password is required\n"), sudoExit()
+	case name == "env":
+		return nil, nil
+	}
 	return nil, nil
 }
 
@@ -803,4 +819,8 @@ func TestHostReason(t *testing.T) {
 			t.Fatalf("%q: got %q, want %q", in, got, want)
 		}
 	}
+}
+
+func sudoExit() error {
+	return exec.CommandContext(context.Background(), "sh", "-c", "exit 1").Run()
 }

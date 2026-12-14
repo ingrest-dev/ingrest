@@ -3,9 +3,12 @@ package sshd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 )
@@ -16,7 +19,7 @@ func adminsLeft(t *testing.T, s *Service) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.adminLogins(t.Context(), c, "", "", "")
+	n, _, err := s.adminCheck(t.Context(), c, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,4 +326,161 @@ func TestAdminsKeepAWayInWhileRootCannot(t *testing.T) {
 		t.Fatalf("root has a key, alice may drop hers: %v", err)
 	}
 	invariant("alice key deleted with a root key")
+}
+
+func TestRootOffWithRealAdmins(t *testing.T) {
+	s, h, home := setup(t)
+	ctx := t.Context()
+	names := []string{"alice"}
+	s.SetAdmins(func(context.Context) ([]string, error) { return names, nil })
+	s.SetSudo(func() bool { return true })
+	rootKeys := filepath.Join(filepath.Dir(filepath.Dir(home)), "root", keysFile)
+	if err := os.MkdirAll(filepath.Dir(rootKeys), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rootKeys, []byte(keyA+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keysOnly := Settings{Port: 22, PermitRootLogin: "prohibit-password"}
+	rootOff := Settings{Port: 22, PermitRootLogin: "no"}
+	if _, err := s.Update(ctx, keysOnly); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(step, want string) {
+		t.Helper()
+		_, err := s.Update(ctx, rootOff)
+		var fe *fielderr.Error
+		if !errors.As(err, &fe) || fe.Field != "permit_root_login" || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: %v, want permit_root_login with %q", step, err, want)
+		}
+		if st, _ := s.Status(ctx); st.Settings.PermitRootLogin != "prohibit-password" {
+			t.Fatalf("%s: root login changed to %s", step, st.Settings.PermitRootLogin)
+		}
+	}
+	allowed := func(step string) {
+		t.Helper()
+		if _, err := s.Update(ctx, rootOff); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if adminsLeft(t, s) == 0 {
+			t.Fatalf("%s: root off with no admin left", step)
+		}
+		if _, err := s.Update(ctx, keysOnly); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	refused("sudo group and a password, but SSH passwords are off and no key", "alice: SSH password login is off and the user has no usable key")
+	h.mu.Lock()
+	for _, c := range h.calls {
+		if strings.Contains(c, "-U alice") || strings.Contains(c, "-u alice") {
+			t.Fatalf("sudo ran for an admin who has no SSH way in: %s", c)
+		}
+	}
+	h.mu.Unlock()
+	if _, err := s.AddKey("alice", keyB); err != nil {
+		t.Fatal(err)
+	}
+	allowed("the same admin with a key")
+
+	write(s.paths.Group, "root:x:0:\nsudo:x:27:\n")
+	write(s.paths.Shadow, "root:!:20000::::::\nalice:!:20000::::::\n")
+	refused("key, no sudo group, no sudoers rule", "alice: no root shell through sudo")
+	h.sudoRoot = map[string]bool{"alice": true}
+	h.sudoNoPass = map[string]bool{"alice": true}
+	allowed("cloud-init style: sudoers.d NOPASSWD, key, locked password")
+
+	h.sudoNoPass["alice"] = false
+	refused("sudo asks for a password the user does not have", "alice: sudo asks for a password and the user has none")
+	write(s.paths.Shadow, "root:!:20000::::::\nalice:$y$j9T$abc:20000::::::\n")
+	allowed("sudoers.d rule with a password")
+	h.sudoRS = true
+	allowed("sudo-rs asks for the password in its own words")
+	h.sudoRS = false
+
+	unchecked := func(step string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrUnchecked) || !strings.Contains(err.Error(), "alice: could not check sudo") {
+			t.Fatalf("%s: %v, want %v naming alice", step, err, ErrUnchecked)
+		}
+		if st, _ := s.Status(ctx); st.Settings.PermitRootLogin != "prohibit-password" && st.Settings.PermitRootLogin != "no" {
+			t.Fatalf("%s: root login changed to %s", step, st.Settings.PermitRootLogin)
+		}
+	}
+	h.killedAfter = true
+	_, err := s.Update(ctx, rootOff)
+	unchecked("sudo killed after asking for a password is no answer", err)
+	h.killedAfter = false
+	h.runuserErr = errors.New(`exec: "runuser": executable file not found in $PATH`)
+	_, err = s.Update(ctx, rootOff)
+	unchecked("the password check could not run", err)
+	h.runuserErr = nil
+	s.sudoWait = 20 * time.Millisecond
+	h.sudoHang = map[string]bool{"alice": true}
+	_, err = s.Update(ctx, rootOff)
+	unchecked("sudo hangs on a slow sudoers source", err)
+	if !strings.Contains(err.Error(), "did not answer in time") {
+		t.Fatalf("hang reason: %v", err)
+	}
+	h.sudoHang = nil
+	allowed("sudo answers again")
+
+	if _, err := s.Update(ctx, rootOff); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := s.Keys("alice")
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("alice keys: %v %d", err, len(keys))
+	}
+	h.sudoHang = map[string]bool{"alice": true}
+	if err := s.DeleteKey(ctx, "alice", keys[0].ID); err == nil {
+		t.Fatal("root off, sudo hangs: the admin's last key was deleted")
+	}
+	unchecked("root off, sudo hangs: disconnect the admin", s.CheckDisconnect(ctx, "alice", nil))
+	h.sudoHang = nil
+	for _, e := range []error{errors.New("exec: WaitDelay expired before I/O complete"), killed()} {
+		h.rootErr = e
+		unchecked(fmt.Sprintf("a root check that ended with %v is not 'no rights'", e), s.CheckDisconnect(ctx, "alice", nil))
+	}
+	h.rootErr = nil
+	if _, err := s.Update(ctx, keysOnly); err != nil {
+		t.Fatal(err)
+	}
+	rootKeyList, err := s.Keys("root")
+	if err != nil || len(rootKeyList) != 1 {
+		t.Fatalf("root keys: %v %d", err, len(rootKeyList))
+	}
+	h.sudoHang = map[string]bool{"alice": true}
+	unchecked("sudo hangs: delete root's last key", s.DeleteKey(ctx, "root", rootKeyList[0].ID))
+	if err := s.CheckDisconnect(ctx, "bob", nil); err != nil {
+		t.Fatalf("root login on: disconnecting another user is refused: %v", err)
+	}
+	h.sudoHang, s.sudoWait = nil, sudoWait
+	if keys, _ := s.Keys("alice"); len(keys) != 1 {
+		t.Fatalf("alice keys after refusals: %d", len(keys))
+	}
+
+	write(s.paths.Shadow, "root:!:20000::::::\nalice:!:20000::::::\n")
+	h.sudoCached = map[string]bool{"alice": true}
+	refused("password locked after a recent sudo: the cached login is no NOPASSWD", "alice: sudo asks for a password and the user has none")
+	h.sudoCached = nil
+	write(s.paths.Shadow, "root:!:20000::::::\nalice:$y$j9T$abc:20000::::::\n")
+
+	h.sudoRoot["alice"] = false
+	write(s.paths.Group, "root:x:0:\nsudo:x:27:alice\n")
+	refused("sudo decides, not the group", "alice: no root shell through sudo")
+
+	h.sudoRoot["alice"], h.sudoNoPass["alice"] = true, true
+	names = []string{"alice", "gone"}
+	allowed("a listed user missing from the host does not block another admin")
+	names = []string{"gone"}
+	refused("only a missing user is listed", "gone: not a login account on this host")
+	names = nil
+	refused("nobody listed", "Terminal → Users lists nobody")
 }

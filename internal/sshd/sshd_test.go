@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -59,13 +60,75 @@ type fakeHost struct {
 	dead        bool
 	restartErr  error
 	svcDisabled bool
+	group       string
+	sudoRoot    map[string]bool
+	sudoNoPass  map[string]bool
+	runuserErr  error
+	sudoRS      bool
+	sudoHang    map[string]bool
+	rootErr     error
+	sudoCached  map[string]bool
+	killedAfter bool
 }
 
-func (h *fakeHost) run(_ context.Context, name string, args ...string) ([]byte, error) {
+func exitOne() error {
+	return exec.CommandContext(context.Background(), "sh", "-c", "exit 1").Run()
+}
+
+func killed() error {
+	return exec.CommandContext(context.Background(), "sh", "-c", "kill -KILL $$").Run()
+}
+
+func (h *fakeHost) run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := filepath.Base(name) + " " + strings.Join(args, " ")
 	h.mu.Lock()
 	h.calls = append(h.calls, cmd)
 	h.mu.Unlock()
+	if rest, ok := strings.CutPrefix(cmd, "sudo -n -l -U "); ok {
+		name, _, _ := strings.Cut(rest, " ")
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		root, set := h.sudoRoot[name]
+		if !set {
+			data, _ := os.ReadFile(h.group)
+			root = slices.ContainsFunc(strings.Split(string(data), "\n"), func(l string) bool {
+				f := strings.Split(l, ":")
+				return len(f) == 4 && f[0] == "sudo" && slices.Contains(strings.Split(f[3], ","), name)
+			})
+		}
+		if h.rootErr != nil {
+			return nil, h.rootErr
+		}
+		if !root {
+			return nil, exitOne()
+		}
+		return []byte("/bin/sh\n"), nil
+	}
+	if _, rest, ok := strings.Cut(cmd, "runuser -u "); ok {
+		name, _, _ := strings.Cut(rest, " ")
+		h.mu.Lock()
+		hang := h.sudoHang[name]
+		h.mu.Unlock()
+		if hang {
+			<-ctx.Done()
+			return nil, errors.New("signal: killed")
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		switch {
+		case h.runuserErr != nil:
+			return nil, h.runuserErr
+		case h.sudoCached[name] && !strings.Contains(cmd, " sudo -k "):
+			return nil, nil
+		case h.killedAfter:
+			return []byte("sudo: a password is required\n"), killed()
+		case !h.sudoNoPass[name] && h.sudoRS:
+			return []byte("sudo: interactive authentication is required\n"), exitOne()
+		case !h.sudoNoPass[name]:
+			return []byte("sudo: a password is required\n"), exitOne()
+		}
+		return nil, nil
+	}
 	switch cmd {
 	case "sshd -T":
 		if h.configErr != nil {
@@ -295,7 +358,7 @@ func setup(t *testing.T) (*Service, *fakeHost, string) {
 	if err := os.WriteFile(paths.Config, []byte("Include /etc/ssh/sshd_config.d/*.conf\nKbdInteractiveAuthentication no\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := &fakeHost{dropIn: paths.DropIn, config: paths.Config}
+	h := &fakeHost{dropIn: paths.DropIn, config: paths.Config, group: paths.Group}
 	s := NewService(paths, h.run)
 	s.ifaces = testHost("192.0.2.10", "2001:db8::10")
 	s.SetListeners(h.sockets)
@@ -435,5 +498,18 @@ func TestDefaultPathsComplete(t *testing.T) {
 		if v.Field(i).String() == "" {
 			t.Fatalf("DefaultPaths leaves %s empty", v.Type().Field(i).Name)
 		}
+	}
+}
+
+func TestRunnerKillsTheWholeGroupOnTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := execRunner(ctx, "sh", "-c", "sleep 30 & wait")
+	if err == nil {
+		t.Fatal("no error after the time limit")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("a child holding the output kept the call for %s", d)
 	}
 }
