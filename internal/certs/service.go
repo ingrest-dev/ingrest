@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/drift"
@@ -393,7 +394,7 @@ func (s *Service) issue(ctx context.Context, id string, out io.Writer) (err erro
 	if err != nil {
 		return err
 	}
-	hc := settings.httpClient()
+	hc, ca := watchCA(settings.httpClient(), directoryURL(c.Spec))
 	fmt.Fprintf(out, "CA: %s\n", directoryURL(c.Spec))
 	req := certificate.ObtainRequest{Domains: c.Spec.Domains, KeyType: legoKeyType(c.Spec.KeyType), Bundle: true}
 	if chain, _, err := readPair(s.dir(id)); err == nil && slices.Equal(c.Subjects, c.Spec.Domains) {
@@ -436,7 +437,7 @@ func (s *Service) issue(ctx context.Context, id string, out io.Writer) (err erro
 	}
 	closeWindow()
 	if err != nil {
-		if caUnreachable(err, directoryURL(c.Spec)) {
+		if caUnreachable(err, directoryURL(c.Spec), ca.down.Load()) {
 			return fmt.Errorf("%w; the CA could not be reached from this server: check outbound rules and DNS", err)
 		}
 		if c.Spec.Challenge != ChallengeDNS && !opened && s.hooks.Inbound != nil && validationBlocked(err) {
@@ -790,13 +791,37 @@ func validationBlocked(err error) bool {
 	return false
 }
 
-func caUnreachable(err error, directory string) bool {
+type caWatch struct {
+	next http.RoundTripper
+	host string
+	down atomic.Bool
+}
+
+func (w *caWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.next.RoundTrip(r)
+	if r.URL.Host == w.host {
+		w.down.Store(err != nil)
+	}
+	return resp, err
+}
+
+func watchCA(hc *http.Client, directory string) (*http.Client, *caWatch) {
+	w := &caWatch{next: hc.Transport}
+	if u, err := url.Parse(directory); err == nil {
+		w.host = u.Host
+	}
+	out := *hc
+	out.Transport = w
+	return &out, w
+}
+
+func caUnreachable(err error, directory string, lastDown bool) bool {
 	if len(problems(err)) > 0 {
 		return false
 	}
 	var ue *url.Error
 	if !errors.As(err, &ue) {
-		return false
+		return lastDown
 	}
 	at, err1 := url.Parse(ue.URL)
 	ca, err2 := url.Parse(directory)

@@ -331,17 +331,54 @@ func TestCAUnreachableNamesOnlyTheCA(t *testing.T) {
 	dial := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
 	for _, step := range []struct {
 		err  error
+		down bool
 		want bool
 	}{
-		{fmt.Errorf("get directory: %w", &url.Error{Op: "Get", URL: dir, Err: dial}), true},
-		{fmt.Errorf("new order: %w", &url.Error{Op: "Post", URL: "https://acme.example.com/acme/new-order", Err: context.DeadlineExceeded}), true},
-		{fmt.Errorf("cloudflare: %w", &url.Error{Op: "Post", URL: "https://api.cloudflare.com/client/v4/zones", Err: dial}), false},
-		{fmt.Errorf("propagation: %w", dial), false},
-		{context.DeadlineExceeded, false},
-		{errors.Join(&url.Error{Op: "Get", URL: dir, Err: dial}, &acme.ProblemDetails{Type: acme.ConnectionErrorType}), false},
+		{fmt.Errorf("get directory: %w", &url.Error{Op: "Get", URL: dir, Err: dial}), false, true},
+		{fmt.Errorf("new order: %w", &url.Error{Op: "Post", URL: "https://acme.example.com/acme/new-order", Err: context.DeadlineExceeded}), false, true},
+		{fmt.Errorf("cloudflare: %w", &url.Error{Op: "Post", URL: "https://api.cloudflare.com/client/v4/zones", Err: dial}), true, false},
+		{fmt.Errorf("propagation: %w", dial), false, false},
+		{fmt.Errorf("get directory: unable to communicate with the API server: %w", dial), true, true},
+		{context.DeadlineExceeded, false, false},
+		{context.DeadlineExceeded, true, true},
+		{errors.Join(&url.Error{Op: "Get", URL: dir, Err: dial}, &acme.ProblemDetails{Type: acme.ConnectionErrorType}), true, false},
 	} {
-		if got := caUnreachable(step.err, dir); got != step.want {
-			t.Fatalf("%v: %v", step.err, got)
+		if got := caUnreachable(step.err, dir, step.down); got != step.want {
+			t.Fatalf("%v (last CA call down %v): %v", step.err, step.down, got)
 		}
+	}
+}
+
+func TestWatchCAFollowsTheLastCACall(t *testing.T) {
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer ok.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	other.Close()
+	hc, w := watchCA(&http.Client{Transport: http.DefaultTransport}, ok.URL+"/directory")
+	call := func(u string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp, err := hc.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
+	for _, step := range []struct {
+		name, url string
+		down      bool
+	}{
+		{"CA answers", ok.URL + "/directory", false},
+		{"another host fails", other.URL, false},
+	} {
+		call(step.url)
+		if w.down.Load() != step.down {
+			t.Fatalf("%s: down %v", step.name, w.down.Load())
+		}
+	}
+	ok.Close()
+	call(ok.URL + "/acme/new-order")
+	if !w.down.Load() {
+		t.Fatal("CA gone: not down")
 	}
 }
