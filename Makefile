@@ -4,7 +4,7 @@ UPDATE_KEY := $(shell tail -n 1 $(RELEASE_PUB) 2>/dev/null)
 EDGE_KEY := $(shell tail -n 1 packaging/edge.pub)
 BUILT ?= $(shell git log -1 --format=%ct 2>/dev/null)
 LDFLAGS := -s -w -X github.com/ingrest-dev/ingrest/internal/version.Version=$(VERSION) -X github.com/ingrest-dev/ingrest/internal/version.UpdateKey=$(UPDATE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.EdgeKey=$(EDGE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.Built=$(BUILT)
-NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 CHANNEL ?= stable
 -include Makefile.local
 need = $(if $(strip $($(1))),,$(error set $(1): a command that rolls the VM back to a clean snapshot, for example in Makefile.local))

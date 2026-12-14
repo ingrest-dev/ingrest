@@ -3,8 +3,8 @@ package apps
 import "github.com/ingrest-dev/ingrest/internal/components"
 
 const (
-	BuildkitImage    = "docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
-	RailpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.0@sha256:b2641e852dd1240afe6758370deccf2c79676f19394fbacdc1a4500a61613f7a"
+	BuildkitImage    = "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+	RailpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.1@sha256:b496b103f716c43992c61bb525411f505942136811c336b30329421a038a59ef"
 )
 
 func CurrentBuildkit() string { return components.Image("buildkit", BuildkitImage) }

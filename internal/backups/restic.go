@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	rcloneVersion = "1.76.0"
+	rcloneVersion = "1.76.1"
 	resticVersion = "0.20.0"
 )
 
