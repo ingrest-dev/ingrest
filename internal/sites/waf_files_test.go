@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/ingrest-dev/ingrest/internal/edge"
 )
 
 func checkWAFFiles(t *testing.T, step, conf string, skip bool) {
@@ -57,6 +59,16 @@ func TestWAFFilesEditSequence(t *testing.T) {
 			}
 		}
 	}
+	files := func(f edge.EdgeFiles) func(*Site) {
+		return func(*Site) {
+			if _, err := c.svc.edge.SetFiles(c.ctx, f, edge.Meta{Actor: "test"}, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.svc.ApplyGuard(c.ctx, plainOpts, "files", provide, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	steps := []struct {
 		name  string
 		guard bool
@@ -80,6 +92,10 @@ func TestWAFFilesEditSequence(t *testing.T) {
 		{"hidden exception", false, false, func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: []string{".env"}} }},
 		{"hidden off", false, false, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }},
 		{"hidden back", false, true, func(s *Site) { s.Spec.Hidden = nil }},
+		{"server serves hidden files", true, false, files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Off: true}})},
+		{"server drops a default group", true, false, files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Groups: map[string]bool{"secrets": false}}})},
+		{"server adds a group and a pattern", true, true, files(edge.EdgeFiles{Hidden: edge.EdgeHidden{Groups: map[string]bool{"sourcemaps": true}, Extra: []string{"/quarantine/"}}})},
+		{"server defaults", true, true, files(edge.EdgeFiles{})},
 		{"browser cache", false, true, func(s *Site) { s.Spec.Browser = &BrowserCache{Assets: "7d"} }},
 		{"routes gone", false, true, func(s *Site) { s.Spec.Locations, s.Spec.Upstreams = nil, nil }},
 		{"waf off at the end", true, false, waf(false)},

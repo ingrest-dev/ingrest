@@ -160,6 +160,18 @@ func hiddenGroup(key string) *EdgeHiddenGroup {
 	return nil
 }
 
+func (h EdgeHidden) Full() bool {
+	if h.Off {
+		return false
+	}
+	for _, g := range HiddenGroups {
+		if g.On && !h.on(g) {
+			return false
+		}
+	}
+	return true
+}
+
 func (h EdgeHidden) on(g EdgeHiddenGroup) bool {
 	if v, ok := h.Groups[g.Key]; ok {
 		return v

@@ -58560,7 +58560,7 @@
     },
     "/shield/waf": {
       "put": {
-        "description": "ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it, unless it falls back to an SPA or PHP front controller or has own hidden-file exceptions. detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.",
+        "description": "ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it, unless it falls back to an SPA or PHP front controller or serves hidden files (site exceptions, or groups of the web server list switched off). detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.",
         "operationId": "setShieldWAF",
         "parameters": [
           {
