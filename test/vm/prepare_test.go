@@ -53,7 +53,7 @@ func linkData(sub string) string {
 }
 
 func linkTree(src, dst string) string {
-	return "test ! -d " + src + " || { mkdir -p " + dst + " && find " + src + " -mindepth 1 -maxdepth 1 -exec cp -alf -t " + dst + " {} +; }"
+	return "test ! -d " + src + " || { (umask 077 && mkdir -p " + dst + ") && find " + src + " -mindepth 1 -maxdepth 1 -exec cp -alf -t " + dst + " {} +; }"
 }
 
 func restoreBuilders() string {
@@ -105,7 +105,7 @@ func TestLinkTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for p, m := range map[string]os.FileMode{src: 0o755, dst: 0o700, filepath.Join(src, "tools"): 0o750} {
+	for p, m := range map[string]os.FileMode{src: 0o755, dst: 0o700, filepath.Join(src, "tools"): 0o750, filepath.Join(src, "vulns"): 0o700, filepath.Join(src, "vulns", "cache"): 0o700} {
 		if err := os.Chmod(p, m); err != nil {
 			t.Fatal(err)
 		}
@@ -115,14 +115,27 @@ func TestLinkTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	steps := []struct{ src, dst string }{{src, dst}, {src, dst}, {filepath.Join(src, "vulns", "cache"), filepath.Join(dst, "vulns", "cache")}, {filepath.Join(root, "missing"), dst}}
+	vulns := filepath.Join(src, "vulns", "cache")
+	steps := []struct {
+		src, dst string
+		purge    bool
+	}{{src, dst, false}, {src, dst, false}, {vulns, filepath.Join(dst, "vulns", "cache"), false}, {vulns, filepath.Join(dst, "vulns", "cache"), true}, {filepath.Join(root, "missing"), dst, false}}
 	for i, s := range steps {
+		if s.purge {
+			if err := os.RemoveAll(filepath.Join(dst, "vulns")); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if out, err := exec.CommandContext(t.Context(), "sh", "-c", linkTree(s.src, s.dst)).CombinedOutput(); err != nil {
 			t.Fatalf("step %d: %v %s", i, err, out)
 		}
-		for p, m := range map[string]os.FileMode{dst: 0o700, filepath.Join(dst, "tools"): 0o750} {
-			if st, err := os.Stat(p); err != nil || st.Mode().Perm() != m {
-				t.Fatalf("step %d: %s mode %v, want %v (%v)", i, p, st.Mode().Perm(), m, err)
+		for p, m := range map[string]os.FileMode{dst: 0o700, filepath.Join(dst, "tools"): 0o750, filepath.Join(dst, "vulns"): 0o700, filepath.Join(dst, "vulns", "cache"): 0o700} {
+			st, err := os.Stat(p)
+			if err != nil {
+				t.Fatalf("step %d: %v", i, err)
+			}
+			if st.Mode().Perm() != m {
+				t.Fatalf("step %d: %s mode %v, want %v", i, p, st.Mode().Perm(), m)
 			}
 		}
 		for p, body := range map[string]string{filepath.Join(dst, "tools", "wal-g"): "bin", filepath.Join(dst, "vulns", "cache", "trivy.db"): "db", filepath.Join(dst, "ingrest.db"): "panel"} {
