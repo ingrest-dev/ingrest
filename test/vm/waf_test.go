@@ -127,7 +127,7 @@ func TestWAF(t *testing.T) {
 	want("php upload behind filename*", upload(`filename="ok.txt"; filename*=UTF-8''shell.php`), "403")
 	fileGet := func(path string) string {
 		t.Helper()
-		return strings.TrimSpace(h.Run(t, "curl -s -w ' %{http_code}' -H 'Host: waffiles.test.lan' '"+path+"'"))
+		return strings.Join(strings.Fields(h.Run(t, "curl -s -w ' %{http_code}' -H 'Host: waffiles.test.lan' '"+path+"'")), " ")
 	}
 	want("file from disk skips the WAF", fileGet("http://127.0.0.1/index.html?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"), "files-ok 200")
 	want("folder index from disk skips the WAF", fileGet("http://127.0.0.1/?id=1%27%20OR%201=1--"), "files-ok 200")
