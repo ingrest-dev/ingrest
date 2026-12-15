@@ -7034,7 +7034,7 @@ export const listShieldTopSources = <ThrowOnError extends boolean = true>(option
 /**
  * Replace WAF profiles and rule exclusions
  *
- * ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it. detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.
+ * ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it, unless it falls back to an SPA or PHP front controller or has own hidden-file exceptions. detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.
  */
 export const setShieldWaf = <ThrowOnError extends boolean = true>(options: Options<SetShieldWafData, ThrowOnError>): RequestResult<SetShieldWafResponses, SetShieldWafErrors, ThrowOnError> => (options.client ?? client).put<SetShieldWafResponses, SetShieldWafErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

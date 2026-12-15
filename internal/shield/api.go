@@ -447,7 +447,7 @@ func registerWAF(r *api.Registry, s *Service, tag string) {
 	api.Register(r, api.Op{
 		ID: "setShieldWAF", Method: http.MethodPut, Path: "/shield/waf", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true,
 		Summary:     "Replace WAF profiles and rule exclusions",
-		Description: "ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it. detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.",
+		Description: "ModSecurity with the OWASP Core Rule Set inspects sites that have a profile; files a static site serves from disk skip it, unless it falls back to an SPA or PHP front controller or has own hidden-file exceptions. detect logs requests above the anomaly threshold; block answers them with 403. The CRS is downloaded on first use. Requires the modsecurity web server module.",
 	}, func(ctx context.Context, in *shieldWAFIn) (*shieldChangeOut, error) {
 		audit.Detail(ctx, "sites", fmt.Sprint(len(in.Body.Sites)))
 		res, err := s.SetWAF(ctx, opts(ctx, in.DryRun), in.Body)

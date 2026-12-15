@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func checkWAFFiles(t *testing.T, step, conf string, on bool) {
+func checkWAFFiles(t *testing.T, step, conf string, skip bool) {
 	t.Helper()
 	lines := strings.Split(conf, "\n")
 	off, files := 0, 0
@@ -14,29 +14,28 @@ func checkWAFFiles(t *testing.T, step, conf string, on bool) {
 		switch strings.TrimSpace(l) {
 		case "modsecurity off;":
 			off++
-			block := ""
+			var block strings.Builder
+			depth := 1
 			for _, n := range lines[i+1:] {
-				if strings.TrimSpace(n) == "}" && !strings.HasPrefix(strings.TrimSpace(block), "if") {
+				depth += strings.Count(n, "{") - strings.Count(n, "}")
+				if depth <= 0 {
 					break
 				}
-				block += n + "\n"
+				block.WriteString(n + "\n")
 			}
-			if !strings.Contains(block, "try_files $uri $uri/ ") || strings.Contains(block, phpFrontTry) {
-				t.Fatalf("%s: modsecurity off outside a file handler:\n%s", step, conf)
+			if !strings.Contains(block.String(), "try_files $uri $uri/ =404;") {
+				t.Fatalf("%s: modsecurity off outside a plain file handler:\n%s", step, conf)
 			}
-		case "try_files $uri $uri/ =404;", "try_files $uri $uri/ /index.html;":
+		case "try_files $uri $uri/ =404;":
 			files++
 		}
 	}
 	want := 0
-	if on {
+	if skip {
 		want = files
 	}
 	if off != want {
-		t.Fatalf("%s: WAF %v: %d of %d file handlers skip it:\n%s", step, on, off, files, conf)
-	}
-	if on && !strings.Contains(conf, "set $shield on;") || !on && strings.Contains(conf, "set $shield on;") {
-		t.Fatalf("%s: server guard does not follow WAF %v:\n%s", step, on, conf)
+		t.Fatalf("%s: skip %v: %d of %d file handlers skip the WAF:\n%s", step, skip, off, files, conf)
 	}
 }
 
@@ -61,25 +60,29 @@ func TestWAFFilesEditSequence(t *testing.T) {
 	steps := []struct {
 		name  string
 		guard bool
+		skip  bool
 		edit  func(*Site)
 	}{
-		{"waf on", true, waf(true)},
-		{"php route", false, func(s *Site) {
+		{"waf on", true, true, waf(true)},
+		{"php route", false, true, func(s *Site) {
 			s.Spec.Upstreams = []Upstream{php}
 			s.Spec.Locations = []Location{{Path: `\.php$`, Match: "regex", Action: "fastcgi", Upstream: "php"}}
 		}},
-		{"front controller", false, func(s *Site) { s.Spec.Static.FrontController = true }},
-		{"protected path", false, func(s *Site) {
+		{"front controller", false, false, func(s *Site) { s.Spec.Static.FrontController = true }},
+		{"protected path", false, false, func(s *Site) {
 			s.Spec.Locations = append(s.Spec.Locations, Location{Path: "/admin/", Action: "inherit", Access: &Access{Rules: []AccessRule{{Action: "allow", Source: "192.0.2.0/24"}, {Action: "deny", Source: "all"}}}})
 		}},
-		{"waf off", true, waf(false)},
-		{"files again", false, func(s *Site) { s.Spec.Static.FrontController = false }},
-		{"waf on again", true, waf(true)},
-		{"spa", false, func(s *Site) { s.Spec.Static.SPA = true }},
-		{"listing", false, func(s *Site) { s.Spec.Static.SPA, s.Spec.Static.Listing = false, true }},
-		{"browser cache", false, func(s *Site) { s.Spec.Browser = &BrowserCache{Assets: "7d"} }},
-		{"routes gone", false, func(s *Site) { s.Spec.Locations, s.Spec.Upstreams = nil, nil }},
-		{"waf off at the end", true, waf(false)},
+		{"waf off", true, false, waf(false)},
+		{"files again", false, false, func(s *Site) { s.Spec.Static.FrontController = false }},
+		{"waf on again", true, true, waf(true)},
+		{"spa", false, false, func(s *Site) { s.Spec.Static.SPA = true }},
+		{"listing", false, true, func(s *Site) { s.Spec.Static.SPA, s.Spec.Static.Listing = false, true }},
+		{"hidden exception", false, false, func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: []string{".env"}} }},
+		{"hidden off", false, false, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }},
+		{"hidden back", false, true, func(s *Site) { s.Spec.Hidden = nil }},
+		{"browser cache", false, true, func(s *Site) { s.Spec.Browser = &BrowserCache{Assets: "7d"} }},
+		{"routes gone", false, true, func(s *Site) { s.Spec.Locations, s.Spec.Upstreams = nil, nil }},
+		{"waf off at the end", true, false, waf(false)},
 	}
 	for _, st := range steps {
 		if st.guard {
@@ -88,7 +91,10 @@ func TestWAFFilesEditSequence(t *testing.T) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		conf := c.disk("shop")
-		checkWAFFiles(t, st.name, conf, on)
+		checkWAFFiles(t, st.name, conf, st.skip)
+		if on != strings.Contains(conf, "set $shield on;") {
+			t.Fatalf("%s: server guard does not follow WAF %v:\n%s", st.name, on, conf)
+		}
 		if !strings.Contains(conf, handEdit) {
 			t.Fatalf("%s: hand edit lost:\n%s", st.name, conf)
 		}

@@ -45,6 +45,7 @@ type legacyBrowser struct {
 }
 
 func (r Renderer) legacyText(s Site, l legacyLocation) string {
+	r.Guard = nil
 	var w writer
 	switch l.Match {
 	case "exact":

@@ -1080,7 +1080,7 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 		if mark {
 			staticMark(w, s)
 		}
-		if r.Guard != nil && sp.Static.fallback() != fallbackPHP {
+		if r.Guard != nil && filesSkipWAF(s) {
 			for _, l := range r.Guard.Files(s) {
 				w.line("%s", l)
 			}
@@ -1477,6 +1477,11 @@ func (r Renderer) browserServer(w *writer, s Site) {
 	w.field("spec.browser_cache")
 	w.line("set $ingrest_static \"\";")
 	w.line("expires %s;", browserVar(s.Name))
+}
+
+func filesSkipWAF(s Site) bool {
+	h := s.Spec.Hidden
+	return s.Spec.Static.fallback() == fallbackNone && (h == nil || !h.Off && len(h.Allow) == 0)
 }
 
 func staticMark(w *writer, s Site) {

@@ -212,3 +212,13 @@ func TestLegacyTextHeadersAndOrder(t *testing.T) {
 		t.Fatalf("a block removed by hand from a live file came back: %v %v\n%s", ok, err, got.Raw)
 	}
 }
+
+func TestLegacyTextKeepsGuardLinesOut(t *testing.T) {
+	on := true
+	r := Renderer{Guard: switchGuard{on: &on}}
+	s := Site{Name: "a", Type: TypeStatic, Spec: Spec{Static: &Static{}}}
+	text := r.legacyText(s, legacyLocation{Location: Location{Path: "/x/", Action: "inherit"}})
+	if !strings.Contains(text, "try_files $uri $uri/ =404;") || strings.Contains(text, "modsecurity") {
+		t.Fatal(text)
+	}
+}
