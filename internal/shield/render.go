@@ -402,6 +402,13 @@ const ja4Line = `set_by_lua_block $sh_ja4 { return require("ingrest.ja4").reques
 
 func (g *Guard) Fingerprints() bool { return g.cfg.Fingerprints }
 
+func (g *Guard) Files(s sites.Site) []string {
+	if g.wafActive(s) {
+		return []string{"modsecurity off;"}
+	}
+	return nil
+}
+
 func (g *Guard) Server(s sites.Site) []string {
 	out := g.shieldServer(s)
 	if g.wafActive(s) {

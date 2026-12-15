@@ -1075,7 +1075,7 @@ export default {
       shared_one: "{{count}} shared exclusion also applies",
       shared_other: "{{count}} shared exclusions also apply",
       editShared: "Open Shield",
-      hint: "ModSecurity with the OWASP Core Rule Set against SQLi, XSS, RCE and other attacks. Every match adds to an anomaly score; requests above the threshold are blocked.",
+      hint: "ModSecurity with the OWASP Core Rule Set against SQLi, XSS, RCE and other attacks. Every match adds to an anomaly score; requests above the threshold are blocked. Files a static site serves from disk are not inspected: they cannot run what a request carries.",
       modes: {
         off: "Off",
         detect: "Log",

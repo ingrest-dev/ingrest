@@ -472,6 +472,13 @@ func (g switchGuard) Extra([]Site) map[string][]byte { return nil }
 
 func (g switchGuard) Fingerprints() bool { return false }
 
+func (g switchGuard) Files(Site) []string {
+	if *g.on {
+		return []string{"modsecurity off;"}
+	}
+	return nil
+}
+
 func TestConfHeldDeleteShowsAsDrift(t *testing.T) {
 	c := newScene(t)
 	on := true

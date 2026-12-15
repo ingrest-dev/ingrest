@@ -19,6 +19,7 @@ const commonFile = "http.d/00-ingrest.conf"
 type Guard interface {
 	HTTP(sites []Site) string
 	Server(site Site) []string
+	Files(site Site) []string
 	Extra(sites []Site) map[string][]byte
 	Fingerprints() bool
 }
@@ -1078,6 +1079,11 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 	case TypeStatic:
 		if mark {
 			staticMark(w, s)
+		}
+		if r.Guard != nil && sp.Static.fallback() != fallbackPHP {
+			for _, l := range r.Guard.Files(s) {
+				w.line("%s", l)
+			}
 		}
 		serveFiles(w, sp.Static.fallback())
 		if sp.Static.Listing {
