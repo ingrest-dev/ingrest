@@ -7,13 +7,14 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"slices"
 	"strings"
 	"testing"
 )
 
 const (
-	dataCache    = "/root/cache/panel-data.tar"
+	dataCache    = "/root/cache/panel-data"
 	builderCache = "/root/cache/builder"
 )
 
@@ -45,6 +46,11 @@ func (h *Host) warmBuilders(t *testing.T) {
 	h.Run(t, script)
 }
 
+func linkData(sub string) string {
+	src, dst := path.Join(dataCache, sub), path.Join("/opt/ingrest/data", sub)
+	return "test ! -d " + src + " || { mkdir -p " + dst + " && cp -alf " + src + "/. " + dst + "/; }"
+}
+
 func restoreBuilders() string {
 	var s []string
 	for _, v := range slices.Sorted(maps.Keys(builderVolumes)) {
@@ -70,11 +76,12 @@ func TestPrepareSnapshot(t *testing.T) {
 	s := h.MCP(t)
 	useTrivy(t, s)
 	mcpJob(t, s, call(t, s, "vulns_scan", nil))
-	h.Run(t, "mkdir -p /root/cache && cd /opt/ingrest/data && rm -f "+dataCache+" && m=$(ls -d tools vulns/cache 2>/dev/null; true) && if [ -n \"$m\" ]; then tar -cf "+dataCache+" $m; fi")
+	h.Run(t, "rm -rf "+dataCache+" && mkdir -p "+dataCache+" && cd /opt/ingrest/data && m=$(ls -d tools vulns/cache 2>/dev/null; true) && if [ -n \"$m\" ]; then cp -a --parents $m "+dataCache+"/; fi")
 	image := strings.TrimSpace(h.Run(t, `docker inspect ingrest-edge --format '{{.Config.Image}}'`))
 	h.Run(t, "docker save "+image+" -o /root/edge.tar")
 	h.Run(t, "ingrest uninstall --purge --yes")
 	h.Run(t, "docker load -i /root/edge.tar && rm -rf /root/edge.tar /root/ingrest* /root/install.sh")
+	h.Run(t, restoreBuilders())
 	h.Put(t, cmp.Or(os.Getenv("VM_RESTIC"), "/opt/backup/bin/restic"), "/usr/local/bin/restic")
 	h.Run(t, prepareScript())
 	h.Run(t, "sync")

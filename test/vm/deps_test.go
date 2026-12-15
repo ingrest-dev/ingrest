@@ -212,7 +212,7 @@ func TestPrepareManifest(t *testing.T) {
 		}
 	}
 	script := prepareScript()
-	for _, sh := range []string{script, restoreBuilders()} {
+	for _, sh := range []string{script, restoreBuilders(), linkData(""), linkData("vulns/cache")} {
 		if out, err := exec.CommandContext(t.Context(), "sh", "-n", "-c", sh).CombinedOutput(); err != nil {
 			t.Errorf("shell syntax: %v %s\n%s", err, out, sh)
 		}

@@ -12,22 +12,30 @@ import (
 )
 
 type TrafficRecord struct {
-	Test   string   `json:"test"`
-	Host   string   `json:"host"`
-	RX     int64    `json:"rx"`
-	TX     int64    `json:"tx"`
-	Reboot bool     `json:"reboot,omitempty"`
-	Images []string `json:"images,omitempty"`
+	Test    string   `json:"test"`
+	Host    string   `json:"host"`
+	RX      int64    `json:"rx"`
+	TX      int64    `json:"tx"`
+	Reboot  bool     `json:"reboot,omitempty"`
+	Images  []string `json:"images,omitempty"`
+	Read    int64    `json:"disk_read,omitempty"`
+	Write   int64    `json:"disk_write,omitempty"`
+	SwapIn  int64    `json:"swap_in,omitempty"`
+	SwapOut int64    `json:"swap_out,omitempty"`
 }
 
 type trafficSample struct {
-	boot     string
-	rx, tx   int64
-	images   map[string]bool
-	imagesOK bool
+	boot            string
+	rx, tx          int64
+	read, write     int64
+	swapIn, swapOut int64
+	images          map[string]bool
+	imagesOK        bool
 }
 
 const trafficProbe = `for d in /sys/class/net/*; do [ -e "$d/device" ] && echo net $(cat "$d/statistics/rx_bytes") $(cat "$d/statistics/tx_bytes"); done
+for d in /sys/block/*; do [ -e "$d/device" ] && echo disk $(awk '{print $3, $7}' "$d/stat"); done
+echo swap $(awk '$1=="pswpin"{i=$2} $1=="pswpout"{o=$2} END{print i+0, o+0}' /proc/vmstat)
 echo boot $(cat /proc/sys/kernel/random/boot_id)
 if out=$(timeout 20 docker image ls --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}} {{.Size}}' 2>/dev/null); then echo images; printf '%s\n' "$out" | sed 's/^/img /'; fi
 true`
@@ -61,9 +69,11 @@ func (h *Host) meterFrom(t *testing.T, before *trafficSample) {
 		if !ok {
 			return
 		}
-		rec := TrafficRecord{Test: t.Name(), Host: h.Addr, RX: after.rx - before.rx, TX: after.tx - before.tx}
-		if after.boot != before.boot || rec.RX < 0 || rec.TX < 0 {
-			rec.RX, rec.TX, rec.Reboot = after.rx, after.tx, true
+		rec := TrafficRecord{Test: t.Name(), Host: h.Addr}
+		rec.set(after, *before)
+		if after.boot != before.boot || rec.RX < 0 || rec.TX < 0 || rec.Read < 0 || rec.Write < 0 || rec.SwapIn < 0 || rec.SwapOut < 0 {
+			rec.set(after, trafficSample{})
+			rec.Reboot = true
 		}
 		if before.imagesOK && after.imagesOK {
 			for img := range after.images {
@@ -88,6 +98,12 @@ func (h *Host) meterFrom(t *testing.T, before *trafficSample) {
 	})
 }
 
+func (r *TrafficRecord) set(after, before trafficSample) {
+	r.RX, r.TX = after.rx-before.rx, after.tx-before.tx
+	r.Read, r.Write = after.read-before.read, after.write-before.write
+	r.SwapIn, r.SwapOut = after.swapIn-before.swapIn, after.swapOut-before.swapOut
+}
+
 func (h *Host) sampleTraffic() (trafficSample, bool) {
 	out, err := h.Try(trafficProbe)
 	if err != nil {
@@ -97,15 +113,22 @@ func (h *Host) sampleTraffic() (trafficSample, bool) {
 	for line := range strings.Lines(out) {
 		kind, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
 		switch kind {
-		case "net":
-			rx, tx, _ := strings.Cut(rest, " ")
-			r, err1 := strconv.ParseInt(rx, 10, 64)
-			w, err2 := strconv.ParseInt(tx, 10, 64)
-			if err1 != nil || err2 != nil {
+		case "net", "disk", "swap":
+			a, b, ok := pair(rest)
+			if !ok {
 				return trafficSample{}, false
 			}
-			s.rx += r
-			s.tx += w
+			switch kind {
+			case "net":
+				s.rx += a
+				s.tx += b
+			case "disk":
+				s.read += a * 512
+				s.write += b * 512
+			case "swap":
+				s.swapIn += a * 4096
+				s.swapOut += b * 4096
+			}
 		case "boot":
 			s.boot = rest
 		case "images":
@@ -116,6 +139,13 @@ func (h *Host) sampleTraffic() (trafficSample, bool) {
 		}
 	}
 	return s, s.boot != ""
+}
+
+func pair(s string) (int64, int64, bool) {
+	x, y, _ := strings.Cut(s, " ")
+	a, err1 := strconv.ParseInt(x, 10, 64)
+	b, err2 := strconv.ParseInt(y, 10, 64)
+	return a, b, err1 == nil && err2 == nil
 }
 
 func shortID(id string) string {

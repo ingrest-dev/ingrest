@@ -273,7 +273,7 @@ func devScript(c string) string {
 
 func (h *Host) devSetup(t *testing.T) {
 	t.Helper()
-	h.Run(t, "test ! -f "+dataCache+" || tar -C /opt/ingrest/data -xf "+dataCache)
+	h.Run(t, linkData(""))
 	h.Run(t, restoreBuilders())
 	h.Run(t, devScript("/opt/ingrest/etc/config.yaml")+"; systemctl restart ingrest")
 	h.waitAPI(t, time.Minute)

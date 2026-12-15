@@ -513,7 +513,7 @@ var agentTasks = []agentTask{
 			}
 			t.Cleanup(func() { _, _ = h.Try("docker rm -f eval-vuln") })
 			if len(criticalFixed(t, h, "eval-vuln")) == 0 {
-				h.Run(t, "test ! -f "+dataCache+" || ! tar -tf "+dataCache+" vulns/cache >/dev/null 2>&1 || tar -C /opt/ingrest/data -xf "+dataCache+" vulns/cache")
+				h.Run(t, linkData("vulns/cache"))
 				h.API(t, "PUT", "/vulns/sources", trivySources(false), nil)
 				h.Job(t, "POST", "/vulns/scan", nil)
 			}
