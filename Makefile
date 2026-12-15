@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor edge-floor-check rclone-catalog tool-sums notices
 
 all: web build
 
@@ -131,7 +131,10 @@ notices:
 edge-floor:
 	sh scripts/edge/floor.sh $(IMAGE)
 
-release: web
+edge-floor-check:
+	sh scripts/edge/floor.sh --check
+
+release: edge-floor-check web
 	@test -n "$(UPDATE_KEY)" || (echo "missing $(RELEASE_PUB): create it with go run ./cmd/release keygen" && exit 1)
 	@test -n "$(RELEASE_KEY)" || (echo "set RELEASE_KEY to the minisign secret key" && exit 1)
 	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$$' && ! echo "$(VERSION)" | grep -Eq '(^|[-.])(dev|dirty)([.]|$$)' || (echo "$(VERSION) is not a release: tag the commit (git tag vX.Y.Z) on a clean tree" && exit 1)

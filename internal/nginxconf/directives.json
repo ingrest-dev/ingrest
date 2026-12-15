@@ -1,5 +1,5 @@
 {
- "source": "0afe17d2971fdeaf",
+ "source": "65184809d35c6de7",
  "directives": {
   "absolute_redirect": [
    {
@@ -4250,8 +4250,9 @@
      "server",
      "http"
     ],
-    "min": 1,
-    "more": true
+    "args": [
+     1
+    ]
    }
   ],
   "modsecurity_use_error_log": [
