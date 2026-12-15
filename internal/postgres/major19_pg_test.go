@@ -247,3 +247,42 @@ func TestRebuildAfterSwapLive(t *testing.T) {
 		t.Fatalf("after the swap: %q", got)
 	}
 }
+
+func TestUnknownCollationVersionLive(t *testing.T) {
+	l := live(t)
+	ctx := t.Context()
+	name := l.db + "_libc"
+	l.exec(t, "CREATE DATABASE "+name+" TEMPLATE template0 LOCALE_PROVIDER libc")
+	t.Cleanup(func() {
+		_, _ = l.conn.Exec(context.WithoutCancel(ctx), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	})
+	row, err := l.svc.row(ctx, l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := l.svc.connect(ctx, row, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConn(conn)
+	var known bool
+	if err := conn.QueryRow(ctx, "SELECT pg_database_collation_actual_version(oid) IS NOT NULL FROM pg_database WHERE datname = current_database()").Scan(&known); err != nil {
+		t.Fatal(err)
+	}
+	if known {
+		t.Skip("libc reports a collation version on this server")
+	}
+	for _, q := range []string{
+		"CREATE TABLE public.notes (s text)", "CREATE INDEX notes_s ON public.notes (s)",
+		"UPDATE pg_database SET datcollversion = '1.0' WHERE datname = current_database()",
+	} {
+		if _, err := conn.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	logf := logFunc(func(f string, a ...any) { got = append(got, fmt.Sprintf(f, a...)) })
+	if b := planRebuild(ctx, conn, name, 19, 20, logf); b != nil || len(got) != 0 {
+		t.Fatalf("unknown collation version taken as a change: %+v %q", b, got)
+	}
+}

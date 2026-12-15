@@ -57,7 +57,7 @@ func live(t *testing.T) *liveDB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'und'"); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := s.connect(ctx, r, name)

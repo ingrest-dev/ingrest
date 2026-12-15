@@ -168,10 +168,10 @@ const exclusionIndexQuery = `SELECT i.indexrelid::regclass::text ` + userIndexes
 const leftoverIndexQuery = `SELECT i.indexrelid::regclass::text ` + userIndexes + ` AND NOT i.indisvalid AND c.relname ~ '_cc(new|old)[0-9]*$'`
 
 const staleDatabaseQuery = `SELECT coalesce(datcollversion, '') || ' to ' || coalesce(pg_database_collation_actual_version(oid), '')
-FROM pg_database WHERE datname = current_database() AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)`
+FROM pg_database WHERE datname = current_database() AND datcollversion <> pg_database_collation_actual_version(oid)`
 
 const staleCollationQuery = `SELECT oid::regcollation::text FROM pg_collation
-WHERE collprovider IN ('i', 'c') AND collversion IS DISTINCT FROM pg_collation_actual_version(oid) ORDER BY 1`
+WHERE collprovider IN ('i', 'c') AND collversion <> pg_collation_actual_version(oid) ORDER BY 1`
 
 type indexRebuild struct {
 	database  string
