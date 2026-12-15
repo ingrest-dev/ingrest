@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -47,8 +49,11 @@ func (h *Host) warmBuilders(t *testing.T) {
 }
 
 func linkData(sub string) string {
-	src, dst := path.Join(dataCache, sub), path.Join("/opt/ingrest/data", sub)
-	return "test ! -d " + src + " || { mkdir -p " + dst + " && cp -alf " + src + "/. " + dst + "/; }"
+	return linkTree(path.Join(dataCache, sub), path.Join("/opt/ingrest/data", sub))
+}
+
+func linkTree(src, dst string) string {
+	return "test ! -d " + src + " || { mkdir -p " + dst + " && find " + src + " -mindepth 1 -maxdepth 1 -exec cp -alf -t " + dst + " {} +; }"
 }
 
 func restoreBuilders() string {
@@ -89,5 +94,46 @@ func TestPrepareSnapshot(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", env(t, "VM_SNAPSHOT_CMD")+" ready")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("snapshot: %v\n%s", err, out)
+	}
+}
+
+func TestLinkTree(t *testing.T) {
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "cache"), filepath.Join(root, "data")
+	for _, d := range []string{filepath.Join(src, "tools"), filepath.Join(src, "vulns", "cache"), dst} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, m := range map[string]os.FileMode{src: 0o755, dst: 0o700, filepath.Join(src, "tools"): 0o750} {
+		if err := os.Chmod(p, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{filepath.Join(src, "tools", "wal-g"): "bin", filepath.Join(src, "vulns", "cache", "trivy.db"): "db", filepath.Join(dst, "ingrest.db"): "panel"} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := []struct{ src, dst string }{{src, dst}, {src, dst}, {filepath.Join(src, "vulns", "cache"), filepath.Join(dst, "vulns", "cache")}, {filepath.Join(root, "missing"), dst}}
+	for i, s := range steps {
+		if out, err := exec.CommandContext(t.Context(), "sh", "-c", linkTree(s.src, s.dst)).CombinedOutput(); err != nil {
+			t.Fatalf("step %d: %v %s", i, err, out)
+		}
+		for p, m := range map[string]os.FileMode{dst: 0o700, filepath.Join(dst, "tools"): 0o750} {
+			if st, err := os.Stat(p); err != nil || st.Mode().Perm() != m {
+				t.Fatalf("step %d: %s mode %v, want %v (%v)", i, p, st.Mode().Perm(), m, err)
+			}
+		}
+		for p, body := range map[string]string{filepath.Join(dst, "tools", "wal-g"): "bin", filepath.Join(dst, "vulns", "cache", "trivy.db"): "db", filepath.Join(dst, "ingrest.db"): "panel"} {
+			if b, err := os.ReadFile(p); err != nil || string(b) != body {
+				t.Fatalf("step %d: %s = %q, %v", i, p, b, err)
+			}
+		}
+		for _, p := range []string{filepath.Join(dst, "tools", "wal-g"), filepath.Join(dst, "vulns", "cache", "trivy.db")} {
+			if st, err := os.Stat(p); err != nil || st.Sys().(*syscall.Stat_t).Nlink != 2 {
+				t.Fatalf("step %d: %s is not a hard link to the cache (%v)", i, p, err)
+			}
+		}
 	}
 }
