@@ -125,7 +125,7 @@ func (h *Host) cacheBlock(t *testing.T, verdict string) []string {
 func prepareDigest() string {
 	var b strings.Builder
 	mirror, _ := dockerMirror()
-	b.WriteString(mirror + " " + os.Getenv("VM_APT_PROXY") + "\n" + strings.Join(slices.Sorted(maps.Keys(builderVolumes)), " ") + "\n")
+	b.WriteString(mirror + " " + os.Getenv("VM_APT_PROXY") + "\n" + strings.Join(slices.Sorted(maps.Keys(builderVolumes)), " ") + "\n" + dataCache + " " + builderCache + "\n")
 	for _, list := range [][]string{prepareImages, absentImages, preparePackages, prepareDownloadOnly} {
 		b.WriteString(strings.Join(list, "\n"))
 		b.WriteString("\n--\n")
