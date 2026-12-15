@@ -481,13 +481,29 @@ func (h *Host) TryOutside(rawURL string) (Response, error) {
 
 func (h *Host) Reboot(t *testing.T) {
 	t.Helper()
-	h.stopTunnel()
-	_, _ = h.Try("systemctl reboot")
-	h.closeControl()
-	time.Sleep(5 * time.Second)
-	h.waitSSH(t, 3*time.Minute)
+	h.rebootHost(t)
 	h.openTunnel(t)
 	h.waitAPI(t, 3*time.Minute)
+}
+
+func (h *Host) rebootHost(t *testing.T) {
+	t.Helper()
+	const bootID = "cat /proc/sys/kernel/random/boot_id"
+	boot := strings.TrimSpace(h.Run(t, bootID))
+	h.stopTunnel()
+	_, _ = h.Try("systemctl reboot")
+	end := time.Now().Add(3 * time.Minute)
+	for {
+		h.closeControl()
+		time.Sleep(5 * time.Second)
+		h.waitSSH(t, time.Until(end))
+		if id, err := h.Try(bootID); err == nil && strings.TrimSpace(id) != boot {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s did not reboot", h.Addr)
+		}
+	}
 }
 
 func (h *Host) collect(t *testing.T) {
