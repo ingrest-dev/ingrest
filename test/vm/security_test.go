@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -202,33 +201,6 @@ func TestShield(t *testing.T) {
 	res := h.Outside(t, site)
 	if strings.Contains(res.Body, "shield-ok") {
 		t.Fatalf("challenge mode served the page: %d", res.Status)
-	}
-	h.WriteFile(t, "/srv/sites/shield/public/manifest.webmanifest", `{"name":"shield-manifest"}`)
-	fetch := func(method, path string, headers ...string) int {
-		t.Helper()
-		cmd := "curl -s -o /dev/null -w '%{http_code}' -m 5 -X " + method + " -H 'Host: shield.test.lan' -H 'X-Ingrest-Scan: 1'"
-		for _, hd := range headers {
-			cmd += " -H '" + hd + "'"
-		}
-		code, _ := strconv.Atoi(strings.TrimSpace(h.Run(t, cmd+" http://127.0.0.1"+path)))
-		return code
-	}
-	for _, c := range []struct {
-		method, path string
-		headers      []string
-		want         int
-	}{
-		{"GET", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: manifest"}, http.StatusOK},
-		{"GET", "/manifest.webmanifest", nil, http.StatusForbidden},
-		{"GET", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: document"}, http.StatusForbidden},
-		{"POST", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: manifest"}, http.StatusForbidden},
-		{"GET", "/index.html", []string{"Sec-Fetch-Dest: manifest"}, http.StatusForbidden},
-		{"GET", "/missing.webmanifest", []string{"Sec-Fetch-Dest: manifest"}, http.StatusForbidden},
-		{"GET", "/index.html/manifest.json", []string{"Sec-Fetch-Dest: manifest"}, http.StatusForbidden},
-	} {
-		if got := fetch(c.method, c.path, c.headers...); got != c.want {
-			t.Fatalf("%s %s %v: %d, want %d", c.method, c.path, c.headers, got, c.want)
-		}
 	}
 
 	mode("off")

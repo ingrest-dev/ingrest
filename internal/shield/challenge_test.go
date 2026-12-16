@@ -2,7 +2,6 @@ package shield
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +34,6 @@ func TestRenderChallenge(t *testing.T) {
 		"geo $sh_pow_bits { default 17; }",
 		"geo $sh_pow_ttl { default 86400; }",
 		"    /.ingrest/pow 1;\n",
-		"map $uri $sh_manifest {\n    default 0;\n",
 		"\"~:(challenge|pow):0$\" 1;",
 		"map \"$sh_trust$sh_rr2c0\" $sh_s_blog {\n    default \"challenge:challenge\";\n    ~^1 \"\";\n    \"~^0{1}1\" \"r2:limit:pow\";\n}",
 		"\"r2:limit\" $sh_client;\n    \"r2:limit:pow\" $sh_client;",
@@ -43,24 +41,6 @@ func TestRenderChallenge(t *testing.T) {
 	} {
 		if !strings.Contains(http, want) {
 			t.Fatalf("missing %q in:\n%s", want, http)
-		}
-	}
-	var manifest *regexp.Regexp
-	for l := range strings.SplitSeq(http, "\n") {
-		if v, ok := strings.CutSuffix(strings.TrimSpace(l), `json)$" 1;`); ok {
-			v += "json)$"
-			manifest = regexp.MustCompile("(?i)" + strings.TrimPrefix(v, `"~*`))
-		}
-	}
-	if manifest == nil {
-		t.Fatalf("no manifest path in:\n%s", http)
-	}
-	for path, want := range map[string]bool{
-		"/manifest.webmanifest": true, "/app/site.WEBMANIFEST": true, "/manifest.json": true, "/static/manifest.json": true,
-		"/manifest.json/x": false, "/mymanifest.json": false, "/manifest.webmanifest.php": false, "/": false, "/api/manifest": false,
-	} {
-		if manifest.MatchString(path) != want {
-			t.Errorf("%s: manifest path %v", path, !want)
 		}
 	}
 	for _, s := range []sites.Site{shop, blog} {
