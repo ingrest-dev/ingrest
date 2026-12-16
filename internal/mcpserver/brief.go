@@ -64,25 +64,73 @@ func argSummary(schema map[string]any) string {
 	return strings.Join(out, ", ")
 }
 
+const (
+	briefDepth    = 1
+	briefNamesMax = 24
+)
+
+type queued struct {
+	name  string
+	depth int
+}
+
 type brief struct {
 	defs  map[string]any
-	queue []string
+	queue []queued
 	seen  map[string]bool
+	depth int
+	cut   bool
 	b     strings.Builder
 }
 
-func briefSchema(schema map[string]any) string {
-	defs, _ := schema["$defs"].(map[string]any)
-	w := &brief{defs: defs, seen: map[string]bool{}}
+func briefSchema(schema map[string]any) (string, bool) {
+	w := newBrief(schema)
 	w.fields(schema, "")
+	w.drain()
+	return strings.TrimRight(w.b.String(), "\n"), w.cut
+}
+
+func briefTypes(schema map[string]any, names []string) (string, error) {
+	w := newBrief(schema)
+	for _, n := range names {
+		def, ok := w.defs[n].(map[string]any)
+		if !ok || w.inline(def) != "" {
+			return "", fmt.Errorf("no type %q in this tool; types: %s", n, strings.Join(w.typeNames(), ", "))
+		}
+		if !w.seen[n] {
+			w.seen[n] = true
+			w.queue = append(w.queue, queued{n, briefDepth})
+		}
+	}
+	w.drain()
+	return strings.TrimRight(w.b.String(), "\n"), nil
+}
+
+func newBrief(schema map[string]any) *brief {
+	defs, _ := schema["$defs"].(map[string]any)
+	return &brief{defs: defs, seen: map[string]bool{}}
+}
+
+func (w *brief) typeNames() []string {
+	var out []string
+	for n, d := range w.defs {
+		if def, _ := d.(map[string]any); w.inline(def) == "" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (w *brief) drain() {
 	for len(w.queue) > 0 {
-		name := w.queue[0]
+		q := w.queue[0]
 		w.queue = w.queue[1:]
-		def, _ := w.defs[name].(map[string]any)
-		fmt.Fprintf(&w.b, "%s:\n", name)
+		def, _ := w.defs[q.name].(map[string]any)
+		fmt.Fprintf(&w.b, "%s:\n", q.name)
+		w.depth = q.depth
 		w.fields(def, "  ")
 	}
-	return strings.TrimRight(w.b.String(), "\n")
 }
 
 func (w *brief) fields(schema map[string]any, indent string) {
@@ -103,6 +151,22 @@ func (w *brief) fields(schema map[string]any, indent string) {
 		w.b.WriteString(line)
 		w.b.WriteByte('\n')
 	}
+}
+
+func fieldNames(def map[string]any) string {
+	props, req := schemaProps(def)
+	names := orderedNames(props, req)
+	out := make([]string, 0, min(len(names), briefNamesMax)+1)
+	for _, n := range names[:min(len(names), briefNamesMax)] {
+		if req[n] {
+			n += "*"
+		}
+		out = append(out, n)
+	}
+	if len(names) > briefNamesMax {
+		out = append(out, fmt.Sprintf("+%d", len(names)-briefNamesMax))
+	}
+	return "{" + strings.Join(out, ", ") + "}"
 }
 
 func briefDesc(p map[string]any) string {
@@ -131,9 +195,13 @@ func (w *brief) ref(p map[string]any) string {
 	if t := w.inline(def); t != "" {
 		return t
 	}
+	if w.depth >= briefDepth {
+		w.cut = true
+		return name + fieldNames(def)
+	}
 	if !w.seen[name] {
 		w.seen[name] = true
-		w.queue = append(w.queue, name)
+		w.queue = append(w.queue, queued{name, w.depth + 1})
 	}
 	return name
 }
@@ -189,19 +257,20 @@ func (w *brief) typeOf(p map[string]any) string {
 	case "array":
 		items, _ := p["items"].(map[string]any)
 		t := w.typeOf(items)
-		if strings.Contains(t, "|") || strings.Contains(t, " ") {
+		if !strings.HasSuffix(t, "}") && (strings.Contains(t, "|") || strings.Contains(t, " ")) {
 			t = "(" + t + ")"
 		}
 		return t + "[]"
 	case "object":
 		if inner, ok := p["properties"].(map[string]any); ok && len(inner) > 0 {
 			var b strings.Builder
-			sub := &brief{defs: w.defs, seen: w.seen}
+			sub := &brief{defs: w.defs, seen: w.seen, depth: w.depth}
 			sub.fields(p, "")
 			b.WriteString("{")
 			b.WriteString(strings.Join(strings.Split(strings.TrimRight(sub.b.String(), "\n"), "\n"), "; "))
 			b.WriteString("}")
 			w.queue = append(w.queue, sub.queue...)
+			w.cut = w.cut || sub.cut
 			return b.String()
 		}
 		if ap, ok := p["additionalProperties"].(map[string]any); ok {

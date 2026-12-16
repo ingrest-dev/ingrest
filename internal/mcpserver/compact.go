@@ -152,23 +152,83 @@ func (v *compactView) summary(t *tool) string {
 	return line
 }
 
-func (v *compactView) detail(t *tool) map[string]any {
+var briefSpec = map[string]struct{ tool, arg string }{"sites_patch": {"sites_update", "spec"}}
+
+func (v *compactView) briefInput(t *tool) map[string]any {
+	schema, _ := v.def(t).InputSchema.(map[string]any)
+	from, ok := briefSpec[t.def.Name]
+	if !ok {
+		return schema
+	}
+	i := slices.IndexFunc(v.s.allTools(), func(x *tool) bool { return x.def.Name == from.tool })
+	if i < 0 {
+		return schema
+	}
+	src, _ := v.s.allTools()[i].def.InputSchema.(map[string]any)
+	srcProps, _ := schemaProps(src)
+	props, _ := schemaProps(schema)
+	ref, _ := srcProps[from.arg].(map[string]any)
+	own, _ := props[from.arg].(map[string]any)
+	if ref == nil || own == nil {
+		return schema
+	}
+	merged := maps.Clone(ref)
+	if d, ok := own["description"]; ok {
+		merged["description"] = d
+	}
+	props = maps.Clone(props)
+	props[from.arg] = merged
+	defs := map[string]any{}
+	for _, d := range []any{src["$defs"], schema["$defs"]} {
+		if m, ok := d.(map[string]any); ok {
+			maps.Copy(defs, m)
+		}
+	}
+	out := maps.Clone(schema)
+	out["properties"] = props
+	out["$defs"] = defs
+	return out
+}
+
+func (v *compactView) detail(t *tool, types string) (map[string]any, error) {
 	def := v.def(t)
-	schema, _ := def.InputSchema.(map[string]any)
-	return map[string]any{
+	schema := v.briefInput(t)
+	if types != "" {
+		var names []string
+		for n := range strings.SplitSeq(types, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				names = append(names, n)
+			}
+		}
+		text, err := briefTypes(schema, names)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"name": def.Name, "types": text}, nil
+	}
+	args, cut := briefSchema(schema)
+	out := map[string]any{
 		"name": def.Name, "kind": kindOf(t), "domain": t.domain, "description": def.Description,
-		"args": briefSchema(schema),
+		"args": args,
 		"call": fmt.Sprintf("%s%s with tool=%q and arguments {...}; * marks required", metaPrefix, kindOf(t), def.Name),
 	}
+	if cut {
+		out["types"] = fmt.Sprintf("Name{...} lists the fields of a nested type; %s tool=%q type=Name1,Name2 shows their types", searchTool, def.Name)
+	}
+	return out, nil
 }
 
 func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[string]any) (any, error) {
+	types, _ := args["type"].(string)
 	if name, _ := args["tool"].(string); name != "" {
 		t, msg := v.lookup(name)
 		if t == nil {
 			return nil, errors.New(msg)
 		}
-		return v.detail(t), nil
+		return v.detail(t, types)
+	}
+	if types != "" {
+		return nil, errors.New("type needs tool: the type names come from that tool's args")
 	}
 	query, _ := args["query"].(string)
 	domain, _ := args["domain"].(string)
@@ -203,7 +263,6 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) map
 	if end < len(all) {
 		out["next_offset"] = end
 	}
-	out["hint"] = "call " + metaPrefix + "<kind> with tool=<name> and arguments; * marks required; " + searchTool + " tool=<name> shows argument types"
 	return out
 }
 
@@ -279,6 +338,7 @@ func (v *compactView) metaTools() []metaTool {
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
 			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
+			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
 			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, 10 by default"},
 		}, nil, v.search)

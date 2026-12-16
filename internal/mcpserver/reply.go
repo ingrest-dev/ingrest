@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -70,7 +69,7 @@ func (t *tool) compactReply(raw []byte, args map[string]any) []byte {
 }
 
 func (t *tool) noted(raw []byte, doc map[string]any) []byte {
-	out, err := json.Marshal(doc)
+	out, err := marshal(doc)
 	if err != nil || len(out)*100 > len(raw)*compactGain {
 		return raw
 	}
@@ -79,7 +78,7 @@ func (t *tool) noted(raw []byte, doc map[string]any) []byte {
 		note["item"] = t.item
 	}
 	doc["compact"] = note
-	if out, err = json.Marshal(doc); err != nil {
+	if out, err = marshal(doc); err != nil {
 		return raw
 	}
 	return out

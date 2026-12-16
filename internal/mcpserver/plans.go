@@ -242,7 +242,7 @@ func (t *tool) previewView(preview []byte, args map[string]any) any {
 }
 
 func cutJSON(v any, preview []byte) any {
-	raw, err := json.Marshal(v)
+	raw, err := marshal(v)
 	if err != nil || len(raw) > maxPreview {
 		return string(cutPreview(preview))
 	}
@@ -392,7 +392,7 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 			go s.deps.Notify(context.WithoutCancel(ctx), id, t.op.Summary, p.Actor)
 		}
 	}
-	raw, _ := json.Marshal(out)
+	raw, _ := marshal(out)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 }
 
@@ -595,7 +595,7 @@ func sincePreview(preview, out []byte) []byte {
 		return out
 	}
 	rest[samePreview] = "fields equal to the plan preview are left out"
-	raw, err := json.Marshal(rest)
+	raw, err := marshal(rest)
 	if err != nil {
 		return out
 	}

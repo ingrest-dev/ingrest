@@ -931,6 +931,8 @@ func TestScopeOfOneAreaOpensNoOther(t *testing.T) {
 	}
 }
 
+var nestedRe = regexp.MustCompile(`([A-Z][A-Za-z0-9]*)\{`)
+
 func TestMCPRealRegistry(t *testing.T) {
 	a, srv := newTestApp(t)
 	ctx := t.Context()
@@ -1120,6 +1122,25 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		if tl.Name == "apps_deploy" {
 			deploy = tl.Description
 		}
+		if tl.Name == "sites_patch" && (!strings.Contains(args, "spec: Spec - Changes to the spec as a JSON merge patch") || !strings.Contains(args, "skip_static")) {
+			t.Errorf("sites_patch does not show the spec fields: %s", args)
+		}
+		if names := nestedRe.FindAllStringSubmatch(args, -1); len(names) > 0 {
+			var list []string
+			for _, m := range names {
+				list = append(list, m[1])
+			}
+			types, isErr := callTool(t, mem, "ingrest_search", map[string]any{"tool": tl.Name, "type": strings.Join(list, ",")})
+			text, _ := types["types"].(string)
+			for _, n := range list {
+				if isErr || !strings.Contains("\n"+text, "\n"+n+":\n") {
+					t.Errorf("%s: type %s is not shown: %v", tl.Name, n, types)
+				}
+			}
+			if out["types"] == nil {
+				t.Errorf("%s: nested types without the type= hint", tl.Name)
+			}
+		}
 		detail, _ := json.Marshal(out)
 		if len(detail) > largest {
 			largest, largestName = len(detail), tl.Name
@@ -1130,8 +1151,8 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		t.Errorf("apps_deploy does not say how to follow its job: %q", deploy)
 	}
 	t.Logf("largest tool detail: %s, %d bytes", largestName, largest)
-	if largest > 48<<10 {
-		t.Errorf("%s detail is %d bytes, over the output cap", largestName, largest)
+	if largest > 8<<10 {
+		t.Errorf("%s detail is %d bytes: keep tool details under 8 KiB", largestName, largest)
 	}
 	total := 0
 	for d, n := range domains {

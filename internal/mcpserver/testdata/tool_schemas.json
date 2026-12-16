@@ -178,6 +178,10 @@
       "tool": {
         "description": "Exact tool name: returns its description and argument types",
         "type": "string"
+      },
+      "type": {
+        "description": "With tool: nested type names from its args, comma separated, to show their fields",
+        "type": "string"
       }
     },
     "type": "object"

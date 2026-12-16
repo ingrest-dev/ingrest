@@ -65,7 +65,7 @@ func pageItems(raw []byte, args map[string]any) ([]byte, int) {
 	} else {
 		doc["page"] = map[string]any{"offset": start, "returned": end - start, "total": total}
 	}
-	out, err := json.Marshal(doc)
+	out, err := marshal(doc)
 	if err != nil {
 		return raw, 0
 	}
@@ -134,7 +134,7 @@ func largestArray(doc map[string]any) (string, []any) {
 	var bestList []any
 	for _, k := range slices.Sorted(maps.Keys(doc)) {
 		if list, ok := doc[k].([]any); ok {
-			b, _ := json.Marshal(list)
+			b, _ := marshal(list)
 			if len(b) > bestSize {
 				best, bestSize, bestList = k, len(b), list
 			}
@@ -229,8 +229,18 @@ func without(doc map[string]any, key string) map[string]any {
 }
 
 func mustJSON(v any) []byte {
-	b, _ := json.Marshal(v)
+	b, _ := marshal(v)
 	return b
+}
+
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 func cutText(t *tool, s string, head bool) string {
