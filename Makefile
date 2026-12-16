@@ -61,7 +61,7 @@ cover:
 cover-report:
 	sh scripts/cover-report.sh $(COVERDIR) docs.local/reports/coverage-$(STAMP).md
 
-VMENV = VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) $(if $(TRAFFIC),VM_TRAFFIC_LOG=$(abspath $(TRAFFIC))) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_TINY_REPO=$(TINY_REPO) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
+VMENV = VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) $(if $(TRAFFIC),VM_TRAFFIC_LOG=$(abspath $(TRAFFIC))) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
 
 vm-env:
 	$(call need,RESET)$(if $(HOST2),$(call need,RESET2))$(if $(TINY),$(call need,RESET3))
