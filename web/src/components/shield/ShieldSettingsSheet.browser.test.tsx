@@ -187,3 +187,11 @@ describe("ShieldSettingsSheet TLS fingerprints", () => {
     );
   });
 });
+
+it("browser check settings say how a web app manifest passes the check", async () => {
+  await using _ = await render(<ShieldSettingsSheet open />);
+  await expect
+    .element(page.getByText(/Browsers load a web app manifest without cookies/))
+    .toBeVisible();
+  await expect.element(page.getByText(/crossorigin="use-credentials"/)).toBeVisible();
+});

@@ -879,6 +879,8 @@ export default {
       ttl: "Pass is valid for",
       trustedBots:
         "Trusted bots (search engines, AI crawlers, monitors, webhooks) skip the check while they are let through in Firewall.",
+      manifest:
+        'Browsers load a web app manifest without cookies, so it gets the check and the site cannot be installed as an app. Add crossorigin="use-credentials" to its <link rel="manifest"> tag, or allow its path with a rule: that rule also lifts rate limits from it.',
     },
     chart: {
       title: "Decisions · {{n}} h",
@@ -2644,7 +2646,8 @@ export default {
         off: "Rules are not checked for this site",
         log: "Matches are recorded, nothing is blocked",
         on: "Rules are enforced",
-        challenge: "Rules are enforced and visitors pass a browser check",
+        challenge:
+          'Rules are enforced and visitors pass a browser check. A web app manifest loads only with crossorigin="use-credentials" on its link tag',
       },
       wafHint: "Inspects requests with the OWASP rule set",
       conflict:
