@@ -341,6 +341,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			out, offset = pageItems(out, args)
 		}
 		if status < http.StatusBadRequest {
+			out = t.shortPage(out, args)
 			out = t.compactReply(out, args)
 			if pl != nil {
 				out = s.appliedReply(pl, out)

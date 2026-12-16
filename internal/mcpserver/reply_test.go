@@ -703,7 +703,7 @@ func TestCompactAlerts(t *testing.T) {
 	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
 		t.Fatal("detail=full must return the whole reply")
 	}
-	small := replyOf(t, alertsDoc(2, 3))
+	small := replyOf(t, alertsDoc(1, 1))
 	if out := tl.compactReply([]byte(small), map[string]any{}); string(out) != small {
 		t.Fatalf("a small reply stays whole: %s", out)
 	}
@@ -723,5 +723,45 @@ func TestCompactChannelServices(t *testing.T) {
 	lines := doc["services"].([]any)
 	if len(lines) != 30 || lines[3] != "svc3: token* (secret), method (GET|POST), port (number), zone" || doc["fields"] == nil {
 		t.Fatalf("services %v", lines[:4])
+	}
+}
+
+func TestCompactListCutsNestedText(t *testing.T) {
+	raw := strings.Repeat("location /x { return 404; }\n", 100)
+	var items []any
+	for i := range 12 {
+		items = append(items, map[string]any{
+			"id": fmt.Sprintf("s%d", i), "name": fmt.Sprintf("site-%d", i),
+			"spec": map[string]any{"raw": raw, "domains": []any{"a.example"}, "locations": []any{map[string]any{"path": "/", "raw": raw}}},
+		})
+	}
+	tl := &tool{op: &api.Op{ID: "listSites", Method: http.MethodGet}, paged: true, list: true}
+	out := tl.compactReply([]byte(replyOf(t, map[string]any{"items": items})), map[string]any{})
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), raw) || len(out) > 4<<10 {
+		t.Fatalf("nested raw stays (%d bytes)", len(out))
+	}
+	spec := doc["items"].([]any)[3].(map[string]any)["spec"].(map[string]any)
+	loc := spec["locations"].([]any)[0].(map[string]any)
+	if !strings.HasSuffix(spec["raw"].(string), "KB]") || !strings.HasSuffix(loc["raw"].(string), "KB]") || loc["path"] != "/" {
+		t.Fatalf("spec %v", spec)
+	}
+	if !strings.Contains(string(out), "a.example") || doc["compact"] == nil {
+		t.Fatalf("short values lost or no footer: %s", out)
+	}
+}
+
+func TestCompactEmptyLogSearch(t *testing.T) {
+	var hist []any
+	for i := range 120 {
+		hist = append(hist, map[string]any{"t": fmt.Sprintf("2026-12-16T%02d:%02d:00Z", 10+i/60, i%60)})
+	}
+	doc := compactWith(t, "searchLogs", map[string]any{"histogram": hist, "lines": []any{}, "sources": []any{map[string]any{"name": "edge", "count": 0}}})
+	h := doc["histogram"].(map[string]any)
+	if h["buckets"] != float64(120) || h["peak"] != nil || len(doc["sources"].([]any)) != 0 {
+		t.Fatalf("doc %v", doc)
 	}
 }

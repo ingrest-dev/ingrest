@@ -36,6 +36,31 @@ func argInt(args map[string]any, name string) int {
 
 const pageDefault = 50
 
+var shortPages = map[string]int{"listJobs": 20, "listAudit": 20, "listUpdateHistory": 20, "listCronRuns": 20, "listBackupRuns": 20}
+
+func (t *tool) shortPage(raw []byte, args map[string]any) []byte {
+	n := shortPages[t.op.ID]
+	if n == 0 || args[limitArg] != nil {
+		return raw
+	}
+	v, ok := decodeJSON(raw)
+	doc, isObj := v.(map[string]any)
+	items, _ := doc["items"].([]any)
+	if !ok || !isObj || len(items) <= n {
+		return raw
+	}
+	doc["items"] = items[:n]
+	doc["truncated"] = map[string]any{
+		"field": "items", "returned": n, "fetched": len(items),
+		"hint": fmt.Sprintf("the newest %d are shown: pass limit for more, before for older ones", n),
+	}
+	out, err := marshal(doc)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
 func pageItems(raw []byte, args map[string]any) ([]byte, int) {
 	offset, limit := argInt(args, offsetArg), argInt(args, limitArg)
 	if limit == 0 {

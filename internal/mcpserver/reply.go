@@ -10,6 +10,7 @@ import (
 
 const (
 	compactMin   = 8 << 10
+	compactOpMin = 2 << 10
 	compactGain  = 80
 	longText     = 512
 	keepText     = 160
@@ -39,8 +40,15 @@ func (t *tool) compacts() bool {
 	return t.op.Method == http.MethodGet && (t.paged && t.list || compactors[t.op.ID] != nil || textCompactors[t.op.ID] != nil)
 }
 
+func (t *tool) compactFrom() int {
+	if compactors[t.op.ID] != nil || textCompactors[t.op.ID] != nil {
+		return compactOpMin
+	}
+	return compactMin
+}
+
 func (t *tool) compactReply(raw []byte, args map[string]any) []byte {
-	if !t.compacts() || len(raw) <= compactMin {
+	if !t.compacts() || len(raw) <= t.compactFrom() {
 		return raw
 	}
 	if d, _ := args[detailArg].(string); d == detailFull {
@@ -167,16 +175,26 @@ func hoist(list []any) (map[string]any, bool) {
 func cutLongText(doc map[string]any) {
 	items, _ := doc["items"].([]any)
 	for _, item := range items {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
+		cutStrings(item)
+	}
+}
+
+func cutStrings(v any) any {
+	switch x := v.(type) {
+	case string:
+		if len(x) > longText {
+			return shortText(x)
 		}
-		for k, v := range m {
-			if s, ok := v.(string); ok && len(s) > longText {
-				m[k] = shortText(s)
-			}
+	case map[string]any:
+		for k, item := range x {
+			x[k] = cutStrings(item)
+		}
+	case []any:
+		for i, item := range x {
+			x[i] = cutStrings(item)
 		}
 	}
+	return v
 }
 
 func shortText(s string) string {
