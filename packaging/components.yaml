@@ -4,7 +4,7 @@ entries:
   - name: postgres-19
     image: docker.io/library/postgres:19.0-alpine3.25
   - name: pgbouncer
-    image: ghcr.io/cloudnative-pg/pgbouncer:1.26.1-202611251233-trixie
+    image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2-202612161030-trixie
   - name: tetragon
     image: quay.io/cilium/tetragon:v1.8.0
   - name: buildkit

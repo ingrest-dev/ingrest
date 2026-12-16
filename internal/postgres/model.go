@@ -47,8 +47,8 @@ const (
 )
 
 var Images = map[int]string{
-	18: "docker.io/library/postgres:18.7-alpine3.25@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58",
-	19: "docker.io/library/postgres:19.0-alpine3.25@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89",
+	18: "docker.io/library/postgres:18.7-alpine3.25@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d",
+	19: "docker.io/library/postgres:19.0-alpine3.25@sha256:c11abae8b93955fd349fc6aa13cb13b950b8dd7a9317ed11d48f87446a2e641b",
 }
 
 var Extensions = []string{"pg_trgm", "uuid-ossp", "citext", "pg_stat_statements", "pgcrypto", "hstore", "btree_gin", "btree_gist", "unaccent", "fuzzystrmatch", "tablefunc", "ltree", "intarray", "pg_buffercache"}

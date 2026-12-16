@@ -58,8 +58,8 @@ func TestPoolerImageNeverGoesBack(t *testing.T) {
 	r := newSwapRig(t, 18)
 	ctx := t.Context()
 	t.Cleanup(func() { components.Use(nil) })
-	const newer = "ghcr.io/cloudnative-pg/pgbouncer:1.26.1-202612010000-trixie@sha256:feed"
-	const newest = "ghcr.io/cloudnative-pg/pgbouncer:1.26.2-202612150000-trixie@sha256:beef"
+	const newer = "ghcr.io/cloudnative-pg/pgbouncer:1.99.0-209901010000-trixie@sha256:feed"
+	const newest = "ghcr.io/cloudnative-pg/pgbouncer:1.99.1-209902010000-trixie@sha256:beef"
 	if _, err := r.svc.storePooler(ctx, "pg1", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
