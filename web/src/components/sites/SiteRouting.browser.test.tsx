@@ -32,10 +32,12 @@ const site = {
   updated_at: "2026-11-01T00:00:00Z",
 } as unknown as Site;
 
+let current: Site = site;
 let configGate: Promise<void> | null = null;
 let puts: { dryRun: boolean; body: { match: string; path: string; text: string } }[] = [];
 
 beforeEach(() => {
+  current = site;
   puts = [];
   configGate = null;
   vi.stubGlobal("fetch", async (input: Request) => {
@@ -61,8 +63,8 @@ beforeEach(() => {
         site: dryRun ? undefined : { ...site, updated_at: "2026-11-02T00:00:00Z" },
       });
     }
-    if (path === `/sites/${ID}`) return Response.json(site);
-    if (path === "/sites") return Response.json({ items: [site] });
+    if (path === `/sites/${ID}`) return Response.json(current);
+    if (path === "/sites") return Response.json({ items: [current] });
     if (path === "/certificates") return Response.json({ items: [] });
     if (path.endsWith("/config")) {
       if (configGate) await configGate;
@@ -363,6 +365,27 @@ it("adds a route with a new backend and changes the site type from the routes pa
   await clickStill(page.getByRole("option", { name: /Static/ }));
   const confirm = page.getByRole("alertdialog");
   if (confirm.elements().length) await confirm.getByRole("button", { name: /Change/ }).click();
+  await expect.poll(() => summaryOf("/")).toBe("Site files");
+});
+
+it("switches what a static site answers for unknown paths from the routes page", async () => {
+  current = {
+    ...site,
+    type: "static",
+    spec: { ...site.spec, proxy: undefined, static: {} },
+  } as Site;
+  await page.viewport(1440, 900);
+  await using screen = await render(
+    <div className="flex h-[900px] flex-col">
+      <SiteEditPage id={ID} />
+    </div>,
+    { path: `/sites/${ID}#routes` },
+  );
+  const row = (path: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>("[data-slot=row-button]")].find(
+      (r) => r.querySelector(".font-mono")?.textContent === path,
+    );
+  const summaryOf = (path: string) => row(path)?.querySelectorAll("span")[1]?.textContent;
   await expect.poll(() => summaryOf("/")).toBe("Site files");
   const files = page.getByRole("dialog", { name: "Site root" });
   const badges = () =>
