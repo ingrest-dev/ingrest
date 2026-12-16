@@ -544,3 +544,123 @@ func hasToken(s, tok string) bool {
 func tokenEdge(b byte) bool {
 	return strings.IndexByte(" \t\n\"'(),;[]<>=", b) >= 0
 }
+
+const resolvedKept = 5
+
+func compactAlerts(doc map[string]any) {
+	if resolved, ok := doc["resolved"].([]any); ok {
+		slices.SortStableFunc(resolved, func(a, b any) int {
+			return strings.Compare(resolvedAt(b), resolvedAt(a))
+		})
+		kept := resolved[:min(len(resolved), resolvedKept)]
+		for i, item := range kept {
+			kept[i] = pick(item, "id", "rule_kind", "severity", "title", "started_at", "resolved_at")
+		}
+		doc["resolved"] = kept
+		if n := len(resolved) - len(kept); n > 0 {
+			doc["resolved_more"] = fmt.Sprintf("%d older resolved incidents left out", n)
+		}
+	}
+	if rules, ok := doc["rules"].([]any); ok {
+		lines := make([]string, 0, len(rules))
+		for _, item := range rules {
+			if r, ok := item.(map[string]any); ok {
+				lines = append(lines, ruleLine(r))
+			}
+		}
+		doc["rules"] = lines
+		doc["rules_format"] = "id kind severity: expression; then only what differs from a plain enabled rule: off, firing count, name, channels"
+	}
+}
+
+func ruleLine(r map[string]any) string {
+	line := fmt.Sprintf("%s %s %s: %s", str(r["id"]), str(r["kind"]), str(r["severity"]), str(r["expression"]))
+	if r["enabled"] == false {
+		line += "; off"
+	}
+	if n := fmt.Sprint(r["firing"]); n != "0" && n != "<nil>" {
+		line += "; firing " + n
+	}
+	if name := str(r["name"]); name != "" {
+		line += fmt.Sprintf("; name %q", name)
+	}
+	if ch, _ := r["channels"].([]any); len(ch) > 0 {
+		names := make([]string, 0, len(ch))
+		for _, c := range ch {
+			names = append(names, fmt.Sprint(c))
+		}
+		line += "; channels " + strings.Join(names, ",")
+		if r["channels_only"] == true {
+			line += " only"
+		}
+	}
+	return line
+}
+
+func resolvedAt(v any) string {
+	m, _ := v.(map[string]any)
+	return cmp.Or(str(m["resolved_at"]), str(m["started_at"]))
+}
+
+func pick(v any, keys ...string) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		if x, ok := m[k]; ok {
+			out[k] = x
+		}
+	}
+	return out
+}
+
+const optionsInline = 6
+
+func compactChannelServices(doc map[string]any) {
+	services, ok := doc["services"].([]any)
+	if !ok {
+		return
+	}
+	lines := make([]string, 0, len(services))
+	for _, item := range services {
+		s, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		fields, _ := s["fields"].([]any)
+		parts := make([]string, 0, len(fields))
+		for _, f := range fields {
+			fm, ok := f.(map[string]any)
+			if !ok {
+				continue
+			}
+			part := str(fm["key"])
+			if fm["required"] == true {
+				part += "*"
+			}
+			var notes []string
+			if fm["secret"] == true {
+				notes = append(notes, "secret")
+			}
+			if t := str(fm["type"]); t != "" && t != "string" {
+				notes = append(notes, t)
+			}
+			if opts, _ := fm["options"].([]any); len(opts) > 0 && len(opts) <= optionsInline {
+				names := make([]string, 0, len(opts))
+				for _, o := range opts {
+					names = append(names, str(o))
+				}
+				notes = append(notes, strings.Join(names, "|"))
+			}
+			if len(notes) > 0 {
+				part += " (" + strings.Join(notes, ", ") + ")"
+			}
+			parts = append(parts, part)
+		}
+		lines = append(lines, str(s["scheme"])+": "+strings.Join(parts, ", "))
+	}
+	doc["services"] = lines
+	doc["fields"] = "scheme: field keys for createAlertChannel fields; * required; detail=full adds descriptions and defaults"
+}

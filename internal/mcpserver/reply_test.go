@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -630,5 +631,97 @@ func TestTrimFieldsWholeTokens(t *testing.T) {
 		if !reflect.DeepEqual(got, c.remain) {
 			t.Errorf("%s: fields %v, want %v", c.name, got, c.remain)
 		}
+	}
+}
+
+func alertsDoc(resolved, rules int) map[string]any {
+	var res, rs []any
+	for i := range resolved {
+		day := fmt.Sprintf("2026-12-%02dT10:00:00Z", 1+i%28)
+		res = append(res, map[string]any{
+			"id": fmt.Sprintf("inc-%d", i), "rule_kind": "disk", "severity": "warning", "title": fmt.Sprintf("disk %d", i), "status": "resolved",
+			"started_at": day, "resolved_at": day, "detail": strings.Repeat("d", 300), "notifications": []any{map[string]any{"channel": "c1", "ok": true}},
+		})
+	}
+	for i := range rules {
+		rs = append(rs, map[string]any{
+			"id": fmt.Sprintf("rule-%d", i), "kind": "metric", "params": map[string]any{"metric": "cpu", "threshold": 90}, "severity": "warning",
+			"channels": []any{}, "channels_only": false, "enabled": true, "expression": "cpu > 90% for 5m", "firing": 0,
+			"created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z",
+		})
+	}
+	return map[string]any{
+		"firing":   []any{map[string]any{"id": "inc-f", "title": "cpu high", "status": "firing", "severity": "critical", "detail": strings.Repeat("f", 300)}},
+		"resolved": res, "rules": rs,
+		"channels": []any{map[string]any{"id": "c1", "name": "ops", "service": "generic", "host": "192.0.2.1", "min_severity": "critical"}},
+		"settings": map[string]any{"language": "en", "repeat": 0}, "timezone": "UTC",
+	}
+}
+
+func TestCompactAlerts(t *testing.T) {
+	src := alertsDoc(30, 40)
+	rules := src["rules"].([]any)
+	rules[1].(map[string]any)["enabled"] = false
+	rules[2].(map[string]any)["firing"] = 2
+	rules[3].(map[string]any)["channels"] = []any{"c1"}
+	rules[3].(map[string]any)["channels_only"] = true
+	rules[4].(map[string]any)["name"] = "busy cpu"
+	full := replyOf(t, src)
+	doc := compactWith(t, "getAlerts", src)
+
+	firing := doc["firing"].([]any)[0].(map[string]any)
+	if firing["detail"] != strings.Repeat("f", 300) || doc["channels"].([]any)[0].(map[string]any)["host"] != "192.0.2.1" || doc["settings"] == nil || doc["timezone"] != "UTC" {
+		t.Fatalf("firing, channels and settings must stay whole: %v", doc)
+	}
+	resolved := doc["resolved"].([]any)
+	var days []string
+	for _, r := range resolved {
+		row := r.(map[string]any)
+		if row["detail"] != nil || row["notifications"] != nil || row["id"] == nil || row["title"] == nil {
+			t.Fatalf("resolved row %v", row)
+		}
+		days = append(days, row["resolved_at"].(string))
+	}
+	if len(resolved) != resolvedKept || !slices.IsSortedFunc(days, func(a, b string) int { return strings.Compare(b, a) }) || days[0] != "2026-12-28T10:00:00Z" {
+		t.Fatalf("resolved keeps the newest: %v", days)
+	}
+	if doc["resolved_more"] != "25 older resolved incidents left out" {
+		t.Fatalf("resolved_more %v", doc["resolved_more"])
+	}
+	lines := doc["rules"].([]any)
+	want := []any{
+		"rule-0 metric warning: cpu > 90% for 5m",
+		"rule-1 metric warning: cpu > 90% for 5m; off",
+		"rule-2 metric warning: cpu > 90% for 5m; firing 2",
+		"rule-3 metric warning: cpu > 90% for 5m; channels c1 only",
+		`rule-4 metric warning: cpu > 90% for 5m; name "busy cpu"`,
+	}
+	if len(lines) != 40 || !reflect.DeepEqual(lines[:5], want) || doc["rules_format"] == nil {
+		t.Fatalf("rules %v", lines[:5])
+	}
+	tl := &tool{op: &api.Op{ID: "getAlerts", Method: http.MethodGet}}
+	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
+		t.Fatal("detail=full must return the whole reply")
+	}
+	small := replyOf(t, alertsDoc(2, 3))
+	if out := tl.compactReply([]byte(small), map[string]any{}); string(out) != small {
+		t.Fatalf("a small reply stays whole: %s", out)
+	}
+}
+
+func TestCompactChannelServices(t *testing.T) {
+	var services []any
+	for i := range 30 {
+		services = append(services, map[string]any{"scheme": fmt.Sprintf("svc%d", i), "fields": []any{
+			map[string]any{"key": "token", "description": strings.Repeat("t", 200), "required": true, "secret": true, "type": "string", "endpoint": false},
+			map[string]any{"key": "method", "description": "HTTP method", "required": false, "secret": false, "type": "string", "options": []any{"GET", "POST"}, "default": "POST", "endpoint": false},
+			map[string]any{"key": "port", "description": "Port", "required": false, "secret": false, "type": "number", "endpoint": true},
+			map[string]any{"key": "zone", "description": "Zone", "required": false, "secret": false, "type": "string", "options": []any{"a", "b", "c", "d", "e", "f", "g"}, "endpoint": false},
+		}})
+	}
+	doc := compactWith(t, "listAlertChannelServices", map[string]any{"services": services})
+	lines := doc["services"].([]any)
+	if len(lines) != 30 || lines[3] != "svc3: token* (secret), method (GET|POST), port (number), zone" || doc["fields"] == nil {
+		t.Fatalf("services %v", lines[:4])
 	}
 }

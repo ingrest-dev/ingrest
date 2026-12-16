@@ -26,11 +26,13 @@ var textCompactors = map[string]func(text string) map[string]any{
 var wholeWith = map[string]string{"searchLogs": "after"}
 
 var compactors = map[string]func(doc map[string]any){
-	"listVulnAdvisories":  compactAdvisories,
-	"searchLogs":          compactLogs,
-	"listContainers":      compactContainers,
-	"listContainerEvents": compactEvents,
-	"listLibraryApps":     compactLibraryApps,
+	"listVulnAdvisories":       compactAdvisories,
+	"searchLogs":               compactLogs,
+	"listContainers":           compactContainers,
+	"listContainerEvents":      compactEvents,
+	"listLibraryApps":          compactLibraryApps,
+	"getAlerts":                compactAlerts,
+	"listAlertChannelServices": compactChannelServices,
 }
 
 func (t *tool) compacts() bool {
