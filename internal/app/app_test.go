@@ -1174,6 +1174,7 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		{"wait for job", "jobs_wait"},
 		{"postgres backup dump", "postgres_"},
 		{"site maintenance mode", "sites_patch"},
+		{"site maintenance mode", "id* (from sites_list)"},
 	} {
 		out, _ := callTool(t, mem, "ingrest_search", map[string]any{"query": c.query, "limit": 5})
 		raw, _ := json.Marshal(out["matches"])

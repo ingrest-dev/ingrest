@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -11,6 +12,8 @@ const (
 	briefDescMax = 200
 	briefArgsMax = 8
 )
+
+var fromList = regexp.MustCompile(`(?:^|\. )From ([a-z][A-Za-z0-9_]+)$`)
 
 var hiddenArgs = map[string]bool{planIDArg: true, keyArg: true, nodeArg: true}
 
@@ -53,8 +56,14 @@ func argSummary(schema map[string]any) string {
 		if hiddenArgs[n] {
 			continue
 		}
+		p, _ := props[n].(map[string]any)
 		if req[n] {
 			n += "*"
+		}
+		if d, _ := p["description"].(string); d != "" {
+			if m := fromList.FindStringSubmatch(d); m != nil {
+				n += " (from " + m[1] + ")"
+			}
 		}
 		out = append(out, n)
 	}

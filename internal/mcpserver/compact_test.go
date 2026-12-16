@@ -224,6 +224,9 @@ func TestSearch(t *testing.T) {
 	if names := matchNames(v); len(names) == 0 || names[0] != "wipeThing" {
 		t.Fatalf("wipe: %s", text)
 	}
+	if !strings.Contains(text, "id* (from listThings)") {
+		t.Fatalf("search line does not name the list tool for id: %s", text)
+	}
 	v, text, _ = search(map[string]any{"domain": "t"})
 	if v["total"] != float64(4) {
 		t.Fatalf("domain t for a token without sudo: %s", text)
