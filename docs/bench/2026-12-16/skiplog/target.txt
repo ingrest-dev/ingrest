@@ -1,0 +1,8 @@
+0.2.4-dev at 364a149
+6.12.121+deb13-amd64
+2
+model name: AMD Ryzen 7 (Zen 4), up to 4.9 GHz
+cpu MHz		: 3792.890
+29.10.2
+edge ghcr.io/ingrest-dev/edge@sha256:4b7bd252b65adce80bb02ab43af0544cda12fbeb7ad9e9bedc09c2520f3fe834
+astro-starlight.tar.gz 12e74ef11d9dc171fc285a86dbe8116a9688d99984a1b33e4f045877b275dfea

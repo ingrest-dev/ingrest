@@ -121,6 +121,9 @@ The installer runs the same check with `openssl`, so `minisign` is not needed on
   credentials and through the UI, nuclei and a leak probe against Laravel, WordPress and SPA sites with Shield off and
   on, over HTTP and HTTPS. Every alert, informational ones included, is fixed or has a written reason:
   [docs/dast](docs/dast/README.md).
+- Web server benchmark (December 2026): every Ingrest setting against a hand-tuned nginx from the same image on
+  the same 2 vCPU VM, from sites as created to Shield and the WAF, with scripts to rerun it:
+  [docs/bench](docs/bench/README.md).
 
 ## Check it yourself
 
