@@ -25,7 +25,9 @@ var builderVolumes = map[string]string{"ingrest-buildkit": "--label dev.ingrest.
 func (h *Host) warmBuilders(t *testing.T) {
 	t.Helper()
 	h.Run(t, aptProxy()+" && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y -qq install git >/dev/null")
+	h.seedDownloads(t, forgejoDownload)
 	h.Run(t, "mkdir -p "+prepareCache+" && "+forgejoDownload.fetch())
+	h.keepDownloads(t, forgejoDownload)
 	h.seedMise(t)
 	token := h.Forgejo(t)
 	h.NewRepo(t, token, "warmnode", map[string]string{
@@ -88,7 +90,9 @@ func TestPrepareSnapshot(t *testing.T) {
 	h.Run(t, "docker load -i /root/edge.tar && rm -rf /root/edge.tar /root/ingrest* /root/install.sh")
 	h.Run(t, restoreBuilders())
 	h.Put(t, cmp.Or(os.Getenv("VM_RESTIC"), "/opt/backup/bin/restic"), "/usr/local/bin/restic")
+	h.seedDownloads(t, prepareDownloads...)
 	h.Run(t, prepareScript())
+	h.keepDownloads(t, prepareDownloads...)
 	h.Run(t, "sync")
 	h.close()
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", env(t, "VM_SNAPSHOT_CMD")+" ready")

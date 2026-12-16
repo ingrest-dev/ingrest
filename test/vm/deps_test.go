@@ -7,11 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"maps"
 	"net"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,6 +36,56 @@ const (
 
 type download struct {
 	url, sha256, path string
+}
+
+func (d download) cached() string {
+	dir := os.Getenv("VM_CACHE")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, path.Base(d.path))
+}
+
+func fileSum(name string) string {
+	f, err := os.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+func (h *Host) seedDownloads(t *testing.T, ds ...download) {
+	t.Helper()
+	for _, d := range ds {
+		if local := d.cached(); local != "" && fileSum(local) == d.sha256 {
+			h.Run(t, "mkdir -p "+path.Dir(d.path))
+			h.Put(t, local, d.path)
+		}
+	}
+}
+
+func (h *Host) keepDownloads(t *testing.T, ds ...download) {
+	t.Helper()
+	for _, d := range ds {
+		local := d.cached()
+		if local == "" || fileSum(local) == d.sha256 {
+			continue
+		}
+		tmp := local + ".part"
+		h.Get(t, d.path, tmp)
+		if fileSum(tmp) != d.sha256 {
+			os.Remove(tmp)
+			continue
+		}
+		if err := os.Rename(tmp, local); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (d download) fetch() string {
