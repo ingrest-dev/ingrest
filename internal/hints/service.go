@@ -37,7 +37,7 @@ type SiteHints struct {
 	Window    SiteHintWindow       `json:"window"`
 	ScannedAt time.Time            `json:"scanned_at"`
 	Enough    bool                 `json:"enough" doc:"False below the minimum number of requests: there is too little traffic to recommend anything"`
-	Unchecked []string             `json:"unchecked,omitempty" enum:"ready_copies,asset_cache,images" doc:"Checks left out because the site does not log successful static file requests"`
+	Unchecked []string             `json:"unchecked,omitempty" enum:"ready_copies,asset_cache,images,cache_low" doc:"Checks left out because the site does not log successful static file requests"`
 }
 
 type cached struct {

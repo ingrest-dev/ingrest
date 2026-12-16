@@ -26597,7 +26597,8 @@
               "enum": [
                 "ready_copies",
                 "asset_cache",
-                "images"
+                "images",
+                "cache_low"
               ],
               "type": "string"
             },
@@ -26697,7 +26698,7 @@
             "type": "boolean"
           },
           "skip_static": {
-            "description": "Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, Shield statistics, rule previews and asset hints see only logged requests",
+            "description": "Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, cache hit ratio, Shield statistics, rule previews and asset hints see only logged requests",
             "type": "boolean"
           },
           "unbuffered": {

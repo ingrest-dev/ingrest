@@ -153,7 +153,7 @@ type SiteLogs struct {
 	File       string `json:"file,omitempty" enum:"combined,json" doc:"Also write sites/<name>.access.log in the web server log directory"`
 	ErrorLevel string `json:"error_level,omitempty" enum:"info,notice,warn,error,crit" doc:"Write sites/<name>.error.log at this level"`
 	Unbuffered bool   `json:"unbuffered,omitempty" doc:"Write each line of the site's own file (file) at once instead of using the web server log buffer. The shared access log always follows the web server setting log_buffer"`
-	SkipStatic bool   `json:"skip_static,omitempty" doc:"Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, Shield statistics, rule previews and asset hints see only logged requests"`
+	SkipStatic bool   `json:"skip_static,omitempty" doc:"Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, cache hit ratio, Shield statistics, rule previews and asset hints see only logged requests"`
 }
 
 type TLS struct {

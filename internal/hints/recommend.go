@@ -32,7 +32,7 @@ const (
 	MinRequests = 500
 )
 
-var staticKeys = []string{KeyReadyCopies, KeyAssetCache, KeyImages}
+var staticKeys = []string{KeyReadyCopies, KeyAssetCache, KeyImages, KeyCacheLow}
 
 func unchecked(site sites.Site) []string {
 	if l := site.Spec.Logs; l != nil && l.SkipStatic {

@@ -2190,7 +2190,7 @@ export default {
       refresh: "Check again",
       partial: "The logs are large, so only the part since {{from}} was read.",
       unchecked:
-        "Asset checks (ready copies, browser cache, images) are skipped: the site does not log successful static files.",
+        "Asset and cache checks (ready copies, browser cache, images, proxy cache hits) are skipped: the site does not log successful static files.",
       little: "Too little traffic",
       littleHint: "Recommendations need at least 500 requests over the last 7 days.",
       none: "Nothing to recommend",
@@ -2538,7 +2538,7 @@ export default {
       offWarning: "The site drops out of analytics, Shield autoban and the Logs page.",
       skipStatic: "Skip successful static files",
       skipStaticHint:
-        "Successful requests for css, js, images, fonts and media stay out of the log. Errors, Shield blocks, limits that hit, rules set to Log only and hidden files are still written, and analytics still counts the skipped requests and their traffic. The 5xx share, slow response alerts, Shield statistics and asset hints see only logged requests.",
+        "Successful requests for css, js, images, fonts and media stay out of the log. Errors, Shield blocks, limits that hit, rules set to Log only and hidden files are still written, and analytics still counts the skipped requests and their traffic. The 5xx share, slow response alerts, cache hit ratio, Shield statistics and asset hints see only logged requests.",
       file: "Separate file",
       none: "None",
       buffered: "Buffered writes",

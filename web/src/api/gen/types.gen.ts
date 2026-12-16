@@ -11229,7 +11229,7 @@ export type SiteHints = {
     /**
      * Checks left out because the site does not log successful static file requests
      */
-    unchecked?: Array<'ready_copies' | 'asset_cache' | 'images'>;
+    unchecked?: Array<'ready_copies' | 'asset_cache' | 'images' | 'cache_low'>;
     window: SiteHintWindow;
 };
 
@@ -11265,7 +11265,7 @@ export type SiteLogs = {
      */
     off?: boolean;
     /**
-     * Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, Shield statistics, rule previews and asset hints see only logged requests
+     * Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, cache hit ratio, Shield statistics, rule previews and asset hints see only logged requests
      */
     skip_static?: boolean;
     /**
