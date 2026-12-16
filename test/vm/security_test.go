@@ -202,6 +202,35 @@ func TestShield(t *testing.T) {
 	if strings.Contains(res.Body, "shield-ok") {
 		t.Fatalf("challenge mode served the page: %d", res.Status)
 	}
+	h.WriteFile(t, "/srv/sites/shield/public/manifest.webmanifest", `{"name":"shield-manifest"}`)
+	fetch := func(method, path string, headers ...string) string {
+		t.Helper()
+		cmd := "curl -s -m 5 -X " + method + " -H 'Host: shield.test.lan' -H 'X-Ingrest-Scan: 1'"
+		for _, hd := range headers {
+			cmd += " -H '" + hd + "'"
+		}
+		return h.Run(t, cmd+" http://127.0.0.1"+path)
+	}
+	for _, c := range []struct {
+		method, path string
+		headers      []string
+		served       bool
+	}{
+		{"GET", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: manifest"}, true},
+		{"GET", "/manifest.webmanifest", nil, false},
+		{"GET", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: document"}, false},
+		{"POST", "/manifest.webmanifest", []string{"Sec-Fetch-Dest: manifest"}, false},
+		{"GET", "/index.html", []string{"Sec-Fetch-Dest: manifest"}, false},
+	} {
+		body := fetch(c.method, c.path, c.headers...)
+		if strings.Contains(body, "shield-manifest") || strings.Contains(body, "shield-ok") {
+			if !c.served {
+				t.Fatalf("%s %s %v passed the challenge", c.method, c.path, c.headers)
+			}
+		} else if c.served {
+			t.Fatalf("%s %s %v was challenged: %.200s", c.method, c.path, c.headers, body)
+		}
+	}
 
 	mode("off")
 	want("zz-blocked", http.StatusNotFound)
