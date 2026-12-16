@@ -26464,6 +26464,10 @@
             },
             "type": "array"
           },
+          "front_blocked": {
+            "$ref": "#/components/schemas/SiteFrontBlock",
+            "description": "The PHP front controller is on, but /index.php does not reach PHP-FPM: unknown paths get this block's answer instead of index.php"
+          },
           "generator_update": {
             "description": "A newer panel renders this site differently; the change is not applied until requested",
             "type": "boolean"
@@ -26506,6 +26510,20 @@
           "hash",
           "root"
         ],
+        "type": "object"
+      },
+      "SiteFrontBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "location": {
+            "description": "Arguments of the location block nginx picks for /index.php; empty when none matches and nginx sends index.php as a plain file",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SiteHidden": {

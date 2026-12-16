@@ -876,7 +876,10 @@ func validFront(sp *Spec) error {
 	if sp.Static.SPA {
 		return invalid("spec.static.front_controller", "choose either the SPA fallback or the PHP front controller")
 	}
-	php := slices.ContainsFunc(sp.Locations, servesFront) || rawServesFront(sp.Raw) || rawServesFront(sp.Custom)
+	if sp.Custom != "" {
+		return invalid("spec.static.front_controller", "custom sites keep their own server block: write the fallback there")
+	}
+	php := slices.ContainsFunc(sp.Locations, servesFront) || rawServesFront(sp.Raw)
 	if !php {
 		return invalid("spec.static.front_controller", "needs a PHP-FPM route that serves /index.php")
 	}

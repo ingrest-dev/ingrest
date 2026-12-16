@@ -1,4 +1,5 @@
 import SectionBadges from "@/components/sites/SectionBadges";
+import FrontBlockedAlert from "@/components/sites/FrontBlockedAlert";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -233,6 +234,18 @@ export default function SiteConfig() {
           </div>
         </Alert>
       )}
+      <FrontBlockedAlert block={config.data?.front_blocked}>
+        <div className="col-start-2 mt-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              go("routes");
+            }}
+          >
+            {t("sites.sections.routes")}
+          </Button>
+        </div>
+      </FrontBlockedAlert>
       {config.data?.keep_conn?.length ? (
         <Alert variant="warning">
           <Gauge />

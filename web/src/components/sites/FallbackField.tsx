@@ -42,11 +42,7 @@ function passesFastCGI(text = ""): boolean {
 }
 
 export function frontReady(spec: Spec): boolean {
-  return (
-    (spec.locations ?? []).some(servesFront) ||
-    passesFastCGI(spec.raw) ||
-    passesFastCGI(spec.custom)
-  );
+  return !spec.custom && ((spec.locations ?? []).some(servesFront) || passesFastCGI(spec.raw));
 }
 
 type Props = {

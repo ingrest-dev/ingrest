@@ -11162,6 +11162,10 @@ export type SiteConfig = {
      */
     extra: Array<Item>;
     /**
+     * The PHP front controller is on, but /index.php does not reach PHP-FPM: unknown paths get this block's answer instead of index.php
+     */
+    front_blocked?: SiteFrontBlock;
+    /**
      * A newer panel renders this site differently; the change is not applied until requested
      */
     generator_update: boolean;
@@ -11185,6 +11189,14 @@ export type SiteConfig = {
      * Text of each spec.locations block as the file has it, in spec order, with @version@ for the configuration version directory; empty when the file has no such block
      */
     routes: Array<SiteRouteText>;
+};
+
+export type SiteFrontBlock = {
+    line?: number;
+    /**
+     * Arguments of the location block nginx picks for /index.php; empty when none matches and nginx sends index.php as a plain file
+     */
+    location?: string;
 };
 
 export type SiteHidden = {

@@ -24,4 +24,5 @@ test("front controller needs a route that serves /index.php", () => {
   expect(frontReady(spec([], "location ~ \\.php$ {\n  fastcgi_pass php:9000;\n}"))).toBe(true);
   expect(frontReady(spec([], "# fastcgi_pass php:9000;"))).toBe(false);
   expect(frontReady(spec([]))).toBe(false);
+  expect(frontReady({ ...spec([fcgi("\\.php$", "regex")]), custom: "server {}" })).toBe(false);
 });

@@ -2627,6 +2627,11 @@ export default {
       updateHint:
         "This panel version renders the site differently. Panel updates never rewrite site files on their own: review the change and apply it when you want.",
       review: "Review the change",
+      frontBlocked: "Unknown paths do not reach index.php",
+      frontBlockedHint:
+        "nginx answers /index.php with location {{location}} (line {{line}}), which does not pass it to PHP-FPM, so unknown paths get that answer instead of your app. Let the PHP-FPM route match /index.php first, or change that block.",
+      frontBlockedNone:
+        "No location answers /index.php, so nginx would send index.php as a plain file. Keep the site files route and a PHP-FPM route that matches /index.php.",
       keepConn: "PHP requests can stall under load",
       keepConnHint:
         "fastcgi_keep_conn on (line {{lines}}) keeps connections to {{backends}} open, but the backend has no value in “Idle connections per worker”: idle connections of one nginx worker then hold every PHP-FPM worker, and requests wait for seconds under load. Delete the line in the file, or set “Idle connections per worker” for the backend in Routes.",
