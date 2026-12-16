@@ -873,12 +873,15 @@ func TestPlanShortcutSequence(t *testing.T) {
 		}
 	}
 
-	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true}); isErr || strings.Contains(out, "plan_id") || len(exec.writes()) != 0 {
-		t.Fatalf("dry run %s %v", out, exec.calls)
+	dryID := planOf("dry run makes the plan", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true})
+	if len(exec.writes()) != 0 {
+		t.Fatalf("dry run wrote %v", exec.calls)
 	}
 	id := planOf("plan", map[string]any{"id": "a1", "password": "x", "size": 3})
-	if out, _ := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true, "plan_id": id}); len(exec.writes()) != 0 {
-		t.Fatalf("dry run with plan_id applied %s %v", out, exec.calls)
+	for _, pid := range []string{dryID, id} {
+		if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true, "plan_id": pid}); !isErr || !strings.Contains(out, "only plan_id") || len(exec.writes()) != 0 {
+			t.Fatalf("dry run with plan_id %s %v", out, exec.calls)
+		}
 	}
 	other := &auth.Principal{Source: auth.SourceToken, Actor: "token:other", TokenID: "t2", Scopes: []string{"*", auth.ScopeMCPDestructive}}
 	if out, isErr := call(t, s, other, "wipeThing", map[string]any{"plan_id": id}); !isErr || !strings.Contains(out, "unknown") || len(exec.writes()) != 0 {

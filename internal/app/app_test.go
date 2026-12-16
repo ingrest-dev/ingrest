@@ -1018,12 +1018,12 @@ func TestMCPRealRegistry(t *testing.T) {
 			t.Errorf("%s lists detail: agents pass it before they need it", tl.Name)
 		}
 	}
-	for _, name := range []string{"stacks_get", "sites_get", "vulns_get_advisory", "jobs_list", "audit_list", "sites_update", "sites_create"} {
+	for _, name := range []string{"stacks_get", "sites_get", "vulns_get_advisory", "jobs_list", "audit_list", "apps_create", "cron_create"} {
 		if out, isErr := callTool(t, s, name, map[string]any{"detail": "full"}); !isErr || !strings.Contains(fmt.Sprint(out), `unknown argument "detail"`) {
 			t.Errorf("%s must reply whole and refuse detail: %v", name, out)
 		}
 	}
-	for _, name := range []string{"vulns_list_advisories", "logs_search", "containers_list", "backups_get_snapshot_contents"} {
+	for _, name := range []string{"vulns_list_advisories", "logs_search", "containers_list", "backups_get_snapshot_contents", "sites_update", "sites_create"} {
 		if out, _ := callTool(t, s, name, map[string]any{"detail": "full"}); strings.Contains(fmt.Sprint(out), `unknown argument "detail"`) {
 			t.Errorf("%s refuses detail: %v", name, out)
 		}

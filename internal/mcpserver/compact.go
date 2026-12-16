@@ -289,7 +289,7 @@ func (v *compactView) metaTools() []metaTool {
 	}{
 		{KindRead, "Run a read tool", "Runs a tool of kind read. Reads change nothing.", &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: &f, OpenWorldHint: new(v.openWorld(KindRead))}},
 		{KindWrite, "Run a write tool", "Runs a tool of kind write: changes that keep data, such as creating, updating, starting or deploying.", &mcp.ToolAnnotations{DestructiveHint: &f, OpenWorldHint: new(v.openWorld(KindWrite))}},
-		{KindDestroy, "Run a destructive tool", "Runs a tool of kind destroy: data loss, outage, removed protection or arbitrary code. The first call returns plan_id; call again with the same tool, the same arguments and plan_id inside arguments to apply it. Tools with dry_run can preview without a plan.", &mcp.ToolAnnotations{DestructiveHint: &tr, OpenWorldHint: new(v.openWorld(KindDestroy))}},
+		{KindDestroy, "Run a destructive tool", "Runs a tool of kind destroy: data loss, outage, removed protection or arbitrary code. The first call returns plan_id with a preview, so a separate dry_run is not needed; call again with the same tool and only plan_id inside arguments to apply it.", &mcp.ToolAnnotations{DestructiveHint: &tr, OpenWorldHint: new(v.openWorld(KindDestroy))}},
 	} {
 		if !v.has(m.kind) {
 			continue

@@ -45,6 +45,7 @@ type tool struct {
 	known    map[string]bool
 	dryRun   bool
 	parent   string
+	getTool  string
 	paged    bool
 	keyed    bool
 	list     bool
@@ -56,14 +57,14 @@ type tool struct {
 func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
 	oapi := reg.API.OpenAPI()
 	var out []*tool
-	gets := map[string]bool{}
+	gets := map[string]string{}
 	lists := map[string]string{}
 	for _, op := range reg.Ops() {
 		if op.Method != http.MethodGet || !op.MCP() {
 			continue
 		}
 		if strings.HasSuffix(op.Path, "}") {
-			gets[op.Path] = true
+			gets[op.Path] = ToolName(op)
 		} else {
 			lists[op.Path] = ToolName(op)
 		}
@@ -82,6 +83,7 @@ func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
 		}
 		t := newTool(oapi, op, hop, lists)
 		t.parent = parentPath(op.Path, gets)
+		t.getTool = gets[t.parent]
 		if nodeLocal != nil && !nodeLocal(api.Prefix+op.Path) {
 			t.addNode()
 		}
@@ -107,9 +109,9 @@ func operationFor(item *huma.PathItem, method string) *huma.Operation {
 	return nil
 }
 
-func parentPath(path string, gets map[string]bool) string {
+func parentPath(path string, gets map[string]string) string {
 	for p := path; strings.Contains(p, "/{"); p = p[:strings.LastIndexByte(p, '/')] {
-		if gets[p] {
+		if gets[p] != "" {
 			return p
 		}
 	}
@@ -283,10 +285,10 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	for name := range props {
 		t.known[name] = true
 	}
-	if t.compacts() {
+	t.dryRun = t.known[dryRunArg]
+	if t.compacts() || op.Destructive && t.dryRun {
 		t.known[detailArg] = true
 	}
-	t.dryRun = t.known[dryRunArg]
 	t.props = props
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {

@@ -174,9 +174,9 @@ func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) strin
 		parts = append(parts, "This connection cannot run destructive tools: those with dry_run only preview, the others are hidden ("+destructiveHelp+").")
 	default:
 		if c.compact() {
-			parts = append(parts, "Destructive tools take two ingrest_destroy calls: the first returns plan_id with a preview of the change (no separate dry_run needed), the second with the same tool and only plan_id inside arguments applies it. mcp_get_plan shows the state of a plan.")
+			parts = append(parts, "Destructive tools take two ingrest_destroy calls: the first returns plan_id with a preview of the change (dry_run is not needed and makes the same plan), the second with the same tool and only plan_id inside arguments applies it. mcp_get_plan shows the state of a plan.")
 		} else {
-			parts = append(parts, "Destructive tools take two calls: the first returns plan_id with a preview of the change (no separate dry_run needed), the second with only plan_id applies it. mcp_get_plan shows the state of a plan.")
+			parts = append(parts, "Destructive tools take two calls: the first returns plan_id with a preview of the change (dry_run is not needed and makes the same plan), the second with only plan_id applies it. mcp_get_plan shows the state of a plan.")
 		}
 		if set.Confirm {
 			parts = append(parts, "A person approves each destructive plan in the panel before it can be applied.")
@@ -272,12 +272,15 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			extra["arguments"] = redact(args)
 		}
 		dry, _ := args[dryRunArg].(bool)
+		planID, _ := args[planIDArg].(string)
 		var pl *db.McpPlan
-		if t.op.Destructive && !dry {
+		if t.op.Destructive && dry && planID != "" {
+			return errorResult("dry_run and plan_id do not go together: the plan already holds the preview; pass only plan_id to apply it"), nil
+		}
+		if t.op.Destructive && (!dry || caller.Allows(auth.ScopeMCPDestructive) && !set.Confirm) {
 			if !caller.Allows(auth.ScopeMCPDestructive) {
 				return errorResult("destructive operations require the mcp:destructive scope: " + destructiveHelp), nil
 			}
-			planID, _ := args[planIDArg].(string)
 			delete(args, planIDArg)
 			delete(args, dryRunArg)
 			if planID != "" && len(args) == 0 {
