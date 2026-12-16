@@ -46,9 +46,9 @@ type Image struct {
 }
 
 var Floor = Image{
-	Version:    "1.31.11.2",
-	Ref:        ImageRepo + "@sha256:6259f859b1a85c2f8fd55d62018e41e259039ad706c04232fcdf58ec2fc1a8ab",
-	Directives: "65184809d35c6de7",
+	Version:    "1.31.11.3",
+	Ref:        ImageRepo + "@sha256:4b7bd252b65adce80bb02ab43af0544cda12fbeb7ad9e9bedc09c2520f3fe834",
+	Directives: "e5c427b83bdf98cd",
 }
 
 var (
