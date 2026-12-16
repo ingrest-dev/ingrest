@@ -73,11 +73,11 @@ func TestEdgeAPIReads(t *testing.T) {
 	if got, err := m.TakeStatic(ctx); err != nil || got != nil || methods["/stats/static"] != http.MethodPost {
 		t.Fatalf("take static on an edge without it: %v %v %s", got, err, methods["/stats/static"])
 	}
-	set("/stats/static", http.StatusOK, `{"docs":{"req":7,"bytes":900,"2xx":5,"3xx":2}}`)
-	if got, err := m.TakeStatic(ctx); err != nil || got["docs"] != (StaticCount{Requests: 7, Bytes: 900, S2xx: 5, S3xx: 2}) {
+	set("/stats/static", http.StatusOK, `[{"site":"docs","hour":1797415200,"req":7,"bytes":900,"2xx":5,"3xx":2}]`)
+	if got, err := m.TakeStatic(ctx); err != nil || len(got) != 1 || got[0] != (StaticCount{Site: "docs", Hour: 1797415200, Requests: 7, Bytes: 900, S2xx: 5, S3xx: 2}) {
 		t.Fatalf("take static: %v %v", got, err)
 	}
-	set("/stats/static", http.StatusOK, `{}`)
+	set("/stats/static", http.StatusOK, `[]`)
 	if got, err := m.TakeStatic(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("take static, nothing skipped: %v %v", got, err)
 	}

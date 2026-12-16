@@ -72,7 +72,7 @@ local function static()
   if not site or site == "" or ngx.var.ingrest_log_static ~= "0" then
     return
   end
-  local p = "s|" .. site .. "|"
+  local p = "s|" .. site .. "|" .. floor(ngx.time() / 3600) .. "|"
   add(p .. "req", 1)
   add(p .. "bytes", tonumber(ngx.var.body_bytes_sent))
   add(p .. (ngx.var.status == "304" and "3xx" or "2xx"), 1)
@@ -167,15 +167,29 @@ function _M.take_static()
   if ngx.req.get_method() ~= "POST" then
     return ngx.exit(405)
   end
-  local out = {}
+  local now = floor(ngx.time() / 3600)
+  local out = setmetatable({}, cjson.array_mt)
+  local rows = {}
   for _, k in ipairs(dict:get_keys(0)) do
-    local site, field = k:match("^s|([^|]+)|(%w+)$")
+    local site, hour, field = k:match("^s|([^|]+)|(%d+)|(%w+)$")
     local v = site and dict:get(k)
+    if site then
+      hour = tonumber(hour)
+      if hour < now then
+        dict:delete(k)
+      elseif v and v > 0 then
+        dict:incr(k, -v)
+      end
+    end
     if v and v > 0 then
-      dict:incr(k, -v)
-      local c = out[site] or {}
-      out[site] = c
-      c[field] = v
+      local id = site .. "|" .. hour
+      local r = rows[id]
+      if not r then
+        r = { site = site, hour = hour * 3600 }
+        rows[id] = r
+        out[#out + 1] = r
+      end
+      r[field] = v
     end
   end
   ngx.header.content_type = "application/json"

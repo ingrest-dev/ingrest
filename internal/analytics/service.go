@@ -78,7 +78,7 @@ type Service struct {
 	days    map[dayKey]*sketch
 	tops    map[topKey]map[string]int64
 	sites   map[string]bool
-	static  func(context.Context) (map[string]edge.StaticCount, error)
+	static  func(context.Context) ([]edge.StaticCount, error)
 	failed  bool
 }
 
@@ -218,7 +218,7 @@ func (s *Service) hour(site string, at time.Time) *hourAgg {
 	return h
 }
 
-func (s *Service) SetStatic(fn func(context.Context) (map[string]edge.StaticCount, error)) {
+func (s *Service) SetStatic(fn func(context.Context) ([]edge.StaticCount, error)) {
 	s.static = fn
 }
 
@@ -233,20 +233,19 @@ func (s *Service) takeStatic(ctx context.Context) {
 			slog.Warn("read skipped static requests from the web server", "err", err)
 		}
 	}
-	at := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for site, c := range got {
-		if site == "" || c.Requests <= 0 {
+	for _, c := range got {
+		if c.Site == "" || c.Hour <= 0 || c.Requests <= 0 {
 			continue
 		}
-		if !s.sites[site] {
+		if !s.sites[c.Site] {
 			if len(s.sites) >= maxSites {
 				continue
 			}
-			s.sites[site] = true
+			s.sites[c.Site] = true
 		}
-		h := s.hour(site, at)
+		h := s.hour(c.Site, time.Unix(c.Hour, 0))
 		h.requests += c.Requests
 		h.bytes += c.Bytes
 		h.s2xx += c.S2xx

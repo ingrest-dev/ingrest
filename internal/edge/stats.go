@@ -44,13 +44,15 @@ func (m *Manager) Stats(ctx context.Context, stream bool) (*Stats, error) {
 }
 
 type StaticCount struct {
-	Requests int64 `json:"req"`
-	Bytes    int64 `json:"bytes"`
-	S2xx     int64 `json:"2xx"`
-	S3xx     int64 `json:"3xx"`
+	Site     string `json:"site"`
+	Hour     int64  `json:"hour"`
+	Requests int64  `json:"req"`
+	Bytes    int64  `json:"bytes"`
+	S2xx     int64  `json:"2xx"`
+	S3xx     int64  `json:"3xx"`
 }
 
-func (m *Manager) TakeStatic(ctx context.Context) (map[string]StaticCount, error) {
+func (m *Manager) TakeStatic(ctx context.Context) ([]StaticCount, error) {
 	body, err := m.apiCall(ctx, http.MethodPost, "stats/static", 1<<20)
 	if errors.Is(err, errAPIMissing) {
 		return nil, nil
@@ -58,7 +60,7 @@ func (m *Manager) TakeStatic(ctx context.Context) (map[string]StaticCount, error
 	if err != nil {
 		return nil, err
 	}
-	var out map[string]StaticCount
+	var out []StaticCount
 	return out, json.Unmarshal(body, &out)
 }
 
