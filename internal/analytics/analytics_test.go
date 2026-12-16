@@ -1,12 +1,15 @@
 package analytics
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/netip"
 	"testing"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/edge"
 	"github.com/ingrest-dev/ingrest/internal/shield"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
@@ -282,5 +285,76 @@ func TestAudienceSplit(t *testing.T) {
 		if sum != res.TopTotals[KindPaths] {
 			t.Fatalf("step %d: paths %v sum %d, total %d", i, res.Tops[KindPaths], sum, res.TopTotals[KindPaths])
 		}
+	}
+}
+
+func TestSkippedStaticCounts(t *testing.T) {
+	st := storetest.Open(t)
+	now := time.Date(2026, 10, 23, 15, 30, 0, 0, time.UTC)
+	s := NewService(st, nil)
+	s.now = func() time.Time { return now }
+	chrome := "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+	for i := range 3 {
+		s.Record(shield.AccessEntry{Site: "shop", At: now, IP: netip.MustParseAddr("203.0.113.5"), URI: fmt.Sprintf("/p%d", i), Status: 200, Bytes: 100, UserAgent: chrome})
+	}
+	var answers []map[string]edge.StaticCount
+	var fail error
+	s.SetStatic(func(context.Context) (map[string]edge.StaticCount, error) {
+		if fail != nil {
+			return nil, fail
+		}
+		if len(answers) == 0 {
+			return nil, nil
+		}
+		a := answers[0]
+		answers = answers[1:]
+		return a, nil
+	})
+	answers = append(answers, map[string]edge.StaticCount{
+		"shop": {Requests: 10, Bytes: 5000, S2xx: 7, S3xx: 3},
+		"":     {Requests: 4, Bytes: 1, S2xx: 4},
+		"idle": {},
+	})
+	s.takeStatic(t.Context())
+	s.Flush(t.Context())
+	fail = errors.New("edge down")
+	s.takeStatic(t.Context())
+	if !s.failed {
+		t.Fatal("failure not remembered")
+	}
+	fail = nil
+	s.takeStatic(t.Context())
+	answers = append(answers, map[string]edge.StaticCount{"shop": {Requests: 2, Bytes: 10, S2xx: 2}})
+	s.takeStatic(t.Context())
+	s.Flush(t.Context())
+	if s.failed {
+		t.Fatal("recovery not remembered")
+	}
+	res, err := s.Query(t.Context(), "shop", "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tot := res.Totals
+	if tot.Requests != 15 || tot.Bytes != 5310 || tot.S2xx != 12 || tot.S3xx != 3 || tot.Visitors != 1 {
+		t.Fatalf("totals %+v", tot)
+	}
+	if paths := res.Tops[KindPaths]; len(paths) != 3 {
+		t.Fatalf("skipped requests reached top paths: %+v", paths)
+	}
+	traffic, err := s.Traffic(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(traffic) != 1 || traffic[0].Site != "shop" || traffic[0].Requests != 15 {
+		t.Fatalf("traffic %+v", traffic)
+	}
+
+	for i := range maxSites {
+		s.sites[fmt.Sprintf("s%d", i)] = true
+	}
+	answers = append(answers, map[string]edge.StaticCount{"new": {Requests: 1, S2xx: 1}, "shop": {Requests: 1, S2xx: 1}})
+	s.takeStatic(t.Context())
+	if _, ok := s.hours[hourKey{"new", now.Truncate(time.Hour).Unix()}]; ok || s.hours[hourKey{"shop", now.Truncate(time.Hour).Unix()}] == nil {
+		t.Fatalf("site cap: %v", s.hours)
 	}
 }

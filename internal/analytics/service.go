@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/accesslog"
+	"github.com/ingrest-dev/ingrest/internal/edge"
 	"github.com/ingrest-dev/ingrest/internal/shield"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -77,6 +78,8 @@ type Service struct {
 	days    map[dayKey]*sketch
 	tops    map[topKey]map[string]int64
 	sites   map[string]bool
+	static  func(context.Context) (map[string]edge.StaticCount, error)
+	failed  bool
 }
 
 func NewService(st *store.Store, geo func(netip.Addr) string) *Service {
@@ -155,12 +158,7 @@ func (s *Service) Record(e shield.AccessEntry) {
 		}
 		s.sites[e.Site] = true
 	}
-	hk := hourKey{e.Site, at.UTC().Truncate(time.Hour).Unix()}
-	h := s.hours[hk]
-	if h == nil {
-		h = &hourAgg{latency: make([]int64, len(latencyBounds)+1)}
-		s.hours[hk] = h
-	}
+	h := s.hour(e.Site, at)
 	h.requests++
 	switch {
 	case e.Status >= 500:
@@ -210,6 +208,52 @@ func (s *Service) Record(e shield.AccessEntry) {
 	s.top(e.Site, day, KindJA4, truncate(e.JA4))
 }
 
+func (s *Service) hour(site string, at time.Time) *hourAgg {
+	hk := hourKey{site, at.UTC().Truncate(time.Hour).Unix()}
+	h := s.hours[hk]
+	if h == nil {
+		h = &hourAgg{latency: make([]int64, len(latencyBounds)+1)}
+		s.hours[hk] = h
+	}
+	return h
+}
+
+func (s *Service) SetStatic(fn func(context.Context) (map[string]edge.StaticCount, error)) {
+	s.static = fn
+}
+
+func (s *Service) takeStatic(ctx context.Context) {
+	if s.static == nil {
+		return
+	}
+	got, err := s.static(ctx)
+	if failed := err != nil; failed != s.failed {
+		s.failed = failed
+		if failed {
+			slog.Warn("read skipped static requests from the web server", "err", err)
+		}
+	}
+	at := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for site, c := range got {
+		if site == "" || c.Requests <= 0 {
+			continue
+		}
+		if !s.sites[site] {
+			if len(s.sites) >= maxSites {
+				continue
+			}
+			s.sites[site] = true
+		}
+		h := s.hour(site, at)
+		h.requests += c.Requests
+		h.bytes += c.Bytes
+		h.s2xx += c.S2xx
+		h.s3xx += c.S3xx
+	}
+}
+
 func (s *Service) top(site string, day int64, kind, key string) {
 	if key == "" {
 		return
@@ -234,11 +278,13 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			s.takeStatic(fctx)
 			s.Flush(fctx)
 			cancel()
 			return
 		case <-t.C:
 		}
+		s.takeStatic(ctx)
 		s.Flush(ctx)
 		if now := s.now(); now.Sub(lastPurge) > 6*time.Hour {
 			lastPurge = now

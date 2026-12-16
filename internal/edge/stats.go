@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"time"
 )
@@ -40,6 +41,25 @@ func (m *Manager) Stats(ctx context.Context, stream bool) (*Stats, error) {
 		return nil, err
 	}
 	return &st, json.Unmarshal(data, &st)
+}
+
+type StaticCount struct {
+	Requests int64 `json:"req"`
+	Bytes    int64 `json:"bytes"`
+	S2xx     int64 `json:"2xx"`
+	S3xx     int64 `json:"3xx"`
+}
+
+func (m *Manager) TakeStatic(ctx context.Context) (map[string]StaticCount, error) {
+	body, err := m.apiCall(ctx, http.MethodPost, "stats/static", 1<<20)
+	if errors.Is(err, errAPIMissing) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]StaticCount
+	return out, json.Unmarshal(body, &out)
 }
 
 func (m *Manager) Discovered() (Discovered, error) {

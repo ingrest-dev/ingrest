@@ -318,6 +318,12 @@ func (r Renderer) common(list []Site, rids []string) string {
 		}
 	}
 	w.close()
+	if slices.ContainsFunc(list, func(s Site) bool { return s.Spec.Logs != nil && s.Spec.Logs.SkipStatic }) {
+		w.open(`map "$request_method $status $shield|$ingrest_hidden|$uri" %s`, staticLogVar)
+		w.line("default 1;")
+		w.line(`"~*^(?:GET|HEAD) (?:200|206|304) (?:on|[^|:]+:(?:allow|limit|challenge)(?::pow)?)?\|0?\|.*\.(?:%s)\z" 0;`, strings.Join(staticExts, "|"))
+		w.close()
+	}
 	w.open("map $ingrest_site $ingrest_request_id")
 	w.line("default $request_id;")
 	for _, name := range rids {
@@ -326,6 +332,10 @@ func (r Renderer) common(list []Site, rids []string) string {
 	w.close()
 	return w.b.String()
 }
+
+const staticLogVar = "$ingrest_log_static"
+
+var staticExts = []string{"css", "js", "mjs", "map", "png", "jpe?g", "gif", "webp", "avif", "svg", "ico", "woff2?", "ttf", "otf", "eot", "mp4", "webm", "mp3", "wasm"}
 
 func ridVar(site string) string { return "$ingrest_rid_" + strings.ReplaceAll(site, "-", "_") }
 
@@ -409,6 +419,8 @@ func (r Renderer) requestHeaders(w *writer, s Site, kind string) {
 }
 
 const statsLog = `log_by_lua_block { require("ingrest.stats").log() }`
+
+const statsLogStatic = `log_by_lua_block { require("ingrest.stats").log(nil, true) }`
 
 func luaUpstream(u Upstream, stream bool) bool {
 	return u.Discovery || u.Health != nil || u.Balance == "ewma" || (u.Sticky && !stream)
@@ -737,7 +749,10 @@ func (r Renderer) http(s Site) string {
 	pageHeaderVars(&w, s)
 	r.browserServer(&w, s)
 	w.field("conf")
-	if len(sp.Upstreams) > 0 {
+	switch {
+	case sp.Logs != nil && sp.Logs.SkipStatic:
+		w.line(statsLogStatic)
+	case len(sp.Upstreams) > 0:
 		w.line(statsLog)
 	}
 	var guard []string
@@ -1283,16 +1298,22 @@ func (r Renderer) logs(w *writer, s Site) {
 	if l.Unbuffered {
 		buffer = ""
 	}
+	cond := ""
+	if l.SkipStatic {
+		cond = " if=" + staticLogVar
+	}
 	switch {
 	case l.Off:
 		w.line("access_log off;")
-	case l.File != "":
-		format := "combined"
-		if l.File == "json" {
-			format = "ingrest"
+	case l.File != "" || l.SkipStatic:
+		w.line("access_log %s ingrest%s;", filepath.Join(r.Paths.Logs, "access.log"), cond)
+		if l.File != "" {
+			format := "combined"
+			if l.File == "json" {
+				format = "ingrest"
+			}
+			w.line("access_log %s %s%s%s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".access.log"), format, buffer, cond)
 		}
-		w.line("access_log %s ingrest;", filepath.Join(r.Paths.Logs, "access.log"))
-		w.line("access_log %s %s%s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".access.log"), format, buffer)
 	}
 	if l.ErrorLevel != "" {
 		w.line("error_log %s %s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".error.log"), l.ErrorLevel)

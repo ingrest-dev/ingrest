@@ -16,7 +16,9 @@ func TestEdgeAPIReads(t *testing.T) {
 		status int
 		body   string
 	}{}
+	methods := map[string]string{}
 	m := &Manager{api: &http.Client{Transport: edgeAPIFunc(func(r *http.Request) *http.Response {
+		methods[r.URL.Path] = r.Method
 		a, ok := answers[r.URL.Path]
 		if !ok {
 			a.status = http.StatusNotFound
@@ -66,5 +68,21 @@ func TestEdgeAPIReads(t *testing.T) {
 	}
 	if _, err := m.apiRead(ctx, "missing", 10); err == nil || err.Error() != "missing: status 404" {
 		t.Fatalf("missing path: %v", err)
+	}
+
+	if got, err := m.TakeStatic(ctx); err != nil || got != nil || methods["/stats/static"] != http.MethodPost {
+		t.Fatalf("take static on an edge without it: %v %v %s", got, err, methods["/stats/static"])
+	}
+	set("/stats/static", http.StatusOK, `{"docs":{"req":7,"bytes":900,"2xx":5,"3xx":2}}`)
+	if got, err := m.TakeStatic(ctx); err != nil || got["docs"] != (StaticCount{Requests: 7, Bytes: 900, S2xx: 5, S3xx: 2}) {
+		t.Fatalf("take static: %v %v", got, err)
+	}
+	set("/stats/static", http.StatusOK, `{}`)
+	if got, err := m.TakeStatic(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("take static, nothing skipped: %v %v", got, err)
+	}
+	set("/stats/static", http.StatusInternalServerError, "")
+	if _, err := m.TakeStatic(ctx); err == nil {
+		t.Fatal("a failed take was read as empty")
 	}
 }

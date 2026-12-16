@@ -21,6 +21,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { describeError } from "@/composables/feedback";
+import { useNodeCompat } from "@/composables/nodeSwitch";
 import { queries, SITE_LOG_LINES } from "@/queries";
 
 type Entry = LogEntry & { seq: number };
@@ -52,7 +53,15 @@ export default function SiteLogs() {
   const setOff = (v: boolean) =>
     setLogs((l) => {
       l.off = v || undefined;
+      if (v) l.skip_static = undefined;
     });
+  const skip = !!spec.logs?.skip_static;
+  const setSkip = (v: boolean) =>
+    setLogs((l) => {
+      l.skip_static = v || undefined;
+    });
+  const { compat } = useNodeCompat();
+  const canSkip = skip || (site.type !== "redirect" && !spec.custom && compat !== "behind");
   const file = spec.logs?.file ?? "none";
   const setFile = (v: string) =>
     setLogs((l) => {
@@ -102,6 +111,7 @@ export default function SiteLogs() {
     const d = recent.data;
     const parts: string[] = [t("sites.logs.recentHint")];
     parts.push(t("sites.logs.recentDelay"));
+    if (site.spec.logs?.skip_static) parts.push(t("sites.logs.recentStatic"));
     if (d && d.matched > d.lines.length)
       parts.push(t("sites.logs.recentCapped", { n: d.lines.length, total: d.matched }));
     if (web?.truncated) parts.push(t("sites.logs.recentTruncated"));
@@ -169,6 +179,15 @@ export default function SiteLogs() {
             </Alert>
           ) : (
             <>
+              {canSkip && (
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldLabel htmlFor="lg-static">{t("sites.logs.skipStatic")}</FieldLabel>
+                    <FieldDescription>{t("sites.logs.skipStaticHint")}</FieldDescription>
+                  </FieldContent>
+                  <Switch id="lg-static" checked={skip} onCheckedChange={setSkip} />
+                </Field>
+              )}
               <Field>
                 <FieldLabel>{t("sites.logs.file")}</FieldLabel>
                 <SegmentedControl

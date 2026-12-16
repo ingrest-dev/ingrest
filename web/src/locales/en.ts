@@ -2189,6 +2189,8 @@ export default {
       scanning: "Reading the access logs of the last 7 days…",
       refresh: "Check again",
       partial: "The logs are large, so only the part since {{from}} was read.",
+      unchecked:
+        "Asset checks (ready copies, browser cache, images) are skipped: the site does not log successful static files.",
       little: "Too little traffic",
       littleHint: "Recommendations need at least 500 requests over the last 7 days.",
       none: "Nothing to recommend",
@@ -2526,6 +2528,7 @@ export default {
       recentOff: "The access log is off for this site",
       recentDetached:
         "No requests found. If the custom config does not set $ingrest_site, its requests do not appear here",
+      recentStatic: "successful static files not shown",
       recentEmpty: "No requests in the last 24 hours",
       title: "Site logs",
       hint: "Site requests go to the panel access log.",
@@ -2533,6 +2536,9 @@ export default {
       off: "No access log",
       offHint: "access_log off for the whole site.",
       offWarning: "The site drops out of analytics, Shield autoban and the Logs page.",
+      skipStatic: "Skip successful static files",
+      skipStaticHint:
+        "Successful requests for css, js, images, fonts and media stay out of the log. Errors, Shield blocks, limits that hit, rules set to Log only and hidden files are still written, and analytics still counts the skipped requests and their traffic. The 5xx share, slow response alerts, Shield statistics and asset hints see only logged requests.",
       file: "Separate file",
       none: "None",
       buffered: "Buffered writes",

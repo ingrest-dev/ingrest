@@ -251,6 +251,9 @@ export default function SiteRecommendations() {
               {t("sites.recommend.partial", { from: formatDateTime(data.window.from) })}
             </p>
           )}
+          {!!data.unchecked?.length && (
+            <p className="text-muted-foreground text-sm">{t("sites.recommend.unchecked")}</p>
+          )}
           {!data.enough || !data.items.length ? (
             <ListCard>
               <EmptyRow title={t(data.enough ? "sites.recommend.none" : "sites.recommend.little")}>

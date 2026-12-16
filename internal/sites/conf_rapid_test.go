@@ -300,10 +300,11 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 		},
 		"logs": func(t *rapid.T) {
 			file := rapid.SampledFrom([]string{"", "json", "combined"}).Draw(t, "file")
+			skip := rapid.Bool().Draw(t, "skip")
 			m.edit(func(s *Site) {
 				s.Spec.Logs = nil
-				if file != "" {
-					s.Spec.Logs = &SiteLogs{File: file}
+				if file != "" || skip {
+					s.Spec.Logs = &SiteLogs{File: file, SkipStatic: skip}
 				}
 			})
 		},

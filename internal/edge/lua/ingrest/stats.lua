@@ -67,8 +67,22 @@ local function count(name, statuses, times)
   end
 end
 
-function _M.log(stream_upstream)
+local function static()
+  local site = ngx.var.ingrest_site
+  if not site or site == "" or ngx.var.ingrest_log_static ~= "0" then
+    return
+  end
+  local p = "s|" .. site .. "|"
+  add(p .. "req", 1)
+  add(p .. "bytes", tonumber(ngx.var.body_bytes_sent))
+  add(p .. (ngx.var.status == "304" and "3xx" or "2xx"), 1)
+end
+
+function _M.log(stream_upstream, skip_static)
   if http then
+    if skip_static then
+      static()
+    end
     local name = ngx.var.ingrest_upstream
     if not upstream(name) then
       return
@@ -108,7 +122,7 @@ function _M.prune(known)
     if kind == "p" or kind == "d" or kind == "h" then
       local u = ups[a]
       keep = u == true or (u and u[b]) or false
-    elseif kind == "c" then
+    elseif kind == "c" or kind == "s" then
       keep = sites[a] or false
     end
     if not keep then
@@ -146,6 +160,25 @@ function _M.dump()
   if http then
     ngx.header.content_type = "application/json"
   end
+  ngx.print(cjson.encode(out))
+end
+
+function _M.take_static()
+  if ngx.req.get_method() ~= "POST" then
+    return ngx.exit(405)
+  end
+  local out = {}
+  for _, k in ipairs(dict:get_keys(0)) do
+    local site, field = k:match("^s|([^|]+)|(%w+)$")
+    local v = site and dict:get(k)
+    if v and v > 0 then
+      dict:incr(k, -v)
+      local c = out[site] or {}
+      out[site] = c
+      c[field] = v
+    end
+  end
+  ngx.header.content_type = "application/json"
   ngx.print(cjson.encode(out))
 end
 

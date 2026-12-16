@@ -11226,6 +11226,10 @@ export type SiteHints = {
     hidden: Array<SiteRecommendation>;
     items: Array<SiteRecommendation>;
     scanned_at: string;
+    /**
+     * Checks left out because the site does not log successful static file requests
+     */
+    unchecked?: Array<'ready_copies' | 'asset_cache' | 'images'>;
     window: SiteHintWindow;
 };
 
@@ -11260,6 +11264,10 @@ export type SiteLogs = {
      * No access log: the site drops out of analytics, Shield autoban and the logs page
      */
     off?: boolean;
+    /**
+     * Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, Shield statistics, rule previews and asset hints see only logged requests
+     */
+    skip_static?: boolean;
     /**
      * Write each line of the site's own file (file) at once instead of using the web server log buffer. The shared access log always follows the web server setting log_buffer
      */

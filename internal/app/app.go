@@ -416,6 +416,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return errors.Join(a.Shield.Refresh(ctx, "shield: GeoIP databases updated"), a.FW.Refresh(ctx))
 	})
 	a.Analytics = analytics.NewService(st, a.country)
+	a.Analytics.SetStatic(a.Edge.TakeStatic)
 	analytics.Register(a.Server.Registry(), a.Analytics, a.siteName)
 	hints.Register(a.Server.Registry(), hints.NewService(hints.Deps{
 		Store:  st,

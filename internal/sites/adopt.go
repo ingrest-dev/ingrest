@@ -390,6 +390,9 @@ func (r Renderer) readLogs(f *nginxconf.File, s *Site) bool {
 	own := filepath.Join(r.Paths.Logs, "sites", s.Name+".access.log")
 	for _, n := range nginxconf.FindAll(block, "access_log") {
 		v := n.Values()
+		if len(v) >= 2 && slices.Contains(v[2:], "if="+staticLogVar) {
+			l.SkipStatic = true
+		}
 		switch {
 		case len(v) == 1 && v[0] == "off":
 			l.Off = true

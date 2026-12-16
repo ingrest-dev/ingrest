@@ -37,6 +37,7 @@ type SiteHints struct {
 	Window    SiteHintWindow       `json:"window"`
 	ScannedAt time.Time            `json:"scanned_at"`
 	Enough    bool                 `json:"enough" doc:"False below the minimum number of requests: there is too little traffic to recommend anything"`
+	Unchecked []string             `json:"unchecked,omitempty" enum:"ready_copies,asset_cache,images" doc:"Checks left out because the site does not log successful static file requests"`
 }
 
 type cached struct {
@@ -122,7 +123,7 @@ func (s *Service) Get(ctx context.Context, id string, refresh bool) (*SiteHints,
 		return nil, err
 	}
 	out := &SiteHints{
-		Items: []SiteRecommendation{}, Hidden: []SiteRecommendation{}, ScannedAt: c.at, Enough: c.traffic.Requests >= MinRequests,
+		Items: []SiteRecommendation{}, Hidden: []SiteRecommendation{}, ScannedAt: c.at, Enough: c.traffic.Requests >= MinRequests, Unchecked: unchecked(site),
 		Window: SiteHintWindow{From: c.traffic.From, To: c.traffic.To, Requests: c.traffic.Requests, Partial: c.traffic.Partial},
 	}
 	for _, r := range Recommend(Input{Site: site, Traffic: c.traffic, Shield: view, QUIC: s.d.QUIC == nil || s.d.QUIC(ctx)}) {

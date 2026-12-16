@@ -26591,6 +26591,18 @@
             "format": "date-time",
             "type": "string"
           },
+          "unchecked": {
+            "description": "Checks left out because the site does not log successful static file requests",
+            "items": {
+              "enum": [
+                "ready_copies",
+                "asset_cache",
+                "images"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "window": {
             "$ref": "#/components/schemas/SiteHintWindow"
           }
@@ -26682,6 +26694,10 @@
           },
           "off": {
             "description": "No access log: the site drops out of analytics, Shield autoban and the logs page",
+            "type": "boolean"
+          },
+          "skip_static": {
+            "description": "Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, Shield statistics, rule previews and asset hints see only logged requests",
             "type": "boolean"
           },
           "unbuffered": {
