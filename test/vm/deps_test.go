@@ -77,13 +77,20 @@ func (h *Host) keepDownloads(t *testing.T, ds ...download) {
 			continue
 		}
 		tmp := local + ".part"
-		h.Get(t, d.path, tmp)
+		if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+			t.Logf("download cache: %v", err)
+			continue
+		}
+		args := append(h.sshArgs(), "-q", h.Addr+":"+d.path, tmp)
+		if out, err := exec.CommandContext(t.Context(), "scp", args...).CombinedOutput(); err != nil {
+			t.Logf("download cache: scp %s: %v %s", d.path, err, out)
+		}
 		if fileSum(tmp) != d.sha256 {
 			os.Remove(tmp)
 			continue
 		}
 		if err := os.Rename(tmp, local); err != nil {
-			t.Fatal(err)
+			t.Logf("download cache: %v", err)
 		}
 	}
 }
