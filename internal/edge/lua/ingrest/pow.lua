@@ -93,8 +93,21 @@ function _M.pass()
   return valid(ngx.var["cookie_" .. name])
 end
 
+local function manifest()
+  if ngx.var.sh_manifest ~= "1" or ngx.var.request_method ~= "GET" or ngx.var.http_sec_fetch_dest ~= "manifest" then
+    return false
+  end
+  local f = io.open(ngx.var.request_filename, "rb")
+  if not f then
+    return false
+  end
+  local ok = f:read(0) ~= nil
+  f:close()
+  return ok
+end
+
 function _M.need()
-  if ngx.var.sh_challenge ~= "1" or _M.pass() then
+  if ngx.var.sh_challenge ~= "1" or _M.pass() or manifest() then
     return "0"
   end
   return "1"

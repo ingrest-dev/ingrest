@@ -35,7 +35,7 @@ func TestRenderChallenge(t *testing.T) {
 		"geo $sh_pow_bits { default 17; }",
 		"geo $sh_pow_ttl { default 86400; }",
 		"    /.ingrest/pow 1;\n",
-		"map \"$sh_exempt_path:$request_method:$http_sec_fetch_dest\" $sh_exempt {\n    default 0;\n    ~^1: 1;\n    manifest:GET:manifest 1;\n}",
+		"map $uri $sh_manifest {\n    default 0;\n",
 		"\"~:(challenge|pow):0$\" 1;",
 		"map \"$sh_trust$sh_rr2c0\" $sh_s_blog {\n    default \"challenge:challenge\";\n    ~^1 \"\";\n    \"~^0{1}1\" \"r2:limit:pow\";\n}",
 		"\"r2:limit\" $sh_client;\n    \"r2:limit:pow\" $sh_client;",
@@ -47,7 +47,8 @@ func TestRenderChallenge(t *testing.T) {
 	}
 	var manifest *regexp.Regexp
 	for l := range strings.SplitSeq(http, "\n") {
-		if v, ok := strings.CutSuffix(strings.TrimSpace(l), `" manifest;`); ok {
+		if v, ok := strings.CutSuffix(strings.TrimSpace(l), `json)$" 1;`); ok {
+			v += "json)$"
 			manifest = regexp.MustCompile("(?i)" + strings.TrimPrefix(v, `"~*`))
 		}
 	}
