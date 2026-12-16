@@ -52,36 +52,53 @@ import {
   type ListRefs,
 } from "./fw";
 import { Chip } from "@/components/kit/chip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const TRUSTED_BOTS_URL =
   "https://github.com/ingrest-dev/trusted-bots/releases/download/bots/trusted-bots.txt";
 
 const PRESETS = [
   {
+    key: "spamhaus",
     name: "Spamhaus DROP",
     url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/spamhaus_drop.netset",
   },
   {
+    key: "spamhaus6",
     name: "Spamhaus DROP IPv6",
     url: "https://www.spamhaus.org/drop/drop_v6.json",
   },
   {
+    key: "firehol1",
     name: "FireHOL level 1",
     url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset",
   },
   {
+    key: "firehol2",
+    name: "FireHOL level 2",
+    url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset",
+  },
+  {
+    key: "firehol3",
+    name: "FireHOL level 3",
+    url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level3.netset",
+  },
+  {
+    key: "blocklistde",
     name: "blocklist.de",
     url: "https://lists.blocklist.de/lists/all.txt",
   },
   {
+    key: "tor4",
     name: "Tor exit nodes IPv4",
     url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/tor_exits.ipset",
   },
   {
+    key: "tor",
     name: "Tor exit nodes IPv4+IPv6",
     url: "https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
   },
-];
+] as const;
 
 type ListUse = NonNullable<IpList["use"]>;
 type Props = {
@@ -382,15 +399,21 @@ export default function FwIntel({
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground text-xs">{t("firewall.intel.presets")}</span>
               {presets.map((p) => (
-                <Chip
-                  key={p.url}
-                  onClick={() => {
-                    addList(p.name, p.url);
-                  }}
-                >
-                  <Plus />
-                  {p.name}
-                </Chip>
+                <Tooltip key={p.url}>
+                  <TooltipTrigger
+                    render={
+                      <Chip
+                        onClick={() => {
+                          addList(p.name, p.url);
+                        }}
+                      />
+                    }
+                  >
+                    <Plus />
+                    {p.name}
+                  </TooltipTrigger>
+                  <TooltipContent>{t(`firewall.intel.presetNotes.${p.key}`)}</TooltipContent>
+                </Tooltip>
               ))}
             </div>
           ) : null}

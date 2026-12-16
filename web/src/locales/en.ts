@@ -1236,6 +1236,21 @@ export default {
       notLoaded: "Not loaded yet",
       entries: "{{n}} networks",
       presets: "Popular:",
+      presetNotes: {
+        spamhaus:
+          "Networks taken over or run by spam and crime operations. Very few false positives.",
+        spamhaus6: "The same Spamhaus list for IPv6 networks. Very few false positives.",
+        firehol1:
+          "Spamhaus DROP, DShield top attackers, botnet command servers and unallocated ranges. Built for any public server, very few false positives.",
+        firehol2:
+          "Addresses that attacked in the last 48 hours (blocklist.de, DShield, GreenSnow). Few false positives, but many are dynamic or shared (mobile carriers, home routers): a listed address is blocked on every port.",
+        firehol3:
+          "Attackers, spyware and malware hosts of the last 30 days (BruteForceBlocker, CI Army, DShield, VxVault). More false positives than level 2: an address can stay listed after it moves to someone else.",
+        blocklistde:
+          "Addresses reported for SSH, mail and web attacks in the last 48 hours. Mostly dynamic addresses, few false positives.",
+        tor4: "Tor exit nodes, IPv4 only: blocks everyone who comes through Tor, not only attackers.",
+        tor: "Tor exit nodes, IPv4 and IPv6: blocks everyone who comes through Tor, not only attackers.",
+      },
       listName: "Name",
       addList: "Add list",
       listInvalid: "Enter a name and an https URL",

@@ -236,4 +236,47 @@ describe("FwIntel lists", () => {
     await expect.element(screen.getByRole("button", { name: v4, exact: true })).toBeVisible();
     invariants();
   });
+
+  it("adds each preset once, hides it while added and explains it on hover", async () => {
+    await using screen = await render(<Form />);
+    const presets = [
+      ["FireHOL level 2", "firehol_level2.netset", "last 48 hours"],
+      ["FireHOL level 3", "firehol_level3.netset", "last 30 days"],
+      ["FireHOL level 1", "firehol_level1.netset", "any public server"],
+    ] as const;
+    const chip = (name: string) =>
+      [...document.querySelectorAll("button")].some((b) => b.textContent === name);
+    const invariants = () => {
+      expect(rowsOf("block-list")).toEqual(state.lists.map((l) => l.name));
+      for (const [name] of presets) {
+        expect(chip(name)).toBe(!state.lists.some((l) => l.name === name));
+      }
+      expect(new Set(state.lists.map((l) => l.url)).size).toBe(state.lists.length);
+      expect(state.lists.every((l) => l.use === undefined)).toBe(true);
+    };
+    invariants();
+
+    for (const [i, [name, file, note]] of presets.entries()) {
+      await userEvent.hover(screen.getByRole("button", { name, exact: true }));
+      await expect
+        .poll(() => document.querySelector("[data-slot=tooltip-content]")?.textContent ?? "")
+        .toContain(note);
+      await userEvent.click(screen.getByRole("button", { name, exact: true }));
+      await expect.poll(() => state.lists).toHaveLength(i + 1);
+      expect(state.lists[i]?.url).toBe(
+        `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/${file}`,
+      );
+      invariants();
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: "FireHOL level 2: Actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await expect
+      .poll(() => state.lists.map((l) => l.name))
+      .toEqual(["FireHOL level 3", "FireHOL level 1"]);
+    await expect
+      .element(screen.getByRole("button", { name: "FireHOL level 2", exact: true }))
+      .toBeVisible();
+    invariants();
+  });
 });
