@@ -1,6 +1,6 @@
 slug: goaccess
 name: GoAccess
-version: 1.13.0-1
+version: 1.13.0-2
 category: analytics
 description: Traffic report built from the web server access log with visitors, pages, referrers, browsers and status codes; no tracking script.
 website: https://goaccess.io
