@@ -339,6 +339,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		}
 		if status < http.StatusBadRequest {
 			out = t.compactReply(out, args)
+			if pl != nil {
+				out = s.appliedReply(pl, out)
+			}
 		}
 		text := shape(t, out, offset)
 		if text == "" {

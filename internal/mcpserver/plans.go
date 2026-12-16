@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -466,4 +467,68 @@ func (s *Server) planArgs(ctx context.Context, id string, t *tool, p *auth.Princ
 		return nil, errors.New("plan_id cannot be read; request a new plan")
 	}
 	return args, nil
+}
+
+const samePreview = "same_as_preview"
+
+func (s *Server) appliedReply(pl *db.McpPlan, out []byte) []byte {
+	if len(pl.Preview) == 0 {
+		return out
+	}
+	preview, err := s.deps.Box.Open(pl.Preview, planContext)
+	if err != nil {
+		return out
+	}
+	return sincePreview(preview, out)
+}
+
+func sincePreview(preview, out []byte) []byte {
+	before, ok := decodeJSON(preview)
+	if !ok {
+		return out
+	}
+	after, ok := decodeJSON(out)
+	if !ok {
+		return out
+	}
+	b, isObj := before.(map[string]any)
+	a, isObj2 := after.(map[string]any)
+	if !isObj || !isObj2 || a[samePreview] != nil {
+		return out
+	}
+	rest, dropped := newFields(b, a)
+	if !dropped {
+		return out
+	}
+	rest[samePreview] = "fields equal to the plan preview are left out"
+	raw, err := json.Marshal(rest)
+	if err != nil {
+		return out
+	}
+	return raw
+}
+
+func newFields(before, after map[string]any) (map[string]any, bool) {
+	out := make(map[string]any, len(after))
+	dropped := false
+	for k, v := range after {
+		old, seen := before[k]
+		if !seen || k == "id" || k == "name" {
+			out[k] = v
+			continue
+		}
+		if reflect.DeepEqual(old, v) {
+			dropped = true
+			continue
+		}
+		om, isMap := old.(map[string]any)
+		nm, isMap2 := v.(map[string]any)
+		if !isMap || !isMap2 {
+			out[k] = v
+			continue
+		}
+		sub, d := newFields(om, nm)
+		out[k], dropped = sub, dropped || d
+	}
+	return out, dropped
 }
