@@ -8525,7 +8525,7 @@ export type Proxy = {
      */
     send_timeout?: number;
     /**
-     * Upstream for location /; empty serves only the locations and answers 404 elsewhere
+     * Name of an entry in spec.upstreams that serves location /; empty serves only the locations and answers 404 elsewhere
      */
     upstream?: string;
 };

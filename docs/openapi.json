@@ -20467,7 +20467,7 @@
             "type": "integer"
           },
           "upstream": {
-            "description": "Upstream for location /; empty serves only the locations and answers 404 elsewhere",
+            "description": "Name of an entry in spec.upstreams that serves location /; empty serves only the locations and answers 404 elsewhere",
             "maxLength": 30,
             "type": "string"
           }
