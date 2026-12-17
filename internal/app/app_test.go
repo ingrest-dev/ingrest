@@ -1198,6 +1198,23 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 	if raw, _ := json.Marshal(out); !strings.Contains(string(raw), `"ids_from":["sites_list (read)`) {
 		t.Errorf("search adds sites_list for the id: %s", raw)
 	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want []string
+	}{
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{"127.0.0.1:1"}}, []string{"upstreams[0] is Upstream{name*: string", "servers: Server{address*, backup, weight}[]"}},
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{map[string]any{"name": "a", "servers": []any{"127.0.0.1:1"}}}}, []string{"upstreams[0].servers[0] is Server{address*: string"}},
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{map[string]any{"address": "127.0.0.1:1"}}}, []string{"upstreams[0] is Upstream{"}},
+	} {
+		out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": c.tool, "arguments": c.args})
+		raw, _ := json.Marshal(out)
+		for _, w := range c.want {
+			if !isErr || !strings.Contains(string(raw), w) {
+				t.Errorf("%s %v: hint lacks %q: %s", c.tool, c.args, w, raw)
+			}
+		}
+	}
 	if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "panel_doctor"}); isErr || out["items"] == nil {
 		t.Fatalf("doctor through ingrest_read: %v", out)
 	}

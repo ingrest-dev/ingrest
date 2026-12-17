@@ -100,3 +100,28 @@ func TestRepliesKeepMarkup(t *testing.T) {
 		t.Fatalf("marshal: %s", b)
 	}
 }
+
+func TestTypeAt(t *testing.T) {
+	schema := map[string]any{
+		"properties": map[string]any{
+			"ups":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/Up"}},
+			"name": map[string]any{"type": "string"},
+		},
+		"$defs": map[string]any{
+			"Up":  map[string]any{"type": "object", "required": []any{"name"}, "properties": map[string]any{"name": map[string]any{"type": "string"}, "weight": map[string]any{"type": "integer"}, "servers": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/Srv"}}}},
+			"Srv": map[string]any{"type": "object", "required": []any{"address"}, "properties": map[string]any{"address": map[string]any{"type": "string"}}},
+		},
+	}
+	for loc, want := range map[string]string{
+		"ups[0]":            "Up{name*: string, servers: Srv{address*}[], weight}",
+		"ups[3].servers[1]": "Srv{address*: string}",
+		"ups":               "",
+		"name":              "",
+		"ups[0].nope":       "",
+		"ups[0].name":       "",
+	} {
+		if got := typeAt(schema, loc); got != want {
+			t.Fatalf("%s: %q, want %q", loc, got, want)
+		}
+	}
+}

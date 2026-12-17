@@ -393,8 +393,16 @@ func (t *tool) invalidHint(out []byte) []byte {
 	}
 	errs, _ := doc["errors"].([]any)
 	var hints []string
+	shapes := map[string]bool{}
 	for _, e := range errs {
-		loc, _ := e.(map[string]any)["location"].(string)
+		em, _ := e.(map[string]any)
+		loc, _ := em["location"].(string)
+		if msg, _ := em["message"].(string); shapeErr.MatchString(msg) {
+			if hint := t.shapeHint(loc); hint != "" && !shapes[hint] {
+				shapes[hint] = true
+				hints = append(hints, hint)
+			}
+		}
 		name, ok := strings.CutPrefix(loc, "path.")
 		if !ok {
 			continue
@@ -410,6 +418,29 @@ func (t *tool) invalidHint(out []byte) []byte {
 	}
 	doc["hint"] = strings.Join(hints, "; ")
 	return mustJSON(doc)
+}
+
+var shapeErr = regexp.MustCompile(`^(expected object|expected required property|unexpected property)`)
+
+func (t *tool) shapeHint(loc string) string {
+	path, ok := strings.CutPrefix(loc, "body.")
+	if !ok {
+		return ""
+	}
+	if t.props[bodyArg] != nil {
+		path = bodyArg + "." + path
+	}
+	for p := path; p != ""; {
+		if typ := typeAt(t.schema, p); typ != "" {
+			return fmt.Sprintf("%s is %s; %s tool=%s type=%s shows the field types", strings.TrimPrefix(p, bodyArg+"."), typ, searchTool, t.def.Name, typ[:strings.IndexByte(typ, '{')])
+		}
+		i := max(strings.LastIndexByte(p, '.'), strings.LastIndexByte(p, '['))
+		if i <= 0 {
+			break
+		}
+		p = p[:i]
+	}
+	return ""
 }
 
 func schemaJSON(s *huma.Schema, description string, refs map[string]bool) any {

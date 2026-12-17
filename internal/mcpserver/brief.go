@@ -366,3 +366,44 @@ func bounds(p map[string]any) string {
 	}
 	return ""
 }
+
+var locStep = regexp.MustCompile(`([^.\[\]]+)|\[(\d+)\]`)
+
+func typeAt(schema map[string]any, loc string) string {
+	w := newBrief(schema)
+	cur, name := schema, ""
+	for _, m := range locStep.FindAllStringSubmatch(loc, -1) {
+		if m[2] != "" {
+			cur, _ = cur["items"].(map[string]any)
+		} else {
+			props, _ := schemaProps(cur)
+			cur, _ = props[m[1]].(map[string]any)
+		}
+		if cur == nil {
+			return ""
+		}
+		name = ""
+		if ref, _ := cur["$ref"].(string); ref != "" {
+			name = strings.TrimPrefix(ref, "#/$defs/")
+			cur, _ = w.defs[name].(map[string]any)
+		}
+	}
+	if name == "" || w.inline(cur) != "" {
+		return ""
+	}
+	w.depth = briefDepth
+	props, req := schemaProps(cur)
+	var out []string
+	for _, n := range orderedNames(props, req)[:min(len(props), briefNamesMax)] {
+		p, _ := props[n].(map[string]any)
+		typ := w.typeOf(p)
+		if req[n] {
+			n += "*"
+		}
+		if req[n[:len(n)-1]] || strings.Contains(typ, "{") {
+			n += ": " + typ
+		}
+		out = append(out, n)
+	}
+	return name + "{" + strings.Join(out, ", ") + "}"
+}
