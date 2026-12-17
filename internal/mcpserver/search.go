@@ -7,9 +7,11 @@ import (
 )
 
 const (
-	searchLimit    = 10
-	searchMaxLimit = 50
-	searchTitleMax = 80
+	searchLimit      = 10
+	searchGroupLimit = 6
+	searchGroupsMax  = 5
+	searchMaxLimit   = 50
+	searchTitleMax   = 80
 )
 
 type searchDoc struct {

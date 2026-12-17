@@ -155,7 +155,7 @@ func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) strin
 	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>)."}
 	if c.compact() {
 		parts = append(parts,
-			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, a domain, or tool=<name> for its argument types), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
+			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, queries for several steps at once, a domain, or tool=<name> for its argument types), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
 			"Every tool named below is called the same way, for example ingrest_read with tool=jobs_wait.")
 	}
 	parts = append(parts,

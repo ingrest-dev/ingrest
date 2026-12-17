@@ -246,41 +246,109 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 	}
 	query, _ := args["query"].(string)
 	domain, _ := args["domain"].(string)
-	limit := min(max(argInt(args, limitArg), 0), searchMaxLimit)
-	if limit == 0 {
-		limit = searchLimit
+	queries, err := searchQueries(query, args["queries"])
+	if err != nil {
+		return nil, err
 	}
-	offset := argInt(args, offsetArg)
-	out := v.searchMatches(query, domain, limit, offset)
+	limit := min(max(argInt(args, limitArg), 0), searchMaxLimit)
+	var out map[string]any
+	if len(queries) > 1 {
+		out = v.searchGroups(queries, domain, cmp.Or(limit, searchGroupLimit))
+	} else {
+		if len(queries) == 1 {
+			query = queries[0]
+		}
+		var page []*tool
+		out, page = v.searchMatches(query, domain, cmp.Or(limit, searchLimit), argInt(args, offsetArg))
+		if lists := v.idLists(page[:min(len(page), idListsFrom)], page); len(lists) > 0 {
+			out["ids_from"] = lists
+		}
+	}
 	if v.hidden > 0 {
 		out["hidden"] = fmt.Sprintf("%d destructive tools without a dry-run preview are hidden from this connection: %s", v.hidden, destructiveHelp)
 	}
 	return out, nil
 }
 
-func (v *compactView) searchMatches(query, domain string, limit, offset int) map[string]any {
+func searchQueries(query string, raw any) ([]string, error) {
+	var out []string
+	if strings.TrimSpace(query) != "" {
+		out = append(out, query)
+	}
+	if raw == nil {
+		return out, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, errors.New("queries is a list of strings, one search per step")
+	}
+	for _, q := range list {
+		s, ok := q.(string)
+		if !ok {
+			return nil, errors.New("queries is a list of strings, one search per step")
+		}
+		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	if len(out) > searchGroupsMax {
+		return nil, fmt.Errorf("at most %d queries in one call", searchGroupsMax)
+	}
+	return out, nil
+}
+
+func (v *compactView) searchGroups(queries []string, domain string, limit int) map[string]any {
+	seen := map[string]bool{}
+	var from, shown []*tool
+	groups := make([]map[string]any, 0, len(queries))
+	for _, q := range queries {
+		g, page := v.searchMatches(q, domain, limit, 0)
+		delete(g, "domains")
+		g["query"] = q
+		if page != nil {
+			items := make([]string, 0, len(page))
+			for _, t := range page {
+				if seen[t.def.Name] {
+					items = append(items, t.def.Name+" (above)")
+					continue
+				}
+				seen[t.def.Name] = true
+				items = append(items, v.summary(t))
+			}
+			g["matches"] = items
+		}
+		from = append(from, page[:min(len(page), idListsFrom)]...)
+		shown = append(shown, page...)
+		groups = append(groups, g)
+	}
+	out := map[string]any{"results": groups}
+	if lists := v.idLists(from, shown); len(lists) > 0 {
+		out["ids_from"] = lists
+	}
+	return out
+}
+
+func (v *compactView) searchMatches(query, domain string, limit, offset int) (map[string]any, []*tool) {
 	doms := v.domains()
 	if domain != "" && doms[domain] == 0 {
-		return map[string]any{"matches": []any{}, "domains": doms, "hint": fmt.Sprintf("no tools in domain %q for this connection", domain)}
+		return map[string]any{"matches": []any{}, "domains": doms, "hint": fmt.Sprintf("no tools in domain %q for this connection", domain)}, nil
 	}
 	all := v.match(tokens(query), strings.TrimSpace(query), domain, len(v.tools))
 	if len(all) == 0 {
-		return map[string]any{"matches": []any{}, "domains": doms, "hint": "nothing matched; search by a domain or other words"}
+		return map[string]any{"matches": []any{}, "domains": doms, "hint": "nothing matched; search by a domain or other words"}, nil
 	}
 	start := min(offset, len(all))
 	end := min(start+limit, len(all))
-	items := make([]string, 0, end-start)
-	for _, t := range all[start:end] {
+	page := all[start:end]
+	items := make([]string, 0, len(page))
+	for _, t := range page {
 		items = append(items, v.summary(t))
 	}
 	out := map[string]any{"matches": items, "total": len(all)}
 	if end < len(all) {
 		out["next_offset"] = end
 	}
-	if lists := v.idLists(all[start:min(end, start+idListsFrom)]); len(lists) > 0 {
-		out["ids_from"] = lists
-	}
-	return out
+	return out, page
 }
 
 const (
@@ -288,13 +356,13 @@ const (
 	idListsMax  = 3
 )
 
-func (v *compactView) idLists(page []*tool) []string {
+func (v *compactView) idLists(from, page []*tool) []string {
 	shown := map[string]bool{}
 	for _, t := range page {
 		shown[t.def.Name] = true
 	}
 	var out []string
-	for _, t := range page {
+	for _, t := range from {
 		schema, _ := v.def(t).InputSchema.(map[string]any)
 		for _, name := range listRefs(schema) {
 			if shown[name] {
@@ -394,6 +462,7 @@ func (v *compactView) metaTools() []metaTool {
 		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns that tool's description and argument types. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
+			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": searchGroupsMax, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
 			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
 			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},

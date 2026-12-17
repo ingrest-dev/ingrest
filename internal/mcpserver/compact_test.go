@@ -270,6 +270,28 @@ func TestSearch(t *testing.T) {
 	if lists, _ := v["ids_from"].([]any); len(lists) != 1 || !strings.HasPrefix(lists[0].(string), "listThings (read)") {
 		t.Fatalf("search adds the list tool its match takes ids from: %s", text)
 	}
+	v, text, _ = search(map[string]any{"queries": []string{"wipe thing", "get thing", "wipe"}, "limit": 1})
+	groups, _ := v["results"].([]any)
+	if len(groups) != 3 || v["matches"] != nil {
+		t.Fatalf("queries give one group each: %s", text)
+	}
+	g0, _ := groups[0].(map[string]any)
+	g2, _ := groups[2].(map[string]any)
+	if g0["query"] != "wipe thing" || !strings.HasPrefix(g0["matches"].([]any)[0].(string), "wipeThing (destroy)") || g2["matches"].([]any)[0] != "wipeThing (above)" {
+		t.Fatalf("groups name their query and do not repeat a line: %s", text)
+	}
+	if lists, _ := v["ids_from"].([]any); len(lists) != 1 || !strings.HasPrefix(lists[0].(string), "listThings (read)") {
+		t.Fatalf("groups share ids_from: %s", text)
+	}
+	if v, text, _ = search(map[string]any{"queries": []string{"wipe thing"}}); v["matches"] == nil || v["results"] != nil {
+		t.Fatalf("one query in queries is a plain search: %s", text)
+	}
+	if _, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); !isErr || !strings.Contains(text, "at most 5") {
+		t.Fatalf("too many queries: %s", text)
+	}
+	if _, text, isErr := search(map[string]any{"queries": "wipe thing"}); !isErr || !strings.Contains(text, "list of strings") {
+		t.Fatalf("queries as a string: %s", text)
+	}
 	v, text, _ = search(map[string]any{"domain": "t"})
 	if v["ids_from"] != nil {
 		t.Fatalf("a list tool among the matches is not repeated: %s", text)

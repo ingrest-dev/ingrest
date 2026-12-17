@@ -171,6 +171,14 @@
         "minimum": 0,
         "type": "integer"
       },
+      "queries": {
+        "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: 6 matches each by default",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 5,
+        "type": "array"
+      },
       "query": {
         "description": "Words such as \"restart container\" or \"postgres backup\"",
         "type": "string"
