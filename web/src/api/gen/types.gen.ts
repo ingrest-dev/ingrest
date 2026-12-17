@@ -4529,6 +4529,13 @@ export type FwListsOutBody = {
     items: Array<ListStatus>;
 };
 
+export type GeneratorInBody = {
+    /**
+     * updated_at of the site whose diff was reviewed; a newer site answers 409 stale
+     */
+    base_updated_at?: string;
+};
+
 export type GeoIpDatabase = {
     built_at?: string;
     name: 'country' | 'asn';
@@ -26370,7 +26377,7 @@ export type GetSiteFilesAccessResponses = {
 export type GetSiteFilesAccessResponse = GetSiteFilesAccessResponses[keyof GetSiteFilesAccessResponses];
 
 export type ApplySiteGeneratorData = {
-    body?: never;
+    body?: GeneratorInBody;
     path: {
         id: string;
     };

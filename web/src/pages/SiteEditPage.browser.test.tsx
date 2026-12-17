@@ -342,3 +342,83 @@ it("warns about keep_conn lines that stall PHP and leads to the backends", async
   await screen.getByRole("button", { name: "Routes" }).last().click();
   await expect.poll(where).toContain("#routes");
 });
+
+it("applies the panel update only over the site stamp that was reviewed", async () => {
+  const posts: { dryRun: boolean; base?: string }[] = [];
+  let stamp = "2026-11-01T00:00:01Z";
+  let gets = 0;
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const url = new URL(input.url);
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    if (path === `/sites/${ID}`) {
+      gets++;
+      return Response.json(site({ id: ID, updated_at: stamp }));
+    }
+    if (path === "/sites")
+      return Response.json({
+        items: sites.map((s) => (s.id === ID ? { ...s, updated_at: stamp } : s)),
+      });
+    if (path === `/sites/${ID}/config`)
+      return Response.json({
+        applied: true,
+        content: "a;\n",
+        hash: "h1",
+        drift: [],
+        extra: [],
+        routes: [],
+        root: "",
+        generator_update: true,
+        path: "http.d/web.conf",
+      });
+    if (path === `/sites/${ID}/generator-update` && input.method === "POST") {
+      const dryRun = url.searchParams.get("dry_run") === "true";
+      const base = ((await input.json()) as { base_updated_at?: string }).base_updated_at;
+      posts.push({ dryRun, base });
+      if (base !== stamp)
+        return Response.json(
+          { status: 409, title: "Conflict", code: "stale", detail: "the site changed" },
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        );
+      if (dryRun) return Response.json({ dry_run: true, changed: true, diff: "+gen;" });
+      stamp = "2026-11-01T00:00:03Z";
+      return Response.json({
+        changed: true,
+        diff: "+gen;",
+        site: site({ id: ID, updated_at: stamp }),
+      });
+    }
+    return Response.json({ items: [] });
+  });
+  const { screen } = await open(ID, "#config");
+  await using _ = screen;
+  const dialog = () =>
+    [...document.querySelectorAll("[role=dialog]")].find((d) =>
+      d.textContent?.includes("Panel update for this file"),
+    ) ?? null;
+  const review = async () => {
+    await screen.getByRole("button", { name: "Review the change" }).click();
+    await expect.poll(() => dialog()?.textContent).toContain("gen;");
+  };
+
+  await review();
+  await screen.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(dialog).toBeNull();
+  expect(posts).toEqual([
+    { dryRun: true, base: "2026-11-01T00:00:01Z" },
+    { dryRun: false, base: "2026-11-01T00:00:01Z" },
+  ]);
+
+  await review();
+  stamp = "2026-11-01T00:00:04Z";
+  const seen = gets;
+  await screen.getByRole("button", { name: "Apply" }).click();
+  await expect.poll(dialog).toBeNull();
+  expect(posts.slice(2)).toEqual([
+    { dryRun: true, base: "2026-11-01T00:00:03Z" },
+    { dryRun: false, base: "2026-11-01T00:00:03Z" },
+  ]);
+
+  await expect.poll(() => gets).toBeGreaterThan(seen);
+  await review();
+  expect(posts.at(-1)).toEqual({ dryRun: true, base: "2026-11-01T00:00:04Z" });
+});

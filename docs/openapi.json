@@ -10903,6 +10903,17 @@
         ],
         "type": "object"
       },
+      "GeneratorInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base_updated_at": {
+            "description": "updated_at of the site whose diff was reviewed; a newer site answers 409 stale",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GeoIPDatabase": {
         "additionalProperties": false,
         "properties": {
@@ -59678,6 +59689,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeneratorInBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

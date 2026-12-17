@@ -78,6 +78,7 @@ export default function SiteConfig() {
     kind: "conf" | "generator";
     diff: string;
     force?: boolean;
+    base?: string;
     conflict?: Section[];
   } | null>(null);
   function failed(e: unknown) {
@@ -135,12 +136,14 @@ export default function SiteConfig() {
     }
   }
   async function checkGenerator(force = false) {
+    const base = site.updated_at;
     setBusy(true);
     setError("");
     setReview({
       kind: "generator",
       diff: "",
       force,
+      base,
     });
     try {
       const { data } = await withSudo(() =>
@@ -152,12 +155,16 @@ export default function SiteConfig() {
             dry_run: true,
             force,
           },
+          body: {
+            base_updated_at: base,
+          },
         }),
       );
       setReview({
         kind: "generator",
         diff: data.diff,
         force,
+        base,
       });
     } catch (e) {
       failed(e);
@@ -191,6 +198,9 @@ export default function SiteConfig() {
                 },
                 query: {
                   force: r.force,
+                },
+                body: {
+                  base_updated_at: r.base,
                 },
               }),
             );
