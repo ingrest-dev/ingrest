@@ -306,9 +306,7 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 		t.known[name] = true
 	}
 	t.dryRun = t.known[dryRunArg]
-	if t.compacts() || op.Destructive && t.dryRun {
-		t.known[detailArg] = true
-	}
+	t.known[detailArg] = true
 	t.props = props
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {
@@ -344,7 +342,11 @@ func (t *tool) checkArgs(args map[string]any) error {
 			if near := t.nearArg(name); near != "" {
 				msg += fmt.Sprintf("; did you mean %q?", near)
 			}
-			return fmt.Errorf("%s; allowed: %s", msg, strings.Join(slices.Sorted(maps.Keys(t.known)), ", "))
+			allowed := slices.Sorted(maps.Keys(t.known))
+			if !t.compacts() && (!t.op.Destructive || !t.dryRun) {
+				allowed = slices.DeleteFunc(allowed, func(a string) bool { return a == detailArg })
+			}
+			return fmt.Errorf("%s; allowed: %s", msg, strings.Join(allowed, ", "))
 		}
 	}
 	return nil

@@ -456,6 +456,14 @@ func TestUnknownArgumentRefused(t *testing.T) {
 	if !isErr || !strings.Contains(out, "plan_id") || len(exec.calls) != 0 {
 		t.Fatalf("destructive unknown argument: %s %v", out, exec.calls)
 	}
+	plain, isErr := call(t, s, p, "getThing", map[string]any{"id": "a"})
+	if isErr {
+		t.Fatalf("get: %s", plain)
+	}
+	out, isErr = call(t, s, p, "getThing", map[string]any{"id": "a", "detail": "full"})
+	if isErr || out != plain || strings.Contains(exec.calls[len(exec.calls)-1], "detail") {
+		t.Fatalf("detail on a tool without a short form must be ignored, not sent: %s %v", out, exec.calls[len(exec.calls)-1])
+	}
 }
 
 func TestPathArguments(t *testing.T) {
