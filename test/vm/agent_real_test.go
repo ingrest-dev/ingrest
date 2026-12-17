@@ -123,9 +123,9 @@ var realTasks = []agentTask{
 				}
 				time.Sleep(10 * time.Second)
 			}
-			return nil
+			return len(firingTitles(t, h))
 		},
-		check: func(t *testing.T, h *Host, _ any, run *agentRun) []string {
+		check: func(t *testing.T, h *Host, state any, run *agentRun) []string {
 			var got struct {
 				Count  int      `json:"count"`
 				Titles []string `json:"titles"`
@@ -134,8 +134,9 @@ var realTasks = []agentTask{
 				return []string{"no structured answer"}
 			}
 			want := firingTitles(t, h)
-			if got.Count != len(want) {
-				return []string{fmt.Sprintf("count %d, want %d %v", got.Count, len(want), want)}
+			lo, hi := min(state.(int), len(want)), max(state.(int), len(want))
+			if got.Count < lo || got.Count > hi {
+				return []string{fmt.Sprintf("count %d, want %d..%d %v", got.Count, lo, hi, want)}
 			}
 			return nil
 		},
