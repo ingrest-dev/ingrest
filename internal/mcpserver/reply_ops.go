@@ -610,8 +610,13 @@ const resolvedKept = 5
 
 func compactAlerts(doc map[string]any) {
 	if firing, ok := doc["firing"].([]any); ok {
+		doc["firing_count"] = len(firing)
+		pending := 0
 		for _, item := range firing {
 			if m, ok := item.(map[string]any); ok {
+				if m["pending"] == true {
+					pending++
+				}
 				delete(m, "status")
 				delete(m, "link")
 				if m["pending"] == false {
@@ -621,6 +626,9 @@ func compactAlerts(doc map[string]any) {
 					delete(m, "notifications")
 				}
 			}
+		}
+		if pending > 0 {
+			doc["pending_count"] = pending
 		}
 	}
 	if resolved, ok := doc["resolved"].([]any); ok {

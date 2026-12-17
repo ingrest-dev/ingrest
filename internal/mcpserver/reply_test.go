@@ -683,6 +683,19 @@ func alertsDoc(resolved, rules int) map[string]any {
 	}
 }
 
+func TestCompactAlertsCounts(t *testing.T) {
+	src := alertsDoc(30, 40)
+	var firing []any
+	for i := range 22 {
+		firing = append(firing, map[string]any{"id": fmt.Sprintf("f%d", i), "title": fmt.Sprintf("alert %d", i), "status": "firing", "pending": i < 3, "severity": "warning"})
+	}
+	src["firing"] = firing
+	doc := compactWith(t, "getAlerts", src)
+	if doc["firing_count"] != float64(22) || doc["pending_count"] != float64(3) || len(doc["firing"].([]any)) != 22 {
+		t.Fatalf("counts: %v %v %d", doc["firing_count"], doc["pending_count"], len(doc["firing"].([]any)))
+	}
+}
+
 func TestCompactAlerts(t *testing.T) {
 	src := alertsDoc(30, 40)
 	rules := src["rules"].([]any)
@@ -694,6 +707,9 @@ func TestCompactAlerts(t *testing.T) {
 	full := replyOf(t, src)
 	doc := compactWith(t, "getAlerts", src)
 
+	if doc["firing_count"] != float64(1) || doc["pending_count"] != nil {
+		t.Fatalf("firing count: %v %v", doc["firing_count"], doc["pending_count"])
+	}
 	firing := doc["firing"].([]any)[0].(map[string]any)
 	if firing["status"] != nil || firing["link"] != nil || firing["notifications"] != nil || firing["pending"] != nil || firing["value"] != float64(97) {
 		t.Fatalf("firing keeps noise or lost value: %v", firing)
