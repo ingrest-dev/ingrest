@@ -38,7 +38,7 @@ type nameRef struct {
 }
 
 func (t *tool) nameArg(arg, list, path string) {
-	if !nameLists[list].resolve {
+	if _, ok := nameLists[list]; !ok {
 		return
 	}
 	if t.names == nil {
@@ -58,6 +58,9 @@ func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, a
 			continue
 		}
 		ref := t.names[arg]
+		if !nameLists[ref.list].resolve {
+			continue
+		}
 		var out []byte
 		if arg == nodeArg {
 			out = s.nodeItems(ctx)
@@ -148,4 +151,59 @@ func stringsAt(it map[string]any, path []string) []string {
 		}
 	}
 	return out
+}
+
+func (s *Server) notFoundHint(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, out []byte) []byte {
+	var doc map[string]any
+	if json.Unmarshal(out, &doc) != nil {
+		return out
+	}
+	for _, arg := range slices.Sorted(maps.Keys(t.names)) {
+		v, ok := args[arg].(string)
+		if !ok || v == "" || uuidRe.MatchString(v) || arg == nodeArg {
+			continue
+		}
+		ref := t.names[arg]
+		status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: argNode(args)})
+		if err != nil || status >= http.StatusBadRequest {
+			continue
+		}
+		if hint := similarNames(raw, v); hint != "" {
+			doc["hint"] = fmt.Sprintf("%s %q is not there; %s; %s shows them", arg, v, hint, ref.list)
+			return mustJSON(doc)
+		}
+	}
+	return out
+}
+
+func similarNames(raw []byte, v string) string {
+	var list struct {
+		Items []map[string]any `json:"items"`
+	}
+	if json.Unmarshal(raw, &list) != nil || list.Items == nil {
+		return ""
+	}
+	low := strings.ToLower(v)
+	var near, all []string
+	for _, it := range list.Items {
+		name, _ := it["name"].(string)
+		id, _ := it["id"].(string)
+		if name == "" {
+			continue
+		}
+		all = append(all, name)
+		if l := strings.ToLower(name); strings.Contains(l, low) || strings.Contains(low, l) {
+			near = append(near, fmt.Sprintf("%s (%s)", name, cut(id, 13)))
+		}
+	}
+	switch {
+	case len(near) > 0:
+		return "names that contain it: " + strings.Join(near[:min(len(near), nameCandidate)], ", ")
+	case len(all) > 0:
+		if len(all) > nameCandidate {
+			all = append(all[:nameCandidate], fmt.Sprintf("+%d more", len(all)-nameCandidate))
+		}
+		return "names: " + strings.Join(all, ", ")
+	}
+	return ""
 }

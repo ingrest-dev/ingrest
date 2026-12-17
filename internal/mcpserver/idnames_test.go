@@ -1,12 +1,16 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
@@ -81,5 +85,32 @@ func TestNamesAsIDs(t *testing.T) {
 	desc, _ := tl.props["id"].(map[string]any)["description"].(string)
 	if !strings.HasSuffix(desc, nameHint+". From listThings") || !strings.Contains(argSummary(tl.schema), "id* (id or name from listThings)") {
 		t.Fatalf("id described as id or name: %q %s", desc, argSummary(tl.schema))
+	}
+}
+
+type listExec struct{ list string }
+
+func (e listExec) Execute(_ context.Context, _ *auth.Principal, c api.Call) (int, []byte, error) {
+	if c.Target == "/things" {
+		return http.StatusOK, []byte(e.list), nil
+	}
+	return http.StatusNotFound, []byte(`{"status":404,"detail":"not found"}`), nil
+}
+
+func TestNotFoundNameHint(t *testing.T) {
+	nameLists["listThings"] = nameList{}
+	t.Cleanup(func() { delete(nameLists, "listThings") })
+	s, _, _ := newTestServer(t)
+	p := fullPrincipal()
+	s.exec = listExec{`{"items":[{"id":"3f2a9c0e1b7d4a5e9f","name":"greet-web-1"},{"id":"b71e04aa","name":"greet-worker-1"},{"id":"c1","name":"db"}]}`}
+	for _, c := range []struct{ id, want string }{
+		{"greet", `"hint":"id \"greet\" is not there; names that contain it: greet-web-1 (3f2a9c0e1b7d…), greet-worker-1 (b71e04aa); listThings shows them"`},
+		{"zzz", `"hint":"id \"zzz\" is not there; names: greet-web-1, greet-worker-1, db; listThings shows them"`},
+		{idDocs, `{"status":404,"detail":"not found"}`},
+	} {
+		out, isErr := call(t, s, p, "getThing", map[string]any{"id": c.id})
+		if !isErr || !strings.Contains(out, c.want) {
+			t.Fatalf("%s: %s", c.id, out)
+		}
 	}
 }

@@ -337,6 +337,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}
+		if status == http.StatusNotFound {
+			out = s.notFoundHint(ctx, t, &caller, args, out)
+		}
 		offset := 0
 		if t.paged {
 			out, offset = pageItems(out, args)
