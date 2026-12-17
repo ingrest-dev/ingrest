@@ -642,15 +642,36 @@ func compactAlerts(doc map[string]any) {
 		}
 	}
 	if rules, ok := doc["rules"].([]any); ok {
-		lines := make([]string, 0, len(rules))
+		kinds := map[string]int{}
 		for _, item := range rules {
 			if r, ok := item.(map[string]any); ok {
+				kinds[str(r["kind"])]++
+			}
+		}
+		lines := make([]string, 0, len(rules))
+		for _, item := range rules {
+			r, ok := item.(map[string]any)
+			switch {
+			case !ok:
+			case plainRule(r) && kinds[str(r["kind"])] == 1:
+				lines = append(lines, str(r["id"])+" "+str(r["kind"]))
+			case plainRule(r):
+				lines = append(lines, fmt.Sprintf("%s %s: %s", str(r["id"]), str(r["kind"]), str(r["expression"])))
+			default:
 				lines = append(lines, ruleLine(r))
 			}
 		}
 		doc["rules"] = lines
-		doc["rules_format"] = "id kind severity: expression; then only what differs from a plain enabled rule: off, firing count, name, channels (no channels: panel only = nothing is sent)"
+		doc["rules_format"] = "a plain enabled rule (default channels, not firing): id kind, plus the expression when the kind repeats; " +
+			"any other rule: id kind severity: expression; then what differs: off, firing count, name, channels (no channels: panel only = nothing is sent). " +
+			"Severity and expression of every rule: detail=full"
 	}
+}
+
+func plainRule(r map[string]any) bool {
+	ch, _ := r["channels"].([]any)
+	n := fmt.Sprint(r["firing"])
+	return r["enabled"] != false && (n == "0" || n == "<nil>") && str(r["name"]) == "" && len(ch) == 0 && r["channels_only"] != true
 }
 
 func ruleLine(r map[string]any) string {
