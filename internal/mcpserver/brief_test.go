@@ -38,18 +38,30 @@ Spec:
 	if args != want || !cut {
 		t.Fatalf("brief (cut %v):\n%s\nwant:\n%s", cut, args, want)
 	}
-	types, err := briefTypes(schema, []string{"Rule", "Logs"})
+	types, unknown := briefTypes(schema, []string{"Rule", "Logs"})
 	want = `Rule:
   path*: string
   deny: Logs{off, skip_static}
 Logs:
   off: bool
   skip_static: bool - Leave out static files`
-	if err != nil || types != want {
-		t.Fatalf("types %v:\n%s\nwant:\n%s", err, types, want)
+	if len(unknown) != 0 || types != want {
+		t.Fatalf("types %v:\n%s\nwant:\n%s", unknown, types, want)
 	}
-	if _, err := briefTypes(schema, []string{"Mode"}); err == nil || !strings.Contains(err.Error(), "types: Logs, Rule, Spec") {
-		t.Fatalf("enum as a type: %v", err)
+	for _, c := range []struct{ asked, want string }{
+		{"rule", "Rule:"}, {"rules", "Rule:"}, {"spec", "Spec:"}, {"ThingSpec", "Spec:"}, {"deny", "Logs:"}, {"logs", "Logs:"},
+	} {
+		if got, unknown := briefTypes(schema, []string{c.asked}); len(unknown) != 0 || !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s: got %q, unknown %v", c.asked, got, unknown)
+		}
+	}
+	for _, asked := range []string{"Mode", "nope", "id"} {
+		if got, unknown := briefTypes(schema, []string{asked}); got != "" || len(unknown) != 1 {
+			t.Errorf("%s resolved to %q", asked, got)
+		}
+	}
+	if names := newBrief(schema).typeNames(); strings.Join(names, ",") != "Logs,Rule,Spec" {
+		t.Fatalf("type names %v", names)
 	}
 	flat := map[string]any{"properties": map[string]any{"name": map[string]any{"type": "string"}}}
 	if args, cut := briefSchema(flat); args != "name: string" || cut {
@@ -66,8 +78,8 @@ func TestSearchTypes(t *testing.T) {
 		t.Fatalf("type without tool: %s", text)
 	}
 	text, isErr = callTool(t, sess, searchTool, map[string]any{"tool": "wipeThing", "type": "Nope"})
-	if !isErr || !strings.Contains(text, `no type "Nope"`) {
-		t.Fatalf("unknown type: %s", text)
+	if isErr || !strings.Contains(text, `no type Nope in wipeThing; types: none`) || !strings.Contains(text, `"args"`) {
+		t.Fatalf("unknown type gives the tool details with a note: %s", text)
 	}
 	text, _ = callTool(t, sess, searchTool, map[string]any{"query": "wipe thing"})
 	var v map[string]any

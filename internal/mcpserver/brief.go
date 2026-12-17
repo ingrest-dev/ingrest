@@ -99,12 +99,14 @@ func briefSchema(schema map[string]any) (string, bool) {
 	return strings.TrimRight(w.b.String(), "\n"), w.cut
 }
 
-func briefTypes(schema map[string]any, names []string) (string, error) {
+func briefTypes(schema map[string]any, names []string) (string, []string) {
 	w := newBrief(schema)
-	for _, n := range names {
-		def, ok := w.defs[n].(map[string]any)
-		if !ok || w.inline(def) != "" {
-			return "", fmt.Errorf("no type %q in this tool; types: %s", n, strings.Join(w.typeNames(), ", "))
+	var unknown []string
+	for _, asked := range names {
+		n := w.resolve(schema, asked)
+		if n == "" {
+			unknown = append(unknown, asked)
+			continue
 		}
 		if !w.seen[n] {
 			w.seen[n] = true
@@ -112,7 +114,55 @@ func briefTypes(schema map[string]any, names []string) (string, error) {
 		}
 	}
 	w.drain()
-	return strings.TrimRight(w.b.String(), "\n"), nil
+	return strings.TrimRight(w.b.String(), "\n"), unknown
+}
+
+func (w *brief) resolve(schema map[string]any, asked string) string {
+	names := w.typeNames()
+	for _, n := range names {
+		if strings.EqualFold(n, asked) {
+			return n
+		}
+	}
+	if n := w.fieldType(schema, asked); n != "" {
+		return n
+	}
+	for _, d := range names {
+		def, _ := w.defs[d].(map[string]any)
+		if n := w.fieldType(def, asked); n != "" {
+			return n
+		}
+	}
+	var hits []string
+	low := strings.ToLower(asked)
+	for _, n := range names {
+		if l := strings.ToLower(n); strings.HasSuffix(low, l) || strings.HasSuffix(l, low) {
+			hits = append(hits, n)
+		}
+	}
+	if len(hits) == 1 {
+		return hits[0]
+	}
+	return ""
+}
+
+func (w *brief) fieldType(schema map[string]any, field string) string {
+	props, _ := schemaProps(schema)
+	for name, p := range props {
+		pm, _ := p.(map[string]any)
+		if !strings.EqualFold(name, field) || pm == nil {
+			continue
+		}
+		if items, ok := pm["items"].(map[string]any); ok {
+			pm = items
+		}
+		ref, _ := pm["$ref"].(string)
+		n := strings.TrimPrefix(ref, "#/$defs/")
+		if def, ok := w.defs[n].(map[string]any); ok && w.inline(def) == "" {
+			return n
+		}
+	}
+	return ""
 }
 
 func newBrief(schema map[string]any) *brief {

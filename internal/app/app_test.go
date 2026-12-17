@@ -1147,6 +1147,18 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		}
 		domains[out["domain"].(string)]++
 	}
+	for _, c := range []struct{ tool, asked, want string }{
+		{"sites_update", "spec", "Spec:"},
+		{"sites_create", "SiteSpec", "Spec:"},
+		{"firewall_apply", "rules", "Rule:"},
+		{"shield_set_site_waf", "exclusions", "WAFExclusion:"},
+		{"sites_update", "locations", "Location:"},
+	} {
+		out, isErr := callTool(t, mem, "ingrest_search", map[string]any{"tool": c.tool, "type": c.asked})
+		if text, _ := out["types"].(string); isErr || !strings.HasPrefix(text, c.want) || out["type_note"] != nil {
+			t.Errorf("%s type=%s: %v", c.tool, c.asked, out)
+		}
+	}
 	if !strings.Contains(deploy, "jobs_wait id=<job_id>") || !strings.Contains(deploy, "after=<next_after>") {
 		t.Errorf("apps_deploy does not say how to follow its job: %q", deploy)
 	}

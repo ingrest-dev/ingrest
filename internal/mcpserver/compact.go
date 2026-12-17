@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -200,11 +202,23 @@ func (v *compactView) detail(t *tool, types string) (map[string]any, error) {
 				names = append(names, n)
 			}
 		}
-		text, err := briefTypes(schema, names)
-		if err != nil {
-			return nil, err
+		text, unknown := briefTypes(schema, names)
+		var note string
+		if len(unknown) > 0 {
+			note = fmt.Sprintf("no type %s in %s; types: %s", strings.Join(unknown, ", "), def.Name, cmp.Or(strings.Join(newBrief(schema).typeNames(), ", "), "none"))
 		}
-		return map[string]any{"name": def.Name, "types": text}, nil
+		if text != "" {
+			out := map[string]any{"name": def.Name, "types": text}
+			if note != "" {
+				out["type_note"] = note
+			}
+			return out, nil
+		}
+		out, err := v.detail(t, "")
+		if out != nil {
+			out["type_note"] = note
+		}
+		return out, err
 	}
 	args, cut := briefSchema(schema)
 	out := map[string]any{
@@ -340,7 +354,7 @@ func (v *compactView) metaTools() []metaTool {
 			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
 			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
-			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, 10 by default"},
+			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, " + strconv.Itoa(searchLimit) + " by default"},
 		}, nil, v.search)
 	out := []metaTool{{def: search.def, run: v.s.handler(search, v.p)}}
 	for _, m := range []struct {
