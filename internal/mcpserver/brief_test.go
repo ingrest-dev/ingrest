@@ -125,3 +125,16 @@ func TestTypeAt(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryTokensHosts(t *testing.T) {
+	for q, want := range map[string]string{
+		"guard.test.lan sites":     "site domain",
+		"find site by example.com": "find site domain",
+		"edit robots.txt":          "update robot txt",
+		"app.yaml of shop":         "app yaml shop",
+	} {
+		if got := strings.Join(queryTokens(q), " "); got != want {
+			t.Fatalf("%q: %q, want %q", q, got, want)
+		}
+	}
+}

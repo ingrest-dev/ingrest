@@ -329,7 +329,7 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) (ma
 	if domain != "" && doms[domain] == 0 {
 		return map[string]any{"matches": []any{}, "domains": doms, "hint": fmt.Sprintf("no tools in domain %q for this connection", domain)}, nil
 	}
-	all := v.match(tokens(query), strings.TrimSpace(query), domain, len(v.tools))
+	all := v.match(queryTokens(query), strings.TrimSpace(query), domain, len(v.tools))
 	if len(all) == 0 {
 		return map[string]any{"matches": []any{}, "domains": doms, "hint": "nothing matched; search by a domain or other words"}, nil
 	}

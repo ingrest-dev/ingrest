@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -64,6 +65,21 @@ func tokens(text string) []string {
 		}
 	}
 	return out
+}
+
+var (
+	hostRe   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,})\b`)
+	fileExts = map[string]bool{"txt": true, "json": true, "yml": true, "yaml": true, "conf": true, "php": true, "html": true, "htm": true, "js": true, "css": true, "env": true, "log": true, "md": true, "xml": true, "sh": true, "py": true, "toml": true, "ini": true, "sql": true, "gz": true, "zip": true, "tar": true, "pem": true, "key": true, "crt": true}
+)
+
+func queryTokens(query string) []string {
+	query = hostRe.ReplaceAllStringFunc(query, func(h string) string {
+		if fileExts[strings.ToLower(h[strings.LastIndexByte(h, '.')+1:])] {
+			return h
+		}
+		return " site domain "
+	})
+	return tokens(query)
 }
 
 func tokenSet(text string) map[string]bool {
