@@ -961,11 +961,22 @@ func TestMCPRealRegistry(t *testing.T) {
 		opIDs[op.ID] = true
 	}
 	wordRe := regexp.MustCompile(`\b[a-z]+[A-Z][A-Za-z0-9]*\b`)
+	fromRe := regexp.MustCompile(`From ([a-z]+_[a-z0-9_]+)`)
+	for _, name := range []string{"alerts_update_rule", "alerts_set_rule_enabled", "alerts_ack_incident", "alerts_update_channel"} {
+		if raw, _ := json.Marshal(byName[name].InputSchema); !strings.Contains(string(raw), "From alerts_get") {
+			t.Errorf("%s does not say its id comes from alerts_get: %s", name, raw)
+		}
+	}
 	for _, tl := range list.Tools {
 		raw, _ := json.Marshal(map[string]any{"d": tl.Description, "s": tl.InputSchema})
 		for _, w := range wordRe.FindAllString(string(raw), -1) {
 			if opIDs[w] {
 				t.Errorf("%s names operation %s instead of its tool", tl.Name, w)
+			}
+		}
+		for _, m := range fromRe.FindAllStringSubmatch(string(raw), -1) {
+			if byName[m[1]] == nil {
+				t.Errorf("%s takes ids from %s, which is no tool", tl.Name, m[1])
 			}
 		}
 		if tl.Annotations != nil && tl.Annotations.ReadOnlyHint && strings.Contains(tl.Description, "Returns job_id") {

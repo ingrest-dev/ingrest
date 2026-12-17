@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -120,12 +121,18 @@ func parentPath(path string, gets map[string]string) string {
 	return ""
 }
 
+var idSources = map[string]string{
+	"/alerts/rules":     "alerts_get",
+	"/alerts/incidents": "alerts_get",
+	"/alerts/channels":  "alerts_get",
+}
+
 func listFor(path, name string, lists map[string]string) (string, string) {
 	i := strings.Index(path, "/{"+name+"}")
 	if i < 0 {
 		return "", ""
 	}
-	return path[:i], lists[path[:i]]
+	return path[:i], cmp.Or(lists[path[:i]], idSources[path[:i]])
 }
 
 func describeParam(prop any, hint string) {
