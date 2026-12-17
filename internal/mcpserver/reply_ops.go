@@ -548,6 +548,20 @@ func tokenEdge(b byte) bool {
 const resolvedKept = 5
 
 func compactAlerts(doc map[string]any) {
+	if firing, ok := doc["firing"].([]any); ok {
+		for _, item := range firing {
+			if m, ok := item.(map[string]any); ok {
+				delete(m, "status")
+				delete(m, "link")
+				if m["pending"] == false {
+					delete(m, "pending")
+				}
+				if fmt.Sprint(m["notifications"]) == "0" {
+					delete(m, "notifications")
+				}
+			}
+		}
+	}
 	if resolved, ok := doc["resolved"].([]any); ok {
 		slices.SortStableFunc(resolved, func(a, b any) int {
 			return strings.Compare(resolvedAt(b), resolvedAt(a))

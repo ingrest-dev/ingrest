@@ -651,7 +651,10 @@ func alertsDoc(resolved, rules int) map[string]any {
 		})
 	}
 	return map[string]any{
-		"firing":   []any{map[string]any{"id": "inc-f", "title": "cpu high", "status": "firing", "severity": "critical", "detail": strings.Repeat("f", 300)}},
+		"firing": []any{map[string]any{
+			"id": "inc-f", "title": "cpu high", "status": "firing", "severity": "critical", "detail": strings.Repeat("f", 300),
+			"link": "/metrics", "pending": false, "notifications": 0, "value": 97,
+		}},
 		"resolved": res, "rules": rs,
 		"channels": []any{map[string]any{"id": "c1", "name": "ops", "service": "generic", "host": "192.0.2.1", "min_severity": "critical"}},
 		"settings": map[string]any{"language": "en", "repeat": 0}, "timezone": "UTC",
@@ -670,6 +673,9 @@ func TestCompactAlerts(t *testing.T) {
 	doc := compactWith(t, "getAlerts", src)
 
 	firing := doc["firing"].([]any)[0].(map[string]any)
+	if firing["status"] != nil || firing["link"] != nil || firing["notifications"] != nil || firing["pending"] != nil || firing["value"] != float64(97) {
+		t.Fatalf("firing keeps noise or lost value: %v", firing)
+	}
 	if firing["detail"] != strings.Repeat("f", 300) || doc["channels"].([]any)[0].(map[string]any)["host"] != "192.0.2.1" || doc["settings"] == nil || doc["timezone"] != "UTC" {
 		t.Fatalf("firing, channels and settings must stay whole: %v", doc)
 	}
