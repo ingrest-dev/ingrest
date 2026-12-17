@@ -52,6 +52,7 @@ type tool struct {
 	item     string
 	nodeDef  *mcp.Tool
 	times    map[string]bool
+	names    map[string]nameRef
 	native   func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
 
@@ -119,15 +120,12 @@ func parentPath(path string, gets map[string]string) string {
 	return ""
 }
 
-func paramHint(path, name string, lists map[string]string) string {
+func listFor(path, name string, lists map[string]string) (string, string) {
 	i := strings.Index(path, "/{"+name+"}")
 	if i < 0 {
-		return ""
+		return "", ""
 	}
-	if list, ok := lists[path[:i]]; ok {
-		return "From " + list
-	}
-	return ""
+	return path[:i], lists[path[:i]]
 }
 
 func describeParam(prop any, hint string) {
@@ -201,7 +199,8 @@ func (t *tool) addNode() {
 	def := *t.def
 	schema := maps.Clone(t.schema)
 	props := maps.Clone(t.props)
-	props[nodeArg] = map[string]any{"type": "string", "description": "Node id from nodes_list; omit for this server"}
+	props[nodeArg] = map[string]any{"type": "string", "description": "Node id or name from nodes_list; omit for this server"}
+	t.nameArg(nodeArg, "nodes_list", "/nodes")
 	schema["properties"] = props
 	def.InputSchema = schema
 	t.nodeDef = &def
@@ -223,7 +222,14 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 		t.params = append(t.params, param{name: p.Name, in: p.In})
 		props[p.Name] = schemaJSON(p.Schema, p.Description, refs)
 		if p.In == "path" {
-			describeParam(props[p.Name], paramHint(op.Path, p.Name, lists))
+			if lp, ln := listFor(op.Path, p.Name, lists); ln != "" {
+				hint := "From " + ln
+				if _, ok := nameLists[ln]; ok {
+					hint = nameHint + ". " + hint
+				}
+				describeParam(props[p.Name], hint)
+				t.nameArg(p.Name, ln, lp)
+			}
 		}
 		if p.In == "query" && markTime(props[p.Name]) {
 			if t.times == nil {

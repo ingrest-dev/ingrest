@@ -74,7 +74,9 @@ func argSummary(schema map[string]any) string {
 			n += "*"
 		}
 		if d, _ := p["description"].(string); d != "" {
-			if m := fromList.FindStringSubmatch(d); m != nil {
+			if m := fromList.FindStringSubmatch(d); m != nil && strings.Contains(d, nameHint+". From ") {
+				n += " (id or name from " + m[1] + ")"
+			} else if m != nil {
 				n += " (from " + m[1] + ")"
 			}
 		}

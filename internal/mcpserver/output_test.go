@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/auth"
+
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func fullPrincipal() *auth.Principal {
@@ -139,6 +142,9 @@ func (e errExec) Execute(context.Context, *auth.Principal, api.Call) (int, []byt
 
 func TestRefusedBeforeSendingIsNotUnknown(t *testing.T) {
 	s, _, _ := newTestServer(t)
+	if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "vm237", Name: "vm237", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		err     error
 		want    string

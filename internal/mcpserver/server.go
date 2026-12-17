@@ -152,7 +152,7 @@ func allowed(t *tool, p *auth.Principal, set MCPSettings) bool {
 }
 
 func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) string {
-	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>)."}
+	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>). Sites, apps, containers and nodes also take their name (a site also its domain) in place of the id."}
 	if c.compact() {
 		parts = append(parts,
 			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, queries for several steps at once, a domain, or tool=<name> for its argument types), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
@@ -183,7 +183,7 @@ func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) strin
 		}
 	}
 	if remotes {
-		parts = append(parts, "To act on another server pass node with an id from nodes_list.")
+		parts = append(parts, "To act on another server pass node with an id or name from nodes_list.")
 	}
 	return strings.Join(parts, " ")
 }
@@ -267,6 +267,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		}
 		if t.native != nil {
 			return t.native(ctx, &caller, args), nil
+		}
+		if err := s.resolveNames(ctx, t, &caller, args); err != nil {
+			return errorResult(err.Error()), nil
 		}
 		extra := map[string]any{"tool": t.def.Name}
 		if set.AuditArgs {

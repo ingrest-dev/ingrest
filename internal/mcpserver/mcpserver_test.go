@@ -701,6 +701,11 @@ func TestNodeArgument(t *testing.T) {
 	if _, err := s.SetSettings(t.Context(), MCPSettings{Enabled: true, AuditArgs: true}); err != nil {
 		t.Fatal(err)
 	}
+	for _, n := range []string{"n1", "n2"} {
+		if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: n, Name: "node-" + n, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if text, isErr := call(t, s, p, "getThing", map[string]any{"id": "x", "node": "n1"}); isErr {
 		t.Fatalf("read on a node: %s", text)
 	}
