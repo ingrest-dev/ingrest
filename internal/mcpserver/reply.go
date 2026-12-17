@@ -34,6 +34,7 @@ var compactors = map[string]func(doc map[string]any){
 	"listLibraryApps":          compactLibraryApps,
 	"getAlerts":                compactAlerts,
 	"listAlertChannelServices": compactChannelServices,
+	"listNodes":                compactNodes,
 }
 
 func (t *tool) compacts() bool {

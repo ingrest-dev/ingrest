@@ -642,29 +642,37 @@ func compactAlerts(doc map[string]any) {
 		}
 	}
 	if rules, ok := doc["rules"].([]any); ok {
-		kinds := map[string]int{}
-		for _, item := range rules {
-			if r, ok := item.(map[string]any); ok {
-				kinds[str(r["kind"])]++
-			}
-		}
-		lines := make([]string, 0, len(rules))
+		lines := []string{}
+		var kinds []string
+		count := map[string]int{}
 		for _, item := range rules {
 			r, ok := item.(map[string]any)
 			switch {
 			case !ok:
-			case plainRule(r) && kinds[str(r["kind"])] == 1:
-				lines = append(lines, str(r["id"])+" "+str(r["kind"]))
 			case plainRule(r):
-				lines = append(lines, fmt.Sprintf("%s %s: %s", str(r["id"]), str(r["kind"]), str(r["expression"])))
+				k := str(r["kind"])
+				if count[k] == 0 {
+					kinds = append(kinds, k)
+				}
+				count[k]++
 			default:
 				lines = append(lines, ruleLine(r))
 			}
 		}
 		doc["rules"] = lines
-		doc["rules_format"] = "a plain enabled rule (default channels, not firing): id kind, plus the expression when the kind repeats; " +
-			"any other rule: id kind severity: expression; then what differs: off, firing count, name, channels (no channels: panel only = nothing is sent). " +
-			"Severity and expression of every rule: detail=full"
+		if len(kinds) > 0 {
+			n := 0
+			for i, k := range kinds {
+				n += count[k]
+				if count[k] > 1 {
+					kinds[i] = fmt.Sprintf("%s x%d", k, count[k])
+				}
+			}
+			doc["plain_rules"] = fmt.Sprintf("%d: %s", n, strings.Join(kinds, ", "))
+		}
+		doc["rules_format"] = "rules: each rule that differs from the default, as id kind severity: expression; then what differs: off, firing count, name, " +
+			"channels (no channels: panel only = nothing is sent). plain_rules: kinds of the other rules (enabled, default channels, not firing). " +
+			"Ids, severity and expression of every rule: detail=full"
 	}
 }
 
@@ -780,4 +788,55 @@ func portText(m map[string]any) string {
 		out += "/" + proto
 	}
 	return out
+}
+
+var (
+	hostnameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$`)
+	versionRe  = regexp.MustCompile(`^v?[0-9][0-9A-Za-z.+-]{0,62}$`)
+)
+
+func compactNodes(doc map[string]any) {
+	items, ok := doc["items"].([]any)
+	if !ok {
+		return
+	}
+	lines := make([]any, 0, len(items))
+	for _, item := range items {
+		n, ok := item.(map[string]any)
+		if !ok {
+			lines = append(lines, item)
+			continue
+		}
+		line := str(n["id"]) + " " + str(n["name"])
+		host, _ := n["host"].(map[string]any)
+		if h := str(host["hostname"]); hostnameRe.MatchString(h) && h != str(n["name"]) {
+			line += " (host " + h + ")"
+		}
+		switch v := str(n["version"]); {
+		case v == "":
+			line += " version unknown"
+		case versionRe.MatchString(v):
+			line += " " + v
+		default:
+			line += fmt.Sprintf(" version %q", v)
+		}
+		if n["online"] == true {
+			line += " online"
+		} else {
+			line += " offline"
+			if seen := str(n["last_seen"]); seen != "" {
+				line += ", last seen " + seen
+			}
+		}
+		if c := str(n["compat"]); c != "" && c != "current" {
+			line += "; compat " + c
+		}
+		if e := str(n["error"]); e != "" {
+			line += fmt.Sprintf("; error %q", e)
+		}
+		lines = append(lines, line)
+	}
+	doc["items"] = lines
+	doc["items_format"] = "id name (host <hostname> when it differs) version online|offline; then compat when not current, error. " +
+		"node takes the id or the name. Host, runtimes, addresses: detail=full"
 }

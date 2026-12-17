@@ -737,17 +737,18 @@ func TestCompactAlerts(t *testing.T) {
 	}
 	lines := doc["rules"].([]any)
 	want := []any{
-		"rule-0 metric: cpu > 90% for 5m",
 		"rule-1 metric warning: cpu > 90% for 5m; off",
 		"rule-2 metric warning: cpu > 90% for 5m; firing 2",
 		"rule-3 metric warning: cpu > 90% for 5m; channels c1 only",
 		`rule-4 metric warning: cpu > 90% for 5m; name "busy cpu"`,
 		"rule-5 metric warning: cpu > 90% for 5m; no channels: panel only",
-		"rule-6 disk",
-		"rule-7 metric: cpu > 90% for 5m",
 	}
-	if len(lines) != 40 || !reflect.DeepEqual(lines[:8], want) || doc["rules_format"] == nil {
-		t.Fatalf("rules %v", lines[:8])
+	if !reflect.DeepEqual(lines, want) || doc["plain_rules"] != "35: metric x34, disk" || doc["rules_format"] == nil {
+		t.Fatalf("rules %v, plain %v", lines, doc["plain_rules"])
+	}
+	quiet := alertsDoc(30, 40)
+	if doc := compactWith(t, "getAlerts", quiet); len(doc["rules"].([]any)) != 0 || doc["plain_rules"] != "40: metric x40" {
+		t.Fatalf("all plain: %v %v", doc["rules"], doc["plain_rules"])
 	}
 	tl := &tool{op: &api.Op{ID: "getAlerts", Method: http.MethodGet}}
 	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
@@ -756,6 +757,60 @@ func TestCompactAlerts(t *testing.T) {
 	small := replyOf(t, alertsDoc(1, 1))
 	if out := tl.compactReply([]byte(small), map[string]any{}); string(out) != small {
 		t.Fatalf("a small reply stays whole: %s", out)
+	}
+}
+
+func nodesDoc(n int) map[string]any {
+	var items []any
+	for i := range n {
+		items = append(items, map[string]any{
+			"id": fmt.Sprintf("01a2-%d", i), "name": fmt.Sprintf("node%d", i), "created_at": "2026-12-01T00:00:00Z",
+			"host":     map[string]any{"hostname": fmt.Sprintf("node%d", i), "os": "linux", "platform": "debian", "cpus": 2, "addrs": []any{map[string]any{"iface": "eth0", "addr": "192.0.2.1", "v6": false}}},
+			"runtimes": []any{map[string]any{"kind": "docker", "name": "docker", "socket": "/var/run/docker.sock", "version": "29.10.2", "containers": 3}},
+			"version":  "0.2.5", "remote": true, "address": "192.0.2.1", "fingerprint": strings.Repeat("ab", 32), "online": true,
+			"last_seen": "2026-12-17T18:00:00Z", "api_level": 1, "compat": "current",
+		})
+	}
+	return map[string]any{"items": items}
+}
+
+func TestCompactNodes(t *testing.T) {
+	src := nodesDoc(6)
+	items := src["items"].([]any)
+	local := items[0].(map[string]any)
+	local["id"], local["name"], local["remote"] = "local", "local", false
+	local["host"].(map[string]any)["hostname"] = "main"
+	delete(local, "compat")
+	off := items[1].(map[string]any)
+	off["online"], off["compat"], off["error"] = false, "behind", "tunnel down"
+	delete(items[2].(map[string]any), "version")
+	items[3].(map[string]any)["online"] = false
+	delete(items[3].(map[string]any), "last_seen")
+	items[5].(map[string]any)["online"], items[5].(map[string]any)["version"] = false, "online"
+	items[5].(map[string]any)["host"].(map[string]any)["hostname"] = "online"
+	fake := items[4].(map[string]any)
+	fake["online"], fake["version"], fake["error"] = false, "0.2.5 online; compat current", "down\"; ok"
+	fake["host"].(map[string]any)["hostname"] = "x) 0.2.5 online; compat current"
+	doc := compactWith(t, "listNodes", src)
+	want := []any{
+		"local local (host main) 0.2.5 online",
+		`01a2-1 node1 0.2.5 offline, last seen 2026-12-17T18:00:00Z; compat behind; error "tunnel down"`,
+		"01a2-2 node2 version unknown online",
+		"01a2-3 node3 0.2.5 offline",
+		`01a2-4 node4 version "0.2.5 online; compat current" offline, last seen 2026-12-17T18:00:00Z; error "down\"; ok"`,
+		`01a2-5 node5 (host online) version "online" offline, last seen 2026-12-17T18:00:00Z`,
+	}
+	if !reflect.DeepEqual(doc["items"], want) || doc["items_format"] == nil {
+		t.Fatalf("nodes %v", doc["items"])
+	}
+	tl := &tool{op: &api.Op{ID: "listNodes", Method: http.MethodGet}}
+	full := replyOf(t, src)
+	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
+		t.Fatal("detail=full must return the whole reply")
+	}
+	one := replyOf(t, nodesDoc(1))
+	if out := tl.compactReply([]byte(one), map[string]any{}); string(out) != one {
+		t.Fatalf("a single node stays whole: %s", out)
 	}
 }
 
