@@ -77,6 +77,7 @@ func (s *Service) hostConfig() *container.HostConfig {
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		LogConfig:     engine.LogConfig(),
 		Resources:     container.Resources{Memory: memoryLimit, MemorySwap: memoryLimit},
+		Tmpfs:         map[string]string{runInside: "mode=0700"},
 		Binds: []string{
 			"/sys/kernel:/sys/kernel",
 			s.policiesDir() + ":" + policiesInside + ":ro",
@@ -100,6 +101,9 @@ func (s *Service) ensureAgent(ctx context.Context, logf func(string, ...any)) er
 		}
 	}
 	if err := s.writePolicies(); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(s.socketDir(), pidFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	res, err := cli.ContainerInspect(ctx, ContainerName, client.ContainerInspectOptions{})

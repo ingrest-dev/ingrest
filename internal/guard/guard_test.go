@@ -242,6 +242,17 @@ func (f *fixture) invariants(t *testing.T, step string) {
 		if !slices.Contains(c.Config.Cmd, "unix://"+socketInside) {
 			t.Fatalf("%s: gRPC must stay on the unix socket: %v", step, c.Config.Cmd)
 		}
+		if _, ok := hc.Tmpfs[runInside]; !ok {
+			t.Fatalf("%s: %s must be a fresh tmpfs on every start: %v", step, runInside, hc.Tmpfs)
+		}
+		for _, b := range hc.Binds {
+			if inside := strings.Split(b, ":")[1]; inside == runInside || strings.HasPrefix(socketInside, runInside+"/") {
+				t.Fatalf("%s: a host dir on %s keeps a stale %s across restarts: %v", step, runInside, pidFile, hc.Binds)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(f.data, "guard", "run", pidFile)); err == nil {
+			t.Fatalf("%s: stale %s left in the socket dir", step, pidFile)
+		}
 	}
 }
 
@@ -272,6 +283,9 @@ func TestAgentLifecycle(t *testing.T) {
 	}
 
 	f.docker.stop()
+	if err := os.WriteFile(filepath.Join(f.data, "guard", "run", pidFile), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	f.s.check(ctx)
 	f.invariants(t, "restarted by watch")
 	if items := f.board.List(); len(items) != 1 || items[0].Code != "guard_agent_down" || items[0].Args[0] != "stopped" {
