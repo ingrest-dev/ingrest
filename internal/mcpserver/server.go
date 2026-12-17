@@ -282,8 +282,10 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			if !caller.Allows(auth.ScopeMCPDestructive) {
 				return errorResult("destructive operations require the mcp:destructive scope: " + destructiveHelp), nil
 			}
+			detail, hasDetail := args[detailArg]
 			delete(args, planIDArg)
 			delete(args, dryRunArg)
+			delete(args, detailArg)
 			if planID != "" && len(args) == 0 {
 				stored, err := s.planArgs(ctx, planID, t, &caller)
 				if err != nil {
@@ -292,6 +294,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 				args = stored
 			}
 			canonical, _ := json.Marshal(args)
+			if hasDetail {
+				args[detailArg] = detail
+			}
 			if planID == "" {
 				return s.plan(ctx, t, &caller, args, string(canonical), set.Confirm), nil
 			}

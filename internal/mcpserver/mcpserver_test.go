@@ -1038,3 +1038,27 @@ func TestPlanApplyFitsSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailStaysOutOfPlans(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	p := &auth.Principal{Source: auth.SourceToken, Actor: "token:bot", TokenID: "t1", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	steps := []struct{ plan, apply map[string]any }{
+		{map[string]any{"id": "a1", "detail": "full"}, map[string]any{"id": "a1"}},
+		{map[string]any{"id": "a1", "detail": "full"}, map[string]any{}},
+		{map[string]any{"id": "a1"}, map[string]any{"detail": "full"}},
+		{map[string]any{"id": "a1"}, map[string]any{"id": "a1", "detail": "full"}},
+	}
+	for i, st := range steps {
+		out, isErr := call(t, s, p, "wipeThing", st.plan)
+		if isErr {
+			t.Fatalf("step %d plan: %s", i, out)
+		}
+		st.apply["plan_id"] = planID(t, out)
+		if out, isErr := call(t, s, p, "wipeThing", st.apply); isErr {
+			t.Fatalf("step %d: a plan made with %v applied with %v: %s", i, st.plan, st.apply, out)
+		}
+	}
+	if text, isErr := call(t, s, p, "mcp_whoami", map[string]any{"detail": "full"}); isErr {
+		t.Fatalf("native tools take detail too: %s", text)
+	}
+}
