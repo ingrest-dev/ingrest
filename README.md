@@ -11,6 +11,8 @@ rollback, and runs sites, Docker apps, PostgreSQL, backups and the firewall. One
 [![Release](https://img.shields.io/github/v/release/ingrest-dev/ingrest?style=for-the-badge&label=release&color=2f6feb)](https://github.com/ingrest-dev/ingrest/releases/latest)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ingrest-dev/ingrest?style=for-the-badge&logo=go&logoColor=white&label=Go&color=00add8)](go.mod)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ingrest-dev/ingrest?style=for-the-badge&label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/ingrest-dev/ingrest)
+[![OpenSSF Best Practices](https://img.shields.io/cii/level/18285?style=for-the-badge&label=openssf%20best%20practices)](https://www.bestpractices.dev/projects/18285)
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
 <picture>
