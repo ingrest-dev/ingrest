@@ -80,6 +80,21 @@ A server panel runs as root, so access to it is access to the server. What guard
 terminal, other servers), how the web server is confined and how updates are verified:
 [Security model](https://ingrest.com/docs/about/security-model/).
 
+What a break-in reaches:
+
+| Broken part | What it gets | What it does not get |
+| --- | --- | --- |
+| nginx (a request handler) | Its process in the `ingrest-edge` container, the host network, the document roots of the sites, logs and cache. | Starting any program (AppArmor), TLS private keys (only the nginx master reads them), hidden files such as `.env` and `.git`, a writable root filesystem, capabilities beyond six (bind ports, switch users), the Docker socket. |
+| An app deployed from git | Its containers, its volumes, its networks. | Privileged mode, host namespaces, added capabilities and devices, host paths, the Docker socket: the deploy refuses them unless you switch on host access for a repository you trust. Previews never get it. |
+| Another server joined to this panel | Its own server. | Calls to this panel: only the panel opens requests over the tunnel; replies from the node are filtered. |
+| The panel | The server: it runs as root. | Little, so it is hard to reach: keep the UI on a private network. Risky actions ask for the password again (sudo); API tokens carry scopes. |
+
+Runtime security (Tetragon, off until you turn it on) reports nginx starting a program, kernel module and eBPF
+program loads, kexec, web shells, writes to site code and persistence. It reports; it does not block.
+
+In LXC or OpenVZ containers the edge runs without its AppArmor profile and runtime security has no kernel of its own
+to watch: use a VM or a dedicated server for the full model.
+
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 What leaves the server: no telemetry, no account, no licence check. On its own the panel only fetches: the signed
@@ -146,7 +161,8 @@ go test ./internal/firewall -run TestFirewallRandomEdits
 - Apps: git deploy with Railpack or Compose, Docker and rootless Docker containers, an app library.
 - PostgreSQL: managed instances, pooler, point-in-time recovery, replicas.
 - Backups with restic, rclone and WAL-G, with restore checks.
-- Vulnerability scans of containers, sites and the host (Trivy), runtime security (Tetragon).
+- Vulnerability scans of containers, sites and the host (Trivy).
+- Runtime security (Tetragon): reports kernel module and eBPF program loads, nginx starting programs, web shells.
 - Updates of the OS, Docker, nginx, PostgreSQL, containers and the panel, per-area rules.
 - Metrics, logs, alerts to Telegram, email, webhooks and other channels; audit log with a hash chain.
 - Several servers from one panel; REST API and MCP server.
