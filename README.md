@@ -1,4 +1,9 @@
-# Ingrest
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screens/banner-dark.png">
+    <img alt="Ingrest" src="docs/screens/banner-light.png" width="100%">
+  </picture>
+</h1>
 
 A self-hosted server panel for Debian and Ubuntu that keeps the server patched. It scans what actually runs for
 vulnerabilities, updates the OS, nginx, PostgreSQL, containers and itself by your rules with health checks and
