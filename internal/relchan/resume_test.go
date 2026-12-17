@@ -127,3 +127,44 @@ func TestDownloadRetriesServerErrorsOnly(t *testing.T) {
 		t.Fatalf("404 must not retry: err %v, requests %d", err, len(seen))
 	}
 }
+
+func TestDownloadResumesOverHTTP2(t *testing.T) {
+	RetryDelay = 0
+	data := payload()
+	var mu sync.Mutex
+	var seen []string
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Proto+" "+r.Header.Get("Range"))
+		first := len(seen) == 1
+		mu.Unlock()
+		body := data
+		if rg := r.Header.Get("Range"); rg != "" {
+			start, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rg, "bytes="), "-"))
+			body = data[start:]
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)))
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		if first {
+			_, _ = w.Write(body[:len(body)/3])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write(body)
+	}))
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	f, err := os.Create(filepath.Join(t.TempDir(), "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if _, err := DownloadFile(t.Context(), ts.Client(), ts.URL+"/bin", 1<<20, f, func(string, ...any) {}); err != nil {
+		t.Fatalf("a reset h2 stream must resume: %v (requests %q)", err, seen)
+	}
+	got, _ := os.ReadFile(f.Name())
+	if !bytes.Equal(got, data) || len(seen) != 2 || !strings.HasPrefix(seen[0], "HTTP/2") || !strings.Contains(seen[1], "bytes=") {
+		t.Fatalf("%d of %d bytes, requests %q", len(got), len(data), seen)
+	}
+}

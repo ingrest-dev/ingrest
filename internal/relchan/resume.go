@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -40,9 +39,18 @@ func DownloadFile(ctx context.Context, client *http.Client, rawURL string, limit
 	}
 }
 
-func cutShort(err error) bool {
-	var ne net.Error
-	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, httpx.ErrStalled) || errors.As(err, &ne)
+type writeErr struct{ error }
+
+func (e writeErr) Unwrap() error { return e.error }
+
+type fileWriter struct{ f *os.File }
+
+func (w fileWriter) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	if err != nil {
+		err = writeErr{err}
+	}
+	return n, err
 }
 
 func rangeStart(contentRange string) int64 {
@@ -67,8 +75,7 @@ func getFrom(ctx context.Context, client *http.Client, rawURL string, limit int6
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		err = httpx.StallError(ctx, err)
-		return have, cutShort(err), err
+		return have, true, httpx.StallError(ctx, err)
 	}
 	defer resp.Body.Close()
 	switch {
@@ -91,11 +98,11 @@ func getFrom(ctx context.Context, client *http.Client, rawURL string, limit int6
 	if _, err := f.Seek(have, io.SeekStart); err != nil {
 		return have, false, err
 	}
-	n, err := io.Copy(f, guard.Reader(io.LimitReader(resp.Body, limit-have+1)))
+	n, err := io.Copy(fileWriter{f}, guard.Reader(io.LimitReader(resp.Body, limit-have+1)))
 	have += n
 	if err != nil {
-		err = httpx.StallError(ctx, err)
-		return have, cutShort(err), err
+		var we writeErr
+		return have, !errors.As(err, &we), httpx.StallError(ctx, err)
 	}
 	if have > limit {
 		return have, false, fmt.Errorf("GET %s: response is larger than %d bytes", rawURL, limit)
