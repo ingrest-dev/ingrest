@@ -479,3 +479,56 @@ it("loads the block text into a dialog opened before the config arrived", async 
   await expect.poll(() => editor()?.textContent).toContain("proxy_pass http://web_app;");
   await expect.element(view.getByRole("button", { name: "Check and apply" })).toBeDisabled();
 });
+
+it("shows the FastCGI keepalive field on PHP-FPM routes and the reuse switch on proxy ones", async () => {
+  current = {
+    ...site,
+    spec: {
+      ...site.spec,
+      upstreams: [
+        ...(site.spec.upstreams ?? []),
+        { name: "php", servers: [{ address: "127.0.0.1:9000" }] },
+      ],
+      locations: [
+        ...(site.spec.locations ?? []),
+        { path: "/php/", action: "fastcgi", upstream: "php", script_root: "/srv/app" },
+      ],
+    },
+  } as Site;
+  await page.viewport(1440, 900);
+  await using screen = await render(
+    <div className="flex h-[900px] flex-col">
+      <SiteEditPage id={ID} />
+    </div>,
+    { path: `/sites/${ID}#routes` },
+  );
+  const row = (path: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>("[data-slot=row-button]")].find(
+      (r) => r.querySelector(".font-mono")?.textContent === path,
+    );
+  const servers = async (path: string, title: string) => {
+    await expect.poll(() => row(path)).toBeTruthy();
+    await page.elementLocator(row(path)!).click();
+    const sheet = page.getByRole("dialog", { name: title });
+    await expect.element(sheet).toBeVisible();
+    await clickStill(sheet.getByRole("button", { name: /Servers and balancing/ }));
+    return sheet;
+  };
+
+  const php = await servers("/php/", "PHP-FPM route");
+  const field = php.getByRole("spinbutton", { name: "Idle connections per worker" });
+  await expect.element(field).toBeVisible();
+  expect(field.element().getAttribute("placeholder")).toBeNull();
+  expect(php.getByRole("switch", { name: "Reuse connections" }).elements()).toHaveLength(0);
+  await clickStill(php.getByRole("button", { name: "Cancel" }));
+  await expect.element(php).not.toBeInTheDocument();
+
+  const api = await servers("/api/", "Proxy route");
+  await expect.element(api.getByRole("switch", { name: "Reuse connections" })).toBeChecked();
+  expect(
+    api
+      .getByRole("spinbutton", { name: "Idle connections per worker" })
+      .element()
+      .getAttribute("placeholder"),
+  ).toBe("32");
+});
