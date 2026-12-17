@@ -49,6 +49,19 @@ func orderedNames(props map[string]any, req map[string]bool) []string {
 	return names
 }
 
+func listRefs(schema map[string]any) []string {
+	props, req := schemaProps(schema)
+	var out []string
+	for _, n := range orderedNames(props, req) {
+		p, _ := props[n].(map[string]any)
+		d, _ := p["description"].(string)
+		if m := fromList.FindStringSubmatch(d); m != nil && !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
 func argSummary(schema map[string]any) string {
 	props, req := schemaProps(schema)
 	var out []string

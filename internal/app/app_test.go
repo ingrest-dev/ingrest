@@ -1194,6 +1194,10 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 			t.Errorf("search %q: %s", c.query, raw)
 		}
 	}
+	out, _ := callTool(t, mem, "ingrest_search", map[string]any{"query": "site redirect rule", "limit": 5})
+	if raw, _ := json.Marshal(out); !strings.Contains(string(raw), `"ids_from":["sites_list (read)`) {
+		t.Errorf("search adds sites_list for the id: %s", raw)
+	}
 	if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "panel_doctor"}); isErr || out["items"] == nil {
 		t.Fatalf("doctor through ingrest_read: %v", out)
 	}

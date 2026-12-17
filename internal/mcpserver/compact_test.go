@@ -266,7 +266,14 @@ func TestSearch(t *testing.T) {
 	if !strings.Contains(text, "id* (from listThings)") {
 		t.Fatalf("search line does not name the list tool for id: %s", text)
 	}
+	v, text, _ = search(map[string]any{"query": "wipe thing", "limit": 1})
+	if lists, _ := v["ids_from"].([]any); len(lists) != 1 || !strings.HasPrefix(lists[0].(string), "listThings (read)") {
+		t.Fatalf("search adds the list tool its match takes ids from: %s", text)
+	}
 	v, text, _ = search(map[string]any{"domain": "t"})
+	if v["ids_from"] != nil {
+		t.Fatalf("a list tool among the matches is not repeated: %s", text)
+	}
 	if v["total"] != float64(4) {
 		t.Fatalf("domain t for a token without sudo: %s", text)
 	}

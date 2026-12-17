@@ -277,6 +277,35 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) map
 	if end < len(all) {
 		out["next_offset"] = end
 	}
+	if lists := v.idLists(all[start:min(end, start+idListsFrom)]); len(lists) > 0 {
+		out["ids_from"] = lists
+	}
+	return out
+}
+
+const (
+	idListsFrom = 5
+	idListsMax  = 3
+)
+
+func (v *compactView) idLists(page []*tool) []string {
+	shown := map[string]bool{}
+	for _, t := range page {
+		shown[t.def.Name] = true
+	}
+	var out []string
+	for _, t := range page {
+		schema, _ := v.def(t).InputSchema.(map[string]any)
+		for _, name := range listRefs(schema) {
+			if shown[name] {
+				continue
+			}
+			shown[name] = true
+			if i := slices.IndexFunc(v.tools, func(x *tool) bool { return x.def.Name == name }); i >= 0 && len(out) < idListsMax {
+				out = append(out, v.summary(v.tools[i]))
+			}
+		}
+	}
 	return out
 }
 
