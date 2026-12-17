@@ -213,3 +213,19 @@ func TestPreviewView(t *testing.T) {
 		}
 	}
 }
+
+func TestDryRunWithoutPlanIsShort(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	exec.reply = `{"thing":{"id":"a1","name":"x","updated_at":"2026-12-17T10:00:00Z","size":3,"raw":"` + strings.Repeat("r", 4000) + `"},"dry_run":true,"changed":true,"diff":"--- a\n+++ b"}`
+	out, isErr := call(t, s, fullPrincipal(), "wipeThing", map[string]any{"id": "a1", "size": 3, "dry_run": true})
+	if isErr || strings.Contains(out, "rrrr") || !strings.Contains(out, `"left_out"`) || !strings.Contains(out, `"diff":"--- a\n+++ b"`) || strings.Contains(out, "plan_id") {
+		t.Fatalf("dry run reply without a plan: %s", out)
+	}
+	out, _ = call(t, s, fullPrincipal(), "wipeThing", map[string]any{"id": "a1", "size": 3, "dry_run": true, "detail": "full"})
+	if !strings.Contains(out, "rrrr") {
+		t.Fatalf("detail=full keeps the whole preview: %.200s", out)
+	}
+	if len(exec.writes()) != 0 {
+		t.Fatalf("dry run wrote: %v", exec.writes())
+	}
+}

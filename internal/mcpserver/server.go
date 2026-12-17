@@ -350,6 +350,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			if pl != nil {
 				out = s.appliedReply(pl, out)
 			}
+			if t.op.Destructive && dry && pl == nil {
+				out = mustJSON(t.previewView(out, args))
+			}
 		}
 		text := shape(t, out, offset)
 		if text == "" {
