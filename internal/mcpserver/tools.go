@@ -51,6 +51,7 @@ type tool struct {
 	list     bool
 	item     string
 	nodeDef  *mcp.Tool
+	times    map[string]bool
 	native   func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
 
@@ -223,6 +224,12 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 		props[p.Name] = schemaJSON(p.Schema, p.Description, refs)
 		if p.In == "path" {
 			describeParam(props[p.Name], paramHint(op.Path, p.Name, lists))
+		}
+		if p.In == "query" && markTime(props[p.Name]) {
+			if t.times == nil {
+				t.times = map[string]bool{}
+			}
+			t.times[p.Name] = true
 		}
 		if p.Required {
 			required = append(required, p.Name)

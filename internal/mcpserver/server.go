@@ -252,6 +252,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if err := t.checkArgs(args); err != nil {
 			return errorResult(err.Error()), nil
 		}
+		t.relativeTimes(args, time.Now())
 		caller := *p
 		caller.Source = auth.SourceMCP
 		set, serr := s.load(ctx)
