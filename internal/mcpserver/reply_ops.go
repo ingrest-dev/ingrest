@@ -462,9 +462,6 @@ func compactContainers(doc map[string]any) {
 				}
 			}
 		}
-		if id := str(c["image_id"]); len(id) > len("sha256:")+12 && strings.HasPrefix(id, "sha256:") {
-			c["image_id"] = id[:len("sha256:")+12]
-		}
 	}
 }
 
@@ -652,7 +649,7 @@ func compactAlerts(doc map[string]any) {
 			}
 		}
 		doc["rules"] = lines
-		doc["rules_format"] = "id kind severity: expression; then only what differs from a plain enabled rule: off, firing count, name, channels"
+		doc["rules_format"] = "id kind severity: expression; then only what differs from a plain enabled rule: off, firing count, name, channels (no channels: panel only = nothing is sent)"
 	}
 }
 
@@ -676,6 +673,8 @@ func ruleLine(r map[string]any) string {
 		if r["channels_only"] == true {
 			line += " only"
 		}
+	} else if r["channels_only"] == true {
+		line += "; no channels: panel only"
 	}
 	return line
 }

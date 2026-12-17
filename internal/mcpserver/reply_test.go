@@ -312,7 +312,7 @@ func TestCompactContainers(t *testing.T) {
 	doc := compactWith(t, "listContainers", map[string]any{"items": items, "warnings": []any{}})
 	c4 := doc["items"].([]any)[4].(map[string]any)
 	if !reflect.DeepEqual(c4["ports"], []any{"127.0.0.1:5433->5432/tcp", "80", ":::53->53/udp"}) ||
-		c4["image_id"] != "sha256:abababababab" || !reflect.DeepEqual(c4["networks"], []any{"n1 172.18.0.9", "pg"}) {
+		c4["image_id"] != "sha256:"+strings.Repeat("ab", 32) || !reflect.DeepEqual(c4["networks"], []any{"n1 172.18.0.9", "pg"}) {
 		t.Fatalf("container 4 %v", c4)
 	}
 	c0 := doc["items"].([]any)[0].(map[string]any)
@@ -704,6 +704,7 @@ func TestCompactAlerts(t *testing.T) {
 	rules[3].(map[string]any)["channels"] = []any{"c1"}
 	rules[3].(map[string]any)["channels_only"] = true
 	rules[4].(map[string]any)["name"] = "busy cpu"
+	rules[5].(map[string]any)["channels_only"] = true
 	full := replyOf(t, src)
 	doc := compactWith(t, "getAlerts", src)
 
@@ -739,9 +740,10 @@ func TestCompactAlerts(t *testing.T) {
 		"rule-2 metric warning: cpu > 90% for 5m; firing 2",
 		"rule-3 metric warning: cpu > 90% for 5m; channels c1 only",
 		`rule-4 metric warning: cpu > 90% for 5m; name "busy cpu"`,
+		"rule-5 metric warning: cpu > 90% for 5m; no channels: panel only",
 	}
-	if len(lines) != 40 || !reflect.DeepEqual(lines[:5], want) || doc["rules_format"] == nil {
-		t.Fatalf("rules %v", lines[:5])
+	if len(lines) != 40 || !reflect.DeepEqual(lines[:6], want) || doc["rules_format"] == nil {
+		t.Fatalf("rules %v", lines[:6])
 	}
 	tl := &tool{op: &api.Op{ID: "getAlerts", Method: http.MethodGet}}
 	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {

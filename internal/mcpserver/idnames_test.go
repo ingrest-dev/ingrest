@@ -60,6 +60,14 @@ func TestNamesAsIDs(t *testing.T) {
 			t.Fatalf("node name sent as its id: %v", exec.nodes)
 		}
 	}
+	reader := &auth.Principal{Source: auth.SourceToken, Actor: "token:r", TokenID: "r", Scopes: []string{"things:read"}}
+	exec.calls, exec.nodes = nil, nil
+	if out, isErr := call(t, s, reader, "getThing", map[string]any{"id": idDocs, "node": "edge2"}); isErr || strings.Contains(out, "edge2,") || exec.nodes[0] != "edge2" {
+		t.Fatalf("a caller without nodes:read gets no node names: %s %v", out, exec.nodes)
+	}
+	if out, _ := call(t, s, reader, "getThing", map[string]any{"id": idDocs, "node": "edge3"}); strings.Contains(out, "names:") {
+		t.Fatalf("node names leaked: %s", out)
+	}
 	exec.calls = nil
 	out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "docs"})
 	var plan map[string]any

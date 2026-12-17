@@ -27,6 +27,7 @@ var nameLists = map[string]nameList{
 }
 
 const (
+	nodesScope    = "nodes:read"
 	nameHint      = "Id or name"
 	nameCandidate = 10
 )
@@ -63,6 +64,9 @@ func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, a
 		}
 		var out []byte
 		if arg == nodeArg {
+			if !p.Allows(nodesScope) {
+				continue
+			}
 			out = s.nodeItems(ctx)
 		} else if status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: argNode(args)}); err == nil && status < http.StatusBadRequest {
 			out = raw
