@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -31,9 +33,10 @@ func TestMCPSearchRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		Q     string   `json:"q"`
-		Want  []string `json:"want"`
-		Split string   `json:"split"`
+		Q      string   `json:"q"`
+		Want   []string `json:"want"`
+		Split  string   `json:"split"`
+		Source string   `json:"source"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -50,7 +53,7 @@ func TestMCPSearchRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 	known := map[string]bool{}
-	scores := map[string]*recallScore{"train": {}, "test": {}}
+	scores := map[string]*recallScore{}
 	for _, c := range cases {
 		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"query": c.Q, "limit": 50}})
 		if err != nil {
@@ -89,7 +92,11 @@ func TestMCPSearchRecall(t *testing.T) {
 				break
 			}
 		}
-		sc := scores[c.Split]
+		key := cmp.Or(c.Source, "real") + " " + c.Split
+		if scores[key] == nil {
+			scores[key] = &recallScore{}
+		}
+		sc := scores[key]
 		sc.n++
 		if rank > 0 {
 			sc.rr += 1 / float64(rank)
@@ -112,13 +119,15 @@ func TestMCPSearchRecall(t *testing.T) {
 			t.Errorf("keywords for unknown tool %s", name)
 		}
 	}
-	for _, split := range []string{"train", "test"} {
-		sc := scores[split]
-		t.Logf("%s: %s", split, sc)
-		if 100*sc.top6 < 93*sc.n || 100*sc.top1 < 72*sc.n {
-			t.Errorf("%s recall fell: %s, want top6 >= 93%% and top1 >= 72%%", split, sc)
+	floors := map[string][2]int{"real": {93, 72}, "synthetic": {90, 65}}
+	for _, key := range slices.Sorted(maps.Keys(scores)) {
+		sc := scores[key]
+		t.Logf("%s: %s", key, sc)
+		f := floors[strings.Fields(key)[0]]
+		if 100*sc.top6 < f[0]*sc.n || 100*sc.top1 < f[1]*sc.n {
+			t.Errorf("%s recall fell: %s, want top6 >= %d%% and top1 >= %d%%", key, sc, f[0], f[1])
 		}
-		if os.Getenv("RECALL_MISSES") != "" {
+		if os.Getenv("RECALL_MISSES") != "" && strings.HasSuffix(key, "train") {
 			for _, m := range sc.misses {
 				t.Logf("  miss %s", m)
 			}
