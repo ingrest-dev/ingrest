@@ -243,12 +243,26 @@ func (j judge) hostShell(ev event) bool {
 	if !hostShellBin.MatchString(base(ev.Proc.Binary)) || !j.spawn(ev) || j.fromPanel(ev) {
 		return false
 	}
-	if systemBin(ev.Parent.Binary, hostServices) {
+	if systemBin(ev.Parent.Binary, hostServices) || rootLogrotate(ev) {
 		return false
 	}
 	return !slices.ContainsFunc(append([]string{ev.Parent.Binary}, ev.Ancestors...), func(a string) bool {
 		return systemBin(a, interactive) || systemBin(a, packageTools)
 	})
+}
+
+func rootLogrotate(ev event) bool {
+	return systemBin(ev.Parent.Binary, []string{"logrotate"}) && ev.Parent.UID == 0 && startedByUnit(ev.Ancestors)
+}
+
+func startedByUnit(chain []string) bool {
+	if len(chain) == 0 {
+		return false
+	}
+	if systemBin(chain[0], []string{"systemd"}) {
+		return true
+	}
+	return strings.HasPrefix(chain[0], "/proc/self/fd/") && len(chain) > 1 && systemBin(chain[1], []string{"systemd"})
 }
 
 func systemBin(p string, names []string) bool {
@@ -269,10 +283,7 @@ func buildStep(ev event) bool {
 }
 
 func (j judge) byUnit(ev event) bool {
-	if systemBin(ev.Parent.Binary, []string{"systemd"}) {
-		return true
-	}
-	return strings.HasPrefix(ev.Parent.Binary, "/proc/self/fd/") && len(ev.Ancestors) > 0 && systemBin(ev.Ancestors[0], []string{"systemd"})
+	return startedByUnit(append([]string{ev.Parent.Binary}, ev.Ancestors...))
 }
 
 func (j judge) kernelLoader(ev event) bool {
