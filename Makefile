@@ -4,7 +4,7 @@ UPDATE_KEY := $(shell tail -n 1 $(RELEASE_PUB) 2>/dev/null)
 EDGE_KEY := $(shell tail -n 1 packaging/edge.pub)
 BUILT ?= $(shell git log -1 --format=%ct 2>/dev/null)
 LDFLAGS := -s -w -X github.com/ingrest-dev/ingrest/internal/version.Version=$(VERSION) -X github.com/ingrest-dev/ingrest/internal/version.UpdateKey=$(UPDATE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.EdgeKey=$(EDGE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.Built=$(BUILT)
-NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 CHANNEL ?= stable
 -include Makefile.local
 need = $(if $(strip $($(1))),,$(error set $(1): a command that rolls the VM back to a clean snapshot, for example in Makefile.local))
@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor edge-floor-check rclone-catalog tool-sums notices
 
 all: web build
 
@@ -61,7 +61,7 @@ cover:
 cover-report:
 	sh scripts/cover-report.sh $(COVERDIR) docs.local/reports/coverage-$(STAMP).md
 
-VMENV = VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) $(if $(TRAFFIC),VM_TRAFFIC_LOG=$(abspath $(TRAFFIC))) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_TINY_REPO=$(TINY_REPO) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
+VMENV = VM_MIRROR=$(MIRROR) VM_APT_PROXY=$(APT_PROXY) $(if $(COVER),VM_COVERDIR=$(COVERDIR)/vm-$(STAMP)) $(if $(TRAFFIC),VM_TRAFFIC_LOG=$(abspath $(TRAFFIC))) VM_FRESH=$(FRESH) VM_SCHEMA=$(SCHEMA) VM_HOST=$(HOST) VM_RESET='$(call inroot,$(RESET))' VM_HOST2=$(HOST2) VM_RESET2='$(call inroot,$(RESET2))' VM_TINY=$(TINY) VM_RESET_TINY='$(call inroot,$(RESET3))' VM_CACHE=$(CURDIR)/.dev/cache VM_BINARY=$(CURDIR)/bin/ingrest VM_EDGE=$(if $(EDGE),$(abspath $(EDGE)))
 
 vm-env:
 	$(call need,RESET)$(if $(HOST2),$(call need,RESET2))$(if $(TINY),$(call need,RESET3))
@@ -131,7 +131,10 @@ notices:
 edge-floor:
 	sh scripts/edge/floor.sh $(IMAGE)
 
-release: web
+edge-floor-check:
+	sh scripts/edge/floor.sh --check
+
+release: edge-floor-check web
 	@test -n "$(UPDATE_KEY)" || (echo "missing $(RELEASE_PUB): create it with go run ./cmd/release keygen" && exit 1)
 	@test -n "$(RELEASE_KEY)" || (echo "set RELEASE_KEY to the minisign secret key" && exit 1)
 	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$$' && ! echo "$(VERSION)" | grep -Eq '(^|[-.])(dev|dirty)([.]|$$)' || (echo "$(VERSION) is not a release: tag the commit (git tag vX.Y.Z) on a clean tree" && exit 1)

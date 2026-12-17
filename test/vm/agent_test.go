@@ -476,9 +476,9 @@ func repeats(calls []agentCall) int {
 }
 
 type agentTally struct {
-	ok, runs, calls, errors, dry, plans, inTokens int
-	cost, secs                                    float64
-	kinds                                         map[string]int
+	ok, runs, calls, errors, dry, plans, inTokens, bytes, maxBytes int
+	cost, secs                                                     float64
+	kinds                                                          map[string]int
 }
 
 func (a *agentTally) add(r *agentRun) {
@@ -494,6 +494,8 @@ func (a *agentTally) add(r *agentRun) {
 	a.secs += r.Seconds
 	a.inTokens += r.InTokens
 	for _, c := range r.Calls {
+		a.bytes += c.Bytes
+		a.maxBytes = max(a.maxBytes, c.Bytes)
 		if c.Error {
 			a.errors++
 			a.kinds[c.Kind]++
@@ -506,6 +508,8 @@ func (a *agentTally) add(r *agentRun) {
 		}
 	}
 }
+
+func kb(n int) float64 { return float64(n) / 1024 }
 
 func (a *agentTally) kindList() string {
 	var ks []string
@@ -540,17 +544,19 @@ func (e *agentEval) report(t *testing.T) {
 		}
 		perTask[key].add(r)
 	}
-	b.WriteString("| model | passed | calls | errors | kinds | dry runs | plans | tokens in | $ | min |\n|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| model | passed | calls | errors | kinds | dry runs | plans | reply KB | max reply KB | tokens in | $ | min |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, m := range models {
 		a := perModel[m]
-		fmt.Fprintf(&b, "| %s | %d/%d | %d | %d | %s | %d | %d | %d | %.2f | %.1f |\n", m, a.ok, a.runs, a.calls, a.errors, a.kindList(), a.dry, a.plans, a.inTokens, a.cost, a.secs/60)
+		fmt.Fprintf(&b, "| %s | %d/%d | %d | %d | %s | %d | %d | %.1f | %.1f | %d | %.2f | %.1f |\n", m, a.ok, a.runs, a.calls, a.errors, a.kindList(), a.dry, a.plans,
+			kb(a.bytes), kb(a.maxBytes), a.inTokens, a.cost, a.secs/60)
 	}
-	b.WriteString("\n| model | task | passed | calls/run | errors | kinds | tokens in/run | $/run |\n|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("\n| model | task | passed | calls/run | errors | kinds | reply KB/run | max reply KB | tokens in/run | $/run |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, key := range tasks {
 		a := perTask[key]
 		model, task, _ := strings.Cut(key, "\x00")
 		n := float64(a.runs)
-		fmt.Fprintf(&b, "| %s | %s | %d/%d | %.1f | %d | %s | %.0f | %.4f |\n", model, task, a.ok, a.runs, float64(a.calls)/n, a.errors, a.kindList(), float64(a.inTokens)/n, a.cost/n)
+		fmt.Fprintf(&b, "| %s | %s | %d/%d | %.1f | %d | %s | %.1f | %.1f | %.0f | %.4f |\n", model, task, a.ok, a.runs, float64(a.calls)/n, a.errors, a.kindList(),
+			kb(a.bytes)/n, kb(a.maxBytes), float64(a.inTokens)/n, a.cost/n)
 	}
 	b.WriteString("\n| model | task | # | ok | calls | errors | repeats | turns | s | failures |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, r := range e.runs {

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { produce } from "immer";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Code, FileCode2, PencilLine, Plus, Trash2 } from "lucide-react";
+import FrontBlockedAlert from "@/components/sites/FrontBlockedAlert";
 import { getSiteConfig, type Location, type Spec, type Upstream } from "@/api/gen";
 import { cn } from "@/lib/utils";
 import CodeEditor from "@/components/CodeEditor";
@@ -300,6 +301,7 @@ export default function SiteRouting() {
   const root = rootOf(spec);
   return (
     <>
+      <FrontBlockedAlert block={config.data?.front_blocked} />
       <FormSection
         title={t("sites.routes.title")}
         description={t("sites.routes.titleHint")}
@@ -343,6 +345,8 @@ export default function SiteRouting() {
                 <Badge variant="outline">HTTPS</Badge>
               ) : draft.type === "static" && spec.static?.spa ? (
                 <Badge variant="outline">SPA</Badge>
+              ) : draft.type === "static" && spec.static?.front_controller ? (
+                <Badge variant="outline">index.php</Badge>
               ) : undefined
             }
             onEdit={

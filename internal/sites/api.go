@@ -393,7 +393,7 @@ type dnsCheckOut struct {
 func Register(r *api.Registry, svc *Service) {
 	tag := "Sites"
 	api.Register(r, api.Op{
-		ID: "checkUpstreams", Method: http.MethodPost, Path: "/upstreams/check", Tag: tag, Scope: "sites:write", Idempotent: true, External: true,
+		ID: "checkUpstreams", Method: http.MethodPost, Path: "/upstreams/check", Tag: tag, Scope: "sites:write", ReadOnly: true, External: true,
 		Summary:     "Check that upstream servers accept TCP connections from the host",
 		Description: "Resolves names with the web server resolver and connects to every address. Results carry hints for private networks and container names; a failed check does not block applying the site.",
 	}, func(ctx context.Context, in *upstreamCheckIn) (*upstreamCheckOut, error) {

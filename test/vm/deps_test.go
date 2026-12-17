@@ -7,11 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"maps"
 	"net"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,13 +29,70 @@ import (
 
 const (
 	whoamiImage  = "traefik/whoami:v1.11.0"
-	libForgejo   = "codeberg.org/forgejo/forgejo:17.0.2@sha256:879f4f10a98e3e167b32cde5f7ae3af0163d50bfacf567559a27a0e95a95670c"
+	libForgejo   = "codeberg.org/forgejo/forgejo:17.0.3@sha256:7bf5cf75fd7041545a81f44581a2cc4683d8ecd71e9600c95cdc9294185306b8"
 	prepareSum   = "/root/cache/prepare.sum"
 	prepareCache = "/root/cache"
 )
 
 type download struct {
 	url, sha256, path string
+}
+
+func (d download) cached() string {
+	dir := os.Getenv("VM_CACHE")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, path.Base(d.path))
+}
+
+func fileSum(name string) string {
+	f, err := os.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+func (h *Host) seedDownloads(t *testing.T, ds ...download) {
+	t.Helper()
+	for _, d := range ds {
+		if local := d.cached(); local != "" && fileSum(local) == d.sha256 {
+			h.Run(t, "mkdir -p "+path.Dir(d.path))
+			h.Put(t, local, d.path)
+		}
+	}
+}
+
+func (h *Host) keepDownloads(t *testing.T, ds ...download) {
+	t.Helper()
+	for _, d := range ds {
+		local := d.cached()
+		if local == "" || fileSum(local) == d.sha256 {
+			continue
+		}
+		tmp := local + ".part"
+		if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+			t.Logf("download cache: %v", err)
+			continue
+		}
+		args := append(h.sshArgs(), "-q", h.Addr+":"+d.path, tmp)
+		if out, err := exec.CommandContext(t.Context(), "scp", args...).CombinedOutput(); err != nil {
+			t.Logf("download cache: scp %s: %v %s", d.path, err, out)
+		}
+		if fileSum(tmp) != d.sha256 {
+			os.Remove(tmp)
+			continue
+		}
+		if err := os.Rename(tmp, local); err != nil {
+			t.Logf("download cache: %v", err)
+		}
+	}
 }
 
 func (d download) fetch() string {
@@ -125,7 +185,7 @@ func (h *Host) cacheBlock(t *testing.T, verdict string) []string {
 func prepareDigest() string {
 	var b strings.Builder
 	mirror, _ := dockerMirror()
-	b.WriteString(mirror + " " + os.Getenv("VM_APT_PROXY") + "\n" + strings.Join(slices.Sorted(maps.Keys(builderVolumes)), " ") + "\n")
+	b.WriteString(mirror + " " + os.Getenv("VM_APT_PROXY") + "\n" + strings.Join(slices.Sorted(maps.Keys(builderVolumes)), " ") + "\n" + dataCache + " " + builderCache + "\n")
 	for _, list := range [][]string{prepareImages, absentImages, preparePackages, prepareDownloadOnly} {
 		b.WriteString(strings.Join(list, "\n"))
 		b.WriteString("\n--\n")
@@ -212,7 +272,7 @@ func TestPrepareManifest(t *testing.T) {
 		}
 	}
 	script := prepareScript()
-	for _, sh := range []string{script, restoreBuilders()} {
+	for _, sh := range []string{script, restoreBuilders(), linkData(""), linkData("vulns/cache")} {
 		if out, err := exec.CommandContext(t.Context(), "sh", "-n", "-c", sh).CombinedOutput(); err != nil {
 			t.Errorf("shell syntax: %v %s\n%s", err, out, sh)
 		}

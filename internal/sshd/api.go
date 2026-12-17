@@ -68,6 +68,8 @@ func apiErr(err error) error {
 		return api.Conflict("no_pending_change", err.Error())
 	case errors.Is(err, ErrUnavailable):
 		return api.Conflict("ssh_unavailable", err.Error())
+	case errors.Is(err, ErrUnchecked):
+		return api.Conflict("sudo_unchecked", err.Error())
 	case errors.Is(err, ErrOverridden):
 		return api.Conflict("ssh_overridden", err.Error())
 	case errors.Is(err, ErrNotApplied):

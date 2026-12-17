@@ -128,6 +128,30 @@ type VulnAdvisory struct {
 	Affected    []VulnAffected `json:"affected"`
 }
 
+type VulnSummary struct {
+	Advisories int                `json:"advisories" doc:"Open advisories"`
+	Open       VulnCounts         `json:"open" doc:"Open advisories by severity"`
+	Fixable    int                `json:"fixable" doc:"Advisories with a fixed version for every open finding"`
+	Runtime    int                `json:"runtime" doc:"Advisories with a runtime, non-dev finding of a running container or a site"`
+	KEV        int                `json:"kev" doc:"Advisories in the CISA Known Exploited Vulnerabilities catalog"`
+	Targets    []VulnTargetCounts `json:"targets" doc:"Open advisories per target, most severe first"`
+	Packages   []VulnPackageCount `json:"packages" doc:"Top 10 packages by open advisories"`
+}
+
+type VulnTargetCounts struct {
+	ID   string     `json:"id"`
+	Name string     `json:"name"`
+	Kind string     `json:"kind" enum:"container,site,image,host"`
+	Open VulnCounts `json:"open"`
+}
+
+type VulnPackageCount struct {
+	Pkg        string `json:"pkg"`
+	Advisories int    `json:"advisories"`
+	Fixable    int    `json:"fixable" doc:"Advisories with a fixed version of this package"`
+	Targets    int    `json:"targets"`
+}
+
 type VulnStatus struct {
 	Engine       string       `json:"engine,omitempty" enum:"trivy,osv" doc:"Empty until chosen"`
 	Disabled     bool         `json:"disabled,omitempty" doc:"The scanner is turned off"`

@@ -178,3 +178,18 @@ func TestOutageOpsAreDestructive(t *testing.T) {
 		t.Fatalf("not registered: %v", want)
 	}
 }
+
+func TestPreviewTakesACreateBody(t *testing.T) {
+	s, _ := newService(t, site(siteA, "shop"))
+	h := newShieldAPI(t, s)
+	conds := []map[string]any{{"field": "path", "op": "starts", "values": []string{"/wp-login.php"}}}
+	bare := h.api.Do("POST", "/shield/rules/preview", map[string]any{"conditions": conds})
+	full := h.api.Do("POST", "/shield/rules/preview", map[string]any{
+		"name": "login flood", "sites": []string{}, "conditions": conds, "action": "limit", "ban": true, "log_only": true, "disabled": false,
+		"limit": map[string]any{"requests": 10, "per": "minute"},
+	})
+	if full.Code == http.StatusUnprocessableEntity || full.Code != bare.Code || full.Body.String() != bare.Body.String() {
+		t.Fatalf("rule fields changed the preview: %d %s / %d %s", bare.Code, bare.Body, full.Code, full.Body)
+	}
+	h.call("still validated", 422, "action", "POST", "/shield/rules/preview", map[string]any{"conditions": conds, "action": "explode"})
+}

@@ -349,6 +349,11 @@ func TestRecommendRules(t *testing.T) {
 		{"images", static, traffic(func(t *Traffic) { t.ImageBytes = 100 << 20 }), ShieldView{}, KeyImages, ""},
 		{"images below", static, traffic(func(t *Traffic) { t.ImageBytes = 100<<20 - 1 }), ShieldView{}, "", ""},
 
+		{"skip static drops asset cache", with(static, func(sp *sites.Spec) { sp.Logs = &sites.SiteLogs{SkipStatic: true} }), traffic(func(t *Traffic) { t.HashedDisk, t.HashedDiskShort = 100, 100 }), ShieldView{}, "", ""},
+		{"skip static drops images", with(static, func(sp *sites.Spec) { sp.Logs = &sites.SiteLogs{SkipStatic: true} }), traffic(func(t *Traffic) { t.ImageBytes = 200 << 20 }), ShieldView{}, "", ""},
+		{"skip static drops cache low", with(proxy, func(sp *sites.Spec) { sp.Cache = &sites.Cache{}; sp.Logs = &sites.SiteLogs{SkipStatic: true} }), traffic(func(t *Traffic) { t.CacheLookups, t.CacheHits = 1000, 10 }), ShieldView{}, "", ""},
+		{"skip static keeps compression", with(static, func(sp *sites.Spec) { sp.Logs = &sites.SiteLogs{SkipStatic: true} }), traffic(plain(200, 5<<20)), ShieldView{}, KeyCompression, FixCompression},
+
 		{"slow upstream", proxy, traffic(func(t *Traffic) { t.Proxied = 1000; t.ProxyLatency[7] = 1000 }), ShieldView{}, KeySlowUpstream, ""},
 		{"fast upstream", proxy, traffic(func(t *Traffic) { t.Proxied = 1000; t.ProxyLatency[6] = 1000 }), ShieldView{}, "", ""},
 	}
@@ -408,6 +413,11 @@ func TestReadyCopiesChecksTheDisk(t *testing.T) {
 	got := Recommend(Input{Site: site, Traffic: tr})
 	if len(got) != 1 || got[0].Key != KeyReadyCopies || got[0].Numbers["bytes"] != 50<<20 || !slices.Equal(got[0].Paths, []string{"/app.js", "/"}) {
 		t.Fatalf("got %+v", got)
+	}
+	skip := site
+	skip.Spec.Logs = &sites.SiteLogs{SkipStatic: true}
+	if got := Recommend(Input{Site: skip, Traffic: tr}); len(got) != 0 || !slices.Equal(unchecked(skip), []string{KeyReadyCopies, KeyAssetCache, KeyImages, KeyCacheLow}) || unchecked(site) != nil {
+		t.Fatalf("skip static: got %v, unchecked %v", keys(got), unchecked(skip))
 	}
 	_ = os.WriteFile(filepath.Join(root, "app.js.gz"), []byte("x"), 0o600)
 	if got := Recommend(Input{Site: site, Traffic: tr}); len(got) != 0 {

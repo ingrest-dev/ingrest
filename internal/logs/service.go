@@ -105,18 +105,19 @@ type Result struct {
 }
 
 type Deps struct {
-	Store      *store.Store
-	Containers ContainerSource
-	Broker     *events.Broker
-	AccessLog  string
-	StreamLog  string
-	ErrorLog   string
-	PanelUnit  string
-	Node       func() string
-	ProbeUA    string
-	Box        *secrets.Box
-	LibraryURL func(ctx context.Context, installID string) (string, error)
-	Now        func() time.Time
+	Store        *store.Store
+	Containers   ContainerSource
+	Broker       *events.Broker
+	AccessLog    string
+	StreamLog    string
+	ErrorLog     string
+	PanelUnit    string
+	Node         func() string
+	ProbeUA      string
+	Box          *secrets.Box
+	LibraryURL   func(ctx context.Context, installID string) (string, error)
+	LibraryParam func(ctx context.Context, installID, key string) (string, error)
+	Now          func() time.Time
 }
 
 type ContainerSource interface {

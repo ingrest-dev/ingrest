@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,15 @@ const (
 
 	MinRequests = 500
 )
+
+var staticKeys = []string{KeyReadyCopies, KeyAssetCache, KeyImages, KeyCacheLow}
+
+func unchecked(site sites.Site) []string {
+	if l := site.Spec.Logs; l != nil && l.SkipStatic {
+		return staticKeys
+	}
+	return nil
+}
 
 var Keys = []string{KeyCompression, KeyReadyCopies, KeyAssetCache, KeyHTTP3, KeyHTTP1, KeyProxyCache, KeyCacheLow, KeyShieldProbes, KeyImages, KeySlowUpstream}
 
@@ -62,8 +72,12 @@ func Recommend(in Input) []SiteRecommendation {
 		return []SiteRecommendation{}
 	}
 	custom := sp.Custom != ""
+	skipped := unchecked(in.Site)
 	out := []SiteRecommendation{}
 	add := func(r SiteRecommendation) {
+		if slices.Contains(skipped, r.Key) {
+			return
+		}
 		if custom {
 			r.Fix, r.Preset = "", ""
 		}

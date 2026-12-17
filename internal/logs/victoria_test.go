@@ -6,17 +6,20 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
 )
 
@@ -343,5 +346,87 @@ func TestVictoriaErrorTextIsCleaned(t *testing.T) {
 	msg := err.Error()
 	if strings.ContainsAny(msg, "\x1b\n") || !utf8.ValidString(msg) || len(msg) > 700 {
 		t.Fatalf("error text %q", msg)
+	}
+}
+
+func TestLevelCounts(t *testing.T) {
+	f := &fakeVL{}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	s := NewService(Deps{})
+	c := &vlClient{base: srv.URL, http: srv.Client()}
+	from := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
+	got, err := s.levelCounts(t.Context(), c, from, from.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []LevelCount{{Source: "web", Error: 5, Warn: 5}, {Source: "container", Error: 9, Warn: 9}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("counts %+v", got)
+	}
+	all := strings.Join(f.queries, "\n")
+	for _, q := range []string{`level:in("error")`, `level:in("warn")`, `!source:"security"`, `!(source:"panel" AND who:"audit")`} {
+		if !strings.Contains(all, q) {
+			t.Errorf("queries %q miss %s", f.queries, q)
+		}
+	}
+	if len(f.steps) != 2 || f.steps[0] != "1440000ms" {
+		t.Errorf("steps %q: histogram buckets, never one step wider than the window", f.steps)
+	}
+}
+
+func TestLevelCountsNeedLocalStore(t *testing.T) {
+	st := storetest.Open(t)
+	s := NewService(Deps{Store: st})
+	if _, _, err := s.LevelCounts(t.Context(), time.Now().Add(-time.Hour), time.Now()); !errors.Is(err, ErrNoCounts) {
+		t.Fatalf("off: %v", err)
+	}
+	if err := store.SaveJSON(t.Context(), st.Q, storageKey, storedStorage{Mode: ModeExternal, URL: "https://logs.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.LevelCounts(t.Context(), time.Now().Add(-time.Hour), time.Now()); !errors.Is(err, ErrNoCounts) {
+		t.Fatalf("external: %v", err)
+	}
+}
+
+func TestKeptFrom(t *testing.T) {
+	st := storetest.Open(t)
+	retain := "30d"
+	s := NewService(Deps{Store: st, LibraryParam: func(_ context.Context, id, key string) (string, error) {
+		if id != "vl1" || key != "RETENTION" {
+			t.Errorf("param %s %s", id, key)
+		}
+		return retain, nil
+	}})
+	to := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	lib := storedStorage{Mode: ModeLibrary, InstallID: "vl1"}
+	started := to.Add(-48 * time.Hour)
+	if err := store.SaveJSON(t.Context(), st.Q, shipKey, shipState{Target: lib.target(), Since: started}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		retain string
+		want   time.Time
+	}{
+		{"30d", started},
+		{"1d", to.Add(-24 * time.Hour)},
+		{"12h", to.Add(-12 * time.Hour)},
+		{"1w", started},
+		{"junk", started},
+		{"", started},
+		{"300y", started},
+		{"99999999999999h", started},
+	} {
+		retain = c.retain
+		got, err := s.keptFrom(t.Context(), lib, to)
+		if err != nil || !got.Equal(c.want) {
+			t.Errorf("retention %q: %s %v, want %s", c.retain, got, err, c.want)
+		}
+	}
+	retain = "30d"
+	other := storedStorage{Mode: ModeLibrary, InstallID: "vl2"}
+	s.d.LibraryParam = func(context.Context, string, string) (string, error) { return "30d", nil }
+	if got, err := s.keptFrom(t.Context(), other, to); err != nil || !got.Equal(to.Add(-30*24*time.Hour)) {
+		t.Errorf("no ship state for this store: %s %v, want the retention only", got, err)
 	}
 }

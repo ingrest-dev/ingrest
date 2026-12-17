@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	tinyDomain   = "pocket.test.lan"
+	tinyDomain   = "tiny.test.lan"
 	tinyMinAvail = 150
 )
 
@@ -36,10 +36,48 @@ func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) {
 	}
 }
 
+const tinyNode = "node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3"
+
+const tinyDockerfile = `FROM ` + tinyNode + ` AS build
+WORKDIR /src
+COPY gen.mjs .
+RUN node gen.mjs /out
+FROM ` + testImage + `
+COPY --from=build /out /www
+CMD ["httpd", "-f", "-p", "8080", "-h", "/www"]
+`
+
+const tinyGen = `import { mkdirSync, writeFileSync } from "node:fs";
+const out = process.argv[2];
+mkdirSync(out, { recursive: true });
+const words = Array.from({ length: 50000 }, (_, i) => "w" + i.toString(36));
+for (let p = 0; p < 3000; p++) {
+  const body = Array.from({ length: 600 }, (_, i) => words[(p * 31 + i * 7) % words.length]).join(" ");
+  writeFileSync(out + "/p" + p + ".html", "<p>" + body + "</p>\n");
+}
+writeFileSync(out + "/index.html", "tiny\n");
+`
+
+func (h *Host) tinyRepo(t *testing.T, publicKey string) string {
+	t.Helper()
+	h.Run(t, "command -v git >/dev/null || { "+aptProxy()+" && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y -qq install git >/dev/null; }")
+	h.Run(t, "id git >/dev/null 2>&1 || useradd --system --create-home --home-dir /srv/git --shell \"$(command -v git-shell)\" git")
+	h.WriteFile(t, "/srv/git/.ssh/authorized_keys", publicKey+"\n")
+	h.WriteFile(t, "/root/tiny/Dockerfile", tinyDockerfile)
+	h.WriteFile(t, "/root/tiny/gen.mjs", tinyGen)
+	h.WriteFile(t, "/root/tiny/compose.yml", "services:\n  web:\n    build: .\n    restart: unless-stopped\n")
+	h.Run(t, `set -e
+git init -q --bare -b main /srv/git/tiny.git
+cd /root/tiny && git init -q -b main && git add -A && git -c user.name=vm -c user.email=vm@test.lan commit -q -m first
+git push -q /srv/git/tiny.git main
+chmod 700 /srv/git/.ssh && chmod 600 /srv/git/.ssh/authorized_keys && chown -R git:git /srv/git`)
+	return "ssh://git@127.0.0.1/srv/git/tiny.git"
+}
+
 func TestTinyVPS(t *testing.T) {
-	addr, repo := os.Getenv("VM_TINY"), os.Getenv("VM_TINY_REPO")
-	if addr == "" || repo == "" {
-		t.Skip("VM_TINY or VM_TINY_REPO is not set")
+	addr := os.Getenv("VM_TINY")
+	if addr == "" {
+		t.Skip("VM_TINY is not set")
 	}
 	t.Setenv("VM_HOST", addr)
 	t.Setenv("VM_RESET", os.Getenv("VM_RESET_TINY"))
@@ -53,27 +91,33 @@ func TestTinyVPS(t *testing.T) {
 	h.Run(t, "fallocate -l 400M /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile")
 	h.Run(t, "modprobe zram && echo zstd > /sys/block/zram0/comp_algorithm && echo 460M > /sys/block/zram0/disksize && mkswap -q /dev/zram0 && swapon -p 100 /dev/zram0")
 
-	env := []map[string]any{}
-	for k, v := range map[string]string{"ENCRYPTION_KEY": strings.Repeat("ab", 16), "MODE": "static", "SITE_URL": "http://" + tinyDomain, "PROJECT_NAME": "pocket"} {
-		env = append(env, map[string]any{"key": k, "value": v, "scope": "both"})
+	var key struct {
+		KeyID     string `json:"key_id"`
+		PublicKey string `json:"public_key"`
+	}
+	h.API(t, "POST", "/apps/keys", nil, &key)
+	source := map[string]any{"provider": "git", "auth": "key", "url": h.tinyRepo(t, key.PublicKey), "branch": "main"}
+	var check struct {
+		OK      bool   `json:"ok"`
+		Error   string `json:"error"`
+		HostKey string `json:"host_key"`
+	}
+	h.API(t, "POST", "/apps/source/check", map[string]any{"source": source, "key_id": key.KeyID}, &check)
+	if !check.OK {
+		t.Fatalf("source check: %s", check.Error)
 	}
 	var created struct {
 		JobID string `json:"job_id"`
 	}
 	h.API(t, "POST", "/apps", map[string]any{
-		"name": "pocket", "deploy": true, "env": env,
+		"name": "tiny", "deploy": true, "key_id": key.KeyID, "host_key": check.HostKey,
 		"spec": map[string]any{
-			"source": map[string]any{"provider": "github", "auth": "none", "url": repo, "branch": "main"},
-			"build":  map[string]any{"builder": "compose", "compose": "compose.yml", "profiles": []string{"static"}},
-			"run":    map[string]any{"service": "pocketbase", "port": 8090, "domain": tinyDomain, "health_timeout": 300},
+			"source": source,
+			"build":  map[string]any{"builder": "compose", "compose": "compose.yml"},
+			"run":    map[string]any{"service": "web", "port": 8080, "domain": tinyDomain, "health": "/", "health_timeout": 300},
 		},
 	}, &created)
 	h.WaitJob(t, created.JobID)
-
-	waitFor(t, 5*time.Minute, "builder", func() bool {
-		return strings.Contains(h.Run(t, "docker logs --tail 3 ingrest-app-pocket-builder-1 2>&1 || true"), "builder listening")
-	})
-	h.Run(t, `docker exec ingrest-app-pocket-builder-1 bun -e 'await fetch("http://127.0.0.1:4322/", {method: "POST"})'`)
 	waitFor(t, 5*time.Minute, "first release", func() bool {
 		res, err := h.TryOutside("http://" + tinyDomain + "/")
 		return err == nil && res.Status == http.StatusOK

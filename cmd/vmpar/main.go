@@ -309,7 +309,9 @@ func writeReport(path string, runs []laneRun, total time.Duration) bool {
 	if len(failures) > 0 {
 		fmt.Fprintf(&b, "\n## Failures\n\n%s\n", strings.Join(failures, "\n"))
 	}
-	writeTraffic(&b, readTraffic(runs))
+	traffic := readTraffic(runs)
+	writeTraffic(&b, traffic)
+	writeDisk(&b, traffic)
 	b.WriteString("\nLogs: one `<lane>.log` per lane next to this file; failed tests keep host logs in `.vmtest/<test>/`.\n")
 	_ = os.WriteFile(path, []byte(b.String()), 0o600)
 	fmt.Print("\n" + b.String())

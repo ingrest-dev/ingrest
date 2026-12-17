@@ -77,6 +77,9 @@ func TestRenderWAF(t *testing.T) {
 	if len(g.Server(off)) != 0 {
 		t.Fatal("disabled site inspected")
 	}
+	if got := g.Files(shop); len(got) != 1 || got[0] != "modsecurity off;" || len(g.Files(off)) != 0 || len(g.Files(site("s4", "none"))) != 0 {
+		t.Fatalf("file handlers: %q", got)
+	}
 	rules := string(g.Extra(list)[WAFFile])
 	for _, want := range []string{
 		"SecAuditLog /logs/waf.log\n",
@@ -108,7 +111,7 @@ func TestRenderWAF(t *testing.T) {
 	env := wafEnv()
 	env.WAFModule = false
 	g = NewGuard(cfg, env)
-	if g.Extra(list) != nil || strings.Contains(g.HTTP(list), "modsecurity") || g.WAFInactive() != "module" {
+	if g.Extra(list) != nil || strings.Contains(g.HTTP(list), "modsecurity") || g.WAFInactive() != "module" || len(g.Files(shop)) != 0 {
 		t.Fatal("WAF rendered without the module")
 	}
 	env = wafEnv()

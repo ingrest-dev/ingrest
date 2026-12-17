@@ -12,9 +12,9 @@ func TestTrafficReport(t *testing.T) {
 	lanes := map[string]string{
 		"a": `{"test":"TestSmall","host":"root@a","rx":2048,"tx":10}
 not json
-{"test":"TestBig","host":"root@a","rx":3221225472,"tx":1048576,"images":["postgres:18.7 108MB 28d7b78a","busybox:1.37.0 4MB 1111"]}
+{"test":"TestBig","host":"root@a","rx":3221225472,"tx":1048576,"images":["postgres:18.7 108MB 28d7b78a","busybox:1.37.0 4MB 1111"],"disk_read":1048576,"disk_write":2097152}
 `,
-		"b": `{"test":"TestReboot","host":"root@b","rx":5242880,"tx":0,"reboot":true,"images":["postgres:18.7 108MB 28d7b78a"]}
+		"b": `{"test":"TestReboot","host":"root@b","rx":5242880,"tx":0,"reboot":true,"images":["postgres:18.7 108MB 28d7b78a"],"disk_read":4294967296,"disk_write":1073741824,"swap_in":4096,"swap_out":8192}
 {"test":"TestAgain","host":"root@b","rx":0,"tx":0,"images":["postgres:18.7 108MB 28d7b78a"]}
 `,
 	}
@@ -55,10 +55,28 @@ not json
 		t.Errorf("the first test that brought an image is kept:\n%s", out)
 	}
 
+	var disk strings.Builder
+	writeDisk(&disk, recs)
+	dout := disk.String()
+	for _, want := range []string{
+		"Read 4.0 GiB, written 1.0 GiB, swapped in 4.0 KiB, out 8.0 KiB",
+		"| TestReboot | root@b | 4.0 GiB (reboot) | 1.0 GiB | 4.0 KiB | 8.0 KiB |",
+		"| TestBig | root@a | 1.0 MiB | 2.0 MiB | 0 B | 0 B |",
+	} {
+		if !strings.Contains(dout, want) {
+			t.Errorf("disk report lacks %q:\n%s", want, dout)
+		}
+	}
+	if strings.Index(dout, "TestReboot") > strings.Index(dout, "TestBig") {
+		t.Errorf("tests are not sorted by disk bytes:\n%s", dout)
+	}
+
 	var empty strings.Builder
 	writeTraffic(&empty, nil)
+	writeDisk(&empty, recs[:0])
+	writeDisk(&empty, []trafficRecord{{Test: "TestOld", RX: 1}})
 	if empty.Len() != 0 {
-		t.Errorf("no records must add nothing: %q", empty.String())
+		t.Errorf("no records or no disk counters must add nothing: %q", empty.String())
 	}
 }
 

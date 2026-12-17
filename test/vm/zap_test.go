@@ -28,7 +28,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/ingrest-dev/ingrest/internal/auth/authtest"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pquerna/otp/totp"
 )
 
 const (
@@ -871,12 +870,7 @@ func (h *Host) zapSeedSession(t *testing.T, b *browser, f zapFixtures) {
 	second.want(t, http.StatusOK, "GET", h.admin.entry, nil, nil)
 	var login step
 	second.want(t, http.StatusOK, "POST", "/api/v1/auth/login", map[string]string{"username": "admin", "password": adminPassword}, &login)
-	for time.Now().Unix()/30+1 <= h.admin.step {
-		time.Sleep(time.Second)
-	}
-	at := time.Now().Add(30 * time.Second)
-	h.admin.step = at.Unix() / 30
-	second.want(t, http.StatusOK, "POST", "/api/v1/auth/login/totp", map[string]any{"challenge": login.Challenge, "code": must(totp.GenerateCode(h.admin.secret, at)), "remember": true}, nil)
+	second.want(t, http.StatusOK, "POST", "/api/v1/auth/login/totp", map[string]any{"challenge": login.Challenge, "code": h.admin.nextCode(t), "remember": true}, nil)
 	seed("POST", "/api/v1/panel/crashes/ui", map[string]any{"message": "zap fixture", "route": "/"})
 	settings := seed("GET", "/api/v1/mcp/settings", nil)
 	delete(settings, "$schema")

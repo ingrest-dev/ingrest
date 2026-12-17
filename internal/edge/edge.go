@@ -547,8 +547,14 @@ func (m *Manager) runtime(ctx context.Context) (engine.Runtime, error) {
 	return m.runtimes.Runtime(ctx, engine.Docker)
 }
 
+var errAPIMissing = errors.New("status 404")
+
 func (m *Manager) apiRead(ctx context.Context, path string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://edge/"+path, nil)
+	return m.apiCall(ctx, http.MethodGet, path, limit)
+}
+
+func (m *Manager) apiCall(ctx context.Context, method, path string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://edge/"+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -560,6 +566,9 @@ func (m *Manager) apiRead(ctx context.Context, path string, limit int64) ([]byte
 	body, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	if err != nil {
 		return nil, err
+	}
+	if res.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", path, errAPIMissing)
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: status %d", path, res.StatusCode)

@@ -111,11 +111,11 @@ func TestMergeLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(advs) != 2 || advs[0].ID != "CVE-2021-44906" || advs[0].Runtime {
-		t.Fatalf("critical dev-only advisory must come first and not count as runtime: %+v", advs)
+	if len(advs) != 2 || advs[1].ID != "CVE-2021-44906" || advs[1].Runtime {
+		t.Fatalf("critical dev-only advisory must come after the fixable runtime one and not count as runtime: %+v", advs)
 	}
-	if !advs[1].Runtime || !advs[1].Fixable || len(advs[1].Affected[0].Sites) != 1 {
-		t.Fatalf("lodash advisory %+v", advs[1])
+	if !advs[0].Runtime || !advs[0].Fixable || len(advs[0].Affected[0].Sites) != 1 {
+		t.Fatalf("lodash advisory %+v", advs[0])
 	}
 	if err := s.markGone(ctx, map[string]bool{}); err != nil {
 		t.Fatal(err)

@@ -315,7 +315,7 @@ func (s *Service) DeleteKey(ctx context.Context, name, id string) error {
 		}
 	}
 	if c.PermitRootLogin == "no" {
-		if lost, err := s.losesAdmins(ctx, c, c, "", u.Name, id); err != nil {
+		if lost, _, err := s.losesAdmins(ctx, c, c, "", u.Name, id); err != nil {
 			return err
 		} else if lost {
 			return invalid("key", "root login is off and this is the last way in for a terminal user with sudo rights")

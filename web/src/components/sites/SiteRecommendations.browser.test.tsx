@@ -44,6 +44,7 @@ const all: SiteRecommendation[] = [
 ];
 
 let hidden: Set<string>;
+let unchecked: SiteHints["unchecked"];
 let reads = 0;
 let scans: number;
 const writes: { method: string; path: string; body: unknown }[] = [];
@@ -60,11 +61,13 @@ function hints(): SiteHints {
     },
     scanned_at: "2026-11-06T12:00:00Z",
     enough: true,
+    unchecked,
   };
 }
 
 beforeEach(() => {
   hidden = new Set(["images"]);
+  unchecked = undefined;
   scans = 0;
   reads = 0;
   writes.length = 0;
@@ -140,6 +143,19 @@ function rows(root: HTMLElement) {
 }
 
 describe("SiteRecommendations", () => {
+  it("says which asset checks a site without static logs skips", async () => {
+    const note =
+      /Asset and cache checks \(ready copies, browser cache, images, proxy cache hits\) are skipped/;
+    {
+      await using screen = await render(<Harness onState={() => {}} />);
+      await expect.element(screen.getByText("Turn on compression")).toBeVisible();
+      await expect.element(screen.getByText(note)).not.toBeInTheDocument();
+    }
+    unchecked = ["ready_copies", "asset_cache", "images", "cache_low"];
+    await using screen = await render(<Harness onState={() => {}} />);
+    await expect.element(screen.getByText(note)).toBeVisible();
+  });
+
   it("applies, hides, restores and turns on a preset", async () => {
     let draft = draftOf(site);
     let section = "";

@@ -1131,7 +1131,7 @@ func TestDroppedMajorKeepsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Upgrade != "" || !slices.Equal(v.Majors, []int{18}) {
+	if v.Upgrade != "" || !slices.Equal(v.Majors, []int{18, 19}) {
 		t.Fatalf("view upgrade %q majors %v", v.Upgrade, v.Majors)
 	}
 	if img, err := r.svc.majorTarget(r.row, 18); err != nil || img != Images[18] {
@@ -1158,13 +1158,13 @@ func TestDroppedMajorKeepsRunning(t *testing.T) {
 }
 
 func TestToolImage(t *testing.T) {
-	for _, m := range []int{0, 15, 16, 17, 18} {
-		if img, err := toolImage(m); err != nil || img != Images[18] {
+	for _, m := range []int{0, 15, 16, 17, 18, 19} {
+		if img, err := toolImage(m); err != nil || img != Images[19] {
 			t.Fatalf("%d: %s %v", m, img, err)
 		}
 	}
-	if _, err := toolImage(19); err == nil {
-		t.Fatal("19 accepted")
+	if _, err := toolImage(20); err == nil {
+		t.Fatal("20 accepted")
 	}
 }
 

@@ -153,6 +153,7 @@ type SiteLogs struct {
 	File       string `json:"file,omitempty" enum:"combined,json" doc:"Also write sites/<name>.access.log in the web server log directory"`
 	ErrorLevel string `json:"error_level,omitempty" enum:"info,notice,warn,error,crit" doc:"Write sites/<name>.error.log at this level"`
 	Unbuffered bool   `json:"unbuffered,omitempty" doc:"Write each line of the site's own file (file) at once instead of using the web server log buffer. The shared access log always follows the web server setting log_buffer"`
+	SkipStatic bool   `json:"skip_static,omitempty" doc:"Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, cache hit ratio, Shield statistics, rule previews and asset hints see only logged requests"`
 }
 
 type TLS struct {
@@ -215,8 +216,9 @@ type ProxyTuning struct {
 }
 
 type Static struct {
-	SPA     bool `json:"spa,omitempty" doc:"Serve index.html for unknown paths"`
-	Listing bool `json:"listing,omitempty"`
+	SPA             bool `json:"spa,omitempty" doc:"Serve index.html for unknown paths"`
+	FrontController bool `json:"front_controller,omitempty" doc:"Send unknown paths and folders without an index file to /index.php through a PHP-FPM route (Laravel, Symfony, WordPress); needs a fastcgi location, the site root must hold index.php"`
+	Listing         bool `json:"listing,omitempty"`
 }
 
 type Redirect struct {
@@ -350,6 +352,9 @@ func (v validator) site(s *Site) error {
 		if sp.Static == nil {
 			sp.Static = &Static{}
 		}
+		if err := validFront(sp); err != nil {
+			return err
+		}
 	case TypeRedirect:
 		if sp.Redirect == nil {
 			return invalid("spec.redirect", "required for redirect sites")
@@ -418,6 +423,16 @@ func (v validator) site(s *Site) error {
 	}
 	if err := validExtras(sp); err != nil {
 		return err
+	}
+	if l := sp.Logs; l != nil && l.SkipStatic {
+		switch {
+		case l.Off:
+			return invalid("spec.logs.skip_static", "the access log is off")
+		case s.Type == TypeRedirect:
+			return invalid("spec.logs.skip_static", "redirect sites serve no files")
+		case sp.Custom != "":
+			return invalid("spec.logs.skip_static", "custom sites keep their own access_log lines")
+		}
 	}
 	if err := v.cache("spec.cache", sp.Cache); err != nil {
 		return err
@@ -852,6 +867,93 @@ func validLocation(field string, l *Location, refUp func(string, string) error) 
 		return invalid(field+".action", "must be proxy, fastcgi or inherit; write other locations in spec.raw")
 	}
 	return validSize(field+".max_body_size", l.MaxBodySize)
+}
+
+func validFront(sp *Spec) error {
+	if !sp.Static.FrontController {
+		return nil
+	}
+	if sp.Static.SPA {
+		return invalid("spec.static.front_controller", "choose either the SPA fallback or the PHP front controller")
+	}
+	if sp.Custom != "" {
+		return invalid("spec.static.front_controller", "custom sites keep their own server block: write the fallback there")
+	}
+	php := slices.ContainsFunc(sp.Locations, servesFront) || rawServesFront(sp.Raw)
+	if !php {
+		return invalid("spec.static.front_controller", "needs a PHP-FPM route that serves /index.php")
+	}
+	return nil
+}
+
+const frontScript = "/index.php"
+
+func servesFront(l Location) bool {
+	return l.Action == "fastcgi" && matchesFront(l.Match, l.Path)
+}
+
+func matchesFront(match, p string) bool {
+	switch match {
+	case "exact":
+		return p == frontScript
+	case "regex", "iregex":
+		if match == "iregex" {
+			p = "(?i)" + p
+		}
+		re, err := regexp.Compile(p)
+		return err != nil || re.MatchString(frontScript)
+	default:
+		return strings.HasPrefix(frontScript, p)
+	}
+}
+
+func rawServesFront(text string) bool {
+	if !strings.Contains(text, "fastcgi_pass") {
+		return false
+	}
+	f, err := nginxconf.ParseString(text)
+	if err != nil {
+		return false
+	}
+	found := false
+	nginxconf.Walk(f.Nodes, func(n *nginxconf.Node) bool {
+		if found || n.Name != "location" {
+			return !found
+		}
+		match, p, ok := locationMatch(n.Values())
+		if !ok || !matchesFront(match, p) {
+			return false
+		}
+		found = passesFastCGI(n.Block)
+		return !found
+	})
+	return found
+}
+
+func locationMatch(v []string) (match, p string, ok bool) {
+	mods := map[string]string{"=": "exact", "~*": "iregex", "~": "regex", "^~": "prefix"}
+	switch len(v) {
+	case 2:
+		match, ok = mods[v[0]]
+		return match, v[1], ok
+	case 1:
+		for _, m := range []string{"=", "~*", "^~", "~"} {
+			if rest, cut := strings.CutPrefix(v[0], m); cut {
+				return mods[m], rest, rest != ""
+			}
+		}
+		return "prefix", v[0], strings.HasPrefix(v[0], "/")
+	}
+	return "", "", false
+}
+
+func passesFastCGI(nodes []*nginxconf.Node) bool {
+	for _, n := range nodes {
+		if n.Name == "fastcgi_pass" || n.Name != "location" && passesFastCGI(n.Block) {
+			return true
+		}
+	}
+	return false
 }
 
 func validHostHeader(h string) bool {

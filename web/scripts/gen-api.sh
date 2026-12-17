@@ -12,7 +12,8 @@ cat > "$dir/package.json" <<JSON
     "typescript": "6.0.3"
   },
   "overrides": {
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "semver@7": "7.8.6"
   }
 }
 JSON

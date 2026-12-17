@@ -357,6 +357,9 @@ export default function ShieldSettingsSheet({ open = false, onOpenChange }: Prop
                   <p className="text-muted-foreground text-sm text-pretty">
                     {t("shield.challenge.trustedBots")}
                   </p>
+                  <p className="text-muted-foreground text-sm text-pretty">
+                    {t("shield.challenge.manifest")}
+                  </p>
                 </SheetSection>
                 <SheetSection
                   title={t("shield.settings.fingerprints")}

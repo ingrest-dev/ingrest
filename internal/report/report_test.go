@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -22,12 +23,15 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/cron"
 	"github.com/ingrest-dev/ingrest/internal/drift"
 	"github.com/ingrest-dev/ingrest/internal/egress"
+	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/fail2ban"
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/logs"
 	"github.com/ingrest-dev/ingrest/internal/maint"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 	"github.com/ingrest-dev/ingrest/internal/osupdates"
+	"github.com/ingrest-dev/ingrest/internal/panel"
+	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/shield"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -38,7 +42,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/vulns"
 )
 
-const maxReply = 16 << 10
+const maxReply = 20 << 10
 
 var now = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 
@@ -67,6 +71,13 @@ type world struct {
 	shieldCfg shield.Config
 	lists     []firewall.ListStatus
 	counters  []firewall.Counter
+	panel     *panel.PanelUpdate
+	engineErr error
+	pg        []postgres.PgStat
+	lags      []postgres.ReplicaLag
+	logCounts []logs.LevelCount
+	logSince  time.Time
+	logsOff   bool
 	text      string
 }
 
@@ -118,6 +129,20 @@ func (w *world) sources() Sources {
 		Crashes:    func(context.Context) ([]crash.CrashEntry, error) { return w.crashes, nil },
 		Containers: func(context.Context) ([]containers.ContainerSummary, error) { return w.ctrs, nil },
 		Nodes:      func(context.Context) ([]alerts.NodeTarget, error) { return w.nodes, nil },
+		PanelUpdate: func(context.Context) (*panel.PanelUpdate, error) {
+			return cmp.Or(w.panel, &panel.PanelUpdate{Current: "0.2.3"}), nil
+		},
+		Engine: func(context.Context) (engine.Info, error) {
+			return engine.Info{Version: "29.1.0", APIVersion: "1.52"}, w.engineErr
+		},
+		PgStats:    func(context.Context) ([]postgres.PgStat, error) { return w.pg, nil },
+		PgReplicas: func(context.Context) ([]postgres.ReplicaLag, error) { return w.lags, nil },
+		LogCounts: func(context.Context, time.Time, time.Time) ([]logs.LevelCount, time.Time, error) {
+			if w.logsOff {
+				return nil, time.Time{}, logs.ErrNoCounts
+			}
+			return w.logCounts, w.logSince, nil
+		},
 	}
 }
 
@@ -139,7 +164,7 @@ func frames(rep *ServerReport) map[string]*ReportFrame {
 	all := map[string]framed{
 		"host": s.Host, "disk": s.Disk, "sites": s.Sites, "certificates": s.Certificates, "shield": s.Shield, "firewall": s.Firewall,
 		"ssh": s.SSH, "alerts": s.Alerts, "drift": s.Drift, "runtime": s.Runtime, "vulns": s.Vulns, "outbound": s.Outbound,
-		"databases": s.Databases, "backups": s.Backups, "cron": s.Cron, "jobs": s.Jobs, "updates": s.Updates, "crashes": s.Crashes,
+		"databases": s.Databases, "backups": s.Backups, "cron": s.Cron, "jobs": s.Jobs, "updates": s.Updates, "logs": s.Logs, "crashes": s.Crashes,
 		"containers": s.Containers, "nodes": s.Nodes, "sign_ins": s.SignIns,
 	}
 	for name, f := range all {
@@ -168,7 +193,7 @@ func checkInvariants(t *testing.T, rep *ServerReport) {
 		t.Fatalf("reply is %d bytes, over %d: %v", len(raw), maxReply, sizes)
 	}
 	fr := frames(rep)
-	if len(fr) != 21 {
+	if len(fr) != 22 {
 		t.Fatalf("sections %d: %v", len(fr), slices.Sorted(func(yield func(string) bool) {
 			for k := range fr {
 				if !yield(k) {
@@ -325,7 +350,11 @@ func TestShortRetentionMarksSectionsPartial(t *testing.T) {
 		if rep.Sections.Outbound.Partial != c.outbound || rep.Sections.SSH.Partial != c.ssh || rep.Sections.Firewall.Partial != c.firewallP {
 			t.Fatalf("%s: outbound %v ssh %v firewall %v", c.since, rep.Sections.Outbound.Partial, rep.Sections.SSH.Partial, rep.Sections.Firewall.Partial)
 		}
-		if rep.Sections.Alerts.Partial || !rep.Sections.Alerts.From.Equal(rep.From) {
+		alertsFrom := rep.From
+		if c.partial {
+			alertsFrom = rep.To.Add(-alerts.ResolvedKeep)
+		}
+		if rep.Sections.Alerts.Partial != c.partial || !rep.Sections.Alerts.From.Equal(alertsFrom) {
 			t.Fatalf("%s: alerts frame %+v", c.since, rep.Sections.Alerts.ReportFrame)
 		}
 	}
@@ -403,7 +432,12 @@ func TestHeavyServerStaysSmall(t *testing.T) {
 		w.workloads = append(w.workloads, egress.OutboundWorkloadStat{Workload: name, Conns: int64(i)})
 		w.ssh.TopFailures = append(w.ssh.TopFailures, logs.SSHCount{Name: name, Count: 1})
 		w.ssh.Users = append(w.ssh.Users, logs.SSHCount{Name: name, Count: 1})
+		w.pg = append(w.pg, postgres.PgStat{Instance: name, Size: int64(i) << 30, Connections: 99, MaxConn: 100, Error: long})
+		w.lags = append(w.lags, postgres.ReplicaLag{Instance: name, Label: name, Lag: float64(i * 1000), LagBytes: int64(i) << 30})
+		w.logCounts = append(w.logCounts, logs.LevelCount{Source: name, Error: 1000 + i, Warn: i})
 	}
+	w.panel = &panel.PanelUpdate{Current: long, Latest: &panel.Release{Version: long}, Available: true, HeldBy: &panel.PanelUpdateHold{Controller: long}}
+	w.engineErr = errors.New(long)
 	w.ssh.Failed = 1000
 	for _, since := range []string{"60s", "1d", "1y"} {
 		rep := build(t, as("*:read"), w.sources(), since)
@@ -741,4 +775,231 @@ func TestAttentionHighlightsSequence(t *testing.T) {
 			t.Errorf("outbound %+v", o)
 		}
 	})
+}
+
+func TestLiveSectionsSequence(t *testing.T) {
+	w := &world{q: storetest.Open(t).Q}
+	src := func() Sources { return w.sources() }
+	var pgErr error
+	step := func(name, since string, check func(rep *ServerReport)) {
+		t.Helper()
+		s := src()
+		if pgErr != nil {
+			s.PgStats = func(context.Context) ([]postgres.PgStat, error) { return nil, pgErr }
+		}
+		rep := build(t, as("*:read"), s, since)
+		checkInvariants(t, rep)
+		check(rep)
+		if t.Failed() {
+			t.Fatalf("after %s", name)
+		}
+	}
+	hl := func(rep *ServerReport, section string) []string {
+		var out []string
+		for _, h := range rep.Highlights {
+			if h.Section == section {
+				out = append(out, h.Severity+" "+h.Text)
+			}
+		}
+		return out
+	}
+	step("seed", "1d", func(rep *ServerReport) {
+		db, up, lg := rep.Sections.Databases, rep.Sections.Updates, rep.Sections.Logs
+		if len(db.Managed) != 0 || len(db.Replicas) != 0 || db.LiveError != "" || lg.Errors != 0 || len(lg.Sources) != 0 || lg.Partial || len(rep.Highlights) != 0 {
+			t.Errorf("seed: %+v %+v %+v", db, lg, rep.Highlights)
+		}
+		if up.Panel.Version != "0.2.3" || up.Panel.Available || up.Engine.Version != "29.1.0" || up.Engine.APIVersion != "1.52" || up.Engine.Error != "" {
+			t.Errorf("seed versions: %+v %+v", up.Panel, up.Engine)
+		}
+	})
+	w.pg = []postgres.PgStat{{Instance: "small", Size: 1 << 20, Connections: 3, MaxConn: 100}, {Instance: "big", Size: 1 << 30, Connections: 95, MaxConn: 100}}
+	step("near the connection limit", "1d", func(rep *ServerReport) {
+		m := rep.Sections.Databases.Managed
+		if len(m) != 2 || m[0].Name != "big" || m[0].Connections != 95 || m[0].MaxConnections != 100 || m[1].SizeBytes != 1<<20 {
+			t.Errorf("managed %+v", m)
+		}
+		if got := hl(rep, "databases"); !slices.Equal(got, []string{"warning PostgreSQL big uses 95 of 100 connections"}) {
+			t.Errorf("highlights %v", got)
+		}
+	})
+	w.pg = append(w.pg, postgres.PgStat{Instance: "down", Error: "dial tcp: connection refused"})
+	w.pg[1].Connections = 20
+	step("one unreachable", "1d", func(rep *ServerReport) {
+		m := rep.Sections.Databases.Managed
+		if len(m) != 3 || m[0].Name != "down" || m[0].Error == "" || len(hl(rep, "databases")) != 0 {
+			t.Errorf("managed %+v highlights %v", m, rep.Highlights)
+		}
+	})
+	w.pg = append(w.pg, postgres.PgStat{Instance: "restoring", Busy: true})
+	step("one held by a job", "1d", func(rep *ServerReport) {
+		m := rep.Sections.Databases.Managed
+		if len(m) != 4 || m[0].Name != "down" || m[3].Name != "restoring" || !m[3].Busy || m[3].Error != "" || len(hl(rep, "databases")) != 0 {
+			t.Errorf("managed %+v highlights %v", m, rep.Highlights)
+		}
+	})
+	w.pg = w.pg[:3]
+	w.lags = []postgres.ReplicaLag{{Instance: "big", Label: "eu", Lag: 400.04, LagBytes: 1 << 20}, {Instance: "big", Label: "us", Unknown: true}, {Instance: "big", Label: "fast", Lag: 0.2}}
+	step("replicas", "1d", func(rep *ServerReport) {
+		r := rep.Sections.Databases.Replicas
+		if len(r) != 3 || r[0].Replica != "us" || !r[0].Unknown || r[0].LagSeconds != 0 || r[1].Replica != "eu" || r[1].LagSeconds != 400 || r[1].LagBytes != 1<<20 || r[2].LagSeconds != 0.2 {
+			t.Errorf("replicas %+v", r)
+		}
+		if got := hl(rep, "databases"); !slices.Equal(got, []string{"warning PostgreSQL replica eu of big is 400 seconds behind"}) {
+			t.Errorf("highlights %v", got)
+		}
+	})
+	w.lags = nil
+	defer func(d time.Duration) { pgWait = d }(pgWait)
+	pgWait = 300 * time.Millisecond
+	slowLags := true
+	src = func() Sources {
+		s := w.sources()
+		if slowLags {
+			s.PgReplicas = func(ctx context.Context) ([]postgres.ReplicaLag, error) {
+				<-ctx.Done()
+				return []postgres.ReplicaLag{{Instance: "big", Label: "eu", Lag: 1}}, nil
+			}
+		}
+		return s
+	}
+	step("replicas hang", "1d", func(rep *ServerReport) {
+		db := rep.Sections.Databases
+		if db.Error != "" || db.LiveError != "PostgreSQL did not answer in time" || len(db.Managed) != 3 || db.AsOf == nil {
+			t.Errorf("databases %+v", db)
+		}
+	})
+	pgErr = errors.New("list instances: database is locked")
+	step("a real error while replicas hang", "1d", func(rep *ServerReport) {
+		if db := rep.Sections.Databases; db.LiveError != "list instances: database is locked" {
+			t.Errorf("databases %+v", db)
+		}
+	})
+	slowLags = false
+	step("live read fails", "1d", func(rep *ServerReport) {
+		db := rep.Sections.Databases
+		if db.Error != "" || db.LiveError == "" || len(db.Managed) != 0 || db.AsOf == nil {
+			t.Errorf("databases %+v", db)
+		}
+	})
+	pgErr = nil
+	w.logCounts = []logs.LevelCount{{Source: "web_err", Error: 90, Warn: 4}, {Source: "container", Error: 30}, {Source: "system", Warn: 7}, {Source: "panel"}}
+	w.logSince = now.Add(-6 * time.Hour)
+	step("log errors on a fresh store", "1d", func(rep *ServerReport) {
+		lg := rep.Sections.Logs
+		want := []ReportLogSource{{Source: "web_err", Errors: 90, Warnings: 4}, {Source: "container", Errors: 30}, {Source: "system", Warnings: 7}}
+		if lg.Errors != 120 || lg.Warnings != 11 || !slices.Equal(lg.Sources, want) || !lg.Partial || !lg.From.Equal(w.logSince) {
+			t.Errorf("logs %+v", lg)
+		}
+		if got := hl(rep, "logs"); !slices.Equal(got, []string{"info 120 error lines in the logs, most from web_err"}) {
+			t.Errorf("highlights %v", got)
+		}
+	})
+	w.logSince = now.Add(-47 * time.Hour)
+	step("same errors over 47 hours", "7d", func(rep *ServerReport) {
+		if got := hl(rep, "logs"); len(got) != 0 {
+			t.Errorf("about 61 errors a day must stay quiet: %v", got)
+		}
+	})
+	w.logSince = now.Add(-6 * time.Hour)
+	step("same errors on a week-old store", "7d", func(rep *ServerReport) {
+		if got := hl(rep, "logs"); len(got) != 1 {
+			t.Errorf("120 errors in the 6 hours kept must flag: %v", got)
+		}
+	})
+	w.logSince = time.Time{}
+	step("same errors over a full week", "7d", func(rep *ServerReport) {
+		if got := hl(rep, "logs"); len(got) != 0 || rep.Sections.Logs.Partial {
+			t.Errorf("120 errors in 7 days must stay quiet: %v %+v", got, rep.Sections.Logs.ReportFrame)
+		}
+	})
+	w.logsOff = true
+	step("logs kept locally", "1d", func(rep *ServerReport) {
+		if lg := rep.Sections.Logs; lg.Skipped != "off" || lg.Errors != 0 || lg.From != nil {
+			t.Errorf("logs %+v", lg)
+		}
+	})
+	w.panel = &panel.PanelUpdate{Current: "0.2.3", Latest: &panel.Release{Version: "0.2.4"}, Available: true, HeldBy: &panel.PanelUpdateHold{Controller: "main"}}
+	w.engineErr = errors.New("no container runtime")
+	step("update and a stopped engine", "1d", func(rep *ServerReport) {
+		up := rep.Sections.Updates
+		if up.Panel != (ReportPanelVersion{Version: "0.2.3", Latest: "0.2.4", Available: true, HeldBy: "main"}) || up.Engine.Version != "" || up.Engine.Error != "no container runtime" {
+			t.Errorf("versions %+v %+v", up.Panel, up.Engine)
+		}
+		if got := hl(rep, "updates"); !slices.Equal(got, []string{"info panel 0.2.4 is available, this server runs 0.2.3"}) {
+			t.Errorf("highlights %v", got)
+		}
+	})
+}
+
+func TestLiveError(t *testing.T) {
+	live, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	gone, stop := context.WithCancel(t.Context())
+	stop()
+	locked := errors.New("database is locked")
+	wrapped := fmt.Errorf("query: %w", context.DeadlineExceeded)
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		errs []error
+		want string
+	}{
+		{"none", live, []error{nil, nil}, ""},
+		{"real first", live, []error{locked, nil}, "database is locked"},
+		{"real after a timeout", gone, []error{context.DeadlineExceeded, locked}, "database is locked"},
+		{"inner timeout", live, []error{wrapped, nil}, "PostgreSQL did not answer in time"},
+		{"cut with no error", gone, []error{nil, nil}, "PostgreSQL did not answer in time"},
+	} {
+		if got := liveError(c.ctx, c.errs...); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLogHighlightOnManyErrors(t *testing.T) {
+	w := &world{q: storetest.Open(t).Q, logCounts: []logs.LevelCount{{Source: "container", Error: 200_000}}}
+	rep := build(t, as("*:read"), w.sources(), "30d")
+	checkInvariants(t, rep)
+	found := false
+	for _, h := range rep.Highlights {
+		found = found || h.Section == "logs"
+	}
+	if !found {
+		t.Fatalf("200000 errors in 30 days must flag: %v", rep.Highlights)
+	}
+}
+
+func TestYearAlertsCountKeptDays(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := t.Context()
+	if err := st.Q.InsertAlertRule(ctx, db.InsertAlertRuleParams{ID: "egress", NodeID: store.LocalNode, Name: "new", Kind: "egress_new", Params: "{}", Severity: "warning", Channels: "[]", Enabled: 1, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, status string, at time.Time) {
+		if err := st.Q.InsertAlertIncident(ctx, db.InsertAlertIncidentParams{ID: id, RuleID: "egress", Key: id, Severity: "warning", Title: "new destination", Status: status, StartedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("old", "open", now.Add(-90*day))
+	w := &world{q: st.Q}
+	for _, c := range []struct {
+		total int
+		flag  bool
+	}{{599, false}, {601, true}} {
+		for i := range c.total {
+			add(fmt.Sprintf("n%d-%d", c.total, i), "resolved", now.Add(-time.Duration(i)*time.Hour))
+		}
+		rep := build(t, as("*:read"), w.sources(), "1y")
+		a := rep.Sections.Alerts
+		if !a.Partial || a.Opened["warning"] != int64(c.total) || a.Rules[0].Total != int64(c.total) {
+			t.Fatalf("%d: partial %v opened %v rules %+v", c.total, a.Partial, a.Opened, a.Rules)
+		}
+		flagged := slices.ContainsFunc(rep.Highlights, func(h ReportHighlight) bool { return h.Section == "alerts" && strings.Contains(h.Text, "egress_new") })
+		if flagged != c.flag {
+			t.Fatalf("%d: noisy flag %v", c.total, flagged)
+		}
+		if _, err := st.DB.ExecContext(ctx, `DELETE FROM alert_incidents WHERE id != 'old'`); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

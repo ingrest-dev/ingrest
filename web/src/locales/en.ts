@@ -879,6 +879,8 @@ export default {
       ttl: "Pass is valid for",
       trustedBots:
         "Trusted bots (search engines, AI crawlers, monitors, webhooks) skip the check while they are let through in Firewall.",
+      manifest:
+        'Browsers load a web app manifest without cookies, so it gets the check and the site cannot be installed as an app. Add crossorigin="use-credentials" to its <link rel="manifest"> tag, or allow its path with a rule: that rule also lifts rate limits from it.',
     },
     chart: {
       title: "Decisions · {{n}} h",
@@ -1075,7 +1077,7 @@ export default {
       shared_one: "{{count}} shared exclusion also applies",
       shared_other: "{{count}} shared exclusions also apply",
       editShared: "Open Shield",
-      hint: "ModSecurity with the OWASP Core Rule Set against SQLi, XSS, RCE and other attacks. Every match adds to an anomaly score; requests above the threshold are blocked.",
+      hint: "ModSecurity with the OWASP Core Rule Set against SQLi, XSS, RCE and other attacks. Every match adds to an anomaly score; requests above the threshold are blocked. Files a static site serves from disk are not inspected: they cannot run what a request carries. SPA fallbacks, PHP front controllers and sites that serve some hidden files stay inspected.",
       modes: {
         off: "Off",
         detect: "Log",
@@ -1234,6 +1236,21 @@ export default {
       notLoaded: "Not loaded yet",
       entries: "{{n}} networks",
       presets: "Popular:",
+      presetNotes: {
+        spamhaus:
+          "Networks taken over or run by spam and crime operations. Very few false positives.",
+        spamhaus6: "The same Spamhaus list for IPv6 networks. Very few false positives.",
+        firehol1:
+          "Spamhaus DROP, DShield top attackers, botnet command servers and unallocated ranges. Built for any public server, very few false positives.",
+        firehol2:
+          "Addresses that attacked in the last 48 hours (blocklist.de, DShield, GreenSnow). Few false positives, but many are dynamic or shared (mobile carriers, home routers): a listed address is blocked on every port.",
+        firehol3:
+          "Attackers, spyware and malware hosts of the last 30 days (BruteForceBlocker, CI Army, DShield, VxVault). More false positives than level 2: an address can stay listed after it moves to someone else.",
+        blocklistde:
+          "Addresses reported for SSH, mail and web attacks in the last 48 hours. Mostly dynamic addresses, few false positives.",
+        tor4: "Tor exit nodes, IPv4 only: blocks everyone who comes through Tor, not only attackers.",
+        tor: "Tor exit nodes, IPv4 and IPv6: blocks everyone who comes through Tor, not only attackers.",
+      },
       listName: "Name",
       addList: "Add list",
       listInvalid: "Enter a name and an https URL",
@@ -2131,8 +2148,17 @@ export default {
     publicRoot: "Public folder",
     proxyRootHint:
       "Folder for files your own location blocks serve (root in Routes); the web server can read it. Relative to the site directory, created on apply.",
-    spa: "SPA fallback",
-    spaHint: "Unknown paths serve /index.html.",
+    fallback: {
+      label: "Unknown paths",
+      none: "Not found (404)",
+      noneHint: "Paths without a file answer 404.",
+      spa: "/index.html (SPA)",
+      spaHint: "Unknown paths serve /index.html.",
+      php: "/index.php (PHP app)",
+      phpHint:
+        "Unknown paths and folders without an index file go to /index.php through the PHP-FPM route: Laravel, Symfony, WordPress. The site folder must hold index.php.",
+      needsPhp: "needs a PHP-FPM route",
+    },
     listing: "Directory listing",
     listingHint: "Show folder contents when there is no index file.",
     url: "Target URL",
@@ -2180,6 +2206,8 @@ export default {
       scanning: "Reading the access logs of the last 7 days…",
       refresh: "Check again",
       partial: "The logs are large, so only the part since {{from}} was read.",
+      unchecked:
+        "Asset and cache checks (ready copies, browser cache, images, proxy cache hits) are skipped: the site does not log successful static files.",
       little: "Too little traffic",
       littleHint: "Recommendations need at least 500 requests over the last 7 days.",
       none: "Nothing to recommend",
@@ -2517,6 +2545,7 @@ export default {
       recentOff: "The access log is off for this site",
       recentDetached:
         "No requests found. If the custom config does not set $ingrest_site, its requests do not appear here",
+      recentStatic: "successful static files not shown",
       recentEmpty: "No requests in the last 24 hours",
       title: "Site logs",
       hint: "Site requests go to the panel access log.",
@@ -2524,6 +2553,9 @@ export default {
       off: "No access log",
       offHint: "access_log off for the whole site.",
       offWarning: "The site drops out of analytics, Shield autoban and the Logs page.",
+      skipStatic: "Skip successful static files",
+      skipStaticHint:
+        "Successful requests for css, js, images, fonts and media stay out of the log. Errors, Shield blocks, limits that hit, rules set to Log only and hidden files are still written, and analytics still counts the skipped requests and their traffic. The 5xx share, slow response alerts, cache hit ratio, Shield statistics and asset hints see only logged requests.",
       file: "Separate file",
       none: "None",
       buffered: "Buffered writes",
@@ -2595,6 +2627,11 @@ export default {
       updateHint:
         "This panel version renders the site differently. Panel updates never rewrite site files on their own: review the change and apply it when you want.",
       review: "Review the change",
+      frontBlocked: "Unknown paths do not reach index.php",
+      frontBlockedHint:
+        "nginx answers /index.php with location {{location}} (line {{line}}), which does not pass it to PHP-FPM, so unknown paths get that answer instead of your app. Let the PHP-FPM route match /index.php first, or change that block.",
+      frontBlockedNone:
+        "No location answers /index.php, so nginx would send index.php as a plain file. Keep the site files route and a PHP-FPM route that matches /index.php.",
       keepConn: "PHP requests can stall under load",
       keepConnHint:
         "fastcgi_keep_conn on (line {{lines}}) keeps connections to {{backends}} open, but the backend has no value in “Idle connections per worker”: idle connections of one nginx worker then hold every PHP-FPM worker, and requests wait for seconds under load. Delete the line in the file, or set “Idle connections per worker” for the backend in Routes.",
@@ -2629,7 +2666,8 @@ export default {
         off: "Rules are not checked for this site",
         log: "Matches are recorded, nothing is blocked",
         on: "Rules are enforced",
-        challenge: "Rules are enforced and visitors pass a browser check",
+        challenge:
+          'Rules are enforced and visitors pass a browser check. A web app manifest loads only with crossorigin="use-credentials" on its link tag',
       },
       wafHint: "Inspects requests with the OWASP rule set",
       conflict:
@@ -2742,6 +2780,8 @@ export default {
       domainRequired: "Add a domain on the first step",
       urlRequired: "Enter a URL starting with http:// or https://",
       portRequired: "Enter a port",
+      phpRequired: "Enter the PHP-FPM address",
+      phpAddress: "PHP-FPM address",
       certRequired: "Choose a certificate",
       tlsModes: {
         auto: "Let's Encrypt",

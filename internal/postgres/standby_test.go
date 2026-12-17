@@ -214,11 +214,11 @@ func TestProgressLog(t *testing.T) {
 func TestStandbyOfDroppedMajor(t *testing.T) {
 	r := newSwapRig(t, 18)
 	_, err := r.svc.PrepareStandby(t.Context(), PgStandbyInput{Name: "y", Major: 17, PrimaryInstance: "01a1ccce-7958-7e9b-b117-1728a2089d12", PrimaryLabel: "a", Host: "192.0.2.10", Port: 15432})
-	if err == nil || !strings.Contains(err.Error(), "upgrade the primary to 18") {
+	if err == nil || !strings.Contains(err.Error(), "upgrade the primary to 19") {
 		t.Fatalf("17: %v", err)
 	}
-	_, err = r.svc.PrepareStandby(t.Context(), PgStandbyInput{Name: "y", Major: 19, PrimaryInstance: "01a1ccce-7958-7e9b-b117-1728a2089d12", PrimaryLabel: "a", Host: "192.0.2.10", Port: 15432})
+	_, err = r.svc.PrepareStandby(t.Context(), PgStandbyInput{Name: "y", Major: 20, PrimaryInstance: "01a1ccce-7958-7e9b-b117-1728a2089d12", PrimaryLabel: "a", Host: "192.0.2.10", Port: 15432})
 	if err == nil || !strings.Contains(err.Error(), "update the panel here") {
-		t.Fatalf("19: %v", err)
+		t.Fatalf("20: %v", err)
 	}
 }

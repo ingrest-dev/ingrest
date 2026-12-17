@@ -294,6 +294,8 @@ func (testGuard) Server(s Site) []string { return []string{"set $shield " + s.Na
 
 func (testGuard) Fingerprints() bool { return false }
 
+func (testGuard) Files(Site) []string { return nil }
+
 func (testGuard) Extra([]Site) map[string][]byte {
 	return map[string][]byte{"waf/test.conf": []byte("x")}
 }

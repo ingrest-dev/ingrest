@@ -362,7 +362,7 @@ func TestLuaSandboxReachesStoredConf(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := func(s string) string {
-		s = regexp.MustCompile(`(?m)^ +require\("ingrest\.bans"\).*\n|^ +lua_shared_dict ingrest_ban(s|_holds) .*\n`).ReplaceAllString(s, "")
+		s = regexp.MustCompile(`(?m)^ +require\("ingrest\.bans"\).*\n|^ +lua_shared_dict ingrest_(bans|ban_holds|static) .*\n`).ReplaceAllString(s, "")
 		s = strings.ReplaceAll(s, "    init_worker_by_lua_block {\n        require(\"ingrest.sandbox\").confine()\n    }\n", "")
 		return strings.ReplaceAll(s, "        require(\"ingrest.sandbox\")\n", "")
 	}
@@ -379,7 +379,7 @@ func TestLuaSandboxReachesStoredConf(t *testing.T) {
 	if err := m.load(ctx, confKey, &cur); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"lua_shared_dict ingrest_bans ", "lua_shared_dict ingrest_ban_holds ", `require("ingrest.bans").init_worker(`} {
+	for _, want := range []string{"lua_shared_dict ingrest_bans ", "lua_shared_dict ingrest_ban_holds ", "lua_shared_dict ingrest_static ", `require("ingrest.bans").init_worker(`} {
 		if !strings.Contains(cur.Conf, want) {
 			t.Fatalf("stored conf before edge bans has no %s:\n%s", want, cur.Conf)
 		}

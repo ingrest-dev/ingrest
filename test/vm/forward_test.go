@@ -125,11 +125,7 @@ func TestPortForward(t *testing.T) {
 
 	t.Log("reboot with the panel off")
 	h.Run(t, "systemctl disable ingrest")
-	h.stopTunnel()
-	_, _ = h.Try("systemctl reboot")
-	h.closeControl()
-	time.Sleep(5 * time.Second)
-	h.waitSSH(t, 3*time.Minute)
+	h.rebootHost(t)
 	h.waitPort(t, forwardPort, true)
 	h.waitPort(t, forwardLocal, true)
 	if out := h.Run(t, "systemctl is-active ingrest || true"); strings.TrimSpace(out) == "active" {

@@ -47,6 +47,8 @@ type tool struct {
 	parent   string
 	paged    bool
 	keyed    bool
+	list     bool
+	item     string
 	nodeDef  *mcp.Tool
 	native   func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
@@ -85,6 +87,7 @@ func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
 		}
 		out = append(out, t)
 	}
+	itemTools(out)
 	return out
 }
 
@@ -156,7 +159,7 @@ func responseProps(oapi *huma.OpenAPI, hop *huma.Operation) map[string]*huma.Sch
 	return nil
 }
 
-var metaArgNames = map[string]bool{bodyArg: true, planIDArg: true, dryRunArg: true, nodeArg: true, keyArg: true, offsetArg: true, limitArg: true}
+var metaArgNames = map[string]bool{bodyArg: true, planIDArg: true, dryRunArg: true, nodeArg: true, keyArg: true, offsetArg: true, limitArg: true, detailArg: true}
 
 func bodyFields(oapi *huma.OpenAPI, s *huma.Schema, props map[string]any) *huma.Schema {
 	if s.Ref != "" {
@@ -262,6 +265,7 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	if items := result["items"]; items != nil && items.Type == "array" && op.Method == http.MethodGet {
 		_, ownLimit := props[limitArg]
 		_, ownOffset := props[offsetArg]
+		t.list = !strings.HasSuffix(op.Path, "}") || len(result) == 1
 		if !ownLimit && !ownOffset {
 			t.paged = true
 			props[offsetArg] = map[string]any{"type": "integer", "minimum": 0, "description": "Items to skip"}
@@ -278,6 +282,9 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	}
 	for name := range props {
 		t.known[name] = true
+	}
+	if t.compacts() {
+		t.known[detailArg] = true
 	}
 	t.dryRun = t.known[dryRunArg]
 	t.props = props

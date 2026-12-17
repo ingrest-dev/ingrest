@@ -117,7 +117,6 @@ var HiddenGroups = []EdgeHiddenGroup{
 		"__MACOSX/", "desktop.ini", "*.sublime-project", "*.sublime-workspace", "*.code-workspace", "nbproject/",
 		".git", ".git/", ".svn/", ".hg/", ".bzr/", ".gitlab-ci.yml", ".idea/", ".vscode/", ".DS_Store", "phpinfo.php", "/server-status",
 	}, Web: append([]string{
-		"Dockerfile.*", "*.dockerfile",
 		"kustomization.yml", "serverless.yaml", "buildspec.yaml", "appspec.yaml", "Chart.yaml", "*.tfvars.json", "appveyor.yml",
 		"Gruntfile.js", "Gulpfile.js", "Rakefile", "Capfile", "Guardfile", "karma.conf.js", "webpack.mix.js", "pom.xml", "build.gradle",
 		"build.xml", "phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "psalm.xml", "behat.yml", "codeception.yml", "symfony.lock",
@@ -159,6 +158,18 @@ func hiddenGroup(key string) *EdgeHiddenGroup {
 		}
 	}
 	return nil
+}
+
+func (h EdgeHidden) Full() bool {
+	if h.Off {
+		return false
+	}
+	for _, g := range HiddenGroups {
+		if g.On && !h.on(g) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h EdgeHidden) on(g EdgeHiddenGroup) bool {

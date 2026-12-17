@@ -743,6 +743,68 @@ export type AppDeployInBody = {
     ref?: string;
 };
 
+export type AppDeployOutBody = {
+    /**
+     * Follow it with GET /jobs/{id}/wait (MCP tool jobs_wait)
+     */
+    job_id: string;
+    /**
+     * Set on dry runs; no job is started
+     */
+    plan?: AppDeployPlan;
+    status: string;
+};
+
+export type AppDeployPlan = {
+    auto_rollback?: boolean;
+    builder: string;
+    /**
+     * Live release; absent on the first deploy
+     */
+    current?: AppDeployPoint;
+    domain?: string;
+    /**
+     * The live release stops before the new one passes its health check
+     */
+    downtime: boolean;
+    /**
+     * HTTP path checked before the switch, or tcp when the port only has to accept connections
+     */
+    health?: string;
+    health_timeout?: number;
+    /**
+     * A release queued or building now; this deploy waits for it
+     */
+    pending?: AppDeployPoint;
+    port?: number;
+    /**
+     * Runs once in the new image before traffic switches, such as database migrations
+     */
+    release_command?: string;
+    runtime?: string;
+    /**
+     * The target commit, or an image pinned by digest, is live already; the deploy builds and rolls it out again. A tag of an image app may point to a new image: not marked
+     */
+    same?: boolean;
+    /**
+     * zero: the new release starts next to the live one; recreate: the live one stops first (compose apps restart the services that changed)
+     */
+    strategy?: string;
+    target: AppDeployPoint;
+};
+
+export type AppDeployPoint = {
+    commit?: string;
+    /**
+     * Why the target commit is not known
+     */
+    error?: string;
+    image?: string;
+    message?: string;
+    ref?: string;
+    seq?: number;
+};
+
 export type AppDetectOutBody = {
     builder?: 'railpack' | 'dockerfile' | 'static' | 'compose';
     command?: string;
@@ -7574,6 +7636,10 @@ export type PgMajorCheck = {
      */
     needed: number;
     /**
+     * What changes with the new major and what the upgrade does about it
+     */
+    notes?: Array<string>;
+    /**
      * Point-in-time recovery is on; a new base backup is taken after the upgrade
      */
     pitr: boolean;
@@ -9081,6 +9147,14 @@ export type ReportDatabases = {
         [key: string]: number;
     };
     /**
+     * Reading sizes, connections or replica lag failed
+     */
+    live_error?: string;
+    /**
+     * Managed instances now: unreachable first, then the largest
+     */
+    managed?: Array<ReportPgInstance>;
+    /**
      * The data is kept for less time than the requested window
      */
     partial?: boolean;
@@ -9088,6 +9162,10 @@ export type ReportDatabases = {
      * Instances with continuous archiving on, failing first
      */
     pitr?: Array<ReportPitr>;
+    /**
+     * Streaming replicas of this server's instances, unknown and most behind first
+     */
+    replicas?: Array<ReportPgReplica>;
     /**
      * scope: the caller lacks the scope of this section; off: not available on this server
      */
@@ -9171,6 +9249,12 @@ export type ReportDropPort = {
 export type ReportDropSource = {
     ip?: string;
     packets?: number;
+};
+
+export type ReportEngineVersion = {
+    api_version?: string;
+    error?: string;
+    version?: string;
 };
 
 export type ReportFail2Ban = {
@@ -9296,6 +9380,41 @@ export type ReportListError = {
     name?: string;
 };
 
+export type ReportLogSource = {
+    errors?: number;
+    source: string;
+    warnings?: number;
+};
+
+export type ReportLogs = {
+    /**
+     * The section is the current state at this time, not a window
+     */
+    as_of?: string;
+    error?: string;
+    /**
+     * Error lines in the window, Shield events and the audit trail left out
+     */
+    errors?: number;
+    /**
+     * Start of the data in this section: later than the report start when the data is kept for less time, earlier when it is counted in hourly or coarser buckets
+     */
+    from?: string;
+    /**
+     * The data is kept for less time than the requested window
+     */
+    partial?: boolean;
+    /**
+     * scope: the caller lacks the scope of this section; off: not available on this server
+     */
+    skipped?: 'scope' | 'off';
+    /**
+     * Per source, most errors first
+     */
+    sources?: Array<ReportLogSource>;
+    warnings?: number;
+};
+
 export type ReportMount = {
     /**
      * Days until full at the growth rate of the last week
@@ -9387,6 +9506,48 @@ export type ReportOutboundWorkload = {
     queries?: number;
     servfail?: number;
     workload?: string;
+};
+
+export type ReportPanelVersion = {
+    /**
+     * The newest release can be installed
+     */
+    available?: boolean;
+    /**
+     * Automatic update waits for this older controller
+     */
+    held_by?: string;
+    /**
+     * Newest release from the last check
+     */
+    latest?: string;
+    version?: string;
+};
+
+export type ReportPgInstance = {
+    /**
+     * A job holds it now: not read
+     */
+    busy?: boolean;
+    /**
+     * Client connections now
+     */
+    connections?: number;
+    error?: string;
+    max_connections?: number;
+    name?: string;
+    size_bytes?: number;
+};
+
+export type ReportPgReplica = {
+    instance?: string;
+    lag_bytes?: number;
+    lag_seconds?: number;
+    replica?: string;
+    /**
+     * Disconnected or busy: the lag is not known
+     */
+    unknown?: boolean;
 };
 
 export type ReportPitr = {
@@ -9492,6 +9653,7 @@ export type ReportSections = {
     firewall?: ReportFirewall;
     host?: ReportHost;
     jobs?: ReportJobs;
+    logs?: ReportLogs;
     nodes?: ReportNodes;
     outbound?: ReportOutbound;
     runtime?: ReportRuntime;
@@ -9675,6 +9837,10 @@ export type ReportUpdates = {
      * The section is the current state at this time, not a window
      */
     as_of?: string;
+    /**
+     * Docker Engine of the system runtime
+     */
+    engine?: ReportEngineVersion;
     error?: string;
     /**
      * Failed or rolled back attempts in the window
@@ -9692,6 +9858,7 @@ export type ReportUpdates = {
      * Pending OS packages from the last check
      */
     os?: ReportOsUpdates;
+    panel?: ReportPanelVersion;
     /**
      * The data is kept for less time than the requested window
      */
@@ -10678,7 +10845,31 @@ export type ShieldPresetItem = {
 };
 
 export type ShieldPreviewInBody = {
+    /**
+     * Ignored
+     */
+    action?: 'allow' | 'block' | 'limit' | 'challenge';
+    /**
+     * Ignored
+     */
+    ban?: boolean;
     conditions: Array<ShieldCondition>;
+    /**
+     * Ignored
+     */
+    disabled?: boolean;
+    /**
+     * Ignored
+     */
+    limit?: ShieldLimit;
+    /**
+     * Ignored
+     */
+    log_only?: boolean;
+    /**
+     * Ignored, like the other rule fields: a create body previews as is
+     */
+    name?: string;
     /**
      * Site ids; empty checks every site
      */
@@ -10971,6 +11162,10 @@ export type SiteConfig = {
      */
     extra: Array<Item>;
     /**
+     * The PHP front controller is on, but /index.php does not reach PHP-FPM: unknown paths get this block's answer instead of index.php
+     */
+    front_blocked?: SiteFrontBlock;
+    /**
      * A newer panel renders this site differently; the change is not applied until requested
      */
     generator_update: boolean;
@@ -10994,6 +11189,14 @@ export type SiteConfig = {
      * Text of each spec.locations block as the file has it, in spec order, with @version@ for the configuration version directory; empty when the file has no such block
      */
     routes: Array<SiteRouteText>;
+};
+
+export type SiteFrontBlock = {
+    line?: number;
+    /**
+     * Arguments of the location block nginx picks for /index.php; empty when none matches and nginx sends index.php as a plain file
+     */
+    location?: string;
 };
 
 export type SiteHidden = {
@@ -11035,6 +11238,10 @@ export type SiteHints = {
     hidden: Array<SiteRecommendation>;
     items: Array<SiteRecommendation>;
     scanned_at: string;
+    /**
+     * Checks left out because the site does not log successful static file requests
+     */
+    unchecked?: Array<'ready_copies' | 'asset_cache' | 'images' | 'cache_low'>;
     window: SiteHintWindow;
 };
 
@@ -11069,6 +11276,10 @@ export type SiteLogs = {
      * No access log: the site drops out of analytics, Shield autoban and the logs page
      */
     off?: boolean;
+    /**
+     * Leave out successful static file requests (GET or HEAD of css, js, images, fonts, media answered 200, 206 or 304). Errors, Shield blocks, limits that hit, log-only rules and hidden files stay in the log. Analytics still counts their requests and traffic; the 5xx share, slow response alerts, cache hit ratio, Shield statistics, rule previews and asset hints see only logged requests
+     */
+    skip_static?: boolean;
     /**
      * Write each line of the site's own file (file) at once instead of using the web server log buffer. The shared access log always follows the web server setting log_buffer
      */
@@ -11682,6 +11893,10 @@ export type State = {
 };
 
 export type Static = {
+    /**
+     * Send unknown paths and folders without an index file to /index.php through a PHP-FPM route (Laravel, Symfony, WordPress); needs a fastcgi location, the site root must hold index.php
+     */
+    front_controller?: boolean;
     listing?: boolean;
     /**
      * Serve index.html for unknown paths
@@ -12851,6 +13066,16 @@ export type VulnIntel = {
     kev_ransomware?: boolean;
 };
 
+export type VulnPackageCount = {
+    advisories: number;
+    /**
+     * Advisories with a fixed version of this package
+     */
+    fixable: number;
+    pkg: string;
+    targets: number;
+};
+
 export type VulnPolicy = {
     action: 'notify' | 'quarantine' | 'stop';
     /**
@@ -13159,6 +13384,37 @@ export type VulnStatus = {
     trivy_version: string;
 };
 
+export type VulnSummary = {
+    /**
+     * Open advisories
+     */
+    advisories: number;
+    /**
+     * Advisories with a fixed version for every open finding
+     */
+    fixable: number;
+    /**
+     * Advisories in the CISA Known Exploited Vulnerabilities catalog
+     */
+    kev: number;
+    /**
+     * Open advisories by severity
+     */
+    open: VulnCounts;
+    /**
+     * Top 10 packages by open advisories
+     */
+    packages: Array<VulnPackageCount>;
+    /**
+     * Advisories with a runtime, non-dev finding of a running container or a site
+     */
+    runtime: number;
+    /**
+     * Open advisories per target, most severe first
+     */
+    targets: Array<VulnTargetCounts>;
+};
+
 export type VulnTarget = {
     error?: string;
     /**
@@ -13196,6 +13452,13 @@ export type VulnTarget = {
     runtime?: string;
     scanned_at?: string;
     sites: Array<VulnSiteRef>;
+};
+
+export type VulnTargetCounts = {
+    id: string;
+    kind: 'container' | 'site' | 'image' | 'host';
+    name: string;
+    open: VulnCounts;
 };
 
 export type WafConfig = {
@@ -15284,7 +15547,12 @@ export type DeployAppData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Return the deploy plan (current and target commit, strategy, health check, release command) without deploying
+         */
+        dry_run?: boolean;
+    };
     url: '/apps/{id}/deploy';
 };
 
@@ -15301,7 +15569,7 @@ export type DeployAppResponses = {
     /**
      * Accepted
      */
-    202: AcceptedBody;
+    202: AppDeployOutBody;
 };
 
 export type DeployAppResponse = DeployAppResponses[keyof DeployAppResponses];
@@ -28291,6 +28559,30 @@ export type ListVulnAdvisoriesData = {
          * Include fixed and ignored findings
          */
         all?: boolean;
+        /**
+         * Only these severities
+         */
+        severity?: Array<'critical' | 'high' | 'medium' | 'low' | 'unknown'>;
+        /**
+         * Only advisories with a fixed version for every open finding left after target and pkg
+         */
+        fixable?: boolean;
+        /**
+         * Only advisories with a runtime, non-dev finding of a running container or a site
+         */
+        runtime?: boolean;
+        /**
+         * Only advisories in the CISA KEV catalog
+         */
+        kev?: boolean;
+        /**
+         * Target id or name; affected keeps only its findings
+         */
+        target?: string;
+        /**
+         * Package name contains this text; affected keeps only matching findings
+         */
+        pkg?: string;
     };
     url: '/vulns/advisories';
 };
@@ -28679,6 +28971,31 @@ export type UpdateVulnSourcesResponses = {
 };
 
 export type UpdateVulnSourcesResponse = UpdateVulnSourcesResponses[keyof UpdateVulnSourcesResponses];
+
+export type GetVulnSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/vulns/summary';
+};
+
+export type GetVulnSummaryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetVulnSummaryError = GetVulnSummaryErrors[keyof GetVulnSummaryErrors];
+
+export type GetVulnSummaryResponses = {
+    /**
+     * OK
+     */
+    200: VulnSummary;
+};
+
+export type GetVulnSummaryResponse = GetVulnSummaryResponses[keyof GetVulnSummaryResponses];
 
 export type GetWebServerData = {
     body?: never;

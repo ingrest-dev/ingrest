@@ -19,6 +19,7 @@ const commonFile = "http.d/00-ingrest.conf"
 type Guard interface {
 	HTTP(sites []Site) string
 	Server(site Site) []string
+	Files(site Site) []string
 	Extra(sites []Site) map[string][]byte
 	Fingerprints() bool
 }
@@ -317,6 +318,12 @@ func (r Renderer) common(list []Site, rids []string) string {
 		}
 	}
 	w.close()
+	if slices.ContainsFunc(list, func(s Site) bool { return s.Spec.Logs != nil && s.Spec.Logs.SkipStatic }) {
+		w.open(`map "$request_method $status $shield|$ingrest_hidden|$uri" %s`, staticLogVar)
+		w.line("default 1;")
+		w.line(`"~*^(?:GET|HEAD) (?:200|206|304) (?:on|[^|:]+:(?:allow|limit|challenge)(?::pow)?)?\|0?\|.*\.(?:%s)\z" 0;`, strings.Join(staticExts, "|"))
+		w.close()
+	}
 	w.open("map $ingrest_site $ingrest_request_id")
 	w.line("default $request_id;")
 	for _, name := range rids {
@@ -325,6 +332,10 @@ func (r Renderer) common(list []Site, rids []string) string {
 	w.close()
 	return w.b.String()
 }
+
+const staticLogVar = "$ingrest_log_static"
+
+var staticExts = []string{"css", "js", "mjs", "map", "png", "jpe?g", "gif", "webp", "avif", "svg", "ico", "woff2?", "ttf", "otf", "eot", "mp4", "webm", "mp3", "wasm"}
 
 func ridVar(site string) string { return "$ingrest_rid_" + strings.ReplaceAll(site, "-", "_") }
 
@@ -408,6 +419,8 @@ func (r Renderer) requestHeaders(w *writer, s Site, kind string) {
 }
 
 const statsLog = `log_by_lua_block { require("ingrest.stats").log() }`
+
+const statsLogStatic = `log_by_lua_block { require("ingrest.stats").log(nil, true) }`
 
 func luaUpstream(u Upstream, stream bool) bool {
 	return u.Discovery || u.Health != nil || u.Balance == "ewma" || (u.Sticky && !stream)
@@ -736,7 +749,10 @@ func (r Renderer) http(s Site) string {
 	pageHeaderVars(&w, s)
 	r.browserServer(&w, s)
 	w.field("conf")
-	if len(sp.Upstreams) > 0 {
+	switch {
+	case sp.Logs != nil && sp.Logs.SkipStatic:
+		w.line(statsLogStatic)
+	case len(sp.Upstreams) > 0:
 		w.line(statsLog)
 	}
 	var guard []string
@@ -997,23 +1013,56 @@ const phpSourceGuard = `if ($uri ~* "\.(?:php[0-9]?|phtml|phar|phps)$")`
 
 const phpUploadGuard = `if ($uri ~* "(?:^/(?:pub/)?media|/(?:uploads?|images?|img|tmp|temp|logs|storage|vendor|fileadmin|typo3temp|wp-content/(?:cache|upgrade|blogs\.dir)|sites/[^/]+/files))/.*\.(?:php[0-9]?|phtml|phar|phps)(?:/|$)")`
 
-func phpGuardAction(spa bool) string {
+type fallback int
+
+const (
+	fallbackNone fallback = iota
+	fallbackSPA
+	fallbackPHP
+)
+
+const phpFrontTry = "/index.php$is_args$args"
+
+func spaFallback(spa bool) fallback {
 	if spa {
+		return fallbackSPA
+	}
+	return fallbackNone
+}
+
+func (st *Static) fallback() fallback {
+	switch {
+	case st == nil:
+		return fallbackNone
+	case st.FrontController:
+		return fallbackPHP
+	}
+	return spaFallback(st.SPA)
+}
+
+func phpGuardAction(f fallback) string {
+	if f == fallbackSPA {
 		return "rewrite ^ /index.html last;"
 	}
 	return "return 404;"
 }
 
-func serveFiles(w *writer, spa bool) {
+func serveFiles(w *writer, f fallback) {
+	if f == fallbackPHP {
+		w.line("index index.php index.html;")
+	}
 	w.open("%s", phpSourceGuard)
-	w.line("%s", phpGuardAction(spa))
+	w.line("%s", phpGuardAction(f))
 	w.close()
-	w.line("%s", tryFiles(spa))
+	w.line("%s", tryFiles(f))
 }
 
-func tryFiles(spa bool) string {
-	if spa {
+func tryFiles(f fallback) string {
+	switch f {
+	case fallbackSPA:
 		return "try_files $uri $uri/ /index.html;"
+	case fallbackPHP:
+		return "try_files $uri $uri/ " + phpFrontTry + ";"
 	}
 	return "try_files $uri $uri/ =404;"
 }
@@ -1046,7 +1095,12 @@ func (r Renderer) mainHandler(w *writer, s Site, access *Access, c *Cache, mark 
 		if mark {
 			staticMark(w, s)
 		}
-		serveFiles(w, sp.Static.SPA)
+		if r.Guard != nil && r.filesSkipWAF(s) {
+			for _, l := range r.Guard.Files(s) {
+				w.line("%s", l)
+			}
+		}
+		serveFiles(w, sp.Static.fallback())
 		if sp.Static.Listing {
 			w.line("autoindex on;")
 		}
@@ -1244,16 +1298,22 @@ func (r Renderer) logs(w *writer, s Site) {
 	if l.Unbuffered {
 		buffer = ""
 	}
+	cond := ""
+	if l.SkipStatic {
+		cond = " if=" + staticLogVar
+	}
 	switch {
 	case l.Off:
 		w.line("access_log off;")
-	case l.File != "":
-		format := "combined"
-		if l.File == "json" {
-			format = "ingrest"
+	case l.File != "" || l.SkipStatic:
+		w.line("access_log %s ingrest%s;", filepath.Join(r.Paths.Logs, "access.log"), cond)
+		if l.File != "" {
+			format := "combined"
+			if l.File == "json" {
+				format = "ingrest"
+			}
+			w.line("access_log %s %s%s%s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".access.log"), format, buffer, cond)
 		}
-		w.line("access_log %s ingrest;", filepath.Join(r.Paths.Logs, "access.log"))
-		w.line("access_log %s %s%s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".access.log"), format, buffer)
 	}
 	if l.ErrorLevel != "" {
 		w.line("error_log %s %s;", filepath.Join(r.Paths.Logs, "sites", s.Name+".error.log"), l.ErrorLevel)
@@ -1438,6 +1498,11 @@ func (r Renderer) browserServer(w *writer, s Site) {
 	w.field("spec.browser_cache")
 	w.line("set $ingrest_static \"\";")
 	w.line("expires %s;", browserVar(s.Name))
+}
+
+func (r Renderer) filesSkipWAF(s Site) bool {
+	h := s.Spec.Hidden
+	return s.Spec.Static.fallback() == fallbackNone && r.Hidden.Full() && (h == nil || !h.Off && len(h.Allow) == 0)
 }
 
 func staticMark(w *writer, s Site) {

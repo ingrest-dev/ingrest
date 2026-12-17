@@ -885,7 +885,7 @@ func (s *Service) group(rows []db.VulnFinding, tmap map[string]VulnTarget) []Vul
 		if a == nil {
 			a = &VulnAdvisory{
 				ID: r.VulnID, Source: r.Source, Severity: r.Severity, CVSS: r.Cvss, CVSSVector: r.CvssVector, Title: r.Title, Description: r.Description,
-				URL: webURL(r.Url), FirstSeen: r.FirstSeen.UTC(), Intel: s.intel.lookup(r.VulnID), Fixable: true, Affected: []VulnAffected{},
+				URL: webURL(r.Url), FirstSeen: r.FirstSeen.UTC(), Intel: s.intel.lookup(r.VulnID), Affected: []VulnAffected{},
 			}
 			if r.Published.Valid {
 				p := r.Published.Time.UTC()
@@ -911,24 +911,39 @@ func (s *Service) group(rows []db.VulnFinding, tmap map[string]VulnTarget) []Vul
 		if f.Sites == nil {
 			f.Sites = []VulnSiteRef{}
 		}
-		if r.Status == StatusOpen {
-			if r.Role == RoleRuntime && r.Dev == 0 && t.Kind != KindImage && t.Kind != KindHost {
-				a.Runtime = true
-			}
-			if r.FixedVersion == "" {
-				a.Fixable = false
-			}
-		}
 		a.Affected = append(a.Affected, f)
 	}
 	out := make([]VulnAdvisory, 0, len(order))
 	for _, id := range order {
 		a := byID[id]
+		a.setFlags()
 		slices.SortFunc(a.Affected, func(x, y VulnAffected) int { return strings.Compare(x.TargetName+x.Pkg, y.TargetName+y.Pkg) })
 		out = append(out, *a)
 	}
-	slices.SortStableFunc(out, func(x, y VulnAdvisory) int { return compareRisk(x.risk(), y.risk()) })
+	sortAdvisories(out)
 	return out
+}
+
+func sortAdvisories(list []VulnAdvisory) {
+	slices.SortStableFunc(list, func(x, y VulnAdvisory) int {
+		return cmp.Or(cmp.Compare(x.tier(), y.tier()), compareRisk(x.risk(), y.risk()))
+	})
+}
+
+func (a VulnAdvisory) tier() int {
+	switch {
+	case !slices.ContainsFunc(a.Affected, func(r VulnAffected) bool { return r.Status == StatusOpen }):
+		return 5
+	case a.Intel.KEV:
+		return 0
+	case a.Fixable && a.Runtime:
+		return 1
+	case a.Fixable:
+		return 2
+	case a.Runtime:
+		return 3
+	}
+	return 4
 }
 
 func rank(sev string) int {

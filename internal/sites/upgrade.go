@@ -121,7 +121,7 @@ func addPHPGuard(text string, heads []string) string {
 		case block != "" && l == block:
 			block = ""
 		case block != "" && staticTryFiles.MatchString(l):
-			out = append(out, indent+phpSourceGuard+" {", indent+"    "+phpGuardAction(strings.HasSuffix(l, "/index.html;")), indent+"}")
+			out = append(out, indent+phpSourceGuard+" {", indent+"    "+phpGuardAction(spaFallback(strings.HasSuffix(l, "/index.html;"))), indent+"}")
 		}
 		out = append(out, l)
 	}

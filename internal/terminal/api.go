@@ -110,6 +110,8 @@ func usersErr(err error) error {
 		return api.Conflict("sudo_unavailable", err.Error())
 	case errors.Is(err, sshd.ErrLastAdmin):
 		return api.Conflict("last_terminal_admin", err.Error())
+	case errors.Is(err, sshd.ErrUnchecked):
+		return api.Conflict("sudo_unchecked", err.Error())
 	}
 	return err
 }

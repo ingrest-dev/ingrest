@@ -32,10 +32,12 @@ const site = {
   updated_at: "2026-11-01T00:00:00Z",
 } as unknown as Site;
 
+let current: Site = site;
 let configGate: Promise<void> | null = null;
 let puts: { dryRun: boolean; body: { match: string; path: string; text: string } }[] = [];
 
 beforeEach(() => {
+  current = site;
   puts = [];
   configGate = null;
   vi.stubGlobal("fetch", async (input: Request) => {
@@ -61,8 +63,8 @@ beforeEach(() => {
         site: dryRun ? undefined : { ...site, updated_at: "2026-11-02T00:00:00Z" },
       });
     }
-    if (path === `/sites/${ID}`) return Response.json(site);
-    if (path === "/sites") return Response.json({ items: [site] });
+    if (path === `/sites/${ID}`) return Response.json(current);
+    if (path === "/sites") return Response.json({ items: [current] });
     if (path === "/certificates") return Response.json({ items: [] });
     if (path.endsWith("/config")) {
       if (configGate) await configGate;
@@ -364,11 +366,70 @@ it("adds a route with a new backend and changes the site type from the routes pa
   const confirm = page.getByRole("alertdialog");
   if (confirm.elements().length) await confirm.getByRole("button", { name: /Change/ }).click();
   await expect.poll(() => summaryOf("/")).toBe("Site files");
-  await page.elementLocator(row("/")!).click();
+});
+
+it("switches what a static site answers for unknown paths from the routes page", async () => {
+  current = {
+    ...site,
+    type: "static",
+    spec: { ...site.spec, proxy: undefined, static: {} },
+  } as Site;
+  await page.viewport(1440, 900);
+  await using screen = await render(
+    <div className="flex h-[900px] flex-col">
+      <SiteEditPage id={ID} />
+    </div>,
+    { path: `/sites/${ID}#routes` },
+  );
+  const row = (path: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>("[data-slot=row-button]")].find(
+      (r) => r.querySelector(".font-mono")?.textContent === path,
+    );
+  const summaryOf = (path: string) => row(path)?.querySelectorAll("span")[1]?.textContent;
+  await expect.poll(() => summaryOf("/")).toBe("Site files");
   const files = page.getByRole("dialog", { name: "Site root" });
-  await clickStill(files.getByRole("switch", { name: "SPA fallback" }));
+  const badges = () =>
+    ["SPA", "index.php"].filter((b) => screen.getByText(b, { exact: true }).elements().length);
+  const fallback = async (option: RegExp) => {
+    await page.elementLocator(row("/")!).click();
+    await clickStill(files.getByRole("combobox", { name: "Unknown paths" }));
+    await clickStill(page.getByRole("option", { name: option }));
+    await clickStill(files.getByRole("button", { name: "Done" }));
+    await expect.element(files).not.toBeInTheDocument();
+  };
+
+  await page.elementLocator(row("/")!).click();
+  await clickStill(files.getByRole("combobox", { name: "Unknown paths" }));
+  await expect
+    .element(page.getByRole("option", { name: /index\.php/ }))
+    .toHaveAttribute("aria-disabled", "true");
+  expect(page.getByRole("option", { name: /index\.php/ }).element().textContent).toContain(
+    "needs a PHP-FPM route",
+  );
+  await clickStill(page.getByRole("option", { name: /index\.html/ }));
   await clickStill(files.getByRole("button", { name: "Done" }));
-  await expect.element(screen.getByText("SPA", { exact: true })).toBeVisible();
+  await expect.poll(badges).toEqual(["SPA"]);
+
+  await screen.getByRole("button", { name: "Route" }).click();
+  await clickStill(page.getByRole("menuitem", { name: "PHP-FPM" }));
+  const php = page.getByRole("dialog", { name: "New PHP-FPM route" });
+  await clickStill(php.getByRole("button", { name: "Add" }));
+  await expect.poll(() => row("~ \\.php$")).toBeTruthy();
+  expect(badges()).toEqual(["SPA"]);
+
+  await fallback(/index\.php/);
+  await expect.poll(badges).toEqual(["index.php"]);
+  await page.elementLocator(row("/")!).click();
+  await expect
+    .element(files.getByText(/go to \/index\.php through the PHP-FPM route/))
+    .toBeVisible();
+  await clickStill(files.getByRole("button", { name: "Done" }));
+  await expect.element(files).not.toBeInTheDocument();
+
+  await fallback(/index\.html/);
+  await expect.poll(badges).toEqual(["SPA"]);
+  await fallback(/Not found/);
+  await expect.poll(badges).toEqual([]);
 });
 
 it("shows backend errors on the rows that use the backend", async () => {

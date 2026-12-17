@@ -12,12 +12,16 @@ import (
 )
 
 type trafficRecord struct {
-	Test   string   `json:"test"`
-	Host   string   `json:"host"`
-	RX     int64    `json:"rx"`
-	TX     int64    `json:"tx"`
-	Reboot bool     `json:"reboot,omitempty"`
-	Images []string `json:"images,omitempty"`
+	Test    string   `json:"test"`
+	Host    string   `json:"host"`
+	RX      int64    `json:"rx"`
+	TX      int64    `json:"tx"`
+	Reboot  bool     `json:"reboot,omitempty"`
+	Images  []string `json:"images,omitempty"`
+	Read    int64    `json:"disk_read,omitempty"`
+	Write   int64    `json:"disk_write,omitempty"`
+	SwapIn  int64    `json:"swap_in,omitempty"`
+	SwapOut int64    `json:"swap_out,omitempty"`
 }
 
 const trafficTop = 25
@@ -95,6 +99,31 @@ func writeTraffic(b *strings.Builder, recs []trafficRecord) {
 	b.WriteString("| Image (size, id) | First test | Host |\n| --- | --- | --- |\n")
 	for _, s := range images {
 		fmt.Fprintf(b, "| %s | %s | %s |\n", s.image, s.test, s.host)
+	}
+}
+
+func writeDisk(b *strings.Builder, recs []trafficRecord) {
+	var read, write, swapIn, swapOut int64
+	for _, r := range recs {
+		read += r.Read
+		write += r.Write
+		swapIn += r.SwapIn
+		swapOut += r.SwapOut
+	}
+	if read+write == 0 {
+		return
+	}
+	sorted := slices.Clone(recs)
+	slices.SortStableFunc(sorted, func(a, b trafficRecord) int { return cmp.Compare(b.Read+b.Write, a.Read+a.Write) })
+	fmt.Fprintf(b, "\n## Disk\n\nRead %s, written %s, swapped in %s, out %s inside the test VMs (guest block devices; a reboot counts since boot).\n\n",
+		bytesText(read), bytesText(write), bytesText(swapIn), bytesText(swapOut))
+	b.WriteString("| Test | Host | Read | Written | Swap in | Swap out |\n| --- | --- | --- | --- | --- | --- |\n")
+	for _, r := range sorted[:min(trafficTop, len(sorted))] {
+		note := ""
+		if r.Reboot {
+			note = " (reboot)"
+		}
+		fmt.Fprintf(b, "| %s | %s | %s%s | %s | %s | %s |\n", r.Test, r.Host, bytesText(r.Read), note, bytesText(r.Write), bytesText(r.SwapIn), bytesText(r.SwapOut))
 	}
 }
 

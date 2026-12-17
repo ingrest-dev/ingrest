@@ -394,7 +394,7 @@ func TestNeedsPassword(t *testing.T) {
 	}
 }
 
-func TestStripAutoSettings(t *testing.T) {
+func TestStripConfSettings(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0o700); err != nil {
@@ -402,13 +402,14 @@ func TestStripAutoSettings(t *testing.T) {
 	}
 	gosu := "#!/bin/sh\nshift\nexec \"$@\"\n"
 	postgres := `#!/bin/sh
-f="$2/postgresql.auto.conf"
-n=$(grep -n removed_setting "$f" | head -n 1 | cut -d: -f1)
-if [ -n "$n" ]; then
-  echo "LOG:  unrecognized configuration parameter \"removed_setting\" in file \"$f\" line $n"
-  echo "FATAL:  configuration file \"$f\" contains errors"
-  exit 1
-fi
+for f in "$2/postgresql.conf" "$2/postgresql.auto.conf"; do
+  n=$(grep -n removed_setting "$f" | head -n 1 | cut -d: -f1)
+  if [ -n "$n" ]; then
+    echo "LOG:  unrecognized configuration parameter \"removed_setting\" in file \"$f\" line $n"
+    echo "FATAL:  configuration file \"$f\" contains errors"
+    exit 1
+  fi
+done
 echo 100
 `
 	for name, body := range map[string]string{"gosu": gosu, "postgres": postgres} {
@@ -416,28 +417,44 @@ echo 100
 			t.Fatal(err)
 		}
 	}
-	auto := filepath.Join(dir, "postgresql.auto.conf")
-	if err := os.WriteFile(auto, []byte("work_mem = '1MB'\nremoved_setting = 1\nshared_buffers = '1GB'\nremoved_setting = 2\n"), 0o600); err != nil {
-		t.Fatal(err)
+	files := map[string][2]string{
+		"postgresql.conf": {
+			"shared_buffers = '2GB'\nremoved_setting = 8 # tuned\nmax_locks_per_transaction = 128\n",
+			"shared_buffers = '2GB'\nmax_locks_per_transaction = 128\n",
+		},
+		"postgresql.auto.conf": {
+			"work_mem = '1MB'\nremoved_setting = 1\nshared_buffers = '1GB'\nremoved_setting = 2\n",
+			"work_mem = '1MB'\nshared_buffers = '1GB'\n",
+		},
 	}
-	c := exec.CommandContext(t.Context(), "sh", "-c", stripAutoScript+"strip_auto")
-	c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "NEW=" + dir, "WORK=" + dir, "OLDMAJOR=17", "NEWMAJOR=18"}
+	for name, v := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(v[0]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := exec.CommandContext(t.Context(), "sh", "-c", stripConfScript+"strip_conf")
+	c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "NEW=" + dir, "WORK=" + dir, "OLDMAJOR=18", "NEWMAJOR=19"}
 	out, err := c.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	got, err := os.ReadFile(auto)
-	if err != nil {
-		t.Fatal(err)
+	for name, v := range files {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != v[1] {
+			t.Fatalf("%s: %q", name, got)
+		}
+		saved, err := os.ReadFile(filepath.Join(dir, name+".pg18"))
+		if err != nil || string(saved) != v[0] {
+			t.Fatalf("%s.pg18: %q, %v", name, saved, err)
+		}
 	}
-	if string(got) != "work_mem = '1MB'\nshared_buffers = '1GB'\n" {
-		t.Fatalf("auto.conf: %q", got)
-	}
-	if !strings.Contains(string(out), "removed_setting = 1") {
-		t.Fatalf("no warning: %s", out)
-	}
-	if _, err := os.Stat(auto + ".pg17"); err != nil {
-		t.Fatal(err)
+	for _, line := range []string{"removed_setting = 8 # tuned", "removed_setting = 1", "removed_setting = 2"} {
+		if !strings.Contains(string(out), line) {
+			t.Fatalf("no warning for %q: %s", line, out)
+		}
 	}
 }
 

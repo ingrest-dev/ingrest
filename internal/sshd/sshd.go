@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/drift"
@@ -118,7 +119,11 @@ type sshdConfig struct {
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 func execRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
@@ -139,6 +144,7 @@ type Service struct {
 	timer    *time.Timer
 	admins   func(ctx context.Context) ([]string, error)
 	hasSudo  func() bool
+	sudoWait time.Duration
 
 	st            *store.Store
 	board         *drift.Board
@@ -156,7 +162,7 @@ func NewService(paths Paths, run Runner) *Service {
 	if run == nil {
 		run = execRunner
 	}
-	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, ifaces: netifs.List, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
+	return &Service{paths: paths, run: run, now: time.Now, window: PortWindow, retry: revertRetry, hasSudo: sudoInstalled, sudoWait: sudoWait, ifaces: netifs.List, settle: settleTime, v6onlyDefault: bindV6OnlyDefault}
 }
 
 func (s *Service) OnChange(fn func(ctx context.Context) error) { s.onChange = fn }
@@ -323,7 +329,7 @@ func (s *Service) update(ctx context.Context, st Settings) error {
 	}
 	next := cur
 	next.Settings = st
-	if !st.PasswordAuth {
+	if !st.PasswordAuth && cur.PasswordAuth {
 		n, err := s.loginKeys(next, "", "")
 		if err != nil {
 			return err
@@ -333,15 +339,15 @@ func (s *Service) update(ctx context.Context, st Settings) error {
 		}
 	}
 	if st.PermitRootLogin == "no" {
-		lost, err := s.losesAdmins(ctx, cur, next, "", "", "")
+		lost, why, err := s.losesAdmins(ctx, cur, next, "", "", "")
 		if err != nil {
 			return err
 		}
-		switch {
-		case lost && cur.PermitRootLogin != "no":
-			return invalid("permit_root_login", "no terminal user with sudo rights can log in over SSH; add one in Terminal → Users before turning root login off")
-		case lost:
-			return invalid("password_auth", "root login is off and this change leaves no terminal user with sudo rights that can log in over SSH")
+		if lost {
+			if cur.PermitRootLogin != "no" {
+				return invalid("permit_root_login", "no terminal user with sudo rights can log in over SSH%s; add one in Terminal → Users before turning root login off", adminWhy(why))
+			}
+			return invalid("password_auth", "root login is off and this change leaves no terminal user with sudo rights that can log in over SSH%s", adminWhy(why))
 		}
 	} else if lost, err := s.losesWay(ctx, cur, next, "", "", ""); err != nil {
 		return err

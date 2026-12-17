@@ -277,17 +277,24 @@ func (h *Host) adminSession(t *testing.T) *browser {
 		login := h.adminEnroll(t)
 		h.admin = &login
 	}
-	for time.Now().Unix()/30+1 <= h.admin.step {
+	h.admin.browser.want(t, http.StatusOK, "POST", "/api/v1/account/sudo/totp", map[string]string{"code": h.admin.nextCode(t)}, nil)
+	return h.admin.browser
+}
+
+func (a *adminLogin) nextCode(t *testing.T) string {
+	t.Helper()
+	now := time.Now()
+	for now.Unix()/30+1 <= a.step || now.Unix()%30 < 3 {
 		time.Sleep(time.Second)
+		now = time.Now()
 	}
-	at := time.Now().Add(30 * time.Second)
-	code, err := totp.GenerateCode(h.admin.secret, at)
+	at := now.Add(30 * time.Second)
+	code, err := totp.GenerateCode(a.secret, at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.admin.step = at.Unix() / 30
-	h.admin.browser.want(t, http.StatusOK, "POST", "/api/v1/account/sudo/totp", map[string]string{"code": code}, nil)
-	return h.admin.browser
+	a.step = at.Unix() / 30
+	return code
 }
 
 func (h *Host) setupRequired(t *testing.T) bool {

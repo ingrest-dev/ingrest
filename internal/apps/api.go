@@ -109,9 +109,17 @@ type appCheckOut struct {
 }
 
 type appDeployIn struct {
-	ID   string `path:"id" format:"uuid"`
-	Body *struct {
+	ID     string `path:"id" format:"uuid"`
+	DryRun bool   `query:"dry_run" doc:"Return the deploy plan (current and target commit, strategy, health check, release command) without deploying"`
+	Body   *struct {
 		Ref string `json:"ref,omitempty" maxLength:"200" doc:"Branch or tag to deploy instead of the configured one"`
+	}
+}
+
+type appDeployOut struct {
+	Body struct {
+		api.AcceptedBody
+		Plan *AppDeployPlan `json:"plan,omitempty" doc:"Set on dry runs; no job is started"`
 	}
 }
 
@@ -500,9 +508,10 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) func(http.Resp
 
 	api.Register(r, api.Op{
 		ID: "deployApp", Method: http.MethodPost, Path: "/apps/{id}/deploy", Tag: tag, Scope: "deploy:write", Status: http.StatusAccepted, Destructive: true, External: true, SudoIf: "ref is set",
-		Summary:     "Deploy the app",
-		Description: "Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo.",
-	}, func(ctx context.Context, in *appDeployIn) (*api.Accepted, error) {
+		Summary: "Deploy the app",
+		Description: "Builds the head of the configured branch (or the newest matching tag) and rolls it out as a job. Deploying another ref needs sudo. " +
+			"dry_run returns the plan instead: current and target commit, builder, strategy (recreate stops the live release first), health check and release command.",
+	}, func(ctx context.Context, in *appDeployIn) (*appDeployOut, error) {
 		a, err := svc.Get(ctx, in.ID)
 		if err != nil {
 			return nil, apiErr(err)
@@ -520,13 +529,23 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) func(http.Resp
 				return nil, api.Forbidden("sudo_required", "deploying another branch or tag needs sudo")
 			}
 		}
+		out := &appDeployOut{}
+		audit.SetTarget(ctx, a.Name)
+		if in.DryRun {
+			audit.Detail(ctx, "dry_run", true)
+			if out.Body.Plan, err = svc.DeployPlan(ctx, a.ID, req.Ref); err != nil {
+				return nil, apiErr(err)
+			}
+			out.Body.Status = "dry_run"
+			return out, nil
+		}
 		jid, err := submit(ctx, a, req)
 		if err != nil {
 			return nil, apiErr(err)
 		}
-		audit.SetTarget(ctx, a.Name)
 		audit.Detail(ctx, "job", jid)
-		return api.NewAccepted(jid, string(jobs.StatusQueued)), nil
+		out.Body.JobID, out.Body.Status = jid, string(jobs.StatusQueued)
+		return out, nil
 	})
 
 	api.Register(r, api.Op{

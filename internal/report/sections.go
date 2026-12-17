@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/alerts"
@@ -14,6 +16,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/logs"
 	"github.com/ingrest-dev/ingrest/internal/maint"
+	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/shield"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -44,7 +47,13 @@ const (
 	maxParts          = 6
 	updateEntries     = 200
 	updateLogKept     = 1000
+	pgConnsWarn       = 90
+	pgLagWarn         = 5 * time.Minute
+	logErrorsPerDay   = 100
+	engineWait        = 3 * time.Second
 )
+
+var pgWait = 3 * time.Second
 
 type ReportSections struct {
 	Host         *ReportHost         `json:"host,omitempty"`
@@ -64,6 +73,7 @@ type ReportSections struct {
 	Cron         *ReportCron         `json:"cron,omitempty"`
 	Jobs         *ReportJobs         `json:"jobs,omitempty"`
 	Updates      *ReportUpdates      `json:"updates,omitempty"`
+	Logs         *ReportLogs         `json:"logs,omitempty"`
 	Crashes      *ReportCrashes      `json:"crashes,omitempty"`
 	Containers   *ReportContainers   `json:"containers,omitempty"`
 	Nodes        *ReportNodes        `json:"nodes,omitempty"`
@@ -90,6 +100,7 @@ func (s *Sources) jobs(w Window, out *ReportSections) []job {
 		section("cron", "cron:read", s.CronFailing != nil && s.SysTasks != nil, &out.Cron, func(ctx context.Context, r *ReportCron) error { return s.cron(ctx, w, r) }),
 		section("jobs", "jobs:read", q, &out.Jobs, func(ctx context.Context, r *ReportJobs) error { return s.jobsFailed(ctx, w, r) }),
 		section("updates", "updates:read", s.OSUpdates != nil && s.UpdateLog != nil, &out.Updates, func(ctx context.Context, r *ReportUpdates) error { return s.updates(ctx, w, r) }),
+		section("logs", "logs:read", s.LogCounts != nil, &out.Logs, func(ctx context.Context, r *ReportLogs) error { return s.logs(ctx, w, r) }),
 		section("crashes", "panel:read", s.Crashes != nil, &out.Crashes, func(ctx context.Context, r *ReportCrashes) error { return s.crashes(ctx, w, r) }),
 		section("containers", "containers:read", s.Containers != nil, &out.Containers, func(ctx context.Context, r *ReportContainers) error { return s.containers(ctx, w, r) }),
 		section("nodes", "nodes:read", s.Nodes != nil, &out.Nodes, func(ctx context.Context, r *ReportNodes) error { return s.nodes(ctx, w, r) }),
@@ -555,8 +566,8 @@ type ReportAlerts struct {
 }
 
 func (s *Sources) alerts(ctx context.Context, w Window, r *ReportAlerts) error {
-	r.window(w, 0, 0)
-	opened, err := s.Q.ReportIncidentsOpened(ctx, w.From)
+	r.window(w, alerts.ResolvedKeep, 0)
+	opened, err := s.Q.ReportIncidentsOpened(ctx, *r.From)
 	if err != nil {
 		return err
 	}
@@ -567,12 +578,12 @@ func (s *Sources) alerts(ctx context.Context, w Window, r *ReportAlerts) error {
 	}
 	slices.SortStableFunc(r.Rules, func(a, b ReportRuleCount) int { return cmp.Compare(b.Total, a.Total) })
 	r.Rules = top(r.Rules, topN)
-	days := max(1, int64(w.Span()/day))
+	days := max(1, int64(w.To.Sub(*r.From)/day))
 	if len(r.Rules) > 0 && r.Rules[0].Total >= noisyPerDay*days {
 		n := r.Rules[0]
 		r.flag("info", "alerts", "alerts_get", "rule %s opened %d incidents; tune it if they are noise", cmp.Or(n.Kind, n.RuleID), n.Total)
 	}
-	resolved, err := s.Q.ReportIncidentsResolved(ctx, sql.NullTime{Time: w.From, Valid: true})
+	resolved, err := s.Q.ReportIncidentsResolved(ctx, sql.NullTime{Time: *r.From, Valid: true})
 	if err != nil {
 		return err
 	}
@@ -798,11 +809,31 @@ type ReportPitr struct {
 	Error        string     `json:"error,omitempty"`
 }
 
+type ReportPgInstance struct {
+	Name           string `json:"name,omitempty"`
+	SizeBytes      int64  `json:"size_bytes,omitempty"`
+	Connections    int    `json:"connections,omitempty" doc:"Client connections now"`
+	MaxConnections int    `json:"max_connections,omitempty"`
+	Busy           bool   `json:"busy,omitempty" doc:"A job holds it now: not read"`
+	Error          string `json:"error,omitempty"`
+}
+
+type ReportPgReplica struct {
+	Instance   string  `json:"instance,omitempty"`
+	Replica    string  `json:"replica,omitempty"`
+	LagSeconds float64 `json:"lag_seconds,omitempty"`
+	LagBytes   int64   `json:"lag_bytes,omitempty"`
+	Unknown    bool    `json:"unknown,omitempty" doc:"Disconnected or busy: the lag is not known"`
+}
+
 type ReportDatabases struct {
 	ReportFrame
-	Instances int            `json:"instances,omitempty"`
-	Kinds     map[string]int `json:"kinds,omitempty" doc:"Instances per kind"`
-	Pitr      []ReportPitr   `json:"pitr,omitempty" doc:"Instances with continuous archiving on, failing first"`
+	Instances int                `json:"instances,omitempty"`
+	Kinds     map[string]int     `json:"kinds,omitempty" doc:"Instances per kind"`
+	Managed   []ReportPgInstance `json:"managed,omitempty" doc:"Managed instances now: unreachable first, then the largest"`
+	Replicas  []ReportPgReplica  `json:"replicas,omitempty" doc:"Streaming replicas of this server's instances, unknown and most behind first"`
+	Pitr      []ReportPitr       `json:"pitr,omitempty" doc:"Instances with continuous archiving on, failing first"`
+	LiveError string             `json:"live_error,omitempty" doc:"Reading sizes, connections or replica lag failed"`
 }
 
 func (s *Sources) databases(ctx context.Context, w Window, r *ReportDatabases) error {
@@ -842,7 +873,72 @@ func (s *Sources) databases(ctx context.Context, w Window, r *ReportDatabases) e
 	}
 	slices.SortStableFunc(r.Pitr, func(a, b ReportPitr) int { return cmpBool(b.Error != "", a.Error != "") })
 	r.Pitr = top(r.Pitr, topN)
+	s.pgLive(ctx, r)
 	return nil
+}
+
+func (s *Sources) pgLive(ctx context.Context, r *ReportDatabases) {
+	ctx, cancel := context.WithTimeout(ctx, pgWait)
+	defer cancel()
+	var (
+		wg              sync.WaitGroup
+		stats           []postgres.PgStat
+		lags            []postgres.ReplicaLag
+		errStat, errLag error
+	)
+	if s.PgStats != nil {
+		wg.Go(func() { stats, errStat = s.PgStats(ctx) })
+	}
+	if s.PgReplicas != nil {
+		wg.Go(func() { lags, errLag = s.PgReplicas(ctx) })
+	}
+	wg.Wait()
+	r.LiveError = liveError(ctx, errStat, errLag)
+	for _, st := range stats {
+		r.Managed = append(r.Managed, ReportPgInstance{Name: clipName(st.Instance), SizeBytes: st.Size, Connections: st.Connections, MaxConnections: st.MaxConn, Busy: st.Busy, Error: clipErr(st.Error)})
+		if st.Error == "" && st.MaxConn > 0 && st.Connections*100 >= st.MaxConn*pgConnsWarn {
+			r.flag("warning", "databases", "postgres_get_instance", "PostgreSQL %s uses %d of %d connections", st.Instance, st.Connections, st.MaxConn)
+		}
+	}
+	slices.SortStableFunc(r.Managed, func(a, b ReportPgInstance) int {
+		return cmp.Or(cmpBool(b.Error != "", a.Error != ""), cmp.Compare(b.SizeBytes, a.SizeBytes), cmp.Compare(a.Name, b.Name))
+	})
+	if stats != nil {
+		r.Managed = top(r.Managed, topN)
+	}
+	for _, l := range lags {
+		rp := ReportPgReplica{Instance: clipName(l.Instance), Replica: clipName(l.Label), Unknown: l.Unknown}
+		if !l.Unknown {
+			rp.LagSeconds, rp.LagBytes = math.Round(l.Lag*10)/10, l.LagBytes
+			if l.Lag >= pgLagWarn.Seconds() {
+				r.flag("warning", "databases", "postgres_get_replication", "PostgreSQL replica %s of %s is %d seconds behind", l.Label, l.Instance, int(l.Lag))
+			}
+		}
+		r.Replicas = append(r.Replicas, rp)
+	}
+	slices.SortStableFunc(r.Replicas, func(a, b ReportPgReplica) int {
+		return cmp.Or(cmpBool(b.Unknown, a.Unknown), cmp.Compare(b.LagSeconds, a.LagSeconds))
+	})
+	if lags != nil {
+		r.Replicas = top(r.Replicas, topN)
+	}
+}
+
+func liveError(ctx context.Context, errs ...error) string {
+	late := ctx.Err() != nil
+	for _, err := range errs {
+		switch {
+		case err == nil:
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+			late = true
+		default:
+			return clipErr(err.Error())
+		}
+	}
+	if late {
+		return "PostgreSQL did not answer in time"
+	}
+	return ""
 }
 
 func cmpBool(a, b bool) int {
@@ -992,12 +1088,27 @@ type ReportUpdateFail struct {
 	At     time.Time `json:"at,omitzero"`
 }
 
+type ReportPanelVersion struct {
+	Version   string `json:"version,omitempty"`
+	Latest    string `json:"latest,omitempty" doc:"Newest release from the last check"`
+	Available bool   `json:"available,omitempty" doc:"The newest release can be installed"`
+	HeldBy    string `json:"held_by,omitempty" doc:"Automatic update waits for this older controller"`
+}
+
+type ReportEngineVersion struct {
+	Version    string `json:"version,omitempty"`
+	APIVersion string `json:"api_version,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
 type ReportUpdates struct {
 	ReportFrame
-	OS         ReportOSUpdates    `json:"os,omitzero" doc:"Pending OS packages from the last check"`
-	Applied    int                `json:"applied,omitempty" doc:"Updates installed in the window"`
-	Failed     int                `json:"failed,omitempty" doc:"Failed or rolled back attempts in the window"`
-	LastFailed []ReportUpdateFail `json:"last_failed,omitempty" doc:"Objects whose latest update attempt failed"`
+	Panel      ReportPanelVersion  `json:"panel,omitzero"`
+	Engine     ReportEngineVersion `json:"engine,omitzero" doc:"Docker Engine of the system runtime"`
+	OS         ReportOSUpdates     `json:"os,omitzero" doc:"Pending OS packages from the last check"`
+	Applied    int                 `json:"applied,omitempty" doc:"Updates installed in the window"`
+	Failed     int                 `json:"failed,omitempty" doc:"Failed or rolled back attempts in the window"`
+	LastFailed []ReportUpdateFail  `json:"last_failed,omitempty" doc:"Objects whose latest update attempt failed"`
 }
 
 func (r *ReportUpdates) countUpdate(w Window, e updlog.UpdateEntry, seen map[string]bool) {
@@ -1060,7 +1171,44 @@ func (s *Sources) updates(ctx context.Context, w Window, r *ReportUpdates) error
 		r.From, r.Partial = &from, true
 	}
 	r.LastFailed = top(r.LastFailed, topN)
+	s.versions(ctx, r)
 	return nil
+}
+
+func (s *Sources) versions(ctx context.Context, r *ReportUpdates) {
+	var wg sync.WaitGroup
+	if s.PanelUpdate != nil {
+		wg.Go(func() {
+			pu, err := s.PanelUpdate(ctx)
+			if err != nil || pu == nil {
+				return
+			}
+			r.Panel.Version = clipName(pu.Current)
+			if pu.Latest != nil {
+				r.Panel.Latest = clipName(pu.Latest.Version)
+			}
+			r.Panel.Available = pu.Available
+			if pu.HeldBy != nil {
+				r.Panel.HeldBy = clipName(pu.HeldBy.Controller)
+			}
+		})
+	}
+	if s.Engine != nil {
+		wg.Go(func() {
+			ectx, cancel := context.WithTimeout(ctx, engineWait)
+			defer cancel()
+			info, err := s.Engine(ectx)
+			if err != nil {
+				r.Engine.Error = clipErr(err.Error())
+				return
+			}
+			r.Engine.Version, r.Engine.APIVersion = clipName(info.Version), clipName(info.APIVersion)
+		})
+	}
+	wg.Wait()
+	if r.Panel.Available {
+		r.flag("info", "updates", "updates_get", "panel %s is available, this server runs %s", r.Panel.Latest, r.Panel.Version)
+	}
 }
 
 type ReportCrash struct {
