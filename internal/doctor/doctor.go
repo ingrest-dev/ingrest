@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/runtimes"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
+	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/systemd"
 )
@@ -142,25 +144,60 @@ func checkService(ctx context.Context) Check {
 	return Check{"service", StatusOK, serviceName + " is active"}
 }
 
-func checkListen(ctx context.Context, listen string) Check {
-	host, port, _ := net.SplitHostPort(listen)
-	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
+var procNet = "/proc/net"
+
+func checkListen(ctx context.Context, name string, binds []string) Check {
+	for _, spec := range binds {
+		addr, dev, _ := strings.Cut(spec, "@")
+		host, port, _ := net.SplitHostPort(addr)
+		if dev != "" {
+			if !listening(port) {
+				return Check{name, StatusWarn, "nothing listens on " + spec}
+			}
+			continue
+		}
+		switch ip := net.ParseIP(host); {
+		case host == "" || ip != nil && ip.IsUnspecified() && ip.To4() != nil:
+			host = "127.0.0.1"
+		case ip != nil && ip.IsUnspecified():
+			host = "::1"
+		}
+		d := net.Dialer{Timeout: 2 * time.Second}
+		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+		if err != nil {
+			return Check{name, StatusWarn, "nothing listens on " + spec}
+		}
+		conn.Close()
 	}
-	d := net.Dialer{Timeout: 2 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	return Check{name, StatusOK, strings.Join(binds, ", ")}
+}
+
+func listening(port string) bool {
+	p, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
-		return Check{"listen", StatusWarn, "nothing listens on " + listen}
+		return false
 	}
-	conn.Close()
-	return Check{"listen", StatusOK, listen}
+	want := fmt.Sprintf(":%04X", p)
+	for _, f := range []string{"tcp", "tcp6"} {
+		data, err := os.ReadFile(filepath.Join(procNet, f))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n")[1:] {
+			fields := strings.Fields(line)
+			if len(fields) > 3 && fields[3] == "0A" && strings.HasSuffix(fields[1], want) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func checkPanelPort(ctx context.Context, cfg *config.Config) Check {
 	if !cfg.ListenEdgeOnly {
-		return checkListen(ctx, cfg.Listen)
+		return checkListen(ctx, "listen", cfg.Binds())
 	}
-	c := checkSocket(ctx, filepath.Join(cfg.Paths.Run, "upstreams", "ingrest-panel.sock"))
+	c := checkSocket(ctx, filepath.Join(edge.PathsFor(cfg).Panel, sites.PanelSocket))
 	c.Name = "listen"
 	if c.Status == StatusOK {
 		c.Detail = "port closed, the panel answers through the web server; " + c.Detail
@@ -183,16 +220,14 @@ func checkPublic(ctx context.Context, cfg *config.Config) Check {
 		return Check{"public port", StatusOK, "off: webhooks, MCP OAuth and API tokens use the panel port"}
 	}
 	if cfg.PublicEdgeOnly {
-		c := checkSocket(ctx, filepath.Join(cfg.Paths.Run, "upstreams", "ingrest-panel-public.sock"))
+		c := checkSocket(ctx, filepath.Join(edge.PathsFor(cfg).Panel, sites.PublicSocket))
 		c.Name = "public port"
 		if c.Status == StatusOK {
 			c.Detail = "port closed, the public address answers through the web server; " + c.Detail
 		}
 		return c
 	}
-	c := checkListen(ctx, cfg.PublicListen)
-	c.Name = "public port"
-	return c
+	return checkListen(ctx, "public port", cfg.PublicBinds())
 }
 
 func checkRuntime(ctx context.Context, cfg *config.Config) Check {
