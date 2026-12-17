@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"cmp"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -209,6 +210,7 @@ func compactLogs(doc map[string]any) {
 		if trimFields(lines) {
 			doc["lines_note"] = fieldsNote
 		}
+		shareFields(doc, lines)
 		return
 	}
 	pats, more := pickPatterns(logPatterns(lines))
@@ -222,6 +224,55 @@ func compactLogs(doc map[string]any) {
 	if trimFields(tail) {
 		doc["lines_note"] = doc["lines_note"].(string) + "; " + fieldsNote
 	}
+	shareFields(doc, tail)
+}
+
+const whoFieldsNote = "fields equal on every line of a who are in who_fields"
+
+func shareFields(doc map[string]any, lines []any) {
+	byWho := map[string][]map[string]any{}
+	for _, item := range lines {
+		l, ok := item.(map[string]any)
+		if who := str(l["who"]); ok && who != "" {
+			byWho[who] = append(byWho[who], l)
+		}
+	}
+	shared := map[string]any{}
+	for who, group := range byWho {
+		if len(group) < 2 {
+			continue
+		}
+		first, _ := group[0]["fields"].(map[string]any)
+		common := map[string]any{}
+		for k, v := range first {
+			if !slices.ContainsFunc(group[1:], func(l map[string]any) bool {
+				f, _ := l["fields"].(map[string]any)
+				other, ok := f[k]
+				return !ok || !reflect.DeepEqual(other, v)
+			}) {
+				common[k] = v
+			}
+		}
+		if len(common) == 0 {
+			continue
+		}
+		shared[who] = common
+		for _, l := range group {
+			f, _ := l["fields"].(map[string]any)
+			for k := range common {
+				delete(f, k)
+			}
+			if len(f) == 0 {
+				delete(l, "fields")
+			}
+		}
+	}
+	if len(shared) == 0 {
+		return
+	}
+	doc["who_fields"] = shared
+	note, _ := doc["lines_note"].(string)
+	doc["lines_note"] = strings.TrimPrefix(note+"; "+whoFieldsNote, "; ")
 }
 
 const (

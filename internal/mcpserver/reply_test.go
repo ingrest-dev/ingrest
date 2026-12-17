@@ -520,16 +520,19 @@ func TestCompactLibraryApps(t *testing.T) {
 
 func TestCompactLogsShortPage(t *testing.T) {
 	var lines []any
-	for i := range 50 {
+	for i := range 49 {
 		lines = append(lines, map[string]any{
 			"id": fmt.Sprintf("l%d", i), "t": fmt.Sprintf("2026-12-13T23:22:%02d.123456789Z", i), "source": "web_err", "who": "status.test.lan", "level": "error",
 			"msg": fmt.Sprintf(`connect() failed (111: Connection refused) while connecting to upstream, client: 192.168.1.%d, server: status.test.lan, request: "GET / HTTP/1.1", upstream: "http://127.0.0.1:24984/"`, i),
 			"fields": map[string]any{
 				"client": fmt.Sprintf("192.168.1.%d", i), "host": "status.test.lan", "request": "GET / HTTP/1.1", "server": "status.test.lan",
-				"severity": "error", "upstream": "http://127.0.0.1:24984/", "ua": "Go-http-client/1.1", "pid": "1",
+				"severity": "error", "upstream": "http://127.0.0.1:24984/", "ua": "Go-http-client/1.1", "pid": fmt.Sprint(1 + i%2),
 			},
 		})
 	}
+	lines = append(lines, map[string]any{
+		"id": "l49", "t": "2026-12-13T23:23:00.000000001Z", "source": "web", "who": "other.test.lan", "level": "info", "msg": "GET /", "fields": map[string]any{"ua": "curl/8"},
+	})
 	var hist []any
 	for i := range 60 {
 		hist = append(hist, map[string]any{"t": fmt.Sprintf("2026-12-13T22:%02d:53.730254847Z", i), "error": i / 59, "warn": 0, "info": 0})
@@ -539,12 +542,18 @@ func TestCompactLogsShortPage(t *testing.T) {
 		"sources": []any{map[string]any{"source": "web_err", "count": 50}, map[string]any{"source": "web", "count": 0}},
 	})
 	got := doc["lines"].([]any)
-	if len(got) != 50 || doc["patterns"] != nil || doc["lines_note"] != fieldsNote {
+	if len(got) != 50 || doc["patterns"] != nil || doc["lines_note"] != fieldsNote+"; "+whoFieldsNote {
 		t.Fatalf("doc %v", doc)
 	}
-	for i, item := range got {
+	if !reflect.DeepEqual(doc["who_fields"], map[string]any{"status.test.lan": map[string]any{"ua": "Go-http-client/1.1"}}) {
+		t.Fatalf("who_fields %v", doc["who_fields"])
+	}
+	if last := got[49].(map[string]any); !reflect.DeepEqual(last["fields"], map[string]any{"ua": "curl/8"}) {
+		t.Fatalf("a who with one line keeps its fields: %v", last)
+	}
+	for i, item := range got[:49] {
 		l := item.(map[string]any)
-		if !reflect.DeepEqual(l["fields"], map[string]any{"ua": "Go-http-client/1.1", "pid": "1"}) || l["id"] != fmt.Sprintf("l%d", i) ||
+		if !reflect.DeepEqual(l["fields"], map[string]any{"pid": fmt.Sprint(1 + i%2)}) || l["id"] != fmt.Sprintf("l%d", i) ||
 			l["t"] != fmt.Sprintf("2026-12-13T23:22:%02d.123456789Z", i) {
 			t.Fatalf("line %d: %v", i, l)
 		}
