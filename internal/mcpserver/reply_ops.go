@@ -398,11 +398,21 @@ func compactContainers(doc map[string]any) {
 			}
 		}
 		if nets, ok := c["networks"].([]any); ok {
-			for _, n := range nets {
+			for i, n := range nets {
 				if m, ok := n.(map[string]any); ok {
-					delete(m, "aliases")
+					nets[i] = strings.TrimSpace(str(m["name"]) + " " + str(m["ip"]))
 				}
 			}
+		}
+		if ports, ok := c["ports"].([]any); ok {
+			for i, p := range ports {
+				if m, ok := p.(map[string]any); ok {
+					ports[i] = portText(m)
+				}
+			}
+		}
+		if id := str(c["image_id"]); len(id) > len("sha256:")+12 && strings.HasPrefix(id, "sha256:") {
+			c["image_id"] = id[:len("sha256:")+12]
 		}
 	}
 }
@@ -677,4 +687,18 @@ func compactChannelServices(doc map[string]any) {
 	}
 	doc["services"] = lines
 	doc["fields"] = "scheme: field keys for createAlertChannel fields; * required; detail=full adds descriptions and defaults"
+}
+
+func portText(m map[string]any) string {
+	out := fmt.Sprint(m["private"])
+	if pub := fmt.Sprint(m["public"]); m["public"] != nil && pub != "0" {
+		out = pub + "->" + out
+		if ip := str(m["ip"]); ip != "" {
+			out = ip + ":" + out
+		}
+	}
+	if proto := str(m["protocol"]); proto != "" {
+		out += "/" + proto
+	}
+	return out
 }

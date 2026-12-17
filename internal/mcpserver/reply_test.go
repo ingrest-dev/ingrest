@@ -301,14 +301,27 @@ func TestCompactContainers(t *testing.T) {
 	}
 	items[3].(map[string]any)["restart_loop"] = true
 	items[3].(map[string]any)["restart_count"] = 7
+	items[4].(map[string]any)["ports"] = []any{
+		map[string]any{"ip": "127.0.0.1", "private": 5432, "protocol": "tcp", "public": 5433},
+		map[string]any{"private": 80},
+		map[string]any{"ip": "::", "private": 53, "protocol": "udp", "public": 53},
+	}
+	items[4].(map[string]any)["image"] = "postgres:18"
+	items[4].(map[string]any)["image_id"] = "sha256:" + strings.Repeat("ab", 32)
+	items[4].(map[string]any)["networks"] = []any{map[string]any{"name": "n1", "ip": "172.18.0.9"}, map[string]any{"name": "pg"}}
 	doc := compactWith(t, "listContainers", map[string]any{"items": items, "warnings": []any{}})
+	c4 := doc["items"].([]any)[4].(map[string]any)
+	if !reflect.DeepEqual(c4["ports"], []any{"127.0.0.1:5433->5432/tcp", "80", ":::53->53/udp"}) ||
+		c4["image_id"] != "sha256:abababababab" || !reflect.DeepEqual(c4["networks"], []any{"n1 172.18.0.9", "pg"}) {
+		t.Fatalf("container 4 %v", c4)
+	}
 	c0 := doc["items"].([]any)[0].(map[string]any)
 	for _, k := range []string{"image_id", "exit_code", "restart_count", "restart_loop", "recent_dies", "ports", "sites"} {
 		if _, ok := c0[k]; ok {
 			t.Fatalf("container keeps %s: %v", k, c0)
 		}
 	}
-	if c0["created_at"] != "2026-12-12T04:01:23Z" || c0["networks"].([]any)[0].(map[string]any)["aliases"] != nil {
+	if c0["created_at"] != "2026-12-12T04:01:23Z" || !strings.Contains(replyOf(t, doc), `"n1 172.18.0.2"`) || strings.Contains(replyOf(t, doc), "aliases") {
 		t.Fatalf("container %v", c0)
 	}
 	if c3 := doc["items"].([]any)[3].(map[string]any); c3["restart_loop"] != true || c3["restart_count"] != float64(7) {
