@@ -107,9 +107,17 @@ func TestMCPSearchRecall(t *testing.T) {
 			sc.misses = append(sc.misses, fmt.Sprintf("%s (rank %d, want %s)", c.Q, rank, strings.Join(c.Want, "|")))
 		}
 	}
+	for _, name := range mcpserver.KeywordTools() {
+		if !known[name] {
+			t.Errorf("keywords for unknown tool %s", name)
+		}
+	}
 	for _, split := range []string{"train", "test"} {
 		sc := scores[split]
 		t.Logf("%s: %s", split, sc)
+		if 100*sc.top6 < 93*sc.n || 100*sc.top1 < 72*sc.n {
+			t.Errorf("%s recall fell: %s, want top6 >= 93%% and top1 >= 72%%", split, sc)
+		}
 		if os.Getenv("RECALL_MISSES") != "" {
 			for _, m := range sc.misses {
 				t.Logf("  miss %s", m)

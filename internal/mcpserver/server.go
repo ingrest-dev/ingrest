@@ -50,7 +50,7 @@ type Server struct {
 	tools         []*tool
 	domains       []string
 	docsOnce      sync.Once
-	docs          map[*tool]searchDoc
+	docs          *searchIndex
 	mu            sync.Mutex
 	planMu        sync.Mutex
 	settings      *MCPSettings
@@ -80,12 +80,9 @@ func (s *Server) allTools() []*tool {
 	return s.tools
 }
 
-func (s *Server) searchDocs() map[*tool]searchDoc {
+func (s *Server) searchDocs() *searchIndex {
 	s.docsOnce.Do(func() {
-		s.docs = map[*tool]searchDoc{}
-		for _, t := range s.allTools() {
-			s.docs[t] = newSearchDoc(t)
-		}
+		s.docs = newSearchIndex(s.allTools())
 	})
 	return s.docs
 }

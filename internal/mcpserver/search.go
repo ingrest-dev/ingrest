@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,6 +21,7 @@ type searchDoc struct {
 	params map[string]bool
 	desc   map[string]bool
 	fields map[string]bool
+	keys   map[string]bool
 }
 
 var stopwords = map[string]bool{"a": true, "an": true, "the": true, "of": true, "for": true, "to": true, "in": true, "on": true, "and": true, "or": true, "with": true, "by": true, "is": true}
@@ -83,6 +85,7 @@ func newSearchDoc(t *tool) searchDoc {
 		params: tokenSet(strings.Join(params, " ")),
 		desc:   tokenSet(t.op.Description),
 		fields: tokenSet(strings.Join(nestedFields(t.schema), " ")),
+		keys:   tokenSet(toolKeywords[t.def.Name]),
 	}
 }
 
@@ -98,33 +101,78 @@ func nestedFields(schema map[string]any) []string {
 	return out
 }
 
-func (d searchDoc) score(name, domain string, query []string, raw string) (int, int) {
-	if raw != "" && name == raw {
-		return len(query) + 1, 1000
+type searchIndex struct {
+	docs map[*tool]searchDoc
+	idf  map[string]float64
+	rare float64
+}
+
+func newSearchIndex(tools []*tool) *searchIndex {
+	ix := &searchIndex{docs: map[*tool]searchDoc{}, idf: map[string]float64{}}
+	df := map[string]int{}
+	for _, t := range tools {
+		d := newSearchDoc(t)
+		ix.docs[t] = d
+		seen := map[string]bool{}
+		for _, set := range []map[string]bool{d.name, d.title, d.params, d.desc, d.fields, d.keys} {
+			for w := range set {
+				seen[w] = true
+			}
+		}
+		for w := range seen {
+			df[w]++
+		}
 	}
-	hits, score := 0, 0
+	n := float64(len(tools))
+	ix.rare = math.Log(1 + n)
+	for w, c := range df {
+		ix.idf[w] = math.Log(1 + n/float64(c))
+	}
+	return ix
+}
+
+func (ix *searchIndex) score(t *tool, query []string, raw string) float64 {
+	if raw != "" && t.def.Name == raw {
+		return math.MaxFloat64
+	}
+	d := ix.docs[t]
+	score := 0.0
 	for _, q := range query {
-		best := 0
-		switch {
-		case stem(domain) == q || domain == q:
-			best = 8
-		case d.name[q]:
-			best = 6
-		case d.title[q]:
-			best = 4
-		case len(q) >= 3 && prefixOf(d.name, q):
-			best = 3
-		case d.params[q]:
-			best = 2
-		case d.desc[q], d.fields[q]:
-			best = 1
+		best, word := 0, q
+		for _, alt := range append([]string{q}, queryExpand[q]...) {
+			if b := d.weight(alt, t.domain); b > best {
+				best, word = b, alt
+			}
 		}
 		if best > 0 {
-			hits++
-			score += best
+			idf, ok := ix.idf[word]
+			if !ok {
+				idf = ix.rare
+			}
+			score += float64(best) * idf
 		}
 	}
-	return hits, score
+	return score
+}
+
+func (d searchDoc) weight(q, domain string) int {
+	switch {
+	case stem(domain) == q || domain == q:
+		return 8
+	case d.name[q]:
+		return 6
+	case d.keys[q]:
+		return 5
+	case d.title[q]:
+		return 4
+	case len(q) >= 3 && prefixOf(d.name, q):
+		return 3
+	case d.params[q]:
+		return 2
+	case d.desc[q], d.fields[q]:
+		return 1
+	}
+	return 0
 }
 
 func prefixOf(set map[string]bool, q string) bool {

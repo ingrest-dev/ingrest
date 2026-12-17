@@ -84,6 +84,10 @@ linters:
         text: "G101"
         linters:
           - gosec
+      - path: internal/mcpserver/keywords.go
+        text: "G101"
+        linters:
+          - gosec
       - path: internal/alerts/messages.go
         text: "G101"
         linters:

@@ -99,8 +99,8 @@ func (v *compactView) has(kind string) bool {
 
 func (v *compactView) match(query []string, raw, domain string, limit int) []*tool {
 	type hit struct {
-		t           *tool
-		hits, score int
+		t     *tool
+		score float64
 	}
 	var out []hit
 	for _, t := range v.tools {
@@ -111,16 +111,12 @@ func (v *compactView) match(query []string, raw, domain string, limit int) []*to
 			out = append(out, hit{t: t})
 			continue
 		}
-		h, sc := v.s.searchDocs()[t].score(t.def.Name, t.domain, query, raw)
-		if h > 0 {
-			out = append(out, hit{t, h, sc})
+		if sc := v.s.searchDocs().score(t, query, raw); sc > 0 {
+			out = append(out, hit{t, sc})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if a.hits != b.hits {
-			return a.hits > b.hits
-		}
 		if a.score != b.score {
 			return a.score > b.score
 		}
