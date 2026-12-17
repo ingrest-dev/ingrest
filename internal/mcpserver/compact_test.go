@@ -182,16 +182,23 @@ func TestCompactPlanFlow(t *testing.T) {
 func TestCompactKindRefused(t *testing.T) {
 	s, exec, _ := newTestServer(t)
 	sess := session(t, s, destroyer(), compact)
-	for _, c := range []struct{ kind, tool, want string }{
-		{KindRead, "wipeThing", "ingrest_destroy"},
-		{KindWrite, "getThing", "ingrest_read"},
-		{KindDestroy, "makeThing", "ingrest_write"},
-		{KindRead, "nope", "unknown tool"},
+	for _, c := range []struct {
+		kind, tool, want string
+		args             map[string]any
+	}{
+		{KindRead, "wipeThing", "ingrest_destroy", map[string]any{"id": "a"}},
+		{KindRead, "makeThing", "ingrest_write", map[string]any{"id": "a"}},
+		{KindWrite, "wipeThing", "ingrest_destroy", map[string]any{"plan_id": "p"}},
+		{KindWrite, "wipeThing", "ingrest_destroy", map[string]any{"id": "a", "plan_id": "p"}},
+		{KindRead, "nope", "unknown tool", map[string]any{"id": "a"}},
 	} {
-		out, isErr := meta(t, sess, c.kind, c.tool, map[string]any{"id": "a"})
+		out, isErr := meta(t, sess, c.kind, c.tool, c.args)
 		if !isErr || !strings.Contains(out, c.want) {
 			t.Fatalf("%s via %s: %v %s", c.tool, c.kind, isErr, out)
 		}
+	}
+	if len(exec.calls) != 0 {
+		t.Fatalf("refused calls ran: %v", exec.calls)
 	}
 	if out, isErr := callTool(t, sess, "ingrest_read", map[string]any{"tool": "getThing", "args": map[string]any{}}); !isErr || !strings.Contains(out, "unknown argument") {
 		t.Fatalf("outer unknown argument: %s", out)
@@ -201,6 +208,38 @@ func TestCompactKindRefused(t *testing.T) {
 	}
 	if len(exec.calls) != 1 || exec.calls[0] != "GET /things/s" {
 		t.Fatalf("calls %v", exec.calls)
+	}
+}
+
+func TestCompactStrongerKindRuns(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	sess := session(t, s, destroyer(), compact)
+	if out, isErr := meta(t, sess, KindWrite, "getThing", map[string]any{"id": "a"}); isErr {
+		t.Fatalf("read via write: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "getThing", map[string]any{"id": "b"}); isErr {
+		t.Fatalf("read via destroy: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "makeThing", map[string]any{}); isErr {
+		t.Fatalf("write via destroy: %s", out)
+	}
+	writes := len(exec.writes())
+	out, isErr := meta(t, sess, KindWrite, "wipeThing", map[string]any{"id": "d"})
+	var plan map[string]any
+	if isErr || json.Unmarshal([]byte(out), &plan) != nil || plan["plan_id"] == nil || !strings.Contains(out, metaPrefix+KindDestroy) {
+		t.Fatalf("destroy via write makes the plan: %v %s", isErr, out)
+	}
+	if len(exec.writes()) != writes {
+		t.Fatalf("destroy via write applied: %v", exec.writes())
+	}
+	if out, isErr := meta(t, sess, KindWrite, "wipeThing", map[string]any{"plan_id": plan["plan_id"]}); !isErr || !strings.Contains(out, metaPrefix+KindDestroy) {
+		t.Fatalf("plan applied via write: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "wipeThing", map[string]any{"plan_id": plan["plan_id"]}); isErr {
+		t.Fatalf("plan from write applies via destroy: %s", out)
+	}
+	if len(exec.writes()) != writes+1 {
+		t.Fatalf("writes %v", exec.writes())
 	}
 }
 

@@ -290,12 +290,27 @@ func (v *compactView) dispatch(kind string) mcp.ToolHandler {
 		if t == nil {
 			return errorResult(msg), nil
 		}
-		if k := kindOf(t); k != kind {
-			return errorResult(fmt.Sprintf("%s is a %s tool: call it with %s%s", name, k, metaPrefix, k)), nil
+		if msg := kindRefusal(t, kind, raw); msg != "" {
+			return errorResult(msg), nil
 		}
 		inner := &mcp.CallToolRequest{Session: req.Session, Params: &mcp.CallToolParamsRaw{Name: t.def.Name, Arguments: raw, Meta: req.Params.Meta}}
 		return v.s.handler(t, v.p)(ctx, inner)
 	}
+}
+
+func kindRefusal(t *tool, kind string, raw json.RawMessage) string {
+	k := kindOf(t)
+	switch {
+	case k == kind || kindOrder[k] < kindOrder[kind]:
+		return ""
+	case k == KindDestroy && kind == KindWrite:
+		var args map[string]any
+		_ = json.Unmarshal(raw, &args)
+		if _, ok := args[planIDArg]; !ok {
+			return ""
+		}
+	}
+	return fmt.Sprintf("%s is a %s tool: call it with %s%s", t.def.Name, k, metaPrefix, k)
 }
 
 func metaArgs(in json.RawMessage) (string, json.RawMessage, string) {
