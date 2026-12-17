@@ -559,13 +559,19 @@ func (s *Service) installable(ctx context.Context, r *Release) (ReleaseAsset, er
 }
 
 func downloadBinary(ctx context.Context, run *jobs.Run, dl, want string, asset ReleaseAsset) error {
-	f, err := os.OpenFile(dl, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700)
+	f, err := os.OpenFile(dl, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o700)
 	if err != nil {
 		return err
 	}
-	h := sha256.New()
 	run.Logf("downloading %s", asset.URL)
-	n, err := relchan.Get(ctx, relchan.Client(), asset.URL, maxBinary, io.MultiWriter(f, h))
+	n, err := relchan.DownloadFile(ctx, relchan.Client(), asset.URL, maxBinary, f, run.Logf)
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	h := sha256.New()
+	if err == nil {
+		_, err = io.Copy(h, f)
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

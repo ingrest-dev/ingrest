@@ -691,6 +691,8 @@ func TestRollbackWaitsForTheUpdateLock(t *testing.T) {
 
 func TestTransientUpdateErrorsDoNotBackOff(t *testing.T) {
 	svc, _, _, cfg := newTest(t)
+	relchan.RetryDelay = 0
+	var binReqs atomic.Int32
 	pub, sec, err := minisign.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
@@ -705,6 +707,7 @@ func TestTransientUpdateErrorsDoNotBackOff(t *testing.T) {
 		case "/stable.json.minisig":
 			_, _ = w.Write([]byte(sig))
 		default:
+			binReqs.Add(1)
 			http.Error(w, "down", http.StatusBadGateway)
 		}
 	}))
@@ -730,6 +733,9 @@ func TestTransientUpdateErrorsDoNotBackOff(t *testing.T) {
 	}
 	if svc.failedRecently("9.9.9", time.Now()) {
 		t.Fatal("a download error blocked automatic updates for a day")
+	}
+	if n := binReqs.Load(); n != 3 {
+		t.Fatalf("a 502 on the binary was tried %d times, want 3", n)
 	}
 }
 
