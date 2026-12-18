@@ -19,6 +19,15 @@ function box(el: Element) {
   return el.getBoundingClientRect();
 }
 
+function firstLine(el: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const r = range.getClientRects()[0];
+  const height = parseFloat(getComputedStyle(el).lineHeight);
+  const top = r.top + r.height / 2 - height / 2;
+  return { top, height, bottom: top + height, mid: top + height / 2 };
+}
+
 describe("kit Alert with an action", () => {
   it.each(cases)("keeps the action clear of the text: %o", async (c) => {
     await using screen = await render(
@@ -66,10 +75,16 @@ describe("kit Alert with an action", () => {
       expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth);
     }
     const svg = alert.querySelector(":scope > svg");
+    const first = firstLine(alert.querySelector("[data-slot=alert-description]")!);
     if (svg) {
       const s = box(svg);
       const text = box(alert.querySelector("[data-slot=alert-description]")!);
       expect(s.right).toBeLessThanOrEqual(text.left);
+      if (!c.title) expect(Math.abs(s.top + s.height / 2 - first.mid)).toBeLessThanOrEqual(1.5);
+    }
+    if (!c.title && !narrow) {
+      const b = box(action.querySelector("[data-slot=button]")!);
+      expect(Math.abs(b.top + b.height / 2 - first.mid)).toBeLessThanOrEqual(1.5);
     }
   });
 
@@ -87,49 +102,50 @@ describe("kit Alert with an action", () => {
     expect(getComputedStyle(alert).gridTemplateColumns.split(" ")).toHaveLength(2);
   });
 
-  const plain: { icon: boolean; action: boolean; width: number }[] = [];
+  const plain: { icon: boolean; action: boolean; width: number; size: "sm" | "default" }[] = [];
   for (const icon of [true, false])
     for (const action of [true, false])
-      for (const width of [600, 360]) plain.push({ icon, action, width });
+      for (const width of [600, 360])
+        for (const size of ["sm", "default"] as const) plain.push({ icon, action, width, size });
 
-  it.each(plain)("centers a description without a title: %o", async (c) => {
-    await using screen = await render(
-      <div style={{ width: c.width }}>
-        <Alert>
-          {c.icon ? <TriangleAlert /> : null}
-          <AlertDescription>Short notice.</AlertDescription>
-          {c.action ? (
-            <AlertAction>
-              <Button size="sm" variant="outline">
-                nginx modules
-              </Button>
-            </AlertAction>
-          ) : null}
-        </Alert>
-      </div>,
-    );
-    const alert = screen.container.querySelector<HTMLElement>("[data-slot=alert]")!;
-    const a = box(alert);
-    const d = box(alert.querySelector("[data-slot=alert-description]")!);
-    const act = alert.querySelector("[data-slot=alert-action]");
-    const narrow = a.width < 448;
-    const top = d.top - a.top;
-    const bottom = act && narrow ? box(act).bottom : d.bottom;
-    expect(Math.abs(top - (a.bottom - bottom))).toBeLessThanOrEqual(1);
-    if (act && !narrow) {
-      const r = box(act);
-      expect(Math.abs(r.top - a.top - (a.bottom - r.bottom))).toBeLessThanOrEqual(1);
-    }
-    const svg = alert.querySelector(":scope > svg");
-    if (svg) {
-      const s = box(svg);
-      const line = parseFloat(
-        getComputedStyle(alert.querySelector("[data-slot=alert-description]")!).lineHeight,
+  it.each(plain)(
+    "centers a description without a title: icon $icon, action $action, $width px, $size",
+    async (c) => {
+      await using screen = await render(
+        <div style={{ width: c.width }}>
+          <Alert>
+            {c.icon ? <TriangleAlert /> : null}
+            <AlertDescription>Short notice.</AlertDescription>
+            {c.action ? (
+              <AlertAction>
+                <Button size={c.size} variant="outline">
+                  nginx modules
+                </Button>
+              </AlertAction>
+            ) : null}
+          </Alert>
+        </div>,
       );
-      const mid = s.top + s.height / 2 - d.top;
-      expect(Math.abs(mid - line / 2)).toBeLessThanOrEqual(1);
-    }
-  });
+      const alert = screen.container.querySelector<HTMLElement>("[data-slot=alert]")!;
+      const a = box(alert);
+      const d = firstLine(alert.querySelector("[data-slot=alert-description]")!);
+      const act = alert.querySelector("[data-slot=alert-action]");
+      const narrow = a.width < 448;
+      const top = d.top - a.top;
+      const bottom = act && narrow ? box(act).bottom : d.bottom;
+      if (act && !narrow) expect(Math.abs(d.mid - (a.top + a.bottom) / 2)).toBeLessThanOrEqual(1.5);
+      else expect(Math.abs(top - (a.bottom - bottom))).toBeLessThanOrEqual(1);
+      if (act && !narrow) {
+        const r = box(act);
+        expect(Math.abs(r.top - a.top - (a.bottom - r.bottom))).toBeLessThanOrEqual(1);
+      }
+      const svg = alert.querySelector(":scope > svg");
+      if (svg) {
+        const s = box(svg);
+        expect(Math.abs(s.top + s.height / 2 - d.mid)).toBeLessThanOrEqual(1.5);
+      }
+    },
+  );
 });
 
 describe("kit ErrorAlert", () => {

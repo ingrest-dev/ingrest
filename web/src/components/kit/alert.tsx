@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 
 const layout =
-  "@container/alert not-has-data-[slot=alert-title]:*:[svg]:row-span-1 has-data-[slot=alert-action]:pr-2 has-data-[slot=alert-action]:gap-x-2 has-data-[slot=alert-action]:grid-cols-[minmax(0,1fr)_auto] has-[>svg]:has-data-[slot=alert-action]:grid-cols-[auto_minmax(0,1fr)_auto] has-data-[slot=alert-action]:*:data-[slot=alert-title]:col-[-3/-2] has-data-[slot=alert-action]:*:data-[slot=alert-description]:col-[-3/-2]";
+  "@container/alert not-has-data-[slot=alert-title]:*:[svg]:row-span-1 has-data-[slot=alert-action]:pr-2 has-data-[slot=alert-action]:gap-x-2 has-data-[slot=alert-action]:grid-cols-[minmax(0,1fr)_auto] has-[>svg]:has-data-[slot=alert-action]:grid-cols-[auto_minmax(0,1fr)_auto] has-data-[slot=alert-action]:*:data-[slot=alert-title]:col-[-3/-2] has-data-[slot=alert-action]:*:data-[slot=alert-description]:col-[-3/-2] not-has-data-[slot=alert-title]:has-data-[slot=alert-action]:*:@md/alert:self-baseline";
 
 function Alert({
   variant,
