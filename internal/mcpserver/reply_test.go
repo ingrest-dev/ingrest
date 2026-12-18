@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,14 +301,27 @@ func TestCompactContainers(t *testing.T) {
 	}
 	items[3].(map[string]any)["restart_loop"] = true
 	items[3].(map[string]any)["restart_count"] = 7
+	items[4].(map[string]any)["ports"] = []any{
+		map[string]any{"ip": "127.0.0.1", "private": 5432, "protocol": "tcp", "public": 5433},
+		map[string]any{"private": 80},
+		map[string]any{"ip": "::", "private": 53, "protocol": "udp", "public": 53},
+	}
+	items[4].(map[string]any)["image"] = "postgres:18"
+	items[4].(map[string]any)["image_id"] = "sha256:" + strings.Repeat("ab", 32)
+	items[4].(map[string]any)["networks"] = []any{map[string]any{"name": "n1", "ip": "172.18.0.9"}, map[string]any{"name": "pg"}}
 	doc := compactWith(t, "listContainers", map[string]any{"items": items, "warnings": []any{}})
+	c4 := doc["items"].([]any)[4].(map[string]any)
+	if !reflect.DeepEqual(c4["ports"], []any{"127.0.0.1:5433->5432/tcp", "80", ":::53->53/udp"}) ||
+		c4["image_id"] != "sha256:"+strings.Repeat("ab", 32) || !reflect.DeepEqual(c4["networks"], []any{"n1 172.18.0.9", "pg"}) {
+		t.Fatalf("container 4 %v", c4)
+	}
 	c0 := doc["items"].([]any)[0].(map[string]any)
 	for _, k := range []string{"image_id", "exit_code", "restart_count", "restart_loop", "recent_dies", "ports", "sites"} {
 		if _, ok := c0[k]; ok {
 			t.Fatalf("container keeps %s: %v", k, c0)
 		}
 	}
-	if c0["created_at"] != "2026-12-12T04:01:23Z" || c0["networks"].([]any)[0].(map[string]any)["aliases"] != nil {
+	if c0["created_at"] != "2026-12-12T04:01:23Z" || !strings.Contains(replyOf(t, doc), `"n1 172.18.0.2"`) || strings.Contains(replyOf(t, doc), "aliases") {
 		t.Fatalf("container %v", c0)
 	}
 	if c3 := doc["items"].([]any)[3].(map[string]any); c3["restart_loop"] != true || c3["restart_count"] != float64(7) {
@@ -506,16 +520,19 @@ func TestCompactLibraryApps(t *testing.T) {
 
 func TestCompactLogsShortPage(t *testing.T) {
 	var lines []any
-	for i := range 50 {
+	for i := range 49 {
 		lines = append(lines, map[string]any{
 			"id": fmt.Sprintf("l%d", i), "t": fmt.Sprintf("2026-12-13T23:22:%02d.123456789Z", i), "source": "web_err", "who": "status.test.lan", "level": "error",
 			"msg": fmt.Sprintf(`connect() failed (111: Connection refused) while connecting to upstream, client: 192.168.1.%d, server: status.test.lan, request: "GET / HTTP/1.1", upstream: "http://127.0.0.1:24984/"`, i),
 			"fields": map[string]any{
 				"client": fmt.Sprintf("192.168.1.%d", i), "host": "status.test.lan", "request": "GET / HTTP/1.1", "server": "status.test.lan",
-				"severity": "error", "upstream": "http://127.0.0.1:24984/", "ua": "Go-http-client/1.1", "pid": "1",
+				"severity": "error", "upstream": "http://127.0.0.1:24984/", "ua": "Go-http-client/1.1", "pid": fmt.Sprint(1 + i%2),
 			},
 		})
 	}
+	lines = append(lines, map[string]any{
+		"id": "l49", "t": "2026-12-13T23:23:00.000000001Z", "source": "web", "who": "other.test.lan", "level": "info", "msg": "GET /", "fields": map[string]any{"ua": "curl/8"},
+	})
 	var hist []any
 	for i := range 60 {
 		hist = append(hist, map[string]any{"t": fmt.Sprintf("2026-12-13T22:%02d:53.730254847Z", i), "error": i / 59, "warn": 0, "info": 0})
@@ -525,12 +542,18 @@ func TestCompactLogsShortPage(t *testing.T) {
 		"sources": []any{map[string]any{"source": "web_err", "count": 50}, map[string]any{"source": "web", "count": 0}},
 	})
 	got := doc["lines"].([]any)
-	if len(got) != 50 || doc["patterns"] != nil || doc["lines_note"] != fieldsNote {
+	if len(got) != 50 || doc["patterns"] != nil || doc["lines_note"] != fieldsNote+"; "+whoFieldsNote {
 		t.Fatalf("doc %v", doc)
 	}
-	for i, item := range got {
+	if !reflect.DeepEqual(doc["who_fields"], map[string]any{"status.test.lan": map[string]any{"ua": "Go-http-client/1.1"}}) {
+		t.Fatalf("who_fields %v", doc["who_fields"])
+	}
+	if last := got[49].(map[string]any); !reflect.DeepEqual(last["fields"], map[string]any{"ua": "curl/8"}) {
+		t.Fatalf("a who with one line keeps its fields: %v", last)
+	}
+	for i, item := range got[:49] {
 		l := item.(map[string]any)
-		if !reflect.DeepEqual(l["fields"], map[string]any{"ua": "Go-http-client/1.1", "pid": "1"}) || l["id"] != fmt.Sprintf("l%d", i) ||
+		if !reflect.DeepEqual(l["fields"], map[string]any{"pid": fmt.Sprint(1 + i%2)}) || l["id"] != fmt.Sprintf("l%d", i) ||
 			l["t"] != fmt.Sprintf("2026-12-13T23:22:%02d.123456789Z", i) {
 			t.Fatalf("line %d: %v", i, l)
 		}
@@ -630,5 +653,220 @@ func TestTrimFieldsWholeTokens(t *testing.T) {
 		if !reflect.DeepEqual(got, c.remain) {
 			t.Errorf("%s: fields %v, want %v", c.name, got, c.remain)
 		}
+	}
+}
+
+func alertsDoc(resolved, rules int) map[string]any {
+	var res, rs []any
+	for i := range resolved {
+		day := fmt.Sprintf("2026-12-%02dT10:00:00Z", 1+i%28)
+		res = append(res, map[string]any{
+			"id": fmt.Sprintf("inc-%d", i), "rule_kind": "disk", "severity": "warning", "title": fmt.Sprintf("disk %d", i), "status": "resolved",
+			"started_at": day, "resolved_at": day, "detail": strings.Repeat("d", 300), "notifications": []any{map[string]any{"channel": "c1", "ok": true}},
+		})
+	}
+	for i := range rules {
+		rs = append(rs, map[string]any{
+			"id": fmt.Sprintf("rule-%d", i), "kind": "metric", "params": map[string]any{"metric": "cpu", "threshold": 90}, "severity": "warning",
+			"channels": []any{}, "channels_only": false, "enabled": true, "expression": "cpu > 90% for 5m", "firing": 0,
+			"created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z",
+		})
+	}
+	return map[string]any{
+		"firing": []any{map[string]any{
+			"id": "inc-f", "title": "cpu high", "status": "firing", "severity": "critical", "detail": strings.Repeat("f", 300),
+			"link": "/metrics", "pending": false, "notifications": 0, "value": 97,
+		}},
+		"resolved": res, "rules": rs,
+		"channels": []any{map[string]any{"id": "c1", "name": "ops", "service": "generic", "host": "192.0.2.1", "min_severity": "critical"}},
+		"settings": map[string]any{"language": "en", "repeat": 0}, "timezone": "UTC",
+	}
+}
+
+func TestCompactAlertsCounts(t *testing.T) {
+	src := alertsDoc(30, 40)
+	var firing []any
+	for i := range 22 {
+		firing = append(firing, map[string]any{"id": fmt.Sprintf("f%d", i), "title": fmt.Sprintf("alert %d", i), "status": "firing", "pending": i < 3, "severity": "warning"})
+	}
+	src["firing"] = firing
+	doc := compactWith(t, "getAlerts", src)
+	if doc["firing_count"] != float64(22) || doc["pending_count"] != float64(3) || len(doc["firing"].([]any)) != 22 {
+		t.Fatalf("counts: %v %v %d", doc["firing_count"], doc["pending_count"], len(doc["firing"].([]any)))
+	}
+}
+
+func TestCompactAlerts(t *testing.T) {
+	src := alertsDoc(30, 40)
+	rules := src["rules"].([]any)
+	rules[1].(map[string]any)["enabled"] = false
+	rules[2].(map[string]any)["firing"] = 2
+	rules[3].(map[string]any)["channels"] = []any{"c1"}
+	rules[3].(map[string]any)["channels_only"] = true
+	rules[4].(map[string]any)["name"] = "busy cpu"
+	rules[5].(map[string]any)["channels_only"] = true
+	rules[6].(map[string]any)["kind"] = "disk"
+	rules[6].(map[string]any)["expression"] = "disk.used > 85%"
+	full := replyOf(t, src)
+	doc := compactWith(t, "getAlerts", src)
+
+	if doc["firing_count"] != float64(1) || doc["pending_count"] != nil {
+		t.Fatalf("firing count: %v %v", doc["firing_count"], doc["pending_count"])
+	}
+	firing := doc["firing"].([]any)[0].(map[string]any)
+	if firing["status"] != nil || firing["link"] != nil || firing["notifications"] != nil || firing["pending"] != nil || firing["value"] != float64(97) {
+		t.Fatalf("firing keeps noise or lost value: %v", firing)
+	}
+	if firing["detail"] != strings.Repeat("f", 300) || doc["channels"].([]any)[0].(map[string]any)["host"] != "192.0.2.1" || doc["settings"] == nil || doc["timezone"] != "UTC" {
+		t.Fatalf("firing, channels and settings must stay whole: %v", doc)
+	}
+	resolved := doc["resolved"].([]any)
+	var days []string
+	for _, r := range resolved {
+		row := r.(map[string]any)
+		if row["detail"] != nil || row["notifications"] != nil || row["id"] == nil || row["title"] == nil {
+			t.Fatalf("resolved row %v", row)
+		}
+		days = append(days, row["resolved_at"].(string))
+	}
+	if len(resolved) != resolvedKept || !slices.IsSortedFunc(days, func(a, b string) int { return strings.Compare(b, a) }) || days[0] != "2026-12-28T10:00:00Z" {
+		t.Fatalf("resolved keeps the newest: %v", days)
+	}
+	if doc["resolved_more"] != "25 older resolved incidents left out" {
+		t.Fatalf("resolved_more %v", doc["resolved_more"])
+	}
+	lines := doc["rules"].([]any)
+	want := []any{
+		"rule-1 metric warning: cpu > 90% for 5m; off",
+		"rule-2 metric warning: cpu > 90% for 5m; firing 2",
+		"rule-3 metric warning: cpu > 90% for 5m; channels c1 only",
+		`rule-4 metric warning: cpu > 90% for 5m; name "busy cpu"`,
+		"rule-5 metric warning: cpu > 90% for 5m; no channels: panel only",
+	}
+	if !reflect.DeepEqual(lines, want) || doc["plain_rules"] != "35: metric x34, disk" || doc["rules_format"] == nil {
+		t.Fatalf("rules %v, plain %v", lines, doc["plain_rules"])
+	}
+	quiet := alertsDoc(30, 40)
+	if doc := compactWith(t, "getAlerts", quiet); len(doc["rules"].([]any)) != 0 || doc["plain_rules"] != "40: metric x40" {
+		t.Fatalf("all plain: %v %v", doc["rules"], doc["plain_rules"])
+	}
+	tl := &tool{op: &api.Op{ID: "getAlerts", Method: http.MethodGet}}
+	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
+		t.Fatal("detail=full must return the whole reply")
+	}
+	small := replyOf(t, alertsDoc(1, 1))
+	if out := tl.compactReply([]byte(small), map[string]any{}); string(out) != small {
+		t.Fatalf("a small reply stays whole: %s", out)
+	}
+}
+
+func nodesDoc(n int) map[string]any {
+	var items []any
+	for i := range n {
+		items = append(items, map[string]any{
+			"id": fmt.Sprintf("01a2-%d", i), "name": fmt.Sprintf("node%d", i), "created_at": "2026-12-01T00:00:00Z",
+			"host":     map[string]any{"hostname": fmt.Sprintf("node%d", i), "os": "linux", "platform": "debian", "cpus": 2, "addrs": []any{map[string]any{"iface": "eth0", "addr": "192.0.2.1", "v6": false}}},
+			"runtimes": []any{map[string]any{"kind": "docker", "name": "docker", "socket": "/var/run/docker.sock", "version": "29.10.2", "containers": 3}},
+			"version":  "0.2.5", "remote": true, "address": "192.0.2.1", "fingerprint": strings.Repeat("ab", 32), "online": true,
+			"last_seen": "2026-12-17T18:00:00Z", "api_level": 1, "compat": "current",
+		})
+	}
+	return map[string]any{"items": items}
+}
+
+func TestCompactNodes(t *testing.T) {
+	src := nodesDoc(6)
+	items := src["items"].([]any)
+	local := items[0].(map[string]any)
+	local["id"], local["name"], local["remote"] = "local", "local", false
+	local["host"].(map[string]any)["hostname"] = "main"
+	delete(local, "compat")
+	off := items[1].(map[string]any)
+	off["online"], off["compat"], off["error"] = false, "behind", "tunnel down"
+	delete(items[2].(map[string]any), "version")
+	items[3].(map[string]any)["online"] = false
+	delete(items[3].(map[string]any), "last_seen")
+	items[5].(map[string]any)["online"], items[5].(map[string]any)["version"] = false, "online"
+	items[5].(map[string]any)["host"].(map[string]any)["hostname"] = "online"
+	fake := items[4].(map[string]any)
+	fake["online"], fake["version"], fake["error"] = false, "0.2.5 online; compat current", "down\"; ok"
+	fake["host"].(map[string]any)["hostname"] = "x) 0.2.5 online; compat current"
+	doc := compactWith(t, "listNodes", src)
+	want := []any{
+		"local local (host main) 0.2.5 online",
+		`01a2-1 node1 0.2.5 offline, last seen 2026-12-17T18:00:00Z; compat behind; error "tunnel down"`,
+		"01a2-2 node2 version unknown online",
+		"01a2-3 node3 0.2.5 offline",
+		`01a2-4 node4 version "0.2.5 online; compat current" offline, last seen 2026-12-17T18:00:00Z; error "down\"; ok"`,
+		`01a2-5 node5 (host online) version "online" offline, last seen 2026-12-17T18:00:00Z`,
+	}
+	if !reflect.DeepEqual(doc["items"], want) || doc["items_format"] == nil {
+		t.Fatalf("nodes %v", doc["items"])
+	}
+	tl := &tool{op: &api.Op{ID: "listNodes", Method: http.MethodGet}}
+	full := replyOf(t, src)
+	if out := tl.compactReply([]byte(full), map[string]any{"detail": "full"}); string(out) != full {
+		t.Fatal("detail=full must return the whole reply")
+	}
+	one := replyOf(t, nodesDoc(1))
+	if out := tl.compactReply([]byte(one), map[string]any{}); string(out) != one {
+		t.Fatalf("a single node stays whole: %s", out)
+	}
+}
+
+func TestCompactChannelServices(t *testing.T) {
+	var services []any
+	for i := range 30 {
+		services = append(services, map[string]any{"scheme": fmt.Sprintf("svc%d", i), "fields": []any{
+			map[string]any{"key": "token", "description": strings.Repeat("t", 200), "required": true, "secret": true, "type": "string", "endpoint": false},
+			map[string]any{"key": "method", "description": "HTTP method", "required": false, "secret": false, "type": "string", "options": []any{"GET", "POST"}, "default": "POST", "endpoint": false},
+			map[string]any{"key": "port", "description": "Port", "required": false, "secret": false, "type": "number", "endpoint": true},
+			map[string]any{"key": "zone", "description": "Zone", "required": false, "secret": false, "type": "string", "options": []any{"a", "b", "c", "d", "e", "f", "g"}, "endpoint": false},
+		}})
+	}
+	doc := compactWith(t, "listAlertChannelServices", map[string]any{"services": services})
+	lines := doc["services"].([]any)
+	if len(lines) != 30 || lines[3] != "svc3: token* (secret), method (GET|POST), port (number), zone" || doc["fields"] == nil {
+		t.Fatalf("services %v", lines[:4])
+	}
+}
+
+func TestCompactListCutsNestedText(t *testing.T) {
+	raw := strings.Repeat("location /x { return 404; }\n", 100)
+	var items []any
+	for i := range 12 {
+		items = append(items, map[string]any{
+			"id": fmt.Sprintf("s%d", i), "name": fmt.Sprintf("site-%d", i),
+			"spec": map[string]any{"raw": raw, "domains": []any{"a.example"}, "locations": []any{map[string]any{"path": "/", "raw": raw}}},
+		})
+	}
+	tl := &tool{op: &api.Op{ID: "listSites", Method: http.MethodGet}, paged: true, list: true}
+	out := tl.compactReply([]byte(replyOf(t, map[string]any{"items": items})), map[string]any{})
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), raw) || len(out) > 4<<10 {
+		t.Fatalf("nested raw stays (%d bytes)", len(out))
+	}
+	spec := doc["items"].([]any)[3].(map[string]any)["spec"].(map[string]any)
+	loc := spec["locations"].([]any)[0].(map[string]any)
+	if !strings.HasSuffix(spec["raw"].(string), "KB]") || !strings.HasSuffix(loc["raw"].(string), "KB]") || loc["path"] != "/" {
+		t.Fatalf("spec %v", spec)
+	}
+	if !strings.Contains(string(out), "a.example") || doc["compact"] == nil {
+		t.Fatalf("short values lost or no footer: %s", out)
+	}
+}
+
+func TestCompactEmptyLogSearch(t *testing.T) {
+	var hist []any
+	for i := range 120 {
+		hist = append(hist, map[string]any{"t": fmt.Sprintf("2026-12-16T%02d:%02d:00Z", 10+i/60, i%60)})
+	}
+	doc := compactWith(t, "searchLogs", map[string]any{"histogram": hist, "lines": []any{}, "sources": []any{map[string]any{"name": "edge", "count": 0}}})
+	h := doc["histogram"].(map[string]any)
+	if h["buckets"] != float64(120) || h["peak"] != nil || len(doc["sources"].([]any)) != 0 {
+		t.Fatalf("doc %v", doc)
 	}
 }

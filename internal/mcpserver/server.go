@@ -50,7 +50,7 @@ type Server struct {
 	tools         []*tool
 	domains       []string
 	docsOnce      sync.Once
-	docs          map[*tool]searchDoc
+	docs          *searchIndex
 	mu            sync.Mutex
 	planMu        sync.Mutex
 	settings      *MCPSettings
@@ -80,12 +80,9 @@ func (s *Server) allTools() []*tool {
 	return s.tools
 }
 
-func (s *Server) searchDocs() map[*tool]searchDoc {
+func (s *Server) searchDocs() *searchIndex {
 	s.docsOnce.Do(func() {
-		s.docs = map[*tool]searchDoc{}
-		for _, t := range s.allTools() {
-			s.docs[t] = newSearchDoc(t)
-		}
+		s.docs = newSearchIndex(s.allTools())
 	})
 	return s.docs
 }
@@ -152,10 +149,10 @@ func allowed(t *tool, p *auth.Principal, set MCPSettings) bool {
 }
 
 func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) string {
-	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool."}
+	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>). Sites, apps, containers and nodes also take their name (a site also its domain) in place of the id."}
 	if c.compact() {
 		parts = append(parts,
-			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, a domain, or tool=<name> for its argument types), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
+			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, queries for several steps at once, a domain, or tool=<name> for its argument types), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
 			"Every tool named below is called the same way, for example ingrest_read with tool=jobs_wait.")
 	}
 	parts = append(parts,
@@ -174,16 +171,16 @@ func instructions(set MCPSettings, remotes bool, c Conn, destructive bool) strin
 		parts = append(parts, "This connection cannot run destructive tools: those with dry_run only preview, the others are hidden ("+destructiveHelp+").")
 	default:
 		if c.compact() {
-			parts = append(parts, "Destructive tools take two ingrest_destroy calls: the first returns plan_id with a preview of the change (no separate dry_run needed), the second with the same tool and only plan_id inside arguments applies it. mcp_get_plan shows the state of a plan.")
+			parts = append(parts, "Destructive tools take two ingrest_destroy calls: the first returns plan_id with a preview of the change (dry_run is not needed and makes the same plan), the second with the same tool and only plan_id inside arguments applies it. mcp_get_plan shows the state of a plan.")
 		} else {
-			parts = append(parts, "Destructive tools take two calls: the first returns plan_id with a preview of the change (no separate dry_run needed), the second with only plan_id applies it. mcp_get_plan shows the state of a plan.")
+			parts = append(parts, "Destructive tools take two calls: the first returns plan_id with a preview of the change (dry_run is not needed and makes the same plan), the second with only plan_id applies it. mcp_get_plan shows the state of a plan.")
 		}
 		if set.Confirm {
 			parts = append(parts, "A person approves each destructive plan in the panel before it can be applied.")
 		}
 	}
 	if remotes {
-		parts = append(parts, "To act on another server pass node with an id from nodes_list.")
+		parts = append(parts, "To act on another server pass node with an id or name from nodes_list.")
 	}
 	return strings.Join(parts, " ")
 }
@@ -252,6 +249,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if err := t.checkArgs(args); err != nil {
 			return errorResult(err.Error()), nil
 		}
+		t.relativeTimes(args, time.Now())
 		caller := *p
 		caller.Source = auth.SourceMCP
 		set, serr := s.load(ctx)
@@ -267,19 +265,27 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if t.native != nil {
 			return t.native(ctx, &caller, args), nil
 		}
+		if err := s.resolveNames(ctx, t, &caller, args); err != nil {
+			return errorResult(err.Error()), nil
+		}
 		extra := map[string]any{"tool": t.def.Name}
 		if set.AuditArgs {
 			extra["arguments"] = redact(args)
 		}
 		dry, _ := args[dryRunArg].(bool)
+		planID, _ := args[planIDArg].(string)
 		var pl *db.McpPlan
-		if t.op.Destructive && !dry {
+		if t.op.Destructive && dry && planID != "" {
+			return errorResult("dry_run and plan_id do not go together: the plan already holds the preview; pass only plan_id to apply it"), nil
+		}
+		if t.op.Destructive && (!dry || caller.Allows(auth.ScopeMCPDestructive) && !set.Confirm) {
 			if !caller.Allows(auth.ScopeMCPDestructive) {
 				return errorResult("destructive operations require the mcp:destructive scope: " + destructiveHelp), nil
 			}
-			planID, _ := args[planIDArg].(string)
+			detail, hasDetail := args[detailArg]
 			delete(args, planIDArg)
 			delete(args, dryRunArg)
+			delete(args, detailArg)
 			if planID != "" && len(args) == 0 {
 				stored, err := s.planArgs(ctx, planID, t, &caller)
 				if err != nil {
@@ -288,6 +294,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 				args = stored
 			}
 			canonical, _ := json.Marshal(args)
+			if hasDetail {
+				args[detailArg] = detail
+			}
 			if planID == "" {
 				return s.plan(ctx, t, &caller, args, string(canonical), set.Confirm), nil
 			}
@@ -333,12 +342,22 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}
+		if status == http.StatusNotFound {
+			out = s.notFoundHint(ctx, t, &caller, args, out)
+		}
 		offset := 0
 		if t.paged {
 			out, offset = pageItems(out, args)
 		}
 		if status < http.StatusBadRequest {
+			out = t.shortPage(out, args)
 			out = t.compactReply(out, args)
+			if pl != nil {
+				out = s.appliedReply(pl, out)
+			}
+			if t.op.Destructive && dry && pl == nil {
+				out = mustJSON(t.previewView(out, args))
+			}
 		}
 		text := shape(t, out, offset)
 		if text == "" {

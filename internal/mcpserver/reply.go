@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 
 const (
 	compactMin   = 8 << 10
+	compactOpMin = 2 << 10
 	compactGain  = 80
 	longText     = 512
 	keepText     = 160
@@ -27,19 +27,29 @@ var textCompactors = map[string]func(text string) map[string]any{
 var wholeWith = map[string]string{"searchLogs": "after"}
 
 var compactors = map[string]func(doc map[string]any){
-	"listVulnAdvisories":  compactAdvisories,
-	"searchLogs":          compactLogs,
-	"listContainers":      compactContainers,
-	"listContainerEvents": compactEvents,
-	"listLibraryApps":     compactLibraryApps,
+	"listVulnAdvisories":       compactAdvisories,
+	"searchLogs":               compactLogs,
+	"listContainers":           compactContainers,
+	"listContainerEvents":      compactEvents,
+	"listLibraryApps":          compactLibraryApps,
+	"getAlerts":                compactAlerts,
+	"listAlertChannelServices": compactChannelServices,
+	"listNodes":                compactNodes,
 }
 
 func (t *tool) compacts() bool {
 	return t.op.Method == http.MethodGet && (t.paged && t.list || compactors[t.op.ID] != nil || textCompactors[t.op.ID] != nil)
 }
 
+func (t *tool) compactFrom() int {
+	if compactors[t.op.ID] != nil || textCompactors[t.op.ID] != nil {
+		return compactOpMin
+	}
+	return compactMin
+}
+
 func (t *tool) compactReply(raw []byte, args map[string]any) []byte {
-	if !t.compacts() || len(raw) <= compactMin {
+	if !t.compacts() || len(raw) <= t.compactFrom() {
 		return raw
 	}
 	if d, _ := args[detailArg].(string); d == detailFull {
@@ -70,7 +80,7 @@ func (t *tool) compactReply(raw []byte, args map[string]any) []byte {
 }
 
 func (t *tool) noted(raw []byte, doc map[string]any) []byte {
-	out, err := json.Marshal(doc)
+	out, err := marshal(doc)
 	if err != nil || len(out)*100 > len(raw)*compactGain {
 		return raw
 	}
@@ -79,7 +89,7 @@ func (t *tool) noted(raw []byte, doc map[string]any) []byte {
 		note["item"] = t.item
 	}
 	doc["compact"] = note
-	if out, err = json.Marshal(doc); err != nil {
+	if out, err = marshal(doc); err != nil {
 		return raw
 	}
 	return out
@@ -166,16 +176,26 @@ func hoist(list []any) (map[string]any, bool) {
 func cutLongText(doc map[string]any) {
 	items, _ := doc["items"].([]any)
 	for _, item := range items {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
+		cutStrings(item)
+	}
+}
+
+func cutStrings(v any) any {
+	switch x := v.(type) {
+	case string:
+		if len(x) > longText {
+			return shortText(x)
 		}
-		for k, v := range m {
-			if s, ok := v.(string); ok && len(s) > longText {
-				m[k] = shortText(s)
-			}
+	case map[string]any:
+		for k, item := range x {
+			x[k] = cutStrings(item)
+		}
+	case []any:
+		for i, item := range x {
+			x[i] = cutStrings(item)
 		}
 	}
+	return v
 }
 
 func shortText(s string) string {

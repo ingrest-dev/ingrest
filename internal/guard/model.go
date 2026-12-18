@@ -18,7 +18,7 @@ const (
 	Version       = "1.8.0"
 	Image         = "quay.io/cilium/tetragon:v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d"
 
-	specVersion    = "1"
+	specVersion    = "2"
 	labelSystem    = "dev.ingrest.system"
 	labelComponent = "dev.ingrest.component"
 	labelSpec      = "dev.ingrest.spec"
@@ -26,7 +26,9 @@ const (
 	memoryLimit = 400 << 20
 	goMemLimit  = "300MiB"
 
-	socketInside   = "/var/run/tetragon/tetragon.sock"
+	socketInside   = "/run/ingrest-guard/tetragon.sock"
+	runInside      = "/var/run/tetragon"
+	pidFile        = "tetragon.pid"
 	policiesInside = "/etc/tetragon/tetragon.tp.d"
 
 	driftKey = "guard:agent"

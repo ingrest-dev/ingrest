@@ -76,6 +76,12 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - POST /sites the `spec/raw` request property's maxLength was decreased to `16384`
 - PUT /sites/{id} the `spec/raw` request property's maxLength was decreased to `16384`
 
+## Ignored by older nodes
+
+An operation without a body there skips the request body: the call works as before, without the new check.
+
+- POST /sites/{id}/generator-update removed the request body
+
 ## Not forwarded
 
 `/agent`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.

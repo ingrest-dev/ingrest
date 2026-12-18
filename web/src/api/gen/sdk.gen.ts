@@ -7315,7 +7315,11 @@ export const applySiteGenerator = <ThrowOnError extends boolean = true>(options:
             type: 'apiKey'
         }],
     url: '/sites/{id}/generator-update',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

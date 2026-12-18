@@ -199,7 +199,7 @@ type Server struct {
 }
 
 type Proxy struct {
-	Upstream string `json:"upstream,omitempty" maxLength:"30" doc:"Upstream for location /; empty serves only the locations and answers 404 elsewhere"`
+	Upstream string `json:"upstream,omitempty" maxLength:"30" doc:"Name of an entry in spec.upstreams that serves location /; empty serves only the locations and answers 404 elsewhere"`
 	HTTPS    bool   `json:"https,omitempty" doc:"Connect to the upstream over HTTPS and send the server name (host, or the host name of a single upstream server)"`
 	Host     string `json:"host,omitempty" maxLength:"253" example:"app.example.com" doc:"Host header sent to the upstream instead of the requested host"`
 	ProxyTuning
@@ -262,9 +262,32 @@ func invalid(field, format string, args ...any) error {
 
 func ValidName(name string) error {
 	if !nameRe.MatchString(name) {
+		if s := suggestName(name); s != "" {
+			return invalid("name", "must be 1-40 lowercase letters, digits or dashes and start with a letter or digit, such as %q", s)
+		}
 		return invalid("name", "must be 1-40 lowercase letters, digits or dashes and start with a letter or digit")
 	}
 	return nil
+}
+
+func suggestName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case b.Len() > 0 && !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	s := strings.TrimRight(b.String(), "-")
+	if len(s) > 40 {
+		s = strings.TrimRight(s[:40], "-")
+	}
+	if !nameRe.MatchString(s) {
+		return ""
+	}
+	return s
 }
 
 func Reserved(name string) error {
@@ -322,7 +345,7 @@ func (v validator) site(s *Site) error {
 	}
 	refUp := func(field, name string) error {
 		if !ups[name] {
-			return invalid(field, "unknown upstream %q", name)
+			return invalid(field, `unknown upstream %q: name an entry of spec.upstreams, such as {"name": "app", "servers": [{"address": "127.0.0.1:8080"}]}`, name)
 		}
 		return nil
 	}

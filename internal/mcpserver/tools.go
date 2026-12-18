@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -45,25 +46,28 @@ type tool struct {
 	known    map[string]bool
 	dryRun   bool
 	parent   string
+	getTool  string
 	paged    bool
 	keyed    bool
 	list     bool
 	item     string
 	nodeDef  *mcp.Tool
+	times    map[string]bool
+	names    map[string]nameRef
 	native   func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
 
 func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
 	oapi := reg.API.OpenAPI()
 	var out []*tool
-	gets := map[string]bool{}
+	gets := map[string]string{}
 	lists := map[string]string{}
 	for _, op := range reg.Ops() {
 		if op.Method != http.MethodGet || !op.MCP() {
 			continue
 		}
 		if strings.HasSuffix(op.Path, "}") {
-			gets[op.Path] = true
+			gets[op.Path] = ToolName(op)
 		} else {
 			lists[op.Path] = ToolName(op)
 		}
@@ -82,6 +86,7 @@ func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
 		}
 		t := newTool(oapi, op, hop, lists)
 		t.parent = parentPath(op.Path, gets)
+		t.getTool = gets[t.parent]
 		if nodeLocal != nil && !nodeLocal(api.Prefix+op.Path) {
 			t.addNode()
 		}
@@ -107,24 +112,27 @@ func operationFor(item *huma.PathItem, method string) *huma.Operation {
 	return nil
 }
 
-func parentPath(path string, gets map[string]bool) string {
+func parentPath(path string, gets map[string]string) string {
 	for p := path; strings.Contains(p, "/{"); p = p[:strings.LastIndexByte(p, '/')] {
-		if gets[p] {
+		if gets[p] != "" {
 			return p
 		}
 	}
 	return ""
 }
 
-func paramHint(path, name string, lists map[string]string) string {
+var idSources = map[string]string{
+	"/alerts/rules":     "alerts_get",
+	"/alerts/incidents": "alerts_get",
+	"/alerts/channels":  "alerts_get",
+}
+
+func listFor(path, name string, lists map[string]string) (string, string) {
 	i := strings.Index(path, "/{"+name+"}")
 	if i < 0 {
-		return ""
+		return "", ""
 	}
-	if list, ok := lists[path[:i]]; ok {
-		return "From " + list
-	}
-	return ""
+	return path[:i], cmp.Or(lists[path[:i]], idSources[path[:i]])
 }
 
 func describeParam(prop any, hint string) {
@@ -198,7 +206,8 @@ func (t *tool) addNode() {
 	def := *t.def
 	schema := maps.Clone(t.schema)
 	props := maps.Clone(t.props)
-	props[nodeArg] = map[string]any{"type": "string", "description": "Node id from nodes_list; omit for this server"}
+	props[nodeArg] = map[string]any{"type": "string", "description": "Node id or name from nodes_list; omit for this server"}
+	t.nameArg(nodeArg, "nodes_list", "/nodes")
 	schema["properties"] = props
 	def.InputSchema = schema
 	t.nodeDef = &def
@@ -220,7 +229,20 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 		t.params = append(t.params, param{name: p.Name, in: p.In})
 		props[p.Name] = schemaJSON(p.Schema, p.Description, refs)
 		if p.In == "path" {
-			describeParam(props[p.Name], paramHint(op.Path, p.Name, lists))
+			if lp, ln := listFor(op.Path, p.Name, lists); ln != "" {
+				hint := "From " + ln
+				if _, ok := nameLists[ln]; ok {
+					hint = nameHint + ". " + hint
+				}
+				describeParam(props[p.Name], hint)
+				t.nameArg(p.Name, ln, lp)
+			}
+		}
+		if p.In == "query" && markTime(props[p.Name]) {
+			if t.times == nil {
+				t.times = map[string]bool{}
+			}
+			t.times[p.Name] = true
 		}
 		if p.Required {
 			required = append(required, p.Name)
@@ -283,10 +305,8 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	for name := range props {
 		t.known[name] = true
 	}
-	if t.compacts() {
-		t.known[detailArg] = true
-	}
 	t.dryRun = t.known[dryRunArg]
+	t.known[detailArg] = true
 	t.props = props
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {
@@ -322,7 +342,11 @@ func (t *tool) checkArgs(args map[string]any) error {
 			if near := t.nearArg(name); near != "" {
 				msg += fmt.Sprintf("; did you mean %q?", near)
 			}
-			return fmt.Errorf("%s; allowed: %s", msg, strings.Join(slices.Sorted(maps.Keys(t.known)), ", "))
+			allowed := slices.Sorted(maps.Keys(t.known))
+			if !t.compacts() && (!t.op.Destructive || !t.dryRun) {
+				allowed = slices.DeleteFunc(allowed, func(a string) bool { return a == detailArg })
+			}
+			return fmt.Errorf("%s; allowed: %s", msg, strings.Join(allowed, ", "))
 		}
 	}
 	return nil
@@ -384,8 +408,16 @@ func (t *tool) invalidHint(out []byte) []byte {
 	}
 	errs, _ := doc["errors"].([]any)
 	var hints []string
+	shapes := map[string]bool{}
 	for _, e := range errs {
-		loc, _ := e.(map[string]any)["location"].(string)
+		em, _ := e.(map[string]any)
+		loc, _ := em["location"].(string)
+		if msg, _ := em["message"].(string); shapeErr.MatchString(msg) {
+			if hint := t.shapeHint(loc); hint != "" && !shapes[hint] {
+				shapes[hint] = true
+				hints = append(hints, hint)
+			}
+		}
 		name, ok := strings.CutPrefix(loc, "path.")
 		if !ok {
 			continue
@@ -401,6 +433,29 @@ func (t *tool) invalidHint(out []byte) []byte {
 	}
 	doc["hint"] = strings.Join(hints, "; ")
 	return mustJSON(doc)
+}
+
+var shapeErr = regexp.MustCompile(`^(expected object|expected required property|unexpected property)`)
+
+func (t *tool) shapeHint(loc string) string {
+	path, ok := strings.CutPrefix(loc, "body.")
+	if !ok {
+		return ""
+	}
+	if t.props[bodyArg] != nil {
+		path = bodyArg + "." + path
+	}
+	for p := path; p != ""; {
+		if typ := typeAt(t.schema, p); typ != "" {
+			return fmt.Sprintf("%s is %s; %s tool=%s type=%s shows the field types", strings.TrimPrefix(p, bodyArg+"."), typ, searchTool, t.def.Name, typ[:strings.IndexByte(typ, '{')])
+		}
+		i := max(strings.LastIndexByte(p, '.'), strings.LastIndexByte(p, '['))
+		if i <= 0 {
+			break
+		}
+		p = p[:i]
+	}
+	return ""
 }
 
 func schemaJSON(s *huma.Schema, description string, refs map[string]bool) any {

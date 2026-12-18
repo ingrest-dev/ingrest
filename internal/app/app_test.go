@@ -931,6 +931,8 @@ func TestScopeOfOneAreaOpensNoOther(t *testing.T) {
 	}
 }
 
+var nestedRe = regexp.MustCompile(`([A-Z][A-Za-z0-9]*)\{`)
+
 func TestMCPRealRegistry(t *testing.T) {
 	a, srv := newTestApp(t)
 	ctx := t.Context()
@@ -959,11 +961,22 @@ func TestMCPRealRegistry(t *testing.T) {
 		opIDs[op.ID] = true
 	}
 	wordRe := regexp.MustCompile(`\b[a-z]+[A-Z][A-Za-z0-9]*\b`)
+	fromRe := regexp.MustCompile(`From ([a-z]+_[a-z0-9_]+)`)
+	for _, name := range []string{"alerts_update_rule", "alerts_set_rule_enabled", "alerts_ack_incident", "alerts_update_channel"} {
+		if raw, _ := json.Marshal(byName[name].InputSchema); !strings.Contains(string(raw), "From alerts_get") {
+			t.Errorf("%s does not say its id comes from alerts_get: %s", name, raw)
+		}
+	}
 	for _, tl := range list.Tools {
 		raw, _ := json.Marshal(map[string]any{"d": tl.Description, "s": tl.InputSchema})
 		for _, w := range wordRe.FindAllString(string(raw), -1) {
 			if opIDs[w] {
 				t.Errorf("%s names operation %s instead of its tool", tl.Name, w)
+			}
+		}
+		for _, m := range fromRe.FindAllStringSubmatch(string(raw), -1) {
+			if byName[m[1]] == nil {
+				t.Errorf("%s takes ids from %s, which is no tool", tl.Name, m[1])
 			}
 		}
 		if tl.Annotations != nil && tl.Annotations.ReadOnlyHint && strings.Contains(tl.Description, "Returns job_id") {
@@ -1018,12 +1031,10 @@ func TestMCPRealRegistry(t *testing.T) {
 			t.Errorf("%s lists detail: agents pass it before they need it", tl.Name)
 		}
 	}
-	for _, name := range []string{"stacks_get", "sites_get", "vulns_get_advisory", "jobs_list", "audit_list", "sites_update", "sites_create"} {
-		if out, isErr := callTool(t, s, name, map[string]any{"detail": "full"}); !isErr || !strings.Contains(fmt.Sprint(out), `unknown argument "detail"`) {
-			t.Errorf("%s must reply whole and refuse detail: %v", name, out)
-		}
-	}
-	for _, name := range []string{"vulns_list_advisories", "logs_search", "containers_list", "backups_get_snapshot_contents"} {
+	for _, name := range []string{
+		"stacks_get", "sites_get", "vulns_get_advisory", "jobs_list", "audit_list", "apps_create", "cron_create",
+		"vulns_list_advisories", "logs_search", "containers_list", "backups_get_snapshot_contents", "sites_update", "sites_create",
+	} {
 		if out, _ := callTool(t, s, name, map[string]any{"detail": "full"}); strings.Contains(fmt.Sprint(out), `unknown argument "detail"`) {
 			t.Errorf("%s refuses detail: %v", name, out)
 		}
@@ -1120,18 +1131,49 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		if tl.Name == "apps_deploy" {
 			deploy = tl.Description
 		}
+		if tl.Name == "sites_patch" && (!strings.Contains(args, "spec: Spec - Changes to the spec as a JSON merge patch") || !strings.Contains(args, "skip_static")) {
+			t.Errorf("sites_patch does not show the spec fields: %s", args)
+		}
+		if names := nestedRe.FindAllStringSubmatch(args, -1); len(names) > 0 {
+			var list []string
+			for _, m := range names {
+				list = append(list, m[1])
+			}
+			types, isErr := callTool(t, mem, "ingrest_search", map[string]any{"tool": tl.Name, "type": strings.Join(list, ",")})
+			text, _ := types["types"].(string)
+			for _, n := range list {
+				if isErr || !strings.Contains("\n"+text, "\n"+n+":\n") {
+					t.Errorf("%s: type %s is not shown: %v", tl.Name, n, types)
+				}
+			}
+			if out["types"] == nil {
+				t.Errorf("%s: nested types without the type= hint", tl.Name)
+			}
+		}
 		detail, _ := json.Marshal(out)
 		if len(detail) > largest {
 			largest, largestName = len(detail), tl.Name
 		}
 		domains[out["domain"].(string)]++
 	}
+	for _, c := range []struct{ tool, asked, want string }{
+		{"sites_update", "spec", "Spec:"},
+		{"sites_create", "SiteSpec", "Spec:"},
+		{"firewall_apply", "rules", "Rule:"},
+		{"shield_set_site_waf", "exclusions", "WAFExclusion:"},
+		{"sites_update", "locations", "Location:"},
+	} {
+		out, isErr := callTool(t, mem, "ingrest_search", map[string]any{"tool": c.tool, "type": c.asked})
+		if text, _ := out["types"].(string); isErr || !strings.HasPrefix(text, c.want) || out["type_note"] != nil {
+			t.Errorf("%s type=%s: %v", c.tool, c.asked, out)
+		}
+	}
 	if !strings.Contains(deploy, "jobs_wait id=<job_id>") || !strings.Contains(deploy, "after=<next_after>") {
 		t.Errorf("apps_deploy does not say how to follow its job: %q", deploy)
 	}
 	t.Logf("largest tool detail: %s, %d bytes", largestName, largest)
-	if largest > 48<<10 {
-		t.Errorf("%s detail is %d bytes, over the output cap", largestName, largest)
+	if largest > 8<<10 {
+		t.Errorf("%s detail is %d bytes: keep tool details under 8 KiB", largestName, largest)
 	}
 	total := 0
 	for d, n := range domains {
@@ -1153,11 +1195,33 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		{"wait for job", "jobs_wait"},
 		{"postgres backup dump", "postgres_"},
 		{"site maintenance mode", "sites_patch"},
+		{"site maintenance mode", "id* (id or name from sites_list)"},
 	} {
 		out, _ := callTool(t, mem, "ingrest_search", map[string]any{"query": c.query, "limit": 5})
 		raw, _ := json.Marshal(out["matches"])
 		if !strings.Contains(string(raw), c.want) {
 			t.Errorf("search %q: %s", c.query, raw)
+		}
+	}
+	out, _ := callTool(t, mem, "ingrest_search", map[string]any{"query": "site redirect rule", "limit": 5})
+	if raw, _ := json.Marshal(out); !strings.Contains(string(raw), `"ids_from":["sites_list (read)`) {
+		t.Errorf("search adds sites_list for the id: %s", raw)
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want []string
+	}{
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{"127.0.0.1:1"}}, []string{"upstreams[0] is Upstream{name*: string", "servers: Server{address*, backup, weight}[]"}},
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{map[string]any{"name": "a", "servers": []any{"127.0.0.1:1"}}}}, []string{"upstreams[0].servers[0] is Server{address*: string"}},
+		{"sites_check_upstreams", map[string]any{"upstreams": []any{map[string]any{"address": "127.0.0.1:1"}}}, []string{"upstreams[0] is Upstream{"}},
+	} {
+		out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": c.tool, "arguments": c.args})
+		raw, _ := json.Marshal(out)
+		for _, w := range c.want {
+			if !isErr || !strings.Contains(string(raw), w) {
+				t.Errorf("%s %v: hint lacks %q: %s", c.tool, c.args, w, raw)
+			}
 		}
 	}
 	if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "panel_doctor"}); isErr || out["items"] == nil {

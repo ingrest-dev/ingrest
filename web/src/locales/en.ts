@@ -2139,6 +2139,8 @@ export default {
     keepaliveOn: "Reuse connections",
     keepaliveHint:
       "Keeps idle connections to the servers open instead of a new TCP connection for every request.",
+    keepaliveFastcgiHint:
+      "PHP-FPM connections are reused only with a number here; empty opens a new connection for every request. Keep it below the pool size (pm.max_children) divided by the web server workers.",
     readTimeout: "Read timeout, seconds",
     root: "Folder",
     rootWholeDir:

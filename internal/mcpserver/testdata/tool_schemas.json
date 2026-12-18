@@ -8,7 +8,7 @@
           "type": "string"
         },
         "node": {
-          "description": "Node id from nodes_list; omit for this server",
+          "description": "Node id or name from nodes_list; omit for this server",
           "type": "string"
         }
       },
@@ -41,7 +41,7 @@
           "type": "integer"
         },
         "node": {
-          "description": "Node id from nodes_list; omit for this server",
+          "description": "Node id or name from nodes_list; omit for this server",
           "type": "string"
         },
         "offset": {
@@ -79,7 +79,7 @@
           "type": "string"
         },
         "node": {
-          "description": "Node id from nodes_list; omit for this server",
+          "description": "Node id or name from nodes_list; omit for this server",
           "type": "string"
         }
       },
@@ -171,12 +171,24 @@
         "minimum": 0,
         "type": "integer"
       },
+      "queries": {
+        "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: 6 matches each by default",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 5,
+        "type": "array"
+      },
       "query": {
         "description": "Words such as \"restart container\" or \"postgres backup\"",
         "type": "string"
       },
       "tool": {
         "description": "Exact tool name: returns its description and argument types",
+        "type": "string"
+      },
+      "type": {
+        "description": "With tool: nested type names from its args, comma separated, to show their fields",
         "type": "string"
       }
     },
@@ -226,7 +238,7 @@
           "type": "string"
         },
         "node": {
-          "description": "Node id from nodes_list; omit for this server",
+          "description": "Node id or name from nodes_list; omit for this server",
           "type": "string"
         },
         "password": {

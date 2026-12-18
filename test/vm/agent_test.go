@@ -104,6 +104,12 @@ func TestAgentEval(t *testing.T) {
 	}
 	e.panel = "https://" + net.JoinHostPort(h.IP, panel.Port())
 	e.token = agentToken(t, h)
+	if os.Getenv("VM_HOST2") != "" {
+		n := secondHost(t)
+		joinNode(t, h, n, "edge2", false)
+		evalNode = n
+		t.Cleanup(func() { evalNode = nil })
+	}
 	t.Cleanup(func() { e.report(t) })
 	rounds, err := strconv.Atoi(cmpOr(os.Getenv("AGENT_REPEAT"), "1"))
 	if err != nil || rounds < 1 {
@@ -544,11 +550,12 @@ func (e *agentEval) report(t *testing.T) {
 		}
 		perTask[key].add(r)
 	}
-	b.WriteString("| model | passed | calls | errors | kinds | dry runs | plans | reply KB | max reply KB | tokens in | $ | min |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| model | passed | calls | errors | kinds | dry runs | plans | reply KB | max reply KB | tokens in | $ | tokens in/passed | $/passed | min |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, m := range models {
 		a := perModel[m]
-		fmt.Fprintf(&b, "| %s | %d/%d | %d | %d | %s | %d | %d | %.1f | %.1f | %d | %.2f | %.1f |\n", m, a.ok, a.runs, a.calls, a.errors, a.kindList(), a.dry, a.plans,
-			kb(a.bytes), kb(a.maxBytes), a.inTokens, a.cost, a.secs/60)
+		passed := float64(max(a.ok, 1))
+		fmt.Fprintf(&b, "| %s | %d/%d | %d | %d | %s | %d | %d | %.1f | %.1f | %d | %.2f | %.0f | %.4f | %.1f |\n", m, a.ok, a.runs, a.calls, a.errors, a.kindList(), a.dry, a.plans,
+			kb(a.bytes), kb(a.maxBytes), a.inTokens, a.cost, float64(a.inTokens)/passed, a.cost/passed, a.secs/60)
 	}
 	b.WriteString("\n| model | task | passed | calls/run | errors | kinds | reply KB/run | max reply KB | tokens in/run | $/run |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, key := range tasks {

@@ -182,16 +182,23 @@ func TestCompactPlanFlow(t *testing.T) {
 func TestCompactKindRefused(t *testing.T) {
 	s, exec, _ := newTestServer(t)
 	sess := session(t, s, destroyer(), compact)
-	for _, c := range []struct{ kind, tool, want string }{
-		{KindRead, "wipeThing", "ingrest_destroy"},
-		{KindWrite, "getThing", "ingrest_read"},
-		{KindDestroy, "makeThing", "ingrest_write"},
-		{KindRead, "nope", "unknown tool"},
+	for _, c := range []struct {
+		kind, tool, want string
+		args             map[string]any
+	}{
+		{KindRead, "wipeThing", "ingrest_destroy", map[string]any{"id": "a"}},
+		{KindRead, "makeThing", "ingrest_write", map[string]any{"id": "a"}},
+		{KindWrite, "wipeThing", "ingrest_destroy", map[string]any{"plan_id": "p"}},
+		{KindWrite, "wipeThing", "ingrest_destroy", map[string]any{"id": "a", "plan_id": "p"}},
+		{KindRead, "nope", "unknown tool", map[string]any{"id": "a"}},
 	} {
-		out, isErr := meta(t, sess, c.kind, c.tool, map[string]any{"id": "a"})
+		out, isErr := meta(t, sess, c.kind, c.tool, c.args)
 		if !isErr || !strings.Contains(out, c.want) {
 			t.Fatalf("%s via %s: %v %s", c.tool, c.kind, isErr, out)
 		}
+	}
+	if len(exec.calls) != 0 {
+		t.Fatalf("refused calls ran: %v", exec.calls)
 	}
 	if out, isErr := callTool(t, sess, "ingrest_read", map[string]any{"tool": "getThing", "args": map[string]any{}}); !isErr || !strings.Contains(out, "unknown argument") {
 		t.Fatalf("outer unknown argument: %s", out)
@@ -201,6 +208,38 @@ func TestCompactKindRefused(t *testing.T) {
 	}
 	if len(exec.calls) != 1 || exec.calls[0] != "GET /things/s" {
 		t.Fatalf("calls %v", exec.calls)
+	}
+}
+
+func TestCompactStrongerKindRuns(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	sess := session(t, s, destroyer(), compact)
+	if out, isErr := meta(t, sess, KindWrite, "getThing", map[string]any{"id": "a"}); isErr {
+		t.Fatalf("read via write: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "getThing", map[string]any{"id": "b"}); isErr {
+		t.Fatalf("read via destroy: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "makeThing", map[string]any{}); isErr {
+		t.Fatalf("write via destroy: %s", out)
+	}
+	writes := len(exec.writes())
+	out, isErr := meta(t, sess, KindWrite, "wipeThing", map[string]any{"id": "d"})
+	var plan map[string]any
+	if isErr || json.Unmarshal([]byte(out), &plan) != nil || plan["plan_id"] == nil || !strings.Contains(out, metaPrefix+KindDestroy) {
+		t.Fatalf("destroy via write makes the plan: %v %s", isErr, out)
+	}
+	if len(exec.writes()) != writes {
+		t.Fatalf("destroy via write applied: %v", exec.writes())
+	}
+	if out, isErr := meta(t, sess, KindWrite, "wipeThing", map[string]any{"plan_id": plan["plan_id"]}); !isErr || !strings.Contains(out, metaPrefix+KindDestroy) {
+		t.Fatalf("plan applied via write: %s", out)
+	}
+	if out, isErr := meta(t, sess, KindDestroy, "wipeThing", map[string]any{"plan_id": plan["plan_id"]}); isErr {
+		t.Fatalf("plan from write applies via destroy: %s", out)
+	}
+	if len(exec.writes()) != writes+1 {
+		t.Fatalf("writes %v", exec.writes())
 	}
 }
 
@@ -224,7 +263,39 @@ func TestSearch(t *testing.T) {
 	if names := matchNames(v); len(names) == 0 || names[0] != "wipeThing" {
 		t.Fatalf("wipe: %s", text)
 	}
+	if !strings.Contains(text, "id* (from listThings)") {
+		t.Fatalf("search line does not name the list tool for id: %s", text)
+	}
+	v, text, _ = search(map[string]any{"query": "wipe thing", "limit": 1})
+	if lists, _ := v["ids_from"].([]any); len(lists) != 1 || !strings.HasPrefix(lists[0].(string), "listThings (read)") {
+		t.Fatalf("search adds the list tool its match takes ids from: %s", text)
+	}
+	v, text, _ = search(map[string]any{"queries": []string{"wipe thing", "get thing", "wipe"}, "limit": 1})
+	groups, _ := v["results"].([]any)
+	if len(groups) != 3 || v["matches"] != nil {
+		t.Fatalf("queries give one group each: %s", text)
+	}
+	g0, _ := groups[0].(map[string]any)
+	g2, _ := groups[2].(map[string]any)
+	if g0["query"] != "wipe thing" || !strings.HasPrefix(g0["matches"].([]any)[0].(string), "wipeThing (destroy)") || g2["matches"].([]any)[0] != "wipeThing (above)" {
+		t.Fatalf("groups name their query and do not repeat a line: %s", text)
+	}
+	if lists, _ := v["ids_from"].([]any); len(lists) != 1 || !strings.HasPrefix(lists[0].(string), "listThings (read)") {
+		t.Fatalf("groups share ids_from: %s", text)
+	}
+	if v, text, _ = search(map[string]any{"queries": []string{"wipe thing"}}); v["matches"] == nil || v["results"] != nil {
+		t.Fatalf("one query in queries is a plain search: %s", text)
+	}
+	if _, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); !isErr || !strings.Contains(text, "at most 5") {
+		t.Fatalf("too many queries: %s", text)
+	}
+	if _, text, isErr := search(map[string]any{"queries": "wipe thing"}); !isErr || !strings.Contains(text, "list of strings") {
+		t.Fatalf("queries as a string: %s", text)
+	}
 	v, text, _ = search(map[string]any{"domain": "t"})
+	if v["ids_from"] != nil {
+		t.Fatalf("a list tool among the matches is not repeated: %s", text)
+	}
 	if v["total"] != float64(4) {
 		t.Fatalf("domain t for a token without sudo: %s", text)
 	}

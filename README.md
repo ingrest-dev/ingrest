@@ -1,4 +1,9 @@
-# Ingrest
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screens/banner-dark.png">
+    <img alt="Ingrest" src="docs/screens/banner-light.png" width="100%">
+  </picture>
+</h1>
 
 A self-hosted server panel for Debian and Ubuntu that keeps the server patched. It scans what actually runs for
 vulnerabilities, updates the OS, nginx, PostgreSQL, containers and itself by your rules with health checks and
@@ -11,6 +16,8 @@ rollback, and runs sites, Docker apps, PostgreSQL, backups and the firewall. One
 [![Release](https://img.shields.io/github/v/release/ingrest-dev/ingrest?style=for-the-badge&label=release&color=2f6feb)](https://github.com/ingrest-dev/ingrest/releases/latest)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ingrest-dev/ingrest?style=for-the-badge&logo=go&logoColor=white&label=Go&color=00add8)](go.mod)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ingrest-dev/ingrest?style=for-the-badge&label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/ingrest-dev/ingrest)
+[![OpenSSF Best Practices](https://img.shields.io/cii/level/18285?style=for-the-badge&label=openssf%20best%20practices)](https://www.bestpractices.dev/projects/18285)
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
 <picture>
@@ -80,6 +87,21 @@ A server panel runs as root, so access to it is access to the server. What guard
 terminal, other servers), how the web server is confined and how updates are verified:
 [Security model](https://ingrest.com/docs/about/security-model/).
 
+What a break-in reaches:
+
+| Broken part | What it gets | What it does not get |
+| --- | --- | --- |
+| nginx (a request handler) | Its process in the `ingrest-edge` container, the host network, the document roots of the sites, logs and cache. | Starting any program (AppArmor), TLS private keys (only the nginx master reads them), hidden files such as `.env` and `.git`, a writable root filesystem, capabilities beyond the six nginx needs (nine with the QUIC eBPF option: BPF, NET_ADMIN, PERFMON), the Docker socket. |
+| An app deployed from git | Its containers, its volumes, its networks. | Privileged mode, host namespaces, added capabilities and devices, host paths, the Docker socket: the deploy refuses them unless you switch on host access for a repository you trust. Previews never get it. |
+| Another server joined to this panel | Its own server. | Calls to this panel: only the panel opens requests over the tunnel; replies from the node are filtered. |
+| The panel | The server: it runs as root. | Little, so it is hard to reach: keep the UI on a private network. Risky actions ask for the password again (sudo); API tokens carry scopes. |
+
+Runtime security (Tetragon, off until you turn it on) reports nginx starting a program, kernel module and eBPF
+program loads, kexec, web shells, writes to site code and persistence. It reports; it does not block.
+
+In LXC or OpenVZ containers the edge runs without its AppArmor profile and runtime security has no kernel of its own
+to watch: use a VM or a dedicated server for the full model.
+
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 What leaves the server: no telemetry, no account, no licence check. On its own the panel only fetches: the signed
@@ -146,7 +168,8 @@ go test ./internal/firewall -run TestFirewallRandomEdits
 - Apps: git deploy with Railpack or Compose, Docker and rootless Docker containers, an app library.
 - PostgreSQL: managed instances, pooler, point-in-time recovery, replicas.
 - Backups with restic, rclone and WAL-G, with restore checks.
-- Vulnerability scans of containers, sites and the host (Trivy), runtime security (Tetragon).
+- Vulnerability scans of containers, sites and the host (Trivy).
+- Runtime security (Tetragon): reports kernel module and eBPF program loads, nginx starting programs, web shells.
 - Updates of the OS, Docker, nginx, PostgreSQL, containers and the panel, per-area rules.
 - Metrics, logs, alerts to Telegram, email, webhooks and other channels; audit log with a hash chain.
 - Several servers from one panel; REST API and MCP server.

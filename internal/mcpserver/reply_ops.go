@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"cmp"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -209,6 +210,7 @@ func compactLogs(doc map[string]any) {
 		if trimFields(lines) {
 			doc["lines_note"] = fieldsNote
 		}
+		shareFields(doc, lines)
 		return
 	}
 	pats, more := pickPatterns(logPatterns(lines))
@@ -222,6 +224,55 @@ func compactLogs(doc map[string]any) {
 	if trimFields(tail) {
 		doc["lines_note"] = doc["lines_note"].(string) + "; " + fieldsNote
 	}
+	shareFields(doc, tail)
+}
+
+const whoFieldsNote = "fields equal on every line of a who are in who_fields"
+
+func shareFields(doc map[string]any, lines []any) {
+	byWho := map[string][]map[string]any{}
+	for _, item := range lines {
+		l, ok := item.(map[string]any)
+		if who := str(l["who"]); ok && who != "" {
+			byWho[who] = append(byWho[who], l)
+		}
+	}
+	shared := map[string]any{}
+	for who, group := range byWho {
+		if len(group) < 2 {
+			continue
+		}
+		first, _ := group[0]["fields"].(map[string]any)
+		common := map[string]any{}
+		for k, v := range first {
+			if !slices.ContainsFunc(group[1:], func(l map[string]any) bool {
+				f, _ := l["fields"].(map[string]any)
+				other, ok := f[k]
+				return !ok || !reflect.DeepEqual(other, v)
+			}) {
+				common[k] = v
+			}
+		}
+		if len(common) == 0 {
+			continue
+		}
+		shared[who] = common
+		for _, l := range group {
+			f, _ := l["fields"].(map[string]any)
+			for k := range common {
+				delete(f, k)
+			}
+			if len(f) == 0 {
+				delete(l, "fields")
+			}
+		}
+	}
+	if len(shared) == 0 {
+		return
+	}
+	doc["who_fields"] = shared
+	note, _ := doc["lines_note"].(string)
+	doc["lines_note"] = strings.TrimPrefix(note+"; "+whoFieldsNote, "; ")
 }
 
 const (
@@ -398,9 +449,16 @@ func compactContainers(doc map[string]any) {
 			}
 		}
 		if nets, ok := c["networks"].([]any); ok {
-			for _, n := range nets {
+			for i, n := range nets {
 				if m, ok := n.(map[string]any); ok {
-					delete(m, "aliases")
+					nets[i] = strings.TrimSpace(str(m["name"]) + " " + str(m["ip"]))
+				}
+			}
+		}
+		if ports, ok := c["ports"].([]any); ok {
+			for i, p := range ports {
+				if m, ok := p.(map[string]any); ok {
+					ports[i] = portText(m)
 				}
 			}
 		}
@@ -543,4 +601,242 @@ func hasToken(s, tok string) bool {
 
 func tokenEdge(b byte) bool {
 	return strings.IndexByte(" \t\n\"'(),;[]<>=", b) >= 0
+}
+
+const resolvedKept = 5
+
+func compactAlerts(doc map[string]any) {
+	if firing, ok := doc["firing"].([]any); ok {
+		doc["firing_count"] = len(firing)
+		pending := 0
+		for _, item := range firing {
+			if m, ok := item.(map[string]any); ok {
+				if m["pending"] == true {
+					pending++
+				}
+				delete(m, "status")
+				delete(m, "link")
+				if m["pending"] == false {
+					delete(m, "pending")
+				}
+				if fmt.Sprint(m["notifications"]) == "0" {
+					delete(m, "notifications")
+				}
+			}
+		}
+		if pending > 0 {
+			doc["pending_count"] = pending
+		}
+	}
+	if resolved, ok := doc["resolved"].([]any); ok {
+		slices.SortStableFunc(resolved, func(a, b any) int {
+			return strings.Compare(resolvedAt(b), resolvedAt(a))
+		})
+		kept := resolved[:min(len(resolved), resolvedKept)]
+		for i, item := range kept {
+			kept[i] = pick(item, "id", "rule_kind", "severity", "title", "started_at", "resolved_at")
+		}
+		doc["resolved"] = kept
+		if n := len(resolved) - len(kept); n > 0 {
+			doc["resolved_more"] = fmt.Sprintf("%d older resolved incidents left out", n)
+		}
+	}
+	if rules, ok := doc["rules"].([]any); ok {
+		lines := []string{}
+		var kinds []string
+		count := map[string]int{}
+		for _, item := range rules {
+			r, ok := item.(map[string]any)
+			switch {
+			case !ok:
+			case plainRule(r):
+				k := str(r["kind"])
+				if count[k] == 0 {
+					kinds = append(kinds, k)
+				}
+				count[k]++
+			default:
+				lines = append(lines, ruleLine(r))
+			}
+		}
+		doc["rules"] = lines
+		if len(kinds) > 0 {
+			n := 0
+			for i, k := range kinds {
+				n += count[k]
+				if count[k] > 1 {
+					kinds[i] = fmt.Sprintf("%s x%d", k, count[k])
+				}
+			}
+			doc["plain_rules"] = fmt.Sprintf("%d: %s", n, strings.Join(kinds, ", "))
+		}
+		doc["rules_format"] = "rules: each rule that differs from the default, as id kind severity: expression; then what differs: off, firing count, name, " +
+			"channels (no channels: panel only = nothing is sent). plain_rules: kinds of the other rules (enabled, default channels, not firing). " +
+			"Ids, severity and expression of every rule: detail=full"
+	}
+}
+
+func plainRule(r map[string]any) bool {
+	ch, _ := r["channels"].([]any)
+	n := fmt.Sprint(r["firing"])
+	return r["enabled"] != false && (n == "0" || n == "<nil>") && str(r["name"]) == "" && len(ch) == 0 && r["channels_only"] != true
+}
+
+func ruleLine(r map[string]any) string {
+	line := fmt.Sprintf("%s %s %s: %s", str(r["id"]), str(r["kind"]), str(r["severity"]), str(r["expression"]))
+	if r["enabled"] == false {
+		line += "; off"
+	}
+	if n := fmt.Sprint(r["firing"]); n != "0" && n != "<nil>" {
+		line += "; firing " + n
+	}
+	if name := str(r["name"]); name != "" {
+		line += fmt.Sprintf("; name %q", name)
+	}
+	if ch, _ := r["channels"].([]any); len(ch) > 0 {
+		names := make([]string, 0, len(ch))
+		for _, c := range ch {
+			names = append(names, fmt.Sprint(c))
+		}
+		line += "; channels " + strings.Join(names, ",")
+		if r["channels_only"] == true {
+			line += " only"
+		}
+	} else if r["channels_only"] == true {
+		line += "; no channels: panel only"
+	}
+	return line
+}
+
+func resolvedAt(v any) string {
+	m, _ := v.(map[string]any)
+	return cmp.Or(str(m["resolved_at"]), str(m["started_at"]))
+}
+
+func pick(v any, keys ...string) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		if x, ok := m[k]; ok {
+			out[k] = x
+		}
+	}
+	return out
+}
+
+const optionsInline = 6
+
+func compactChannelServices(doc map[string]any) {
+	services, ok := doc["services"].([]any)
+	if !ok {
+		return
+	}
+	lines := make([]string, 0, len(services))
+	for _, item := range services {
+		s, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		fields, _ := s["fields"].([]any)
+		parts := make([]string, 0, len(fields))
+		for _, f := range fields {
+			fm, ok := f.(map[string]any)
+			if !ok {
+				continue
+			}
+			part := str(fm["key"])
+			if fm["required"] == true {
+				part += "*"
+			}
+			var notes []string
+			if fm["secret"] == true {
+				notes = append(notes, "secret")
+			}
+			if t := str(fm["type"]); t != "" && t != "string" {
+				notes = append(notes, t)
+			}
+			if opts, _ := fm["options"].([]any); len(opts) > 0 && len(opts) <= optionsInline {
+				names := make([]string, 0, len(opts))
+				for _, o := range opts {
+					names = append(names, str(o))
+				}
+				notes = append(notes, strings.Join(names, "|"))
+			}
+			if len(notes) > 0 {
+				part += " (" + strings.Join(notes, ", ") + ")"
+			}
+			parts = append(parts, part)
+		}
+		lines = append(lines, str(s["scheme"])+": "+strings.Join(parts, ", "))
+	}
+	doc["services"] = lines
+	doc["fields"] = "scheme: field keys for createAlertChannel fields; * required; detail=full adds descriptions and defaults"
+}
+
+func portText(m map[string]any) string {
+	out := fmt.Sprint(m["private"])
+	if pub := fmt.Sprint(m["public"]); m["public"] != nil && pub != "0" {
+		out = pub + "->" + out
+		if ip := str(m["ip"]); ip != "" {
+			out = ip + ":" + out
+		}
+	}
+	if proto := str(m["protocol"]); proto != "" {
+		out += "/" + proto
+	}
+	return out
+}
+
+var (
+	hostnameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$`)
+	versionRe  = regexp.MustCompile(`^v?[0-9][0-9A-Za-z.+-]{0,62}$`)
+)
+
+func compactNodes(doc map[string]any) {
+	items, ok := doc["items"].([]any)
+	if !ok {
+		return
+	}
+	lines := make([]any, 0, len(items))
+	for _, item := range items {
+		n, ok := item.(map[string]any)
+		if !ok {
+			lines = append(lines, item)
+			continue
+		}
+		line := str(n["id"]) + " " + str(n["name"])
+		host, _ := n["host"].(map[string]any)
+		if h := str(host["hostname"]); hostnameRe.MatchString(h) && h != str(n["name"]) {
+			line += " (host " + h + ")"
+		}
+		switch v := str(n["version"]); {
+		case v == "":
+			line += " version unknown"
+		case versionRe.MatchString(v):
+			line += " " + v
+		default:
+			line += fmt.Sprintf(" version %q", v)
+		}
+		if n["online"] == true {
+			line += " online"
+		} else {
+			line += " offline"
+			if seen := str(n["last_seen"]); seen != "" {
+				line += ", last seen " + seen
+			}
+		}
+		if c := str(n["compat"]); c != "" && c != "current" {
+			line += "; compat " + c
+		}
+		if e := str(n["error"]); e != "" {
+			line += fmt.Sprintf("; error %q", e)
+		}
+		lines = append(lines, line)
+	}
+	doc["items"] = lines
+	doc["items_format"] = "id name (host <hostname> when it differs) version online|offline; then compat when not current, error. " +
+		"node takes the id or the name. Host, runtimes, addresses: detail=full"
 }

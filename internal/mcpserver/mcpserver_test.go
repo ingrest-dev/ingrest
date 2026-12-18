@@ -456,6 +456,14 @@ func TestUnknownArgumentRefused(t *testing.T) {
 	if !isErr || !strings.Contains(out, "plan_id") || len(exec.calls) != 0 {
 		t.Fatalf("destructive unknown argument: %s %v", out, exec.calls)
 	}
+	plain, isErr := call(t, s, p, "getThing", map[string]any{"id": "a"})
+	if isErr {
+		t.Fatalf("get: %s", plain)
+	}
+	out, isErr = call(t, s, p, "getThing", map[string]any{"id": "a", "detail": "full"})
+	if isErr || out != plain || strings.Contains(exec.calls[len(exec.calls)-1], "detail") {
+		t.Fatalf("detail on a tool without a short form must be ignored, not sent: %s %v", out, exec.calls[len(exec.calls)-1])
+	}
 }
 
 func TestPathArguments(t *testing.T) {
@@ -701,6 +709,11 @@ func TestNodeArgument(t *testing.T) {
 	if _, err := s.SetSettings(t.Context(), MCPSettings{Enabled: true, AuditArgs: true}); err != nil {
 		t.Fatal(err)
 	}
+	for _, n := range []string{"n1", "n2"} {
+		if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: n, Name: "node-" + n, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if text, isErr := call(t, s, p, "getThing", map[string]any{"id": "x", "node": "n1"}); isErr {
 		t.Fatalf("read on a node: %s", text)
 	}
@@ -873,12 +886,15 @@ func TestPlanShortcutSequence(t *testing.T) {
 		}
 	}
 
-	if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true}); isErr || strings.Contains(out, "plan_id") || len(exec.writes()) != 0 {
-		t.Fatalf("dry run %s %v", out, exec.calls)
+	dryID := planOf("dry run makes the plan", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true})
+	if len(exec.writes()) != 0 {
+		t.Fatalf("dry run wrote %v", exec.calls)
 	}
 	id := planOf("plan", map[string]any{"id": "a1", "password": "x", "size": 3})
-	if out, _ := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true, "plan_id": id}); len(exec.writes()) != 0 {
-		t.Fatalf("dry run with plan_id applied %s %v", out, exec.calls)
+	for _, pid := range []string{dryID, id} {
+		if out, isErr := call(t, s, p, "wipeThing", map[string]any{"id": "a1", "password": "x", "size": 3, "dry_run": true, "plan_id": pid}); !isErr || !strings.Contains(out, "only plan_id") || len(exec.writes()) != 0 {
+			t.Fatalf("dry run with plan_id %s %v", out, exec.calls)
+		}
 	}
 	other := &auth.Principal{Source: auth.SourceToken, Actor: "token:other", TokenID: "t2", Scopes: []string{"*", auth.ScopeMCPDestructive}}
 	if out, isErr := call(t, s, other, "wipeThing", map[string]any{"plan_id": id}); !isErr || !strings.Contains(out, "unknown") || len(exec.writes()) != 0 {
@@ -1020,5 +1036,29 @@ func TestPlanApplyFitsSchema(t *testing.T) {
 		case tl.Name == "getThing" && len(req) == 0:
 			t.Fatalf("getThing lost its required args: %v", schema)
 		}
+	}
+}
+
+func TestDetailStaysOutOfPlans(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	p := &auth.Principal{Source: auth.SourceToken, Actor: "token:bot", TokenID: "t1", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	steps := []struct{ plan, apply map[string]any }{
+		{map[string]any{"id": "a1", "detail": "full"}, map[string]any{"id": "a1"}},
+		{map[string]any{"id": "a1", "detail": "full"}, map[string]any{}},
+		{map[string]any{"id": "a1"}, map[string]any{"detail": "full"}},
+		{map[string]any{"id": "a1"}, map[string]any{"id": "a1", "detail": "full"}},
+	}
+	for i, st := range steps {
+		out, isErr := call(t, s, p, "wipeThing", st.plan)
+		if isErr {
+			t.Fatalf("step %d plan: %s", i, out)
+		}
+		st.apply["plan_id"] = planID(t, out)
+		if out, isErr := call(t, s, p, "wipeThing", st.apply); isErr {
+			t.Fatalf("step %d: a plan made with %v applied with %v: %s", i, st.plan, st.apply, out)
+		}
+	}
+	if text, isErr := call(t, s, p, "mcp_whoami", map[string]any{"detail": "full"}); isErr {
+		t.Fatalf("native tools take detail too: %s", text)
 	}
 }

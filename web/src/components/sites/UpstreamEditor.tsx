@@ -51,6 +51,7 @@ import { TextButton } from "@/components/kit/text-button";
 type Props = {
   siteName: string;
   stream?: boolean;
+  fastcgi?: boolean;
   protocol?: "tcp" | "udp";
   errorPrefix?: string;
   errors?: Record<string, string>;
@@ -58,6 +59,7 @@ type Props = {
 export default function UpstreamEditor({
   siteName,
   stream,
+  fastcgi,
   protocol,
   errorPrefix,
   errors,
@@ -490,7 +492,7 @@ export default function UpstreamEditor({
           {model.balance === "ewma" && <FieldDescription>{t("sites.ewmaHint")}</FieldDescription>}
           {err("balance") && <FieldError>{err("balance")}</FieldError>}
         </Field>
-        {!stream && !model.keepalive_off && (
+        {!stream && (fastcgi || !model.keepalive_off) && (
           <Field data-invalid={!!err("keepalive") || undefined}>
             <FieldLabel htmlFor={`${uid}-keepalive`}>{t("sites.keepalive")}</FieldLabel>
             <Input
@@ -499,18 +501,20 @@ export default function UpstreamEditor({
               type="number"
               min={1}
               max={1024}
-              placeholder="32"
+              placeholder={fastcgi ? undefined : "32"}
               onChange={(e) =>
                 update((d) => {
                   d.keepalive = e.target.value === "" ? undefined : Number(e.target.value);
+                  if (fastcgi && d.keepalive !== undefined) d.keepalive_off = undefined;
                 })
               }
             />
+            {fastcgi && <FieldDescription>{t("sites.keepaliveFastcgiHint")}</FieldDescription>}
             {err("keepalive") && <FieldError>{err("keepalive")}</FieldError>}
           </Field>
         )}
       </div>
-      {!stream && (
+      {!stream && !fastcgi && (
         <Field orientation="horizontal">
           <FieldContent>
             <FieldLabel htmlFor={`${uid}-reuse`}>{t("sites.keepaliveOn")}</FieldLabel>

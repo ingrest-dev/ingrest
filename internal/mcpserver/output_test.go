@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/auth"
+
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func fullPrincipal() *auth.Principal {
@@ -139,6 +142,9 @@ func (e errExec) Execute(context.Context, *auth.Principal, api.Call) (int, []byt
 
 func TestRefusedBeforeSendingIsNotUnknown(t *testing.T) {
 	s, _, _ := newTestServer(t)
+	if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "vm237", Name: "vm237", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		err     error
 		want    string
@@ -153,5 +159,35 @@ func TestRefusedBeforeSendingIsNotUnknown(t *testing.T) {
 		if !isErr || !strings.Contains(out, c.want) || strings.Contains(out, "unknown") != c.unknown {
 			t.Fatalf("%v: %v %s", c.err, isErr, out)
 		}
+	}
+}
+
+func TestShortHistoryPage(t *testing.T) {
+	tl := &tool{op: &api.Op{ID: "listJobs", Method: http.MethodGet}}
+	items := make([]any, 50)
+	for i := range items {
+		items[i] = map[string]any{"id": fmt.Sprintf("j%d", 50-i)}
+	}
+	raw, _ := json.Marshal(map[string]any{"items": items})
+	var doc struct {
+		Items     []map[string]any `json:"items"`
+		Truncated map[string]any   `json:"truncated"`
+	}
+	if err := json.Unmarshal(tl.shortPage(raw, map[string]any{}), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Items) != 20 || doc.Items[0]["id"] != "j50" || doc.Truncated["fetched"] != float64(50) || !strings.Contains(doc.Truncated["hint"].(string), "limit") {
+		t.Fatalf("short page %+v", doc)
+	}
+	if out := tl.shortPage(raw, map[string]any{"limit": json.Number("50")}); string(out) != string(raw) {
+		t.Fatal("an explicit limit gets every item")
+	}
+	few, _ := json.Marshal(map[string]any{"items": items[:20]})
+	if out := tl.shortPage(few, map[string]any{}); string(out) != string(few) {
+		t.Fatal("a page within the default stays")
+	}
+	other := &tool{op: &api.Op{ID: "listSites", Method: http.MethodGet}}
+	if out := other.shortPage(raw, map[string]any{}); string(out) != string(raw) {
+		t.Fatal("other lists keep their paging")
 	}
 }

@@ -88,6 +88,9 @@ type generatorIn struct {
 	DryRun bool   `query:"dry_run" doc:"Validate and return the configuration diff without applying it"`
 	Force  bool   `query:"force" doc:"Overwrite directives that were edited by hand"`
 	ID     string `path:"id" format:"uuid"`
+	Body   *struct {
+		Base *time.Time `json:"base_updated_at,omitempty" doc:"updated_at of the site whose diff was reviewed; a newer site answers 409 stale"`
+	}
 }
 
 type deleteIn struct {
@@ -627,7 +630,11 @@ func Register(r *api.Registry, svc *Service) {
 		Summary:     "Apply how the current panel renders the site to its configuration file",
 		Description: "Panel updates never rewrite site files on their own; this applies the difference between the old and the new rendering as point edits.",
 	}, func(ctx context.Context, in *generatorIn) (*changeOut, error) {
-		res, err := svc.ApplyGenerator(ctx, in.ID, Options{Actor: auth.ActorOf(ctx), DryRun: in.DryRun, Sudo: auth.Elevated(ctx), Force: in.Force})
+		opts := Options{Actor: auth.ActorOf(ctx), DryRun: in.DryRun, Sudo: auth.Elevated(ctx), Force: in.Force}
+		if in.Body != nil && in.Body.Base != nil {
+			opts.Base = *in.Body.Base
+		}
+		res, err := svc.ApplyGenerator(ctx, in.ID, opts)
 		if err != nil {
 			return nil, apiErr(forceHint(err), "", "")
 		}

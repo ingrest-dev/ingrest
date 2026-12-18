@@ -11,7 +11,9 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -194,11 +196,104 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 		default:
 			preview = bytes.TrimSpace(out)
 		}
-		if len(preview) > maxPreview {
-			preview = append(bytes.Clone(preview[:maxPreview]), []byte("\n[preview cut]")...)
+	}
+	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, t.previewView(preview, args), confirm)
+}
+
+func cutPreview(preview []byte) []byte {
+	if len(preview) <= maxPreview {
+		return preview
+	}
+	return append(bytes.Clone(preview[:maxPreview]), []byte("\n[preview cut]")...)
+}
+
+var keepIdentity = []string{"id", "name", "updated_at"}
+
+func (t *tool) previewView(preview []byte, args map[string]any) any {
+	if preview == nil {
+		return nil
+	}
+	v, ok := decodeJSON(preview)
+	if !ok {
+		return string(cutPreview(preview))
+	}
+	doc, isObj := v.(map[string]any)
+	if d, _ := args[detailArg].(string); !isObj || d == detailFull {
+		return cutJSON(v, preview)
+	}
+	req := requestFields(args)
+	var cut []string
+	for k, val := range doc {
+		if obj, ok := val.(map[string]any); ok && obj["id"] != nil {
+			doc[k] = otherFields(obj, req, true, t.op.Method == http.MethodPut)
+			cut = append(cut, k)
 		}
 	}
-	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, confirm)
+	if len(cut) == 0 {
+		return cutJSON(v, preview)
+	}
+	slices.Sort(cut)
+	how := "call again with detail=full"
+	if t.getTool != "" {
+		how = t.getTool + " shows the rest, or call again with detail=full"
+	}
+	doc["left_out"] = strings.Join(cut, ", ") + ": only fields that differ from this call are shown; " + how
+	return cutJSON(doc, preview)
+}
+
+func cutJSON(v any, preview []byte) any {
+	raw, err := marshal(v)
+	if err != nil || len(raw) > maxPreview {
+		return string(cutPreview(preview))
+	}
+	return json.RawMessage(raw)
+}
+
+func requestFields(args map[string]any) map[string]any {
+	req := map[string]any{}
+	if body, ok := args[bodyArg].(map[string]any); ok {
+		maps.Copy(req, body)
+	}
+	for k, v := range args {
+		if !metaArgNames[k] {
+			req[k] = v
+		}
+	}
+	return req
+}
+
+func otherFields(obj, req map[string]any, identity, replace bool) map[string]any {
+	out := map[string]any{}
+	if identity {
+		for _, k := range keepIdentity {
+			if v, ok := obj[k]; ok {
+				out[k] = v
+			}
+		}
+	}
+	if replace && !identity {
+		for k, v := range obj {
+			if _, sent := req[k]; !sent && !emptyValue(v) {
+				out[k] = v
+			}
+		}
+	}
+	for k, want := range req {
+		got, ok := obj[k]
+		if !ok || reflect.DeepEqual(got, want) {
+			continue
+		}
+		gm, isMap := got.(map[string]any)
+		wm, isMap2 := want.(map[string]any)
+		if !isMap || !isMap2 {
+			out[k] = got
+			continue
+		}
+		if sub := otherFields(gm, wm, false, replace); len(sub) > 0 {
+			out[k] = sub
+		}
+	}
+	return out
 }
 
 func olderNode(body []byte) bool {
@@ -235,7 +330,7 @@ func (s *Server) targetName(ctx context.Context, t *tool, p *auth.Principal, arg
 	return ""
 }
 
-func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, target string, preview []byte, confirm bool) *mcp.CallToolResult {
+func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, target string, preview []byte, view any, confirm bool) *mcp.CallToolResult {
 	s.planMu.Lock()
 	defer s.planMu.Unlock()
 	now := store.Now()
@@ -258,7 +353,7 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	}
 	var sealedPreview []byte
 	if preview != nil {
-		if sealedPreview, err = s.deps.Box.Seal(preview, planContext); err != nil {
+		if sealedPreview, err = s.deps.Box.Seal(cutPreview(preview), planContext); err != nil {
 			return errorResult("cannot create a plan: " + err.Error())
 		}
 	}
@@ -286,8 +381,8 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	if target != "" {
 		out["target"] = target
 	}
-	if preview != nil {
-		out["preview"] = string(preview)
+	if view != nil {
+		out["preview"] = view
 	}
 	if confirm {
 		out["approval"] = StatusPend
@@ -297,7 +392,7 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 			go s.deps.Notify(context.WithoutCancel(ctx), id, t.op.Summary, p.Actor)
 		}
 	}
-	raw, _ := json.Marshal(out)
+	raw, _ := marshal(out)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 }
 
@@ -466,4 +561,86 @@ func (s *Server) planArgs(ctx context.Context, id string, t *tool, p *auth.Princ
 		return nil, errors.New("plan_id cannot be read; request a new plan")
 	}
 	return args, nil
+}
+
+const samePreview = "same_as_preview"
+
+func (s *Server) appliedReply(pl *db.McpPlan, out []byte) []byte {
+	if len(pl.Preview) == 0 {
+		return out
+	}
+	preview, err := s.deps.Box.Open(pl.Preview, planContext)
+	if err != nil {
+		return out
+	}
+	return sincePreview(preview, out)
+}
+
+func sincePreview(preview, out []byte) []byte {
+	before, ok := decodeJSON(preview)
+	if !ok {
+		return out
+	}
+	after, ok := decodeJSON(out)
+	if !ok {
+		return out
+	}
+	b, isObj := before.(map[string]any)
+	a, isObj2 := after.(map[string]any)
+	if !isObj || !isObj2 || a[samePreview] != nil {
+		return out
+	}
+	rest, dropped := newFields(b, a)
+	if !dropped {
+		return out
+	}
+	rest[samePreview] = "fields equal to the plan preview are left out"
+	raw, err := marshal(rest)
+	if err != nil {
+		return out
+	}
+	return raw
+}
+
+func newFields(before, after map[string]any) (map[string]any, bool) {
+	out := make(map[string]any, len(after))
+	dropped := false
+	for k, v := range after {
+		old, seen := before[k]
+		if !seen || k == "id" || k == "name" {
+			out[k] = v
+			continue
+		}
+		if reflect.DeepEqual(old, v) {
+			dropped = true
+			continue
+		}
+		om, isMap := old.(map[string]any)
+		nm, isMap2 := v.(map[string]any)
+		if !isMap || !isMap2 {
+			out[k] = v
+			continue
+		}
+		sub, d := newFields(om, nm)
+		out[k], dropped = sub, dropped || d
+	}
+	return out, dropped
+}
+
+func emptyValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return x == ""
+	case bool:
+		return !x
+	case json.Number:
+		return x == "0"
+	case map[string]any:
+		return len(x) == 0
+	case []any:
+		return len(x) == 0
+	}
+	return false
 }

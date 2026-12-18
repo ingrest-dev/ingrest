@@ -211,6 +211,7 @@ export default function RouteSheet({ open, onOpenChange, index, root, initial, o
                     )}
                     <UpstreamEditor
                       value={up}
+                      fastcgi={route.action === "fastcgi"}
                       onValueChange={(v) => {
                         setUp(v);
                       }}

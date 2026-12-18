@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -19,6 +18,7 @@ func nativeTool(name, summary, desc string, props map[string]any, required []str
 	for k := range props {
 		t.known[k] = true
 	}
+	t.known[detailArg] = true
 	t.props = props
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {
@@ -34,7 +34,7 @@ func nativeTool(name, summary, desc string, props map[string]any, required []str
 		if err != nil {
 			return errorResult(err.Error())
 		}
-		raw, err := json.Marshal(out)
+		raw, err := marshal(out)
 		if err != nil {
 			return errorResult(err.Error())
 		}

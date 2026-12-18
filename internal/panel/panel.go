@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
@@ -215,11 +216,20 @@ func unitAction(action string) error {
 	}
 	go func() {
 		time.Sleep(restartDelay)
-		if out, err := exec.CommandContext(context.Background(), "systemctl", "--no-block", action, ServiceName).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(context.Background(), "systemctl", "--no-block", action, ServiceName).CombinedOutput(); err != nil && !stoppedWithUnit(err) {
 			slog.Error(action+" panel", "err", err, "output", string(out))
 		}
 	}()
 	return nil
+}
+
+func stoppedWithUnit(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGTERM
 }
 
 func (s *Service) load(ctx context.Context) (domainSetting, error) {

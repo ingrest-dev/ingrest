@@ -1395,7 +1395,7 @@ func (s *Service) SetRouteText(ctx context.Context, id string, l Location, text 
 	}
 	n := locationNode(f, l)
 	if n == nil {
-		return nil, invalid("path", "the site file has no block for this route")
+		return nil, invalid("path", "the site file has no block for this route: this edits the text of an existing route; add a new one to spec.locations")
 	}
 	text = strings.TrimSpace(text)
 	if err := validRaw("text", text, nginxconf.CtxServer); err != nil {
