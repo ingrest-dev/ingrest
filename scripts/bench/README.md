@@ -40,8 +40,9 @@ The Ingrest access log grows by a few GB per hour of load: keep enough free disk
 
 `astro.sh` builds the test site in `node:26.15.0-trixie-slim` (pinned by digest, Astro telemetry off) from a template at a fixed
 tag, checked by sha256: `starlight` (Starlight 0.43.3 `examples/basics`, docs site with CSS, JS and Pagefind search, 34 files)
-or `blog` (Astro 7.5.1 `examples/blog`, no JS, CSS inlined, half the files are images and fonts). The first build writes
-`astro/<template>/package-lock.json`, later builds use `npm ci`. `astro/precompress.mjs` writes `.gz` (level 9), `.br` (quality 11)
+or `blog` (Astro 7.5.1 `examples/blog`, no JS, CSS inlined, half the files are images and fonts). Builds run `npm ci` against
+`astro/<template>/package-lock.json`; after a tag change regenerate it in the same image with
+`npm install --package-lock-only --save-exact` in the unpacked template. `astro/precompress.mjs` writes `.gz` (level 9), `.br` (quality 11)
 and `.zst` (level 19) next to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has copies, size).
 `layers.sh` builds `astro-<template>.tar.gz` if it is missing and records its sha256 in `target.txt`.
 
