@@ -49,7 +49,11 @@ To fix a translation, edit the file of that language:
 | Web server error and challenge pages | `internal/edge/stubs/<code>.json` (source `en.json`) |
 | Alert messages (Telegram, email, webhooks) | `internal/alerts/messages.go`, the `"<code>"` block of `catalog` |
 
-To add a language:
+The panel ships English and Russian. Languages we accept: Spanish (`es`), Simplified Chinese (`zh-Hans`),
+Brazilian Portuguese (`pt-BR`), French (`fr`), Indonesian (`id`), German (`de`) and Japanese (`ja`). Other languages
+are not planned.
+
+To add one of these languages:
 
 1. Copy `web/src/locales/en.ts` to `<code>.ts` and translate it. Plural keys follow the i18next suffixes of the
    language (`_one`, `_few`, `_many`, `_other`).
