@@ -1,5 +1,5 @@
 {
- "source": "e5c427b83bdf98cd",
+ "source": "36ff7a9b4138ccae",
  "directives": {
   "absolute_redirect": [
    {
@@ -4207,6 +4207,18 @@
     "flag": true
    }
   ],
+  "modsecurity_early_hints": [
+   {
+    "ctx": [
+     "location",
+     "server",
+     "http"
+    ],
+    "args": [
+     1
+    ]
+   }
+  ],
   "modsecurity_rules": [
    {
     "ctx": [
@@ -4241,6 +4253,16 @@
     "args": [
      2
     ]
+   }
+  ],
+  "modsecurity_test_access": [
+   {
+    "ctx": [
+     "http",
+     "server",
+     "location"
+    ],
+    "flag": true
    }
   ],
   "modsecurity_transaction_id": [
