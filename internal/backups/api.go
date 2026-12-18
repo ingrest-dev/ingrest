@@ -63,6 +63,7 @@ type backupOverviewOut struct {
 		Storages []BackupStorage    `json:"storages"`
 		Keys     KeysState          `json:"keys"`
 		Access   StorageAccessState `json:"access"`
+		Hold     *RestoreHold       `json:"restore_hold,omitempty" doc:"Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on"`
 		Timezone string             `json:"timezone"`
 		Restic   string             `json:"restic" doc:"Pinned restic version"`
 	}
@@ -250,6 +251,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		out := &backupOverviewOut{}
 		out.Body.Sets, out.Body.Storages, out.Body.Keys = sets, sts, svc.KeysState(ctx)
 		out.Body.Access = svc.StorageAccessState(ctx)
+		out.Body.Hold = svc.RestoreHold(ctx)
 		out.Body.Timezone, out.Body.Restic = timezone(), CurrentRestic().Version
 		return out, nil
 	})
@@ -593,6 +595,23 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			}
 			svc.changed("exportBackupStorageAccess", "")
 		}}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "resumeBackupSchedules", Method: http.MethodDelete, Path: "/backups/restore-hold", Tag: tag, Scope: "backups:write", Status: http.StatusNoContent, Destructive: true,
+		Summary:     "Resume scheduled backups after a panel restore",
+		Description: "A panel restored from a backup starts with its backup schedules paused (cron backup jobs fail meanwhile), so its backup sets do not write snapshots of a half-restored server into the same repositories. Restore the data first, then resume. Does nothing when no hold is set.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		h, err := svc.ResumeSchedules(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if h != nil {
+			audit.SetTarget(ctx, h.Set)
+			audit.Detail(ctx, "snapshot", h.Snapshot)
+			svc.changed("resumeBackupSchedules", h.SetID)
+		}
+		return nil, nil
 	})
 
 	api.Register(r, api.Op{

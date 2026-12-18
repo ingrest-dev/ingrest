@@ -6099,6 +6099,18 @@ export default {
       hint: "If the server is lost, restic backups cannot be decrypted without the repository password. Save the file and keep it elsewhere.",
       save: "Save keys",
     },
+    hold: {
+      title: "Scheduled backups are paused after the panel restore",
+      hint: "The panel came back from snapshot {{snapshot}} of set {{set}} ({{taken}}).",
+      next: "Restore the data of your sets first, then resume the schedules: a run before that writes snapshots without the missing files.",
+      items: "Also in the snapshot: {{items}}.",
+      open: "Open set",
+      resume: "Resume schedules",
+      confirmTitle: "Resume scheduled backups?",
+      confirmText:
+        "Sets that missed their time start a backup at once, the others at their next time. Data that is not restored yet will be missing from those snapshots.",
+      resumed: "Scheduled backups resumed",
+    },
     export: {
       keysTitle: "Recovery keys",
       accessTitle: "Storage access",

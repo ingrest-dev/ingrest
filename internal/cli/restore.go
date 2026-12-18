@@ -82,7 +82,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			}
 			dir = local
 		}
-		res, err := backups.RestorePanelArchive(ctx, dir, *target, os.Stderr)
+		res, err := backups.RestorePanelArchive(ctx, dir, *target, "cli", os.Stderr)
 		if err != nil {
 			return err
 		}
@@ -123,7 +123,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	default:
 		return errors.New("--s3-bucket-lookup is auto, dns or path")
 	}
-	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Out: os.Stderr})
+	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Actor: "cli", Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Out: os.Stderr})
 	if err != nil {
 		return err
 	}

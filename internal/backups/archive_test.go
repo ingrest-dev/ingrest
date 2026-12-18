@@ -525,7 +525,7 @@ func TestRestorePanelArchive(t *testing.T) {
 	target := t.TempDir()
 	dbPath := filepath.Join(target, r.s.deps.Data, "ingrest.db")
 	for i, want := range []bool{false, true} {
-		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil)
+		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", nil)
 		if err != nil {
 			t.Fatalf("restore %d: %v", i, err)
 		}
@@ -537,7 +537,11 @@ func TestRestorePanelArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs, err := st.Q.ListBackupRuns(t.Context(), db.ListBackupRunsParams{SetID: r.set, Limit: 10})
+		hold, herr := st.Q.GetSetting(t.Context(), restoreHoldSetting)
 		_ = st.Close()
+		if herr != nil || !strings.Contains(hold, r.set) || !strings.Contains(hold, snap) {
+			t.Fatalf("restore %d: hold %q %v", i, hold, herr)
+		}
 		if err != nil || len(runs) == 0 {
 			t.Fatalf("restore %d: runs %v %v", i, runs, err)
 		}
@@ -550,13 +554,13 @@ func TestRestorePanelArchive(t *testing.T) {
 	raw[len(raw)/2] ^= 0xff
 	_ = os.WriteFile(vol, raw, 0o600)
 	before, _ := os.ReadFile(dbPath)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", nil); err == nil {
 		t.Fatal("a damaged archive was restored")
 	}
 	if after, _ := os.ReadFile(dbPath); !bytes.Equal(before, after) {
 		t.Fatal("a damaged archive changed the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", nil); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
 	}
 }
@@ -567,6 +571,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 	}{
 		{"before the squash", "PRAGMA user_version = 0", "of a chain from before the November 2026 squash"},
 		{"newer panel", "INSERT INTO goose_db_version (version_id, is_applied) VALUES (999999, 1)", fmt.Sprintf("this panel knows migrations up to %d; run a newer panel", store.NewestMigration())},
+		{"hold not written", noHoldTrigger, "nothing was changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newArchiveRig(t, BackupKeep{Daily: 2})
@@ -587,7 +592,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 			if err := os.WriteFile(dbPath, []byte("current"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", nil); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("a foreign database was restored: %v", err)
 			}
 			var files []string

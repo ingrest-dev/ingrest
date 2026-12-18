@@ -28,7 +28,7 @@ type Exec interface {
 
 type Backups interface {
 	SetName(ctx context.Context, id string) (string, error)
-	RunAndWait(ctx context.Context, setID, actor string, out io.Writer) error
+	RunScheduled(ctx context.Context, setID string, out io.Writer) error
 }
 
 type Deps struct {

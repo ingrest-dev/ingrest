@@ -830,7 +830,7 @@ func TestMarkRestoredCancelsJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(r.s.deps.Data, "..", "db")
-	if err := markRestored(ctx, path, r.set, "01234567", time.Now()); err != nil {
+	if err := markRestored(ctx, path, RestoreHold{SetID: r.set, Snapshot: "01234567", Taken: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	j, err := r.s.deps.Runner.Get(ctx, run.JobID)
@@ -839,6 +839,61 @@ func TestMarkRestoredCancelsJobs(t *testing.T) {
 	}
 	if got, _ := r.s.deps.Store.Q.GetBackupRun(ctx, run.ID); got.Status != "succeeded" {
 		t.Fatalf("run %+v", got)
+	}
+}
+
+const noHoldTrigger = "CREATE TRIGGER no_hold BEFORE INSERT ON settings WHEN NEW.key = 'backups.restore_hold' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+
+func TestMarkRestoredIsAllOrNothing(t *testing.T) {
+	r, _, ctx := newRunnerRig(t)
+	run, _, err := r.s.Start(ctx, r.set, "backup", "manual", "", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.deps.Store.DB.ExecContext(ctx, noHoldTrigger); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.s.deps.Data, "..", "db")
+	if err := markRestored(ctx, path, RestoreHold{SetID: r.set, Snapshot: "01234567", Taken: time.Now()}); err == nil {
+		t.Fatal("hold write failure not reported")
+	}
+	if j, err := r.s.deps.Runner.Get(ctx, run.JobID); err != nil || j.Status == jobs.StatusCanceled {
+		t.Fatalf("job canceled without the hold: %+v %v", j, err)
+	}
+	if got, _ := r.s.deps.Store.Q.GetBackupRun(ctx, run.ID); got.Status == "succeeded" {
+		t.Fatalf("run marked restored without the hold: %+v", got)
+	}
+}
+
+func TestDiscardRestoredPutsTheOldDatabaseBack(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "ingrest.db")
+	for name, body := range map[string]string{db: "old", db + "-wal": "old wal"} {
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	putBack, kept, err := setAside(db)
+	if err != nil || kept != 2 {
+		t.Fatalf("set aside %d %v", kept, err)
+	}
+	for name, body := range map[string]string{db: "new", db + "-shm": "new shm"} {
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	discardRestored(db, putBack)
+	for name, want := range map[string]string{db: "old", db + "-wal": "old wal", db + "-shm": ""} {
+		got, err := os.ReadFile(name)
+		if want == "" {
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s left: %q %v", name, got, err)
+			}
+			continue
+		}
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
 	}
 }
 

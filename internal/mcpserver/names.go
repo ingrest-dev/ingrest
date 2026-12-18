@@ -392,6 +392,7 @@ var toolNames = map[string]string{
 	"revokeCertificate":                "certs_revoke",
 	"rollbackApp":                      "apps_rollback",
 	"restartApp":                       "apps_restart",
+	"resumeBackupSchedules":            "backups_resume_schedules",
 	"rollbackConfigVersion":            "config_rollback",
 	"rollbackPanelUpdate":              "panel_rollback_update",
 	"queryPgDatabase":                  "postgres_query",

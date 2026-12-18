@@ -1304,6 +1304,10 @@ export type BackupOverviewOutBody = {
      * Pinned restic version
      */
     restic: string;
+    /**
+     * Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on
+     */
+    restore_hold?: RestoreHold;
     sets: Array<BackupSet>;
     storages: Array<BackupStorage>;
     timezone: string;
@@ -1412,6 +1416,9 @@ export type BackupSet = {
     id: string;
     last_run?: BackupRun;
     name: string;
+    /**
+     * Empty while backups are paused after a panel restore
+     */
     next_run?: string;
     repos: Array<BackupRepo>;
     running?: BackupRun;
@@ -9988,6 +9995,31 @@ export type ResolverTotals = {
     stale: number;
 };
 
+export type RestoreHold = {
+    actor?: string;
+    /**
+     * When the panel was restored
+     */
+    at: string;
+    /**
+     * Other items of the snapshot, restored on their own from the set
+     */
+    items: Array<RestoreHoldItem>;
+    set: string;
+    set_id: string;
+    snapshot: string;
+    /**
+     * When the snapshot was taken
+     */
+    taken: string;
+};
+
+export type RestoreHoldItem = {
+    key: string;
+    kind: string;
+    label: string;
+};
+
 export type RestoreInput = {
     database: string;
     /**
@@ -16257,6 +16289,31 @@ export type ListBackupProvidersResponses = {
 };
 
 export type ListBackupProvidersResponse = ListBackupProvidersResponses[keyof ListBackupProvidersResponses];
+
+export type ResumeBackupSchedulesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-hold';
+};
+
+export type ResumeBackupSchedulesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ResumeBackupSchedulesError = ResumeBackupSchedulesErrors[keyof ResumeBackupSchedulesErrors];
+
+export type ResumeBackupSchedulesResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResumeBackupSchedulesResponse = ResumeBackupSchedulesResponses[keyof ResumeBackupSchedulesResponses];
 
 export type GetSafetySnapshotsData = {
     body?: never;

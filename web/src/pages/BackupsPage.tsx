@@ -25,6 +25,7 @@ import {
   deleteBackupStorage,
   getBackupExport,
   getSafetySnapshots,
+  resumeBackupSchedules,
   listPgInstances,
   runBackupSet,
   type BackupSet,
@@ -139,6 +140,19 @@ export default function BackupsPage(_props: Props) {
   const access = data.data?.access;
   const accessWarn = sets.length > 0 && !!access?.needed && access.stale;
   const [exportView, setExportView] = useState<BackupExportView | null>(null);
+  const hold = data.data?.restore_hold;
+  const [resume, setResume] = useState({ open: false, busy: false, error: "" });
+  async function doResume() {
+    setResume((r) => ({ ...r, busy: true, error: "" }));
+    try {
+      await resumeBackupSchedules();
+      setResume({ open: false, busy: false, error: "" });
+      notifySuccess(t("backups.hold.resumed"));
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+    } catch (err) {
+      setResume((r) => ({ ...r, busy: false, error: describeError(err) }));
+    }
+  }
   async function showExport(kind: BackupExportKind) {
     try {
       const { data: out } = await withSudo(() => getBackupExport({ path: { kind } }));
@@ -469,6 +483,17 @@ export default function BackupsPage(_props: Props) {
           </DropdownMenuContent>
         </DropdownMenu>
       </PageHeader>
+      <ConfirmDialog
+        open={resume.open}
+        onOpenChange={(v) => setResume((r) => ({ ...r, open: v }))}
+        title={t("backups.hold.confirmTitle")}
+        message={t("backups.hold.confirmText")}
+        action={t("backups.hold.resume")}
+        destructive={false}
+        busy={resume.busy}
+        error={resume.error}
+        onConfirm={() => void doResume()}
+      />
       <BackupExportDialog
         view={exportView}
         onOpenChange={(open) => {
@@ -476,6 +501,43 @@ export default function BackupsPage(_props: Props) {
         }}
       />
       {data.isError ? <ErrorAlert>{describeError(data.error)}</ErrorAlert> : null}
+      {hold ? (
+        <Alert variant="warning">
+          <Pause />
+          <AlertTitle className="line-clamp-none">{t("backups.hold.title")}</AlertTitle>
+          <AlertDescription>
+            <p>
+              {[
+                t("backups.hold.hint", {
+                  snapshot: hold.snapshot,
+                  set: hold.set,
+                  taken: formatRun(hold.taken),
+                }),
+                hold.items?.length
+                  ? t("backups.hold.items", { items: hold.items.map((i) => i.label).join(", ") })
+                  : "",
+                t("backups.hold.next"),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </p>
+          </AlertDescription>
+          <AlertAction>
+            {sets.some((s) => s.id === hold.set_id) ? (
+              <Button variant="outline" onClick={() => setSelectedId(hold.set_id)}>
+                {t("backups.hold.open")}
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              onClick={() => setResume({ open: true, busy: false, error: "" })}
+            >
+              <Play />
+              {t("backups.hold.resume")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {keysWarn ? (
         <Alert variant="warning">
           <KeyRound />

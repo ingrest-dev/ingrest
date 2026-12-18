@@ -537,6 +537,37 @@ func TestResticFlow(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, s.backupsDir())); err == nil {
 		t.Fatal("staging dir left behind")
 	}
+	if h, err := rst.Q.GetSetting(ctx, restoreHoldSetting); err != nil || !strings.Contains(h, set.ID) {
+		t.Fatalf("restored hold %q %v", h, err)
+	}
+	if _, err := s.deps.Store.DB.ExecContext(ctx, noHoldTrigger); err != nil {
+		t.Fatal(err)
+	}
+	run("backup", nil)
+	held := t.TempDir()
+	heldDB := filepath.Join(held, s.deps.Data, "ingrest.db")
+	if err := os.MkdirAll(filepath.Dir(heldDB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(heldDB, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestorePanel(ctx, PanelRestore{Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: held, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + held}}); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("restored without the hold: %v", err)
+	}
+	var heldFiles []string
+	_ = filepath.WalkDir(held, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !strings.HasPrefix(p, filepath.Join(held, ".cache")) {
+			heldFiles = append(heldFiles, p)
+		}
+		return nil
+	})
+	if b, _ := os.ReadFile(heldDB); len(heldFiles) != 1 || string(b) != "current" {
+		t.Fatalf("a restore without the hold changed %v: %q", heldFiles, b)
+	}
+	if _, err := s.deps.Store.DB.ExecContext(ctx, "DROP TRIGGER no_hold"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.deps.Store.DB.ExecContext(ctx, "PRAGMA user_version = 0"); err != nil {
 		t.Fatal(err)
 	}

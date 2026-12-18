@@ -287,7 +287,7 @@ func (f *fakeBackups) SetName(_ context.Context, id string) (string, error) {
 	return "Main", nil
 }
 
-func (f *fakeBackups) RunAndWait(_ context.Context, id, _ string, out io.Writer) error {
+func (f *fakeBackups) RunScheduled(_ context.Context, id string, out io.Writer) error {
 	f.ran = id
 	_, _ = io.WriteString(out, "snapshot saved\n")
 	return nil

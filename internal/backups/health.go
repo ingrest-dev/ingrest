@@ -70,6 +70,7 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 	for _, st := range storages {
 		byID[st.ID] = st
 	}
+	hold := s.RestoreHold(ctx)
 	out := make([]Health, 0, len(rows))
 	for _, r := range rows {
 		if r.Enabled != 1 {
@@ -80,7 +81,10 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 			out = append(out, Health{ID: r.ID, Name: r.Name, Notify: true, CreatedAt: r.CreatedAt, Failures: []HealthFailure{{Kind: "spec", Error: "the set settings cannot be read: " + err.Error(), At: r.UpdatedAt}}})
 			continue
 		}
-		h := Health{ID: r.ID, Name: r.Name, Notify: sp.Notify, Scheduled: sp.Schedule != "", CreatedAt: r.CreatedAt}
+		h := Health{ID: r.ID, Name: r.Name, Notify: sp.Notify, Scheduled: sp.Schedule != "" && hold == nil, CreatedAt: r.CreatedAt}
+		if hold != nil && sp.Schedule != "" && s.now().Sub(hold.At) > restoreHoldAlert {
+			h.Failures = append(h.Failures, HealthFailure{Kind: "held", Error: "scheduled backups are paused since the panel was restored from a backup; resume them on the Backups page", At: hold.At})
+		}
 		ok, err := s.deps.Store.Q.LastSucceededBackupRun(ctx, r.ID)
 		switch {
 		case err == nil:

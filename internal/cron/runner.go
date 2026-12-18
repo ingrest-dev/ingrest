@@ -59,7 +59,7 @@ func (s *Service) dispatch(ctx context.Context, sp CronSpec, env []envvars.Entry
 		if s.deps.Backups == nil {
 			return -1, errors.New("backups are not available")
 		}
-		if err := s.deps.Backups.RunAndWait(ctx, sp.BackupSet, "cron", out); err != nil {
+		if err := s.deps.Backups.RunScheduled(ctx, sp.BackupSet, out); err != nil {
 			return -1, err
 		}
 		return 0, nil

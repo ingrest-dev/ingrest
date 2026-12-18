@@ -257,7 +257,7 @@ type BackupSet struct {
 	Name      string        `json:"name"`
 	Enabled   bool          `json:"enabled"`
 	Spec      BackupSetSpec `json:"spec"`
-	NextRun   *time.Time    `json:"next_run,omitempty"`
+	NextRun   *time.Time    `json:"next_run,omitempty" doc:"Empty while backups are paused after a panel restore"`
 	LastRun   *BackupRun    `json:"last_run,omitempty"`
 	Running   *BackupRun    `json:"running,omitempty"`
 	Repos     []BackupRepo  `json:"repos"`

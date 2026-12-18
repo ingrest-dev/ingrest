@@ -1577,6 +1577,7 @@ func (s *Service) tick(ctx context.Context) {
 		}
 		return
 	}
+	held := s.RestoreHold(ctx) != nil
 	act, _ := s.deps.Store.Q.ActiveBackupRuns(ctx)
 	busy := map[string]bool{}
 	for _, a := range act {
@@ -1592,7 +1593,7 @@ func (s *Service) tick(ctx context.Context) {
 			continue
 		}
 		kind := ""
-		if sp.Schedule != "" {
+		if sp.Schedule != "" && !held {
 			if next, err := s.nextRun(ctx, r, sp); err == nil && !next.After(now) {
 				kind = "backup"
 			}

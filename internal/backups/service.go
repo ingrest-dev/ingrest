@@ -739,7 +739,7 @@ func nullTime(t sql.NullTime) *time.Time {
 	return &v
 }
 
-func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[string]db.BackupStorage, active map[string]db.BackupRun) BackupSet {
+func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[string]db.BackupStorage, active map[string]db.BackupRun, held bool) BackupSet {
 	sp, _ := setSpec(r)
 	if sp.Sources == nil {
 		sp.Sources = []BackupSource{}
@@ -754,7 +754,7 @@ func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[stri
 	if a, ok := active[r.ID]; ok {
 		out.Running = runView(a)
 	}
-	if out.Enabled && sp.Schedule != "" {
+	if out.Enabled && sp.Schedule != "" && !held {
 		if next, err := s.nextRun(ctx, r, sp); err == nil {
 			out.NextRun = &next
 		}
@@ -817,9 +817,10 @@ func (s *Service) Sets(ctx context.Context) ([]BackupSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	held := s.RestoreHold(ctx) != nil
 	out := make([]BackupSet, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.setView(ctx, r, storages, active))
+		out = append(out, s.setView(ctx, r, storages, active, held))
 	}
 	return out, nil
 }
@@ -833,7 +834,7 @@ func (s *Service) Set(ctx context.Context, id string) (*BackupSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := s.setView(ctx, r, storages, active)
+	v := s.setView(ctx, r, storages, active, s.RestoreHold(ctx) != nil)
 	return &v, nil
 }
 

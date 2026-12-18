@@ -35,6 +35,8 @@ const set = {
 let access: StorageAccessState;
 let exports: Record<string, { status: number; body: unknown }>;
 let saves: { kind: string; body: unknown }[];
+let hold: unknown;
+let resumed: number;
 
 function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -46,6 +48,8 @@ function respond(body: unknown, status = 200) {
 beforeEach(() => {
   exports = {};
   saves = [];
+  hold = undefined;
+  resumed = 0;
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
     if (path === "/backups")
@@ -54,10 +58,16 @@ beforeEach(() => {
         storages: [storage],
         keys: { stale: false, exported_at: "2026-11-13T00:00:00Z" },
         access,
+        restore_hold: hold,
         timezone: "UTC",
         restic: "0.18.1",
       });
     if (path === "/backups/safety") return respond({ snapshots: [] });
+    if (path === "/backups/restore-hold" && input.method === "DELETE") {
+      resumed++;
+      hold = undefined;
+      return new Response(null, { status: 204 });
+    }
     const saved = /^\/backups\/exports\/([a-z-]+)\/saved$/.exec(path);
     if (saved && input.method === "PUT") {
       saves.push({ kind: saved[1], body: await input.json() });
@@ -277,3 +287,41 @@ async function userClose(screen: Awaited<ReturnType<typeof render>>) {
     .element(screen.getByRole("dialog", { name: "Storage access" }))
     .not.toBeInTheDocument();
 }
+
+it("pauses schedules after a panel restore until they are resumed", async () => {
+  access = { needed: false, stale: false };
+  hold = {
+    at: "2026-12-18T10:00:00Z",
+    set_id: set.id,
+    set: "files",
+    snapshot: "a1b2c3d4",
+    taken: "2026-12-17T03:00:00Z",
+    actor: "cli",
+    items: [{ key: "path:/srv", kind: "path", label: "/srv" }],
+  };
+  await using screen = await render(<BackupsPage />);
+  const title = screen.getByText("Scheduled backups are paused after the panel restore");
+  await expect.element(title).toBeVisible();
+  await expect
+    .element(
+      screen.getByText(
+        /^The panel came back from snapshot a1b2c3d4 of set files \(.+\)\. Also in the snapshot: \/srv\. Restore the data of your sets first/,
+      ),
+    )
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Open set" }).click();
+  await expect.element(screen.getByRole("dialog", { name: /files/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Close" }).click();
+  await screen.getByRole("button", { name: "Resume schedules" }).click();
+  const confirm = screen.getByRole("alertdialog", { name: "Resume scheduled backups?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(resumed).toBe(0);
+  await screen.getByRole("button", { name: "Resume schedules" }).click();
+  await screen
+    .getByRole("alertdialog", { name: "Resume scheduled backups?" })
+    .getByRole("button", { name: "Resume schedules" })
+    .click();
+  await expect.poll(() => resumed).toBe(1);
+  await expect.element(title).not.toBeInTheDocument();
+});
