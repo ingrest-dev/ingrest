@@ -179,6 +179,10 @@ func apiErr(err error) error {
 		return api.NotFound()
 	case errors.As(err, &fe):
 		return api.Invalid("invalid", "body."+fe.Field, fe.Msg, fe.Error())
+	case errors.Is(err, ErrExportExpired):
+		return api.Conflict("export_expired", err.Error())
+	case errors.Is(err, ErrExportIncomplete):
+		return api.Conflict("export_incomplete", err.Error())
 	case errors.Is(err, ErrInUse), errors.Is(err, ErrBusy), errors.Is(err, ErrStorageBusy), errors.Is(err, ErrReconnect), errors.Is(err, ErrConnectSession):
 		return api.Conflict("conflict", err.Error())
 	}
@@ -544,7 +548,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		Summary:     "Download the repository passwords",
 		Description: "A text file with RESTIC_REPOSITORY and RESTIC_PASSWORD for every set and storage. Keep it outside the server: without it the snapshots cannot be opened if the server is lost.",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
-		data, complete, err := svc.KeysFile(ctx)
+		iss, err := svc.issueExport(ctx, exportKeys)
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -553,11 +557,11 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			hc.SetHeader("Content-Disposition", `attachment; filename="ingrest-backup-keys.txt"`)
 			hc.SetHeader("Content-Type", "text/plain; charset=utf-8")
 			hc.SetHeader("Cache-Control", "no-store")
-			hc.SetHeader("Content-Length", strconv.Itoa(len(data)))
-			if _, err := hc.BodyWriter().Write(data); err != nil || !complete {
+			hc.SetHeader("Content-Length", strconv.Itoa(len(iss.text)))
+			if _, err := hc.BodyWriter().Write(iss.text); err != nil || !iss.complete {
 				return
 			}
-			if err := svc.MarkKeysExported(bg); err != nil {
+			if err := svc.markExport(bg, iss); err != nil {
 				slog.Error("mark backup keys exported", "err", err)
 				return
 			}
@@ -570,7 +574,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		Summary:     "Download the storage credentials",
 		Description: "An rclone.conf with the credentials of every backup storage: S3 keys, SSH keys, rclone remotes and their crypt keys. With the keys file it restores backups on a new server: ingrest restore --rclone-config.",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
-		data, complete, err := svc.StorageAccessFile(ctx)
+		iss, err := svc.issueExport(ctx, exportAccess)
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -579,15 +583,57 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			hc.SetHeader("Content-Disposition", `attachment; filename="ingrest-storage-access.conf"`)
 			hc.SetHeader("Content-Type", "text/plain; charset=utf-8")
 			hc.SetHeader("Cache-Control", "no-store")
-			hc.SetHeader("Content-Length", strconv.Itoa(len(data)))
-			if _, err := hc.BodyWriter().Write(data); err != nil || !complete {
+			hc.SetHeader("Content-Length", strconv.Itoa(len(iss.text)))
+			if _, err := hc.BodyWriter().Write(iss.text); err != nil || !iss.complete {
 				return
 			}
-			if err := svc.MarkStorageAccessExported(bg); err != nil {
+			if err := svc.markExport(bg, iss); err != nil {
 				slog.Error("mark storage access exported", "err", err)
 				return
 			}
 			svc.changed("exportBackupStorageAccess", "")
 		}}, nil
 	})
+
+	api.Register(r, api.Op{
+		ID: "getBackupExport", Method: http.MethodGet, Path: "/backups/exports/{kind}", Tag: tag, Scope: "backups:write", Sudo: true, ReadOnly: true, NoMCP: true,
+		Summary:     "Show the keys file or the storage access file",
+		Description: "The same text as the downloads, without marking it as saved: call the saved operation once it is copied or stored. Always audited.",
+	}, func(ctx context.Context, in *backupExportIn) (*backupExportOut, error) {
+		audit.Force(ctx)
+		audit.SetTarget(ctx, in.Kind)
+		out, err := svc.Export(ctx, in.Kind)
+		if err != nil {
+			return nil, apiErr(err)
+		}
+		return &backupExportOut{Body: *out}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "markBackupExportSaved", Method: http.MethodPut, Path: "/backups/exports/{kind}/saved", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true, Status: http.StatusNoContent,
+		Summary:     "Mark the keys file or the storage access file as saved",
+		Description: "Records what the shown text holds: a set, key or storage that is not in it marks the export outdated again. 409 export_expired when the panel no longer knows that text (restarted, or more than an hour passed), 409 export_incomplete for a text with parts that could not be read.",
+	}, func(ctx context.Context, in *backupExportSavedIn) (*struct{}, error) {
+		if err := svc.MarkExportSaved(ctx, in.Kind, in.Body.Version); err != nil {
+			return nil, apiErr(err)
+		}
+		audit.SetTarget(ctx, in.Kind)
+		svc.changed("markBackupExportSaved", in.Kind)
+		return nil, nil
+	})
+}
+
+type backupExportIn struct {
+	Kind string `path:"kind" enum:"keys,storage-access"`
+}
+
+type backupExportOut struct {
+	Body BackupExport
+}
+
+type backupExportSavedIn struct {
+	Kind string `path:"kind" enum:"keys,storage-access"`
+	Body struct {
+		Version string `json:"version" maxLength:"64" doc:"version of the text that was saved"`
+	}
 }

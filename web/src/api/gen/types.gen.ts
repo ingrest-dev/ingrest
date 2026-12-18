@@ -1247,6 +1247,26 @@ export type BackupEnabledInBody = {
     enabled: boolean;
 };
 
+export type BackupExport = {
+    /**
+     * false when some part could not be read; such a text cannot be marked as saved
+     */
+    complete: boolean;
+    generated_at: string;
+    text: string;
+    /**
+     * Pass it to the saved call once the text is stored
+     */
+    version: string;
+};
+
+export type BackupExportSavedInBody = {
+    /**
+     * version of the text that was saved
+     */
+    version: string;
+};
+
 export type BackupItem = {
     /**
      * Archive sets: file of the item in the snapshot folder
@@ -16133,6 +16153,60 @@ export type GetBackupsResponses = {
 };
 
 export type GetBackupsResponse = GetBackupsResponses[keyof GetBackupsResponses];
+
+export type GetBackupExportData = {
+    body?: never;
+    path: {
+        kind: 'keys' | 'storage-access';
+    };
+    query?: never;
+    url: '/backups/exports/{kind}';
+};
+
+export type GetBackupExportErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetBackupExportError = GetBackupExportErrors[keyof GetBackupExportErrors];
+
+export type GetBackupExportResponses = {
+    /**
+     * OK
+     */
+    200: BackupExport;
+};
+
+export type GetBackupExportResponse = GetBackupExportResponses[keyof GetBackupExportResponses];
+
+export type MarkBackupExportSavedData = {
+    body: BackupExportSavedInBody;
+    path: {
+        kind: 'keys' | 'storage-access';
+    };
+    query?: never;
+    url: '/backups/exports/{kind}/saved';
+};
+
+export type MarkBackupExportSavedErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type MarkBackupExportSavedError = MarkBackupExportSavedErrors[keyof MarkBackupExportSavedErrors];
+
+export type MarkBackupExportSavedResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkBackupExportSavedResponse = MarkBackupExportSavedResponses[keyof MarkBackupExportSavedResponses];
 
 export type ExportBackupKeysData = {
     body?: never;

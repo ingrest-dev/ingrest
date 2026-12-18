@@ -2930,6 +2930,47 @@
         ],
         "type": "object"
       },
+      "BackupExport": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "description": "false when some part could not be read; such a text cannot be marked as saved",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Pass it to the saved call once the text is stored",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "generated_at",
+          "complete",
+          "version"
+        ],
+        "type": "object"
+      },
+      "BackupExportSavedInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "version of the text that was saved",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "BackupItem": {
         "additionalProperties": false,
         "properties": {
@@ -37176,6 +37217,131 @@
         "x-ingrest-scope": "backups:read",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
+      }
+    },
+    "/backups/exports/{kind}": {
+      "get": {
+        "description": "The same text as the downloads, without marking it as saved: call the saved operation once it is copied or stored. Always audited.",
+        "operationId": "getBackupExport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "keys",
+                "storage-access"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupExport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show the keys file or the storage access file",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/exports/{kind}/saved": {
+      "put": {
+        "description": "Records what the shown text holds: a set, key or storage that is not in it marks the export outdated again. 409 export_expired when the panel no longer knows that text (restarted, or more than an hour passed), 409 export_incomplete for a text with parts that could not be read.",
+        "operationId": "markBackupExportSaved",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "keys",
+                "storage-access"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupExportSavedInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mark the keys file or the storage access file as saved",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
       }
     },
     "/backups/keys": {

@@ -7,7 +7,6 @@ import { Dynamic } from "@/lib/dynamic";
 import {
   ArrowRight,
   Archive,
-  Download,
   KeyRound,
   Lock,
   ShieldCheck,
@@ -24,6 +23,7 @@ import {
   checkBackupStorage,
   deleteBackupSet,
   deleteBackupStorage,
+  getBackupExport,
   getSafetySnapshots,
   listPgInstances,
   runBackupSet,
@@ -31,6 +31,10 @@ import {
   type BackupStorage,
 } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import BackupExportDialog, {
+  type BackupExportKind,
+  type BackupExportView,
+} from "@/components/backups/BackupExportDialog";
 import EmptyRow from "@/components/EmptyRow";
 import ListCard from "@/components/ListCard";
 import PageHeader from "@/components/PageHeader";
@@ -85,6 +89,7 @@ import { useCrumbs } from "@/composables/crumbs";
 import { formatDate, setServerZone } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { requestSudo, withSudo } from "@/composables/sudo";
+import { ApiError } from "@/api/http";
 import { session } from "@/session";
 import { queries } from "@/queries";
 import { withNode } from "@/composables/node";
@@ -133,6 +138,21 @@ export default function BackupsPage(_props: Props) {
   const keysWarn = sets.length > 0 && !!data.data?.keys.stale;
   const access = data.data?.access;
   const accessWarn = sets.length > 0 && !!access?.needed && access.stale;
+  const [exportView, setExportView] = useState<BackupExportView | null>(null);
+  async function showExport(kind: BackupExportKind) {
+    try {
+      const { data: out } = await withSudo(() => getBackupExport({ path: { kind } }));
+      setExportView({ ...out, kind });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        void exportFile(
+          kind === "keys" ? "/api/v1/backups/keys" : "/api/v1/backups/storage-access",
+        );
+        return;
+      }
+      notifyError(err);
+    }
+  }
   async function exportFile(path: string) {
     try {
       if (session().sudoUntil <= Date.now()) await requestSudo();
@@ -435,7 +455,26 @@ export default function BackupsPage(_props: Props) {
             {t("backups.newSet")}
           </Button>
         ) : null}
+        <DropdownMenu>
+          <ActionsTrigger header />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void showExport("keys")}>
+              <KeyRound />
+              {t("backups.export.keysTitle")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void showExport("storage-access")}>
+              <Server />
+              {t("backups.export.accessTitle")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </PageHeader>
+      <BackupExportDialog
+        view={exportView}
+        onOpenChange={(open) => {
+          if (!open) setExportView(null);
+        }}
+      />
       {data.isError ? <ErrorAlert>{describeError(data.error)}</ErrorAlert> : null}
       {keysWarn ? (
         <Alert variant="warning">
@@ -445,9 +484,9 @@ export default function BackupsPage(_props: Props) {
           </AlertTitle>
           <AlertDescription>{t("backups.keys.hint")}</AlertDescription>
           <AlertAction>
-            <Button variant="outline" onClick={() => void exportFile("/api/v1/backups/keys")}>
-              <Download />
-              {t("backups.keys.download")}
+            <Button variant="outline" onClick={() => void showExport("keys")}>
+              <KeyRound />
+              {t("backups.keys.save")}
             </Button>
           </AlertAction>
         </Alert>
@@ -460,12 +499,9 @@ export default function BackupsPage(_props: Props) {
           </AlertTitle>
           <AlertDescription>{t("backups.access.hint")}</AlertDescription>
           <AlertAction>
-            <Button
-              variant="outline"
-              onClick={() => void exportFile("/api/v1/backups/storage-access")}
-            >
-              <Download />
-              {t("backups.access.download")}
+            <Button variant="outline" onClick={() => void showExport("storage-access")}>
+              <Server />
+              {t("backups.access.save")}
             </Button>
           </AlertAction>
         </Alert>

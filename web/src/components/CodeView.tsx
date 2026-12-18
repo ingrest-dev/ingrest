@@ -25,6 +25,7 @@ type Props = {
   empty?: string;
   lineNumbers?: boolean;
   wrap?: boolean;
+  copy?: boolean;
   clickable?: boolean;
   onLineClick?: (index: number) => void;
   className?: string;
@@ -38,6 +39,7 @@ export default function CodeView({
   empty,
   lineNumbers = true,
   wrap,
+  copy = true,
   clickable,
   onLineClick,
   className,
@@ -87,14 +89,15 @@ export default function CodeView({
       {title !== undefined ? (
         <CodeBlockHeader>
           <CodeBlockTitle className="font-mono text-xs">{title}</CodeBlockTitle>
-          {text && (
+          {text && copy && (
             <CodeBlockActions>
               <CodeBlockCopyButton value={text} />
             </CodeBlockActions>
           )}
         </CodeBlockHeader>
       ) : (
-        text && (
+        text &&
+        copy && (
           <CodeBlockActions>
             <CodeBlockCopyButton value={text} />
           </CodeBlockActions>

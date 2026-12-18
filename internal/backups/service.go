@@ -93,6 +93,8 @@ type Service struct {
 	safetyKeyMu sync.Mutex
 	pausedMu    sync.Mutex
 	stagesMu    sync.Mutex
+
+	exports exportRegistry
 }
 
 func NewService(deps Deps) *Service {
@@ -1033,11 +1035,10 @@ type KeysState struct {
 }
 
 func (s *Service) KeysState(ctx context.Context) KeysState {
-	out := KeysState{}
-	if v, err := s.deps.Store.Q.GetSetting(ctx, keysSetting); err == nil {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			out.ExportedAt = &t
-		}
+	out := KeysState{ExportedAt: s.exportedAt(ctx, keysSetting)}
+	if stale, known := s.exportStale(ctx, exportKeys); known {
+		out.Stale = stale
+		return out
 	}
 	sets, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
@@ -1083,21 +1084,16 @@ func (s *Service) KeysState(ctx context.Context) KeysState {
 }
 
 func (s *Service) ExportKeys(ctx context.Context) ([]byte, error) {
-	data, complete, err := s.KeysFile(ctx)
+	iss, err := s.issueExport(ctx, exportKeys)
 	if err != nil {
 		return nil, err
 	}
-	if complete {
-		if err := s.MarkKeysExported(ctx); err != nil {
+	if iss.complete {
+		if err := s.markExport(ctx, iss); err != nil {
 			return nil, err
 		}
 	}
-	return data, nil
-}
-
-func (s *Service) MarkKeysExported(ctx context.Context) error {
-	now := store.Now()
-	return s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: keysSetting, Value: now.Format(time.RFC3339), UpdatedAt: now})
+	return iss.text, nil
 }
 
 func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {

@@ -6090,14 +6090,27 @@ export default {
     access: {
       title: "Storage access is not saved outside the server",
       staleTitle: "The storage access file is outdated",
-      hint: "A restore on a new server needs the storage credentials: S3 and SSH keys, rclone remotes and their encryption keys. Download the file and keep it apart from the keys file.",
-      download: "Download storage access",
+      hint: "A restore on a new server needs the storage credentials: S3 and SSH keys, rclone remotes and their encryption keys. Save the file and keep it apart from the keys file.",
+      save: "Save storage access",
     },
     keys: {
       title: "Recovery keys are not saved outside the server",
       staleTitle: "The keys file is outdated",
-      hint: "If the server is lost, restic backups cannot be decrypted without the repository password. Download the file and keep it elsewhere.",
-      download: "Download keys",
+      hint: "If the server is lost, restic backups cannot be decrypted without the repository password. Save the file and keep it elsewhere.",
+      save: "Save keys",
+    },
+    export: {
+      keysTitle: "Recovery keys",
+      accessTitle: "Storage access",
+      keysHint:
+        "Repository passwords: without them restic backups cannot be decrypted if this server is lost.",
+      accessHint:
+        "Credentials of every storage: S3 and SSH keys, rclone remotes and their encryption keys. Keep it apart from the keys file.",
+      hint: "Keep it outside this server, for example in a password manager. Apps that keep a clipboard history keep a copy too.",
+      incomplete:
+        "Some parts could not be read, see the notes in the text. It is not marked as saved: fix them and open it again.",
+      copy: "Copy",
+      download: "Download",
     },
     summary: {
       volumes_one: "{{count}} volume",

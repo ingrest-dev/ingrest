@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BackupStorage, StorageAccessState } from "@/api/gen";
 import { render } from "../../test/render";
+import { updateSession } from "@/session";
 import BackupsPage from "./BackupsPage";
 
 const storage = {
@@ -32,12 +33,19 @@ const set = {
 };
 
 let access: StorageAccessState;
+let exports: Record<string, { status: number; body: unknown }>;
+let saves: { kind: string; body: unknown }[];
 
-function respond(body: unknown) {
-  return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+function respond(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 beforeEach(() => {
+  exports = {};
+  saves = [];
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
     if (path === "/backups")
@@ -50,6 +58,16 @@ beforeEach(() => {
         restic: "0.18.1",
       });
     if (path === "/backups/safety") return respond({ snapshots: [] });
+    const saved = /^\/backups\/exports\/([a-z-]+)\/saved$/.exec(path);
+    if (saved && input.method === "PUT") {
+      saves.push({ kind: saved[1], body: await input.json() });
+      return new Response(null, { status: 204 });
+    }
+    const shown = /^\/backups\/exports\/([a-z-]+)$/.exec(path);
+    if (shown) {
+      const reply = exports[shown[1]];
+      return respond(reply.body, reply.status);
+    }
     return respond({ items: [] });
   });
 });
@@ -70,7 +88,7 @@ describe("backups page", () => {
       access = state;
       await using screen = await render(<BackupsPage />);
       await expect.element(screen.getByText("files", { exact: true })).toBeVisible();
-      const button = screen.getByRole("button", { name: "Download storage access" });
+      const button = screen.getByRole("button", { name: "Save storage access" });
       if (want) {
         await expect.element(screen.getByText(want)).toBeVisible();
         await expect.element(button).toBeVisible();
@@ -146,3 +164,116 @@ it.each([
       delete (storage as Record<string, unknown>)[k];
   }
 });
+
+describe("keys and storage access export", () => {
+  const keysText = "# Ingrest backup keys\nRESTIC_REPOSITORY='/srv/b/x'\nRESTIC_PASSWORD='pw'\n";
+  const generated = "2026-12-18T10:00:00Z";
+
+  async function openFromMenu(screen: Awaited<ReturnType<typeof render>>, item: string) {
+    await screen.getByRole("button", { name: "Actions" }).click();
+    await screen.getByRole("menuitem", { name: item }).click();
+  }
+
+  it("shows the keys without marking them and marks them once copied", async () => {
+    access = { needed: false, stale: false };
+    exports.keys = {
+      status: 200,
+      body: { text: keysText, generated_at: generated, complete: true, version: "v-keys" },
+    };
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    try {
+      await using screen = await render(<BackupsPage />);
+      await openFromMenu(screen, "Recovery keys");
+      const dialog = screen.getByRole("dialog", { name: "Recovery keys" });
+      await expect.element(dialog.getByText("RESTIC_PASSWORD='pw'")).toBeVisible();
+      expect(saves).toEqual([]);
+      await dialog.getByRole("button", { name: "Copy" }).click();
+      await expect.poll(() => saves).toEqual([{ kind: "keys", body: { version: "v-keys" } }]);
+      expect(write).toHaveBeenCalledWith(keysText);
+      await expect.element(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("marks a download but never an incomplete text", async () => {
+    access = { needed: true, stale: true };
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    try {
+      exports["storage-access"] = {
+        status: 200,
+        body: {
+          text: "[ig1]\ntype = s3\n",
+          generated_at: generated,
+          complete: true,
+          version: "v-access",
+        },
+      };
+      await using screen = await render(<BackupsPage />);
+      await screen.getByRole("button", { name: "Save storage access" }).click();
+      const dialog = screen.getByRole("dialog", { name: "Storage access" });
+      await dialog.getByRole("button", { name: "Download" }).click();
+      await expect
+        .poll(() => saves)
+        .toEqual([{ kind: "storage-access", body: { version: "v-access" } }]);
+      expect(names).toEqual(["ingrest-storage-access.conf"]);
+      await userClose(screen);
+
+      saves = [];
+      exports.keys = {
+        status: 200,
+        body: {
+          text: "# set: x · its settings could not be read\n",
+          generated_at: generated,
+          complete: false,
+          version: "v-broken",
+        },
+      };
+      await openFromMenu(screen, "Recovery keys");
+      const keys = screen.getByRole("dialog", { name: "Recovery keys" });
+      await expect.element(keys.getByText(/Some parts could not be read/)).toBeVisible();
+      await keys.getByRole("button", { name: "Download" }).click();
+      await keys.getByRole("button", { name: "Copy" }).click();
+      await expect.element(keys.getByRole("button", { name: "Copied" })).toBeVisible();
+      expect(names).toEqual(["ingrest-storage-access.conf", "ingrest-backup-keys.txt"]);
+      expect(saves).toEqual([]);
+    } finally {
+      click.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("falls back to the download on a node without the export view", async () => {
+    access = { needed: false, stale: false };
+    exports.keys = { status: 404, body: { status: 404, detail: "no such endpoint" } };
+    updateSession({ sudoUntil: Date.now() + 60_000 });
+    const links: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      links.push(new URL(this.href).pathname);
+    });
+    try {
+      await using screen = await render(<BackupsPage />);
+      await openFromMenu(screen, "Recovery keys");
+      await expect.poll(() => links).toEqual(["/api/v1/backups/keys"]);
+      expect(document.body.textContent).not.toContain("no such endpoint");
+    } finally {
+      click.mockRestore();
+      updateSession({ sudoUntil: 0 });
+    }
+  });
+});
+
+async function userClose(screen: Awaited<ReturnType<typeof render>>) {
+  await screen.getByRole("button", { name: "Close" }).click();
+  await expect
+    .element(screen.getByRole("dialog", { name: "Storage access" }))
+    .not.toBeInTheDocument();
+}
