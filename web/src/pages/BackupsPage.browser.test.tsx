@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BackupStorage, StorageAccessState } from "@/api/gen";
+import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
+import { LOCAL_NODE, setCurrentNode } from "@/composables/node";
 import { updateSession } from "@/session";
 import BackupsPage from "./BackupsPage";
 
@@ -36,7 +38,9 @@ let access: StorageAccessState;
 let exports: Record<string, { status: number; body: unknown }>;
 let saves: { kind: string; body: unknown }[];
 let hold: unknown;
+let failed: unknown;
 let resumed: number;
+let dismissed: number;
 
 function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -49,7 +53,9 @@ beforeEach(() => {
   exports = {};
   saves = [];
   hold = undefined;
+  failed = undefined;
   resumed = 0;
+  dismissed = 0;
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
     if (path === "/backups")
@@ -59,10 +65,16 @@ beforeEach(() => {
         keys: { stale: false, exported_at: "2026-11-13T00:00:00Z" },
         access,
         restore_hold: hold,
+        restore_failed: failed,
         timezone: "UTC",
         restic: "0.18.1",
       });
     if (path === "/backups/safety") return respond({ snapshots: [] });
+    if (path === "/backups/restore-failed" && input.method === "DELETE") {
+      dismissed++;
+      failed = undefined;
+      return new Response(null, { status: 204 });
+    }
     if (path === "/backups/restore-hold" && input.method === "DELETE") {
       resumed++;
       hold = undefined;
@@ -193,7 +205,7 @@ describe("keys and storage access export", () => {
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await using screen = await render(<BackupsPage />);
-      await openFromMenu(screen, "Recovery keys");
+      await openFromMenu(screen, "Save recovery keys");
       const dialog = screen.getByRole("dialog", { name: "Recovery keys" });
       await expect.element(dialog.getByText("RESTIC_PASSWORD='pw'")).toBeVisible();
       expect(saves).toEqual([]);
@@ -245,7 +257,7 @@ describe("keys and storage access export", () => {
           version: "v-broken",
         },
       };
-      await openFromMenu(screen, "Recovery keys");
+      await openFromMenu(screen, "Save recovery keys");
       const keys = screen.getByRole("dialog", { name: "Recovery keys" });
       await expect.element(keys.getByText(/Some parts could not be read/)).toBeVisible();
       await keys.getByRole("button", { name: "Download" }).click();
@@ -271,7 +283,7 @@ describe("keys and storage access export", () => {
     });
     try {
       await using screen = await render(<BackupsPage />);
-      await openFromMenu(screen, "Recovery keys");
+      await openFromMenu(screen, "Save recovery keys");
       await expect.poll(() => links).toEqual(["/api/v1/backups/keys"]);
       expect(document.body.textContent).not.toContain("no such endpoint");
     } finally {
@@ -324,4 +336,49 @@ it("pauses schedules after a panel restore until they are resumed", async () => 
     .click();
   await expect.poll(() => resumed).toBe(1);
   await expect.element(title).not.toBeInTheDocument();
+});
+
+it("shows a put back panel restore until it is dismissed", async () => {
+  access = { needed: false, stale: false };
+  failed = {
+    at: "2026-12-18T10:00:00Z",
+    set: "panel",
+    set_id: set.id,
+    snapshot: "2222bbbb",
+    error: "the restored panel did not start",
+  };
+  await using screen = await render(<BackupsPage />);
+  await expect.element(screen.getByText("The panel restore was rolled back")).toBeVisible();
+  await expect.element(screen.getByText(/the restored panel did not start/)).toBeVisible();
+  await screen.getByRole("button", { name: "Dismiss" }).click();
+  await expect
+    .element(screen.getByText("The panel restore was rolled back"))
+    .not.toBeInTheDocument();
+  expect(dismissed).toBe(1);
+});
+
+it("opens the panel restore from the menu on this server only", async () => {
+  access = { needed: false, stale: false };
+  {
+    await using screen = await render(<BackupsPage />);
+    await expect.element(screen.getByText("files", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Actions", exact: true }).click();
+    await expect.element(screen.getByRole("menuitem", { name: "Restore the panel" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+  }
+  setCurrentNode("node-1");
+  try {
+    await using screen = await render(<BackupsPage />);
+    await expect.element(screen.getByText("files", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Actions", exact: true }).click();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Save recovery keys" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Restore the panel" }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    setCurrentNode(LOCAL_NODE);
+  }
 });

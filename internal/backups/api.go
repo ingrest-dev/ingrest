@@ -64,6 +64,7 @@ type backupOverviewOut struct {
 		Keys     KeysState          `json:"keys"`
 		Access   StorageAccessState `json:"access"`
 		Hold     *RestoreHold       `json:"restore_hold,omitempty" doc:"Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on"`
+		Failed   *RestoreFailure    `json:"restore_failed,omitempty" doc:"A panel restore that was put back because the restored panel did not run cleanly"`
 		Timezone string             `json:"timezone"`
 		Restic   string             `json:"restic" doc:"Pinned restic version"`
 	}
@@ -251,7 +252,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		out := &backupOverviewOut{}
 		out.Body.Sets, out.Body.Storages, out.Body.Keys = sets, sts, svc.KeysState(ctx)
 		out.Body.Access = svc.StorageAccessState(ctx)
-		out.Body.Hold = svc.RestoreHold(ctx)
+		out.Body.Hold, out.Body.Failed = svc.RestoreHold(ctx), svc.RestoreFailed(ctx)
 		out.Body.Timezone, out.Body.Restic = timezone(), CurrentRestic().Version
 		return out, nil
 	})
@@ -544,6 +545,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	})
 
 	registerSafety(r, svc, runner, tag)
+	registerPanelRestore(r, svc, runner, tag)
 
 	api.Register(r, api.Op{
 		ID: "exportBackupKeys", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/backups/keys", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,
@@ -600,7 +602,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	api.Register(r, api.Op{
 		ID: "resumeBackupSchedules", Method: http.MethodDelete, Path: "/backups/restore-hold", Tag: tag, Scope: "backups:write", Status: http.StatusNoContent, Destructive: true,
 		Summary:     "Resume scheduled backups after a panel restore",
-		Description: "A panel restored from a backup starts with its backup schedules paused (cron backup jobs fail meanwhile), so its backup sets do not write snapshots of a half-restored server into the same repositories. Restore the data first, then resume. Does nothing when no hold is set.",
+		Description: "A panel restored from a backup starts with its backup schedules paused (scheduled cron backup jobs and PITR base backups are skipped meanwhile; manual runs work), so it does not write snapshots of a half-restored server into the same repositories or prune the good ones. Restore the data first, then resume. Does nothing when no hold is set.",
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		h, err := svc.ResumeSchedules(ctx)
 		if err != nil {
@@ -610,6 +612,23 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			audit.SetTarget(ctx, h.Set)
 			audit.Detail(ctx, "snapshot", h.Snapshot)
 			svc.changed("resumeBackupSchedules", h.SetID)
+		}
+		return nil, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "dismissFailedPanelRestore", Method: http.MethodDelete, Path: "/backups/restore-failed", Tag: tag, Scope: "backups:write", Status: http.StatusNoContent,
+		Summary:     "Dismiss the notice of a failed panel restore",
+		Description: "Removes the restore_failed notice from the backups overview. Does nothing when there is none.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		f, err := svc.DismissRestoreFailed(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			audit.SetTarget(ctx, f.Set)
+			audit.Detail(ctx, "snapshot", f.Snapshot)
+			svc.changed("dismissFailedPanelRestore", f.SetID)
 		}
 		return nil, nil
 	})

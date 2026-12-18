@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { updateSession } from "@/session";
+import { clearPanelRestore, markPanelRestore, panelRestoreMark } from "@/composables/panelRestore";
+import { useRoute } from "@/lib/nav";
 import LoginPage from "./LoginPage";
 
 const calls: string[] = [];
@@ -67,5 +69,52 @@ describe("LoginPage", () => {
       expect(screen.container.querySelector("input[autocomplete=one-time-code]")).not.toBeNull(),
     );
     expect(calls).toEqual(["/api/v1/auth/login"]);
+  });
+
+  it("names the account from the backup after a panel restore and opens Backups", async () => {
+    await page.viewport(1440, 900);
+    markPanelRestore({
+      at: Date.now(),
+      account: "olduser",
+      set: "panel",
+      setId: "s",
+      snapshot: "2222bbbb",
+    });
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const path = new URL(input.url).pathname;
+      calls.push(path);
+      const body = path.endsWith("/login")
+        ? { challenge: "c1", next: "none" }
+        : { csrf_token: "t", authenticated: true };
+      return new Response(JSON.stringify(body), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    function Where() {
+      return <span data-testid="where">{useRoute().path}</span>;
+    }
+    try {
+      await using screen = await render(
+        <>
+          <LoginPage />
+          <Where />
+        </>,
+      );
+      await expect
+        .element(screen.getByText(/sign in with the account from it, olduser/))
+        .toBeVisible();
+      await signIn();
+      await expect.element(screen.getByTestId("where")).toHaveTextContent("/backups");
+      expect(panelRestoreMark()).toBeNull();
+    } finally {
+      clearPanelRestore();
+    }
+  });
+
+  it("shows no restore notice without a panel restore", async () => {
+    stub("totp");
+    await using screen = await render(<LoginPage />);
+    await expect.element(screen.getByLabelText("Username")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("restored from a backup");
   });
 });

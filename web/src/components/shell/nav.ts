@@ -1,4 +1,5 @@
 import {
+  History,
   ArrowUpRight,
   Server,
   Waypoints,
@@ -211,6 +212,7 @@ const navHidden: NavItem[] = [
   { to: "/settings#runtimes", label: "nav.containerSettings", icon: SlidersHorizontal },
   { to: "/webserver", label: "nav.webServer", icon: Globe, keywords: "nav.keywords.webServer" },
   { to: "/api-reference", label: "nav.apiReference", icon: BookOpen },
+  { to: "/backups/restore", label: "nav.panelRestore", icon: History },
 ];
 
 const allItems = () => [...navGroups.flatMap((g) => g.items), ...navHidden];

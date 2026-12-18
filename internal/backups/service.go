@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,6 +64,10 @@ type Deps struct {
 	Data       string
 	Panel      []string
 	MasterKey  string
+	ConfigPath string
+	Lockouts   func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
+	StartSwap  func(ctx context.Context) error
+	EntryNext  func(key []byte, entryPath string) (*http.Cookie, error)
 	OnChange   func(op, target string)
 	Drift      *drift.Board
 }
@@ -94,7 +99,8 @@ type Service struct {
 	pausedMu    sync.Mutex
 	stagesMu    sync.Mutex
 
-	exports exportRegistry
+	exports      exportRegistry
+	panelRestore panelRestoreState
 }
 
 func NewService(deps Deps) *Service {

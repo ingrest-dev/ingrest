@@ -2,6 +2,7 @@ package coreapi
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -37,8 +38,11 @@ type statusOut struct {
 		TOTPEnabled     bool       `json:"totp_enabled,omitempty" doc:"Two-factor authentication is on: sudo needs a code or a passkey, not the password"`
 		PasskeyRequired bool       `json:"passkey_required,omitempty" doc:"A passkey is registered and passkeys work: the password alone neither signs in nor confirms sudo"`
 		SudoTimeout     int64      `json:"sudo_timeout,omitempty" doc:"Seconds a sudo confirmation lasts"`
+		Instance        string     `json:"instance,omitempty" doc:"Random id of the running panel process: it changes on every start"`
 	}
 }
+
+var instance = rand.Text()
 
 type setupIn struct {
 	Body struct {
@@ -117,6 +121,7 @@ func registerAuth(r *api.Registry, d Deps) {
 	},
 		func(ctx context.Context, _ *empty) (*statusOut, error) {
 			out := &statusOut{}
+			out.Body.Instance = instance
 			needs, err := d.Auth.NeedsSetup(ctx)
 			if err != nil {
 				return nil, err

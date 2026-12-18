@@ -16,6 +16,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 type swapRig struct {
@@ -727,8 +730,14 @@ func TestReportSwapOnce(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(raw), &f) != nil || f.Error != "did not run cleanly" || f.Set != "panel" || f.Actor != "admin" {
 		t.Fatalf("failure %q %v", raw, err)
 	}
-	if err := s.deps.Store.Q.DeleteSetting(ctx, restoreFailedSetting); err != nil {
-		t.Fatal(err)
+	if got := s.RestoreFailed(ctx); got == nil || got.Error != f.Error || got.SetID != "set-1" {
+		t.Fatalf("restore failed %+v", got)
+	}
+	if got, err := s.DismissRestoreFailed(ctx); err != nil || got == nil || got.Snapshot != "abcd1234" {
+		t.Fatalf("dismiss %+v %v", got, err)
+	}
+	if got, err := s.DismissRestoreFailed(ctx); err != nil || got != nil || s.RestoreFailed(ctx) != nil {
+		t.Fatalf("second dismiss %+v %v", got, err)
 	}
 	s.ReportSwap(ctx)
 	if _, err := s.deps.Store.Q.GetSetting(ctx, restoreFailedSetting); err == nil {
@@ -1393,5 +1402,94 @@ func TestUndoInterruptedSwapReportsAnUnconfirmedRestore(t *testing.T) {
 		if (j.Failure != "") != failed {
 			t.Fatalf("%s: failure %q", state, j.Failure)
 		}
+	}
+}
+
+func TestRestoreFailedUnreadableStaysTheSame(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	if err := s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: restoreFailedSetting, Value: "{", UpdatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	a := s.RestoreFailed(ctx)
+	time.Sleep(10 * time.Millisecond)
+	b := s.RestoreFailed(ctx)
+	if a == nil || b == nil || a.Error != "unreadable" || !a.At.Equal(b.At) {
+		t.Fatalf("unreadable failure %+v %+v", a, b)
+	}
+}
+
+func TestDismissRestoreFailedKeepsItOnAReadError(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	if err := s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: restoreFailedSetting, Value: `{"error":"x"}`, UpdatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if f, err := s.DismissRestoreFailed(gone); err == nil || f != nil {
+		t.Fatalf("dismiss on a read error: %+v %v", f, err)
+	}
+	if f := s.RestoreFailed(ctx); f == nil || f.Error != "x" {
+		t.Fatalf("failure after a refused dismiss: %+v", f)
+	}
+}
+
+func TestPanelSwapUndoKeepsADatabaseThatNeverMovedAside(t *testing.T) {
+	r := newSwapRig(t)
+	if err := os.Remove(filepath.Join(r.data, "ingrest.db-wal")); err != nil {
+		t.Fatal(err)
+	}
+	before := r.live(t)
+	r.prepare(t)
+	w := newSwapper(r.data)
+	j := r.state(t)
+	j.State, j.DBPhase = swapSwapping, phaseIn
+	if err := os.Remove(filepath.Join(r.data, "ingrest.db.pre-restore")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.save(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.undo(j); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.live(t); !maps.Equal(got, before) {
+		t.Fatalf("after undo of a lost aside step\n got %v\nwant %v", got, before)
+	}
+}
+
+func TestSwapHelperStartsThePanelWhenItEnds(t *testing.T) {
+	args := swapHelperArgs("/opt/ingrest/bin/ingrest", "/opt/ingrest/etc/config.yaml", time.Minute)
+	if !slices.Contains(args, "--property=ExecStopPost=/usr/bin/systemctl --no-block start ingrest.service") {
+		t.Fatalf("helper args %q", args)
+	}
+	if i := slices.Index(args, "/opt/ingrest/bin/ingrest"); i < 0 || slices.Index(args, "--confirm-timeout") < i {
+		t.Fatalf("helper args %q", args)
+	}
+}
+
+func TestPanelSwapUndoReplacesALeftoverRestoreCopy(t *testing.T) {
+	r := newSwapRig(t)
+	before := r.live(t)
+	r.prepare(t)
+	w := newSwapper(r.data)
+	j := r.state(t)
+	if err := w.swap(j); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, r.data, map[string]string{"ingrest.db-wal": "restored wal", "ingrest.db.restore-new-wal": "stale wal"})
+	if err := w.undo(j); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.live(t); !maps.Equal(got, before) {
+		t.Fatalf("after undo\n got %v\nwant %v", got, before)
+	}
+	stale, _ := filepath.Glob(filepath.Join(r.data, "ingrest.db.restore-new-wal.stale-*"))
+	if len(stale) != 1 {
+		t.Fatalf("the copy in the way is not kept: %v", stale)
+	}
+	if got, err := os.ReadFile(stale[0]); err != nil || string(got) != "stale wal" {
+		t.Fatalf("kept copy %q %v", got, err)
 	}
 }

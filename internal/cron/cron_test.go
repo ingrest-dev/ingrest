@@ -278,7 +278,7 @@ func TestMissedAndSchedule(t *testing.T) {
 	}
 }
 
-type fakeBackups struct{ ran string }
+type fakeBackups struct{ ran, held string }
 
 func (f *fakeBackups) SetName(_ context.Context, id string) (string, error) {
 	if id != "0192d5c4-7a50-7000-8000-000000000001" {
@@ -287,7 +287,9 @@ func (f *fakeBackups) SetName(_ context.Context, id string) (string, error) {
 	return "Main", nil
 }
 
-func (f *fakeBackups) RunScheduled(_ context.Context, id string, out io.Writer) error {
+func (f *fakeBackups) ScheduleHeld(context.Context) string { return f.held }
+
+func (f *fakeBackups) RunAndWait(_ context.Context, id, _ string, out io.Writer) error {
 	f.ran = id
 	_, _ = io.WriteString(out, "snapshot saved\n")
 	return nil
@@ -311,7 +313,20 @@ func TestBackupAndCleanupKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _, err := s.Trigger(ctx, b.ID, "")
+	fb.held = "paused since the restore"
+	row, err := s.deps.Store.Q.GetCronJob(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	id, err := s.start(ctx, row, "schedule", "", &at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := wait(t, s, id); r.Status != "skipped" || r.Error != fb.held || fb.ran != "" {
+		t.Fatalf("scheduled backup under the hold %+v, ran %q", r, fb.ran)
+	}
+	id, _, err = s.Trigger(ctx, b.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

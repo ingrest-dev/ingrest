@@ -132,6 +132,11 @@ func TestPanelFlow(t *testing.T) {
 	if code != 200 || st["setup_required"] != true {
 		t.Fatalf("status: %d %v", code, st)
 	}
+	if id, _ := st["instance"].(string); len(id) < 16 {
+		t.Fatalf("status without the panel instance: %v", st)
+	} else if _, again := c.do("GET", "/api/v1/auth/status", nil); again["instance"] != id {
+		t.Fatalf("instance changed within one run: %v %v", id, again["instance"])
+	}
 
 	tok, err := a.Auth.IssueSetupToken(ctx)
 	if err != nil {

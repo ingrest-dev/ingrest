@@ -393,6 +393,7 @@ var toolNames = map[string]string{
 	"rollbackApp":                      "apps_rollback",
 	"restartApp":                       "apps_restart",
 	"resumeBackupSchedules":            "backups_resume_schedules",
+	"dismissFailedPanelRestore":        "backups_dismiss_restore_failure",
 	"rollbackConfigVersion":            "config_rollback",
 	"rollbackPanelUpdate":              "panel_rollback_update",
 	"queryPgDatabase":                  "postgres_query",

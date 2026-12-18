@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useRoute, useRouter } from "@/lib/nav";
+import { RouterLink, useRoute, useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { useImmer } from "use-immer";
 import { cn } from "@/lib/utils";
@@ -7,6 +7,7 @@ import { Dynamic } from "@/lib/dynamic";
 import {
   ArrowRight,
   Archive,
+  History,
   KeyRound,
   Lock,
   ShieldCheck,
@@ -23,6 +24,7 @@ import {
   checkBackupStorage,
   deleteBackupSet,
   deleteBackupStorage,
+  dismissFailedPanelRestore,
   getBackupExport,
   getSafetySnapshots,
   resumeBackupSchedules,
@@ -71,6 +73,7 @@ import {
 } from "@/components/kit/dropdown-menu";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -93,7 +96,8 @@ import { requestSudo, withSudo } from "@/composables/sudo";
 import { ApiError } from "@/api/http";
 import { session } from "@/session";
 import { queries } from "@/queries";
-import { withNode } from "@/composables/node";
+import { LOCAL_NODE, useNode, withNode } from "@/composables/node";
+import { LinkButton } from "@/components/kit/link-button";
 import StatusBadge from "@/components/StatusBadge";
 import SkeletonRows from "@/components/SkeletonRows";
 
@@ -141,6 +145,20 @@ export default function BackupsPage(_props: Props) {
   const accessWarn = sets.length > 0 && !!access?.needed && access.stale;
   const [exportView, setExportView] = useState<BackupExportView | null>(null);
   const hold = data.data?.restore_hold;
+  const failed = data.data?.restore_failed;
+  const local = useNode() === LOCAL_NODE;
+  const [dismissing, setDismissing] = useState(false);
+  async function dismissFailed() {
+    setDismissing(true);
+    try {
+      await dismissFailedPanelRestore();
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setDismissing(false);
+    }
+  }
   const [resume, setResume] = useState({ open: false, busy: false, error: "" });
   async function doResume() {
     setResume((r) => ({ ...r, busy: true, error: "" }));
@@ -474,12 +492,21 @@ export default function BackupsPage(_props: Props) {
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => void showExport("keys")}>
               <KeyRound />
-              {t("backups.export.keysTitle")}
+              {t("backups.export.keysMenu")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void showExport("storage-access")}>
               <Server />
-              {t("backups.export.accessTitle")}
+              {t("backups.export.accessMenu")}
             </DropdownMenuItem>
+            {local && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem render={<RouterLink to="/backups/restore" />}>
+                  <History />
+                  {t("backups.panelRestore.menu")}
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </PageHeader>
@@ -501,6 +528,30 @@ export default function BackupsPage(_props: Props) {
         }}
       />
       {data.isError ? <ErrorAlert>{describeError(data.error)}</ErrorAlert> : null}
+      {failed ? (
+        <Alert variant="destructive">
+          <History />
+          <AlertTitle className="line-clamp-none">
+            {t("backups.panelRestore.failed.title")}
+          </AlertTitle>
+          <AlertDescription className="wrap-anywhere">
+            {failed.set
+              ? t("backups.panelRestore.failed.hint", {
+                  snapshot: failed.snapshot ?? "",
+                  set: failed.set,
+                  at: formatRun(failed.at),
+                  error: failed.error,
+                })
+              : failed.error}
+          </AlertDescription>
+          <AlertAction>
+            <Button variant="outline" disabled={dismissing} onClick={() => void dismissFailed()}>
+              {dismissing && <Spinner />}
+              {t("backups.panelRestore.failed.dismiss")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {hold ? (
         <Alert variant="warning">
           <Pause />
@@ -581,6 +632,14 @@ export default function BackupsPage(_props: Props) {
             <EmptyTitle>{t("backups.empty")}</EmptyTitle>
             <EmptyDescription>{t("backups.emptyHint")}</EmptyDescription>
           </EmptyHeader>
+          {local && (
+            <EmptyContent>
+              <LinkButton variant="outline" to="/backups/restore">
+                <History />
+                {t("backups.panelRestore.menu")}
+              </LinkButton>
+            </EmptyContent>
+          )}
         </Empty>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="gap-5">

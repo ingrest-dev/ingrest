@@ -282,6 +282,9 @@ func markRestored(ctx context.Context, path string, hold RestoreHold) error {
 		if err := q.MarkRestoredBackupRuns(ctx, db.MarkRestoredBackupRunsParams{Snapshot: hold.Snapshot, FinishedAt: sql.NullTime{Time: hold.Taken, Valid: true}, SetID: hold.SetID}); err != nil {
 			return err
 		}
+		if err := q.DeleteSetting(ctx, restoreFailedSetting); err != nil {
+			return err
+		}
 		return setRestoreHold(ctx, q, hold)
 	})
 }

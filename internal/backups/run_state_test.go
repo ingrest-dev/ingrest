@@ -829,9 +829,15 @@ func TestMarkRestoredCancelsJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := r.s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: restoreFailedSetting, Value: `{"error":"old"}`, UpdatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(r.s.deps.Data, "..", "db")
 	if err := markRestored(ctx, path, RestoreHold{SetID: r.set, Snapshot: "01234567", Taken: time.Now()}); err != nil {
 		t.Fatal(err)
+	}
+	if f := r.s.RestoreFailed(ctx); f != nil {
+		t.Fatalf("the backup's failure notice survived the restore: %+v", f)
 	}
 	j, err := r.s.deps.Runner.Get(ctx, run.JobID)
 	if err != nil || j.Status != jobs.StatusCanceled {

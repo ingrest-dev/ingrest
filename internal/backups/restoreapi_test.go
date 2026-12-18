@@ -1,0 +1,88 @@
+package backups
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/danielgtaylor/huma/v2/humatest"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/audit"
+	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/jobs"
+)
+
+func TestPanelRestoreAPIGuards(t *testing.T) {
+	s := newTestService(t)
+	var who *auth.Principal
+	mux := chi.NewMux()
+	mux.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := *who
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), &p)))
+		})
+	})
+	h := humatest.Wrap(t, humachi.New(mux, huma.DefaultConfig("t", "1")))
+	registerPanelRestore(api.NewRegistry(h, audit.NewRecorder(s.deps.Store)), s, jobs.NewRunner(s.deps.Store, events.NewBroker(), 1), "Backups")
+
+	session := auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s1", CSRFToken: "c", SudoUntil: time.Now().Add(time.Hour), Scopes: []string{"*"}}
+	noSudo := session
+	noSudo.SudoUntil = time.Time{}
+	remote := session
+	remote.Remote = true
+	token := auth.Principal{Source: auth.SourceToken, Actor: "token:t", TokenID: "t", Scopes: []string{"*", auth.ScopeSudo}}
+
+	calls := []struct{ method, path string }{
+		{http.MethodPost, "/backups/panel-restore/inspect"},
+		{http.MethodPost, "/backups/panel-restore/stage"},
+		{http.MethodGet, "/backups/panel-restore"},
+		{http.MethodDelete, "/backups/panel-restore"},
+		{http.MethodPost, "/backups/panel-restore/apply"},
+	}
+	bodies := map[string]any{
+		"/backups/panel-restore/inspect": map[string]any{"keys": "nothing"},
+		"/backups/panel-restore/stage":   map[string]any{"keys": "nothing", "source": "0011223344556677", "snapshot": "abcd1234"},
+		"/backups/panel-restore/apply":   map[string]any{"stage": "s"},
+	}
+	for _, c := range []struct {
+		name string
+		p    auth.Principal
+		want int
+		code string
+	}{
+		{"token", token, http.StatusForbidden, "session_required"},
+		{"no sudo", noSudo, http.StatusForbidden, "sudo"},
+		{"forwarded", remote, http.StatusConflict, "local_only"},
+	} {
+		who = &c.p
+		for _, call := range calls {
+			var args []any
+			if call.method != http.MethodGet {
+				args = append(args, "X-CSRF-Token: c")
+			}
+			if b, ok := bodies[call.path]; ok {
+				args = append(args, b)
+			}
+			resp := h.Do(call.method, call.path, args...)
+			if resp.Code != c.want || !strings.Contains(resp.Body.String(), c.code) {
+				t.Fatalf("%s: %s %s answered %d %s", c.name, call.method, call.path, resp.Code, resp.Body.String())
+			}
+		}
+	}
+	who = &session
+	if resp := h.Do(http.MethodGet, "/backups/panel-restore"); resp.Code != http.StatusNotFound || !strings.Contains(resp.Body.String(), "no_stage") {
+		t.Fatalf("report without a stage: %d %s", resp.Code, resp.Body.String())
+	}
+	if resp := h.Do(http.MethodPost, "/backups/panel-restore/inspect", "X-CSRF-Token: c", map[string]any{"keys": "nothing"}); resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "body.keys") {
+		t.Fatalf("inspect bad keys: %d %s", resp.Code, resp.Body.String())
+	}
+	if resp := h.Do(http.MethodPost, "/backups/panel-restore/apply", "X-CSRF-Token: c", map[string]any{"stage": "s"}); resp.Code != http.StatusNotFound {
+		t.Fatalf("apply without a stage: %d %s", resp.Code, resp.Body.String())
+	}
+}

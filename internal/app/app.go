@@ -514,8 +514,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
-		Drift: a.Drift,
+		Drift: a.Drift, ConfigPath: cfg.Path(), Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
+		EntryNext: restoredEntryCookie,
 	})
+	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })
 	backups.Register(a.Server.Registry(), a.Backups, a.Jobs, cron.Timezone)
 	a.Library, err = library.NewService(library.Deps{
 		Store: st, Box: box, Stacks: a.Stacks, PG: a.PG, Backups: a.Backups, Runtimes: a.PG.RuntimeKinds, Data: cfg.Paths.Data, WebLogs: a.Edge.Paths().Logs,

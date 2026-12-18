@@ -1,0 +1,282 @@
+import { useTranslation } from "react-i18next";
+import { useState } from "react";
+import { KeyRound, Server, TriangleAlert } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  dropPanelRestore,
+  getPanelRestore,
+  inspectPanelRestore,
+  stagePanelRestore,
+  type PanelRestoreSource,
+} from "@/api/gen";
+import { ApiError } from "@/api/http";
+import FormSection from "@/components/FormSection";
+import JobLog from "@/components/JobLog";
+import ListCard from "@/components/ListCard";
+import PageHeader from "@/components/PageHeader";
+import SkeletonRows from "@/components/SkeletonRows";
+import PanelRestoreReportView, {
+  type PanelRestoreApplied,
+} from "@/components/backups/PanelRestoreReport";
+import PanelRestoreSources, {
+  firstChoice,
+  type PanelRestoreChoice,
+} from "@/components/backups/PanelRestoreSources";
+import PanelRestoreText, {
+  type PanelRestoreTextValue,
+} from "@/components/backups/PanelRestoreText";
+import PanelRestoreWaiting from "@/components/backups/PanelRestoreWaiting";
+import { Alert, AlertAction, AlertDescription, ErrorAlert } from "@/components/kit/alert";
+import { Spinner } from "@/components/kit/spinner";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
+import { describeError } from "@/composables/feedback";
+import { LOCAL_NODE, useNode } from "@/composables/node";
+import { useSwitchNode } from "@/composables/nodeSwitch";
+import { useSubmit } from "@/composables/submit";
+import { isSudoCanceled, withSudo } from "@/composables/sudo";
+import { session } from "@/session";
+import { clearPanelRestore } from "@/composables/panelRestore";
+
+const preparedKey = ["panel-restore"] as const;
+const empty: PanelRestoreTextValue = { text: "", file: "" };
+
+type Props = Record<string, never>;
+export default function PanelRestorePage(_props: Props) {
+  const { t } = useTranslation();
+  const node = useNode();
+  const switchNode = useSwitchNode();
+  return (
+    <>
+      <PageHeader
+        title={t("backups.panelRestore.title")}
+        subtitle={t("backups.panelRestore.subtitle")}
+      />
+      {node !== LOCAL_NODE ? (
+        <Alert>
+          <Server />
+          <AlertDescription>{t("backups.panelRestore.remote")}</AlertDescription>
+          <AlertAction>
+            <Button variant="outline" onClick={() => void switchNode(LOCAL_NODE)}>
+              {t("backups.panelRestore.switchLocal")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : (
+        <PanelRestoreFlow />
+      )}
+    </>
+  );
+}
+
+function PanelRestoreFlow() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [asked, setAsked] = useState(() => session().sudoUntil > Date.now());
+  const [applied, setApplied] = useState<PanelRestoreApplied | null>(null);
+  const prepared = useQuery({
+    queryKey: preparedKey,
+    queryFn: async () => {
+      try {
+        return (await withSudo(() => getPanelRestore())).data;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+    retry: false,
+    refetchOnWindowFocus: false,
+    enabled: asked && !applied,
+  });
+  const [keys, setKeys] = useState(empty);
+  const [access, setAccess] = useState(empty);
+  const [sources, setSources] = useState<PanelRestoreSource[] | null>(null);
+  const [choice, setChoice] = useState<PanelRestoreChoice | null>(null);
+  const [stageJob, setStageJob] = useState({ id: "", running: false });
+  const [discarding, setDiscarding] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const find = useSubmit({ known: ["keys", "access"] });
+  const stage = useSubmit({ known: [] });
+  const staging = stageJob.running;
+  async function inspect() {
+    await find.run(async () => {
+      const { data } = await inspectPanelRestore({
+        body: { keys: keys.text, access: access.text || undefined },
+      });
+      setSources(data.sources);
+      setChoice(firstChoice(data.sources));
+    });
+  }
+  async function prepare() {
+    if (!choice) return;
+    setChanged(false);
+    setStageJob({ id: "", running: false });
+    await stage.run(async () => {
+      const { data } = await stagePanelRestore({
+        body: {
+          keys: keys.text,
+          access: access.text || undefined,
+          source: choice.source,
+          snapshot: choice.snapshot,
+        },
+      });
+      setStageJob({ id: data.job_id, running: true });
+    });
+  }
+  async function discard() {
+    setDiscarding(true);
+    setChanged(false);
+    try {
+      await dropPanelRestore();
+      setStageJob({ id: "", running: false });
+      await qc.invalidateQueries({ queryKey: preparedKey });
+    } catch (err) {
+      if (!isSudoCanceled(err)) stage.setMessage(describeError(err));
+    } finally {
+      setDiscarding(false);
+    }
+  }
+  if (applied)
+    return (
+      <PanelRestoreWaiting
+        applied={applied}
+        onBack={() => {
+          clearPanelRestore();
+          setApplied(null);
+          void qc.invalidateQueries({ queryKey: preparedKey });
+        }}
+      />
+    );
+  if (!asked || (prepared.isError && isSudoCanceled(prepared.error)))
+    return (
+      <Alert>
+        <KeyRound />
+        <AlertDescription>{t("backups.panelRestore.sudo")}</AlertDescription>
+        <AlertAction>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (asked) void prepared.refetch();
+              else setAsked(true);
+            }}
+          >
+            {t("backups.panelRestore.sudoConfirm")}
+          </Button>
+        </AlertAction>
+      </Alert>
+    );
+  if (prepared.isPending)
+    return (
+      <ListCard>
+        <SkeletonRows className="gap-3 p-4" />
+      </ListCard>
+    );
+  if (prepared.isError) return <ErrorAlert>{describeError(prepared.error)}</ErrorAlert>;
+  if (prepared.data)
+    return (
+      <div className="flex flex-col gap-6">
+        {stage.message && <ErrorAlert>{stage.message}</ErrorAlert>}
+        {changed && (
+          <Alert variant="warning">
+            <TriangleAlert />
+            <AlertDescription>{t("backups.panelRestore.report.changed")}</AlertDescription>
+          </Alert>
+        )}
+        <PanelRestoreReportView
+          key={prepared.data.stage}
+          report={prepared.data}
+          discarding={discarding}
+          onDiscard={() => void discard()}
+          onApplied={(a) => {
+            setChanged(false);
+            setApplied(a);
+          }}
+          onStageChanged={() => setChanged(true)}
+        />
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-6">
+      <FormSection
+        title={t("backups.panelRestore.keys.title")}
+        description={t("backups.panelRestore.keys.hint")}
+      >
+        <form
+          id="panel-restore-keys"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void inspect();
+          }}
+        >
+          <FieldGroup>
+            <PanelRestoreText
+              id="pr-keys"
+              label={t("backups.panelRestore.keys.keys")}
+              hint={t("backups.panelRestore.keys.keysHint")}
+              value={keys}
+              error={find.errors.keys}
+              disabled={staging}
+              onChange={setKeys}
+            />
+            <PanelRestoreText
+              id="pr-access"
+              label={t("backups.panelRestore.keys.access")}
+              hint={t("backups.panelRestore.keys.accessHint")}
+              value={access}
+              error={find.errors.access}
+              disabled={staging}
+              onChange={setAccess}
+            />
+            {find.message && <ErrorAlert>{find.message}</ErrorAlert>}
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant={sources ? "outline" : "default"}
+                disabled={!keys.text.trim() || find.busy || staging}
+              >
+                {find.busy && <Spinner />}
+                {t("backups.panelRestore.keys.find")}
+              </Button>
+            </div>
+          </FieldGroup>
+        </form>
+      </FormSection>
+      {sources && (
+        <FormSection
+          title={t("backups.panelRestore.sources.title")}
+          description={t("backups.panelRestore.sources.hint")}
+        >
+          {sources.length ? (
+            <PanelRestoreSources
+              sources={sources}
+              choice={choice}
+              disabled={staging || stage.busy}
+              onChoose={setChoice}
+            />
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {t("backups.panelRestore.sources.empty")}
+            </p>
+          )}
+          {stage.message && <ErrorAlert>{stage.message}</ErrorAlert>}
+          {stageJob.id && (
+            <JobLog
+              jobId={stageJob.id}
+              maxHeight="30vh"
+              onFinished={(s) => {
+                setStageJob((j) => ({ ...j, running: false }));
+                if (s === "succeeded") void qc.invalidateQueries({ queryKey: preparedKey });
+              }}
+            />
+          )}
+          <div className="flex justify-end">
+            <Button disabled={!choice || stage.busy || staging} onClick={() => void prepare()}>
+              {(stage.busy || staging) && <Spinner />}
+              {t("backups.panelRestore.sources.prepare")}
+            </Button>
+          </div>
+        </FormSection>
+      )}
+    </div>
+  );
+}

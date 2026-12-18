@@ -952,6 +952,10 @@ func (s *Service) RunPitrBackup(ctx context.Context, log Logger, p PitrBackupPar
 	if switchPending(pr) {
 		return errors.New("the PITR settings are not applied yet: base backups wait until the apply job succeeds")
 	}
+	if p.Scheduled && s.scheduleHeld(ctx) {
+		log.Logf("Scheduled base backups are paused since the panel was restored from a backup; resume them on the Backups page")
+		return nil
+	}
 	if p.Scheduled && !s.backupDue(pr, s.now()) {
 		log.Logf("A base backup was taken meanwhile, nothing to do")
 		return nil
@@ -1017,7 +1021,7 @@ func (s *Service) RunPitr(ctx context.Context) {
 }
 
 func (s *Service) schedulePitr(ctx context.Context, rows []db.PgPitr) {
-	if s.runner == nil {
+	if s.runner == nil || s.scheduleHeld(ctx) {
 		return
 	}
 	now := s.now()

@@ -18,11 +18,11 @@ func (s *Service) SetName(ctx context.Context, id string) (string, error) {
 	return r.Name, nil
 }
 
-func (s *Service) RunScheduled(ctx context.Context, setID string, out io.Writer) error {
+func (s *Service) ScheduleHeld(ctx context.Context) string {
 	if s.RestoreHold(ctx) != nil {
-		return ErrRestoreHeld
+		return ErrRestoreHeld.Error()
 	}
-	return s.RunAndWait(ctx, setID, "cron", out)
+	return ""
 }
 
 func (s *Service) RunAndWait(ctx context.Context, setID, actor string, out io.Writer) error {

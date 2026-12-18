@@ -638,8 +638,8 @@ func TestStorageAccessUnreadableState(t *testing.T) {
 	if file := export("corrupt again", false); !strings.Contains(file, note) {
 		t.Fatalf("corrupt again: no note:\n%s", file)
 	}
-	if st := s.StorageAccessState(ctx); st.Stale || st.ExportedAt == nil || !st.ExportedAt.Equal(*done.ExportedAt) {
-		t.Fatalf("corrupt again: an incomplete export moved the last export: %+v, was %+v", st, done)
+	if st := s.StorageAccessState(ctx); !st.Stale || st.ExportedAt == nil || !st.ExportedAt.Equal(*done.ExportedAt) {
+		t.Fatalf("corrupt again: the sign-in must be connected again and saved, the last export stays: %+v, was %+v", st, done)
 	}
 }
 
@@ -654,5 +654,32 @@ func TestAccessNoteKeepsStateErrorOnOneLine(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "(open state: cipher: message authentication failed retry)") {
 		t.Fatalf("the note lost the error:\n%s", b.String())
+	}
+}
+
+func TestStorageAccessNewSignInNeedsSaving(t *testing.T) {
+	rotatingTestProviders(t)
+	s := newTestService(t)
+	ctx := t.Context()
+	in := BackupStorageInput{Name: "steady", Kind: KindRclone, Provider: "test-steady", Path: "folder", Options: map[string]string{"url": "https://steady.example.com", "user": "u"}}
+	in.Connect = fakeConnect(t, s, in, "", map[string]string{"token": `{"access_token":"a","refresh_token":"r1"}`})
+	created, err := s.CreateStorage(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete, err := s.StorageAccessFile(ctx); err != nil || !complete {
+		t.Fatalf("export: %v %v", complete, err)
+	}
+	if err := s.MarkStorageAccessExported(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.StorageAccessState(ctx); st.Stale {
+		t.Fatalf("after saving: %+v", st)
+	}
+	if err := s.saveState(ctx, created.ID, storageState{Epoch: newEpoch(), Keys: map[string]string{"token": `{"access_token":"b","refresh_token":"r2"}`}, At: s.now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.StorageAccessState(ctx); !st.Stale {
+		t.Fatalf("a new sign-in left the saved access current: %+v", st)
 	}
 }

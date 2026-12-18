@@ -11,8 +11,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/server"
+	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
@@ -172,6 +175,48 @@ type FirewallLockout struct {
 
 func (s *Service) Lockouts(ctx context.Context, cfg Config, caller Caller) ([]FirewallLockout, error) {
 	return s.lockouts(ctx, cfg, caller, netip.Prefix{})
+}
+
+type PanelListen struct {
+	Port             int
+	Interfaces       []string
+	Closed           bool
+	PublicPort       int
+	PublicInterfaces []string
+	Trusted          []netip.Prefix
+}
+
+func (s *Service) LockoutsIn(ctx context.Context, st *store.Store, allowIPs []string, ports []int, edge bool, listen *PanelListen) ([]FirewallLockout, error) {
+	env := s.env
+	if listen != nil {
+		l := *listen
+		env.PanelPort = l.Port
+		env.PanelAudience = func() Audience { return Audience{Trusted: l.Trusted, Interfaces: l.Interfaces, Closed: l.Closed} }
+		env.PublicPort = func() int { return l.PublicPort }
+		env.PublicInterfaces = func() []string { return l.PublicInterfaces }
+	}
+	other := NewService(st, nil, env)
+	cfg, _, err := other.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	caller := s.caller(ctx)
+	if ports != nil && caller.IP.IsValid() {
+		caller.Ports, caller.edge = slices.Clone(ports), edge
+	}
+	out, err := other.Lockouts(ctx, cfg, caller)
+	if err != nil {
+		return nil, err
+	}
+	ip := caller.panelAddr()
+	if len(allowIPs) == 0 || !ip.IsValid() {
+		return out, nil
+	}
+	prefixes, err := config.ParsePrefixes(allowIPs)
+	if err != nil || !httpx.NewPrefixSet(prefixes).Contains(ip) {
+		out = append(out, FirewallLockout{Field: "allow_ips", Address: ip.String(), Message: fmt.Sprintf("allow_ips in the restored config.yaml would block your own address %s from the panel", ip)})
+	}
+	return out, nil
 }
 
 func (s *Service) CheckAccess(ctx context.Context, cfg Config, caller Caller) error {

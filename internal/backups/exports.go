@@ -89,7 +89,11 @@ func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, erro
 	case exportAccess:
 		for _, st := range sts {
 			if st.Kind != KindLocal {
-				add("storage", st.ID, []byte(st.Name), []byte(st.Kind), []byte(st.Config), st.Secret)
+				state, err := s.openState(st)
+				if err != nil {
+					state.Epoch = "unreadable"
+				}
+				add("storage", st.ID, []byte(st.Name), []byte(st.Kind), []byte(st.Config), st.Secret, []byte(state.Epoch))
 			}
 		}
 	case exportKeys:

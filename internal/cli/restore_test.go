@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"os"
 	"path/filepath"
@@ -104,5 +105,63 @@ func TestDataDirWithoutAConfig(t *testing.T) {
 	}
 	if got := dataDir(cfgPath); got != config.Default().Paths.Data {
 		t.Fatalf("data for an unreadable config %s", got)
+	}
+}
+
+func TestDataDirDuringAPanelSwap(t *testing.T) {
+	cfgPath := initTemp(t)
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, aside := range []string{".pre-restore", ".restore-new"} {
+		dir := filepath.Dir(cfgPath) + aside
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(cfgPath)), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte("listen: [broken"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := dataDir(cfgPath); got != cfg.Paths.Data || got == config.Default().Paths.Data {
+			t.Fatalf("data with the config in %s: %s", aside, got)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRestoreWaitsForThePanelToBeDown(t *testing.T) {
+	states := map[string]string{}
+	prev := unitState
+	unitState = func(_ context.Context, unit string) string { return states[unit] }
+	t.Cleanup(func() { unitState = prev })
+	for _, c := range []struct {
+		panel, helper string
+		force, ok     bool
+	}{
+		{"inactive", "inactive", false, true},
+		{"failed", "", false, true},
+		{"", "", false, true},
+		{"active", "", false, false},
+		{"activating", "", false, false},
+		{"reloading", "", false, false},
+		{"deactivating", "", false, false},
+		{"activating", "", true, true},
+		{"inactive", "active", false, false},
+		{"inactive", "activating", true, false},
+		{"inactive", "failed", false, true},
+	} {
+		states["ingrest"], states["ingrest-restore"] = c.panel, c.helper
+		if err := panelDown(t.Context(), c.force); (err == nil) != c.ok {
+			t.Errorf("panel %q helper %q force %v: %v", c.panel, c.helper, c.force, err)
+		}
 	}
 }

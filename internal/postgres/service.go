@@ -118,6 +118,7 @@ type Service struct {
 	downWait     time.Duration
 	driftEvery   time.Duration
 	fastFail     bool
+	backupHeld   func(context.Context) bool
 }
 
 func NewService(deps Deps) *Service {
@@ -148,6 +149,12 @@ func (s *Service) SetReplicaDownWait(d time.Duration) {
 }
 
 func (s *Service) SetRestoreFastFail(on bool) { s.fastFail = on }
+
+func (s *Service) SetBackupHold(held func(context.Context) bool) { s.backupHeld = held }
+
+func (s *Service) scheduleHeld(ctx context.Context) bool {
+	return s.backupHeld != nil && s.backupHeld(ctx)
+}
 
 func (s *Service) SetDriftEvery(d time.Duration) {
 	if d > 0 {

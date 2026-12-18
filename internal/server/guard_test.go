@@ -339,3 +339,53 @@ func TestGrantStreamEndsAfterItsTokenExpires(t *testing.T) {
 		t.Fatal("a stream of an expired grant token outlived the grace period")
 	}
 }
+
+func TestGateTakesTheRestoredPanelEntry(t *testing.T) {
+	s, _ := newGuardServer(t)
+	h := s.Handler()
+	other, err := secrets.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.New(make([]byte, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(cookies ...http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/auth/status", nil)
+		for _, c := range cookies {
+			r.AddCookie(&c)
+		}
+		w := httptest.NewRecorder()
+		if httpxtest.Aborted(h, w, r) {
+			w.Code = 0
+		}
+		return w
+	}
+	entry := func(w *httptest.ResponseRecorder) string {
+		for _, c := range w.Result().Cookies() {
+			if c.Name == EntryCookie {
+				return c.Value
+			}
+		}
+		return ""
+	}
+	stale := http.Cookie{Name: EntryCookie, Value: entryToken(other.Derive("entry-cookie", 32), "/guard-entry")}
+	if w := do(stale); w.Code != 0 {
+		t.Fatalf("entry of another key: %d", w.Code)
+	}
+	if w := do(stale, NextEntryCookie(other, "/guard-entry")); w.Code != 0 {
+		t.Fatalf("next entry of another key: %d", w.Code)
+	}
+	if w := do(stale, NextEntryCookie(box, "/other-entry")); w.Code != 0 {
+		t.Fatalf("next entry of another path: %d", w.Code)
+	}
+	w := do(stale, NextEntryCookie(box, "/guard-entry"))
+	if w.Code == 0 || entry(w) != s.entryToken() {
+		t.Fatalf("next entry of this panel: %d, entry cookie %q", w.Code, entry(w))
+	}
+	w = do(http.Cookie{Name: EntryCookie, Value: s.entryToken()}, NextEntryCookie(other, "/guard-entry"))
+	if w.Code == 0 || entry(w) != "" {
+		t.Fatalf("own entry with a stale next one: %d, entry cookie %q", w.Code, entry(w))
+	}
+}

@@ -60,11 +60,8 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		return backups.RunSwap(ctx, cfg.Paths.Data, unitHost{}, *confirmTimeout, os.Stderr)
 	}
 	if *undo {
-		if !*force && exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "ingrest").Run() == nil {
-			return errors.New("the ingrest service is running; stop it with systemctl stop ingrest or pass --force")
-		}
-		if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "ingrest-restore").Run() == nil {
-			return errors.New("the restore helper still runs; wait for it (journalctl -u ingrest-restore) or stop it with systemctl stop ingrest-restore")
+		if err := panelDown(ctx, *force); err != nil {
+			return err
 		}
 		j, err := backups.UndoInterruptedSwap(ctx, dataDir(*cfgPath))
 		if err != nil {
@@ -82,8 +79,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		return nil
 	}
 	inPlace := filepath.Clean(*target) == "/"
-	if inPlace && !*force && exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "ingrest").Run() == nil {
-		return errors.New("the ingrest service is running; stop it with systemctl stop ingrest or pass --force")
+	if inPlace {
+		if err := panelDown(ctx, *force); err != nil {
+			return err
+		}
 	}
 	logf := func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }
 	env := os.Environ()
@@ -190,6 +189,24 @@ func printRestored(res *backups.PanelRestored, target string, inPlace bool) {
 			fmt.Println("Install and start the service with: ingrest service install")
 		}
 	}
+}
+
+func panelDown(ctx context.Context, force bool) error {
+	if st := unitState(ctx, "ingrest"); !force && st != "inactive" && st != "failed" && st != "" {
+		return fmt.Errorf("the ingrest service is %s; stop it with systemctl stop ingrest or pass --force", st)
+	}
+	if st := unitState(ctx, "ingrest-restore"); st == "active" || st == "activating" || st == "deactivating" {
+		return errors.New("the restore helper still runs; wait for it (journalctl -u ingrest-restore) or stop it with systemctl stop ingrest-restore")
+	}
+	return nil
+}
+
+var unitState = func(ctx context.Context, unit string) string {
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "-p", "ActiveState", "--value", unit).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 type unitHost struct{}

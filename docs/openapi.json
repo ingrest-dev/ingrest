@@ -3074,6 +3074,10 @@
             "description": "Pinned restic version",
             "type": "string"
           },
+          "restore_failed": {
+            "$ref": "#/components/schemas/RestoreFailure",
+            "description": "A panel restore that was put back because the restored panel did not run cleanly"
+          },
           "restore_hold": {
             "$ref": "#/components/schemas/RestoreHold",
             "description": "Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on"
@@ -16785,6 +16789,339 @@
         ],
         "type": "object"
       },
+      "PanelRestoreAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "passkeys": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "two_factor": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "two_factor",
+          "passkeys"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreApplyInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_lockouts": {
+            "description": "Restore even though the report lists lockouts for the chosen address",
+            "type": "boolean"
+          },
+          "keep_address": {
+            "default": true,
+            "description": "Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup",
+            "type": "boolean"
+          },
+          "stage": {
+            "description": "stage of the report you checked (getPanelRestore)",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "Other servers this panel controls",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sites": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sites",
+          "apps",
+          "sets",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreInspectOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreKeys": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Text of the storage access file, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file (Backups → Recovery keys)",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreLockout": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field",
+          "address",
+          "message"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreReport": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PanelRestoreAccount",
+            "description": "Sign in with this account once the restored panel runs"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/PanelRestoreCounts"
+          },
+          "current": {
+            "$ref": "#/components/schemas/PanelRestoreCounts"
+          },
+          "entry_path": {
+            "description": "Entry path of the panel in the backup",
+            "type": "string"
+          },
+          "items": {
+            "description": "Other items of the snapshot, restored on their own from the set afterwards",
+            "items": {
+              "$ref": "#/components/schemas/RestoreHoldItem"
+            },
+            "type": "array"
+          },
+          "listen": {
+            "description": "Address and port of the panel in the backup",
+            "type": "string"
+          },
+          "lockouts": {
+            "description": "Keeping this server's address",
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreLockout"
+            },
+            "type": "array"
+          },
+          "lockouts_backup_address": {
+            "description": "Taking the address from the backup",
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreLockout"
+            },
+            "type": "array"
+          },
+          "old_copies": {
+            "description": "Copies kept by an earlier panel restore or undo; this restore removes them",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "prepared_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reconnect": {
+            "description": "Storages to connect again after the restore: their sign-in changes on every use",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "stage": {
+            "description": "Pass it to applyPanelRestore: a stage prepared again meanwhile is refused",
+            "type": "string"
+          },
+          "taken": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "set",
+          "set_id",
+          "snapshot",
+          "taken",
+          "prepared_at",
+          "account",
+          "items",
+          "listen",
+          "entry_path",
+          "backup",
+          "current",
+          "reconnect",
+          "lockouts",
+          "lockouts_backup_address",
+          "old_copies",
+          "stage"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "panel": {
+            "description": "The snapshot holds the panel at this server's paths",
+            "type": "boolean"
+          },
+          "short_id": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "short_id",
+          "time",
+          "panel"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreSource": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Pass it to the stage call with the same keys and access",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "needs_access": {
+            "description": "The storage access text is needed to open it",
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreSnapshot"
+            },
+            "type": "array"
+          },
+          "storage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "set",
+          "set_id",
+          "storage",
+          "kind",
+          "snapshots"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreStageInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Same storage access text as for inspectPanelRestore",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
       "PanelSystem": {
         "additionalProperties": false,
         "properties": {
@@ -23476,6 +23813,36 @@
         ],
         "type": "object"
       },
+      "RestoreFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the restored panel was put back",
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "error"
+        ],
+        "type": "object"
+      },
       "RestoreHold": {
         "additionalProperties": false,
         "properties": {
@@ -28352,6 +28719,10 @@
           "insecure_skip_2fa": {
             "description": "Second factor is switched off by dev.insecure_skip_2fa",
             "type": "boolean"
+          },
+          "instance": {
+            "description": "Random id of the running panel process: it changes on every start",
+            "type": "string"
           },
           "passkey_domain": {
             "description": "Passkeys work only when the panel is opened at this domain",
@@ -37459,6 +37830,254 @@
         "x-ingrest-sudo": true
       }
     },
+    "/backups/panel-restore": {
+      "delete": {
+        "operationId": "dropPanelRestore",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Drop the prepared panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      },
+      "get": {
+        "description": "What the restore brings back and what it replaces; lockouts lists what would block your own address. 404 no_stage when nothing is prepared.",
+        "operationId": "getPanelRestore",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelRestoreReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Report of the prepared panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/apply": {
+      "post": {
+        "description": "Stops the panel, puts the restored files in place and starts the restored panel; when it does not run cleanly within 10 minutes the previous panel comes back. Sign in afterwards with an account from the backup. 409 lockouts until confirm_lockouts is set.",
+        "operationId": "applyPanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreApplyInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "description": "Entry cookie of the restored panel when it has another key",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace this panel with the prepared restore (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/inspect": {
+      "post": {
+        "description": "Opens every repository in the keys text (with the storage access text for remote storages) and lists its Ingrest snapshots. Credentials live in a temporary folder for the call only. A source that cannot be opened carries a problem.",
+        "operationId": "inspectPanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreKeys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelRestoreInspectOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Find panel backups from the recovery keys",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/stage": {
+      "post": {
+        "description": "Restores the panel files of the snapshot into a stage folder and checks them; nothing on the server changes. A new stage replaces the old one. Read the report with getPanelRestore.",
+        "operationId": "stagePanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreStageInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Prepare a panel restore from a snapshot (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
     "/backups/providers": {
       "get": {
         "description": "Every storage the panel can create: native kinds (local, s3 presets, sftp, rest) and rclone backends with their fields. Fields marked secret go into secret_options of the storage body.",
@@ -37506,9 +38125,49 @@
         "x-ingrest-sudo": false
       }
     },
+    "/backups/restore-failed": {
+      "delete": {
+        "description": "Removes the restore_failed notice from the backups overview. Does nothing when there is none.",
+        "operationId": "dismissFailedPanelRestore",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Dismiss the notice of a failed panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
     "/backups/restore-hold": {
       "delete": {
-        "description": "A panel restored from a backup starts with its backup schedules paused (cron backup jobs fail meanwhile), so its backup sets do not write snapshots of a half-restored server into the same repositories. Restore the data first, then resume. Does nothing when no hold is set.",
+        "description": "A panel restored from a backup starts with its backup schedules paused (scheduled cron backup jobs and PITR base backups are skipped meanwhile; manual runs work), so it does not write snapshots of a half-restored server into the same repositories or prune the good ones. Restore the data first, then resume. Does nothing when no hold is set.",
         "operationId": "resumeBackupSchedules",
         "responses": {
           "204": {

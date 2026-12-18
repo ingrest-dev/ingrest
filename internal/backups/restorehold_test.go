@@ -1,9 +1,6 @@
 package backups
 
 import (
-	"context"
-	"errors"
-	"io"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,13 +73,8 @@ func TestRestoreHoldPausesSchedules(t *testing.T) {
 		t.Fatalf("scheduled run started under the hold: %v", a)
 	}
 	stopAll()
-	cronCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := r.s.RunScheduled(cronCtx, r.set, io.Discard); !errors.Is(err, ErrRestoreHeld) {
-		t.Fatalf("cron backup under the hold: %v", err)
-	}
-	if a := active(); len(a) != 0 {
-		t.Fatalf("cron backup started under the hold: %v", a)
+	if why := r.s.ScheduleHeld(ctx); why != ErrRestoreHeld.Error() {
+		t.Fatalf("cron backups under the hold: %q", why)
 	}
 	if h := health(); h.Scheduled || held(h) {
 		t.Fatalf("health right after the restore %+v", h)
@@ -111,7 +103,7 @@ func TestRestoreHoldPausesSchedules(t *testing.T) {
 	stopAll()
 
 	prev, err := r.s.ResumeSchedules(ctx)
-	if err != nil || prev == nil || prev.SetID != r.set {
+	if err != nil || prev == nil || prev.SetID != r.set || r.s.ScheduleHeld(ctx) != "" {
 		t.Fatalf("resume %+v %v", prev, err)
 	}
 	if r.s.RestoreHold(ctx) != nil {

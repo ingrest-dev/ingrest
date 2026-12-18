@@ -1305,6 +1305,10 @@ export type BackupOverviewOutBody = {
      */
     restic: string;
     /**
+     * A panel restore that was put back because the restored panel did not run cleanly
+     */
+    restore_failed?: RestoreFailure;
+    /**
      * Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on
      */
     restore_hold?: RestoreHold;
@@ -6977,6 +6981,148 @@ export type PanelPublic = {
     web_server?: boolean;
 };
 
+export type PanelRestoreAccount = {
+    passkeys: number;
+    two_factor: boolean;
+    username: string;
+};
+
+export type PanelRestoreApplyInBody = {
+    /**
+     * Restore even though the report lists lockouts for the chosen address
+     */
+    confirm_lockouts?: boolean;
+    /**
+     * Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup
+     */
+    keep_address?: boolean;
+    /**
+     * stage of the report you checked (getPanelRestore)
+     */
+    stage: string;
+};
+
+export type PanelRestoreCounts = {
+    apps: number;
+    /**
+     * Other servers this panel controls
+     */
+    nodes: number;
+    sets: number;
+    sites: number;
+};
+
+export type PanelRestoreInspectOutBody = {
+    sources: Array<PanelRestoreSource>;
+};
+
+export type PanelRestoreKeys = {
+    /**
+     * Text of the storage access file, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Text of the recovery keys file (Backups → Recovery keys)
+     */
+    keys: string;
+};
+
+export type PanelRestoreLockout = {
+    address: string;
+    field: string;
+    message: string;
+    port?: number;
+};
+
+export type PanelRestoreReport = {
+    /**
+     * Sign in with this account once the restored panel runs
+     */
+    account: PanelRestoreAccount;
+    backup: PanelRestoreCounts;
+    current: PanelRestoreCounts;
+    /**
+     * Entry path of the panel in the backup
+     */
+    entry_path: string;
+    /**
+     * Other items of the snapshot, restored on their own from the set afterwards
+     */
+    items: Array<RestoreHoldItem>;
+    /**
+     * Address and port of the panel in the backup
+     */
+    listen: string;
+    /**
+     * Keeping this server's address
+     */
+    lockouts: Array<PanelRestoreLockout>;
+    /**
+     * Taking the address from the backup
+     */
+    lockouts_backup_address: Array<PanelRestoreLockout>;
+    /**
+     * Copies kept by an earlier panel restore or undo; this restore removes them
+     */
+    old_copies: Array<string>;
+    prepared_at: string;
+    /**
+     * Storages to connect again after the restore: their sign-in changes on every use
+     */
+    reconnect: Array<string>;
+    set: string;
+    set_id: string;
+    snapshot: string;
+    /**
+     * Pass it to applyPanelRestore: a stage prepared again meanwhile is refused
+     */
+    stage: string;
+    taken: string;
+};
+
+export type PanelRestoreSnapshot = {
+    id: string;
+    /**
+     * The snapshot holds the panel at this server's paths
+     */
+    panel: boolean;
+    short_id: string;
+    time: string;
+};
+
+export type PanelRestoreSource = {
+    /**
+     * Pass it to the stage call with the same keys and access
+     */
+    id: string;
+    kind: string;
+    /**
+     * The storage access text is needed to open it
+     */
+    needs_access?: boolean;
+    problem?: string;
+    set: string;
+    set_id: string;
+    snapshots: Array<PanelRestoreSnapshot>;
+    storage: string;
+};
+
+export type PanelRestoreStageInBody = {
+    /**
+     * Same storage access text as for inspectPanelRestore
+     */
+    access?: string;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+};
+
 export type PanelSystem = {
     binary: string;
     config: string;
@@ -9995,6 +10141,18 @@ export type ResolverTotals = {
     stale: number;
 };
 
+export type RestoreFailure = {
+    actor?: string;
+    at: string;
+    /**
+     * Why the restored panel was put back
+     */
+    error: string;
+    set?: string;
+    set_id?: string;
+    snapshot?: string;
+};
+
 export type RestoreHold = {
     actor?: string;
     /**
@@ -12034,6 +12192,10 @@ export type StatusOutBody = {
      * Second factor is switched off by dev.insecure_skip_2fa
      */
     insecure_skip_2fa?: boolean;
+    /**
+     * Random id of the running panel process: it changes on every start
+     */
+    instance?: string;
     /**
      * Passkeys work only when the panel is opened at this domain
      */
@@ -16265,6 +16427,131 @@ export type ExportBackupKeysResponses = {
 
 export type ExportBackupKeysResponse = ExportBackupKeysResponses[keyof ExportBackupKeysResponses];
 
+export type DropPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore';
+};
+
+export type DropPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DropPanelRestoreError = DropPanelRestoreErrors[keyof DropPanelRestoreErrors];
+
+export type DropPanelRestoreResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DropPanelRestoreResponse = DropPanelRestoreResponses[keyof DropPanelRestoreResponses];
+
+export type GetPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore';
+};
+
+export type GetPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetPanelRestoreError = GetPanelRestoreErrors[keyof GetPanelRestoreErrors];
+
+export type GetPanelRestoreResponses = {
+    /**
+     * OK
+     */
+    200: PanelRestoreReport;
+};
+
+export type GetPanelRestoreResponse = GetPanelRestoreResponses[keyof GetPanelRestoreResponses];
+
+export type ApplyPanelRestoreData = {
+    body: PanelRestoreApplyInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/apply';
+};
+
+export type ApplyPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ApplyPanelRestoreError = ApplyPanelRestoreErrors[keyof ApplyPanelRestoreErrors];
+
+export type ApplyPanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type ApplyPanelRestoreResponse = ApplyPanelRestoreResponses[keyof ApplyPanelRestoreResponses];
+
+export type InspectPanelRestoreData = {
+    body: PanelRestoreKeys;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/inspect';
+};
+
+export type InspectPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type InspectPanelRestoreError = InspectPanelRestoreErrors[keyof InspectPanelRestoreErrors];
+
+export type InspectPanelRestoreResponses = {
+    /**
+     * OK
+     */
+    200: PanelRestoreInspectOutBody;
+};
+
+export type InspectPanelRestoreResponse = InspectPanelRestoreResponses[keyof InspectPanelRestoreResponses];
+
+export type StagePanelRestoreData = {
+    body: PanelRestoreStageInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/stage';
+};
+
+export type StagePanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type StagePanelRestoreError = StagePanelRestoreErrors[keyof StagePanelRestoreErrors];
+
+export type StagePanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type StagePanelRestoreResponse = StagePanelRestoreResponses[keyof StagePanelRestoreResponses];
+
 export type ListBackupProvidersData = {
     body?: never;
     path?: never;
@@ -16289,6 +16576,31 @@ export type ListBackupProvidersResponses = {
 };
 
 export type ListBackupProvidersResponse = ListBackupProvidersResponses[keyof ListBackupProvidersResponses];
+
+export type DismissFailedPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-failed';
+};
+
+export type DismissFailedPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DismissFailedPanelRestoreError = DismissFailedPanelRestoreErrors[keyof DismissFailedPanelRestoreErrors];
+
+export type DismissFailedPanelRestoreResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DismissFailedPanelRestoreResponse = DismissFailedPanelRestoreResponses[keyof DismissFailedPanelRestoreResponses];
 
 export type ResumeBackupSchedulesData = {
     body?: never;

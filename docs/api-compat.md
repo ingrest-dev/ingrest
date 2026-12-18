@@ -64,6 +64,12 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - GET /backups/exports/{kind} API path removed without deprecation
 - PUT /backups/exports/{kind}/saved API path removed without deprecation
 - DELETE /backups/restore-hold API path removed without deprecation
+- DELETE /backups/restore-failed API path removed without deprecation
+- DELETE /backups/panel-restore API path removed without deprecation
+- GET /backups/panel-restore API path removed without deprecation
+- POST /backups/panel-restore/apply API path removed without deprecation
+- POST /backups/panel-restore/inspect API path removed without deprecation
+- POST /backups/panel-restore/stage API path removed without deprecation
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
 - POST /alerts/rules removed the enum value `controller_outdated` of the request property `kind`
 - PUT /alerts/rules/{id} removed the enum value `controller_outdated` of the request property `kind`

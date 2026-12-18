@@ -3,6 +3,7 @@ package backups
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,7 +83,39 @@ type RestoreFailure struct {
 	SetID    string    `json:"set_id,omitempty"`
 	Set      string    `json:"set,omitempty"`
 	Snapshot string    `json:"snapshot,omitempty"`
-	Error    string    `json:"error"`
+	Error    string    `json:"error" doc:"Why the restored panel was put back"`
+}
+
+func (s *Service) RestoreFailed(ctx context.Context) *RestoreFailure {
+	f, err := s.readRestoreFailed(ctx)
+	if err != nil {
+		slog.Error("read the failed panel restore", "err", err)
+	}
+	return f
+}
+
+func (s *Service) readRestoreFailed(ctx context.Context) (*RestoreFailure, error) {
+	raw, err := s.deps.Store.Q.GetSetting(ctx, restoreFailedSetting)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := &RestoreFailure{}
+	if err := json.Unmarshal([]byte(raw), f); err != nil {
+		slog.Error("read the failed panel restore", "err", err)
+		return &RestoreFailure{Error: "unreadable"}, nil
+	}
+	return f, nil
+}
+
+func (s *Service) DismissRestoreFailed(ctx context.Context) (*RestoreFailure, error) {
+	f, err := s.readRestoreFailed(ctx)
+	if err != nil || f == nil {
+		return nil, err
+	}
+	return f, s.deps.Store.Q.DeleteSetting(ctx, restoreFailedSetting)
 }
 
 type swapper struct {
@@ -388,6 +421,9 @@ func (w *swapper) swap(j *SwapJournal) error {
 			return err
 		}
 	}
+	if err := fsutil.SyncDir(filepath.Dir(j.Database)); err != nil {
+		return err
+	}
 	j.DBPhase = phaseIn
 	if err := w.save(j); err != nil {
 		return err
@@ -412,13 +448,16 @@ func (w *swapper) undo(j *SwapJournal) error {
 	}
 	dbDir := filepath.Dir(j.Database)
 	if j.DBPhase == phaseIn {
+		aside := exists(j.Database + preRestore)
 		for _, suffix := range []string{"-wal", "-shm", ""} {
 			src, dst := j.Database+suffix, j.Database+restoreNew+suffix
-			if !exists(src) {
+			if !exists(src) || exists(dst) && !aside {
 				continue
 			}
-			if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			if exists(dst) {
+				if err := w.rename(dst, fmt.Sprintf("%s.stale-%d", dst, time.Now().UnixNano())); err != nil {
+					return err
+				}
 			}
 			if err := w.rename(src, dst); err != nil {
 				return err
@@ -981,11 +1020,21 @@ func dropSwapCopies(target, data string) {
 	_ = os.RemoveAll(w.prevPost())
 }
 
-func StartSwapHelper(ctx context.Context, bin, config string, timeout time.Duration) error {
-	args := []string{"--unit=" + swapUnit, "--collect", "--quiet", bin, "restore", "--swap", "--config", config}
+func SwapConfigPaths(cfg string) []string {
+	dir, base := filepath.Dir(cfg), filepath.Base(cfg)
+	return []string{cfg, filepath.Join(dir+preRestore, base), filepath.Join(dir+restoreNew, base)}
+}
+
+func swapHelperArgs(bin, config string, timeout time.Duration) []string {
+	args := []string{"--unit=" + swapUnit, "--collect", "--quiet", "--property=ExecStopPost=/usr/bin/systemctl --no-block start ingrest.service", bin, "restore", "--swap", "--config", config}
 	if timeout > 0 {
 		args = append(args, "--confirm-timeout", timeout.String())
 	}
+	return args
+}
+
+func StartSwapHelper(ctx context.Context, bin, config string, timeout time.Duration) error {
+	args := swapHelperArgs(bin, config, timeout)
 	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("systemd-run: %w: %s", err, strings.TrimSpace(string(out)))
 	}

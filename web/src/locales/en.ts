@@ -83,6 +83,7 @@ export default {
     runtime: "Runtime",
     library: "Library",
     events: "Events",
+    panelRestore: "Restore the panel",
     apiReference: "API reference",
     ui: "UI kit",
     firewall: "Firewall",
@@ -2882,6 +2883,8 @@ export default {
       vulns_scan: "Dependency vulnerability scan",
       panel_update: "Panel update",
       backups_safety_restore: "Volume restore",
+      backups_panel_restore_stage: "Panel restore preparation",
+      backups_panel_restore_apply: "Panel restore",
       postgres_pitr_apply: "PITR setup",
       postgres_pitr_backup: "PostgreSQL base backup",
       postgres_pitr_pull: "PITR download from storage",
@@ -6099,6 +6102,103 @@ export default {
       hint: "If the server is lost, restic backups cannot be decrypted without the repository password. Save the file and keep it elsewhere.",
       save: "Save keys",
     },
+    panelRestore: {
+      menu: "Restore the panel",
+      title: "Restore the panel",
+      subtitle:
+        "Bring this panel back from a backup set with the panel in it: accounts, settings, sites, apps and sets. Their data is restored from the sets afterwards.",
+      remote:
+        "The panel restore works on the server you signed in to. Switch to it to restore its panel.",
+      switchLocal: "Switch to this server",
+      sudo: "Confirm it is you to start the panel restore.",
+      sudoConfirm: "Confirm",
+      login:
+        "The panel was restored from a backup: sign in with the account from it, {{account}}. If the restore was rolled back, sign in as before; Backups shows why.",
+      loginNoAccount:
+        "The panel was restored from a backup: sign in with an account from it. If the restore was rolled back, sign in as before; Backups shows why.",
+      keys: {
+        title: "Keys",
+        hint: "Upload or paste the files saved from Backups of the panel you restore. The texts stay on this page only and are gone when you leave it.",
+        keys: "Recovery keys",
+        keysHint: "Backups → Save recovery keys: the repository passwords.",
+        access: "Storage access",
+        accessHint:
+          "Backups → Save storage access: needed for S3, SFTP, REST and rclone storages. Local storages need only the keys.",
+        upload: "Upload file",
+        placeholder: "Paste the text of the file",
+        tooBig: "{{name}} is larger than 1 MiB, the limit for these files",
+        find: "Find backups",
+      },
+      sources: {
+        title: "Backups",
+        hint: "Choose a snapshot. Preparing copies the panel files from it to this server and checks them; nothing changes until you restore.",
+        storage: "{{storage}} ({{kind}})",
+        none: "No snapshots in this set",
+        noPanel: "no panel at this server's paths",
+        empty: "These keys hold no restic set with the panel.",
+        showAll: "Show all {{count}}",
+        prepare: "Prepare restore",
+      },
+      report: {
+        changed:
+          "The restore was prepared again meanwhile: this is the new report. Check it before you restore.",
+        title: "Check before restoring",
+        hint: "Snapshot {{snapshot}} of set {{set}}, taken {{taken}}; prepared {{prepared}}.",
+        account: "Account in the backup",
+        noAccount: "none",
+        password: "password only",
+        twoFactor: "two-factor on",
+        passkeys_one: "{{count}} passkey",
+        passkeys_other: "{{count}} passkeys",
+        taken: "Taken",
+        backup: "In the backup",
+        current: "On this panel now",
+        counts: {
+          sites: "Sites",
+          apps: "Apps",
+          sets: "Backup sets",
+          nodes: "Other servers",
+        },
+        replaces:
+          "The panel's accounts, settings and records are replaced with the ones in the backup; files of sites, apps and databases stay as they are.",
+        items: "Restore these from the set afterwards: {{items}}.",
+        hold: "Scheduled backups pause after the restore until you resume them on Backups.",
+        address: "Address",
+        keepAddress: "Keep this server's address",
+        keepAddressHint:
+          "Port, entry path, allowed addresses and TLS of the panel stay as they are now.",
+        backupAddress: "The panel takes the address from the backup: {{url}}",
+        backupListen: "The panel takes the address from the backup: {{listen}}",
+        lockouts: "The restored panel would block your address",
+        lockoutsAck: "I have another way in, such as SSH, and restore anyway",
+        reconnect: "Connect these storages again after the restore: {{names}}.",
+        oldCopies: "Copies kept by an earlier panel restore are removed:",
+        discard: "Discard prepared restore",
+        restore: "Restore the panel",
+        confirmTitle: "Restore the panel?",
+        confirmText:
+          "The panel stops, puts the restored files in place and starts again in about a minute; every session ends. If the restored panel does not run cleanly, this panel comes back.",
+        confirmMoved: "Then it opens at {{url}}.",
+      },
+      waiting: {
+        title: "Restoring the panel",
+        hint: "Keep this page open: it follows the panel through the restart.",
+        restarting: "The panel restarts with the restored files…",
+        moved:
+          "The restored panel opens at {{url}}. If the restore is rolled back, this page says so.",
+        movedListen:
+          "The restored panel listens at {{listen}}. If the restore is rolled back, this page says so.",
+        open: "Open the restored panel",
+        slow: "The panel takes longer than usual to come back. Reload this page or open Backups once it responds.",
+        openBackups: "Open Backups",
+        back: "Back to the report",
+      },
+      failed: {
+        title: "The panel restore was rolled back",
+        hint: "Snapshot {{snapshot}} of set {{set}} ({{at}}): {{error}}. This panel runs as before: fix the cause, then prepare the restore again.",
+        dismiss: "Dismiss",
+      },
+    },
     hold: {
       title: "Scheduled backups are paused after the panel restore",
       hint: "The panel came back from snapshot {{snapshot}} of set {{set}} ({{taken}}).",
@@ -6114,6 +6214,8 @@ export default {
     export: {
       keysTitle: "Recovery keys",
       accessTitle: "Storage access",
+      keysMenu: "Save recovery keys",
+      accessMenu: "Save storage access",
       keysHint:
         "Repository passwords: without them restic backups cannot be decrypted if this server is lost.",
       accessHint:
