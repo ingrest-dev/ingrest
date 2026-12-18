@@ -1961,3 +1961,110 @@ func TestSecurityModeTakesAReleaseAfterASkippedSecurityFix(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateAndRollbackWaitForAPanelRestore(t *testing.T) {
+	svc, _, _, cfg := newTest(t)
+	prev := PreviousPath(cfg.Paths.Data)
+	if err := os.MkdirAll(prev, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := json.Marshal(PreviousRelease{Version: "1.0.0", ReplacedAt: time.Now().UTC()})
+	if err := os.WriteFile(filepath.Join(prev, "release.json"), meta, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(cfg.Paths.Data, "restore", "swap.json")
+	if err := os.MkdirAll(filepath.Dir(journal), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INVOCATION_ID", "")
+	now := time.Now().UTC().Format(time.RFC3339)
+	old := time.Now().Add(-11 * time.Minute).UTC().Format(time.RFC3339)
+	for state, held := range map[string]bool{
+		`"swapping"`: true, `"swapped"`: true, `"undoing"`: true, `"confirmed"`: false, `"undone"`: false, `"ended"`: false,
+		`"prepared","at":"` + now + `"`: true, `"prepared","at":"` + old + `"`: false,
+	} {
+		if err := os.WriteFile(journal, []byte(`{"state":`+state+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SubmitUpdate(t.Context(), "admin", "9.9.9"); errors.Is(err, ErrRestoring) != held {
+			t.Fatalf("%s: update %v", state, err)
+		}
+		if err := svc.Rollback(t.Context(), "admin"); errors.Is(err, ErrRestoring) != held {
+			t.Fatalf("%s: rollback %v", state, err)
+		}
+	}
+}
+
+func TestUpdateStopsForARestorePreparedDuringItsCheck(t *testing.T) {
+	svc, _, _, cfg := newTest(t)
+	pub, sec, err := minisign.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := []byte("#!/bin/sh\necho 9.9.9\n")
+	sum := sha256.Sum256(binary)
+	rel := Release{
+		Version: "9.9.9", Channel: "stable", PublishedAt: time.Now().UTC(),
+		Assets: map[string]ReleaseAsset{Platform(): {URL: "ingrest_" + Platform(), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(binary))}},
+	}
+	manifest, _ := json.Marshal(rel)
+	sig := sec.Sign(manifest, "file:stable.json")
+	journal := filepath.Join(cfg.Paths.Data, "restore", "swap.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stable.json":
+			_ = os.MkdirAll(filepath.Dir(journal), 0o700)
+			_ = os.WriteFile(journal, []byte(`{"state":"swapping"}`), 0o600)
+			_, _ = w.Write(manifest)
+		case "/stable.json.minisig":
+			_, _ = w.Write([]byte(sig))
+		case "/ingrest_" + Platform():
+			_, _ = w.Write(binary)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	cfg.Update = config.Update{URL: srv.URL, PublicKey: pub.String()}
+	bin := filepath.Join(t.TempDir(), "ingrest")
+	if err := os.WriteFile(bin, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc.d.Binary = bin
+	svc.d.Restart = func() error { return nil }
+	runner := jobs.NewRunner(svc.d.Store, events.NewBroker(), 1)
+	svc.d.Jobs = runner
+	svc.RegisterJobs(runner)
+	startRunner(t, runner)
+	id, err := svc.SubmitUpdate(t.Context(), "admin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var j *jobs.Job
+	for range 100 {
+		if j, _ = runner.Get(t.Context(), id); j != nil && j.Done() {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if j == nil || j.Status != jobs.StatusFailed || !strings.Contains(j.Error, ErrRestoring.Error()) {
+		t.Fatalf("job %+v", j)
+	}
+	if got, _ := os.ReadFile(bin); string(got) != "old" {
+		t.Fatalf("binary replaced during a restore: %q", got)
+	}
+}
+
+func TestRollbackFilesWaitForAPanelRestore(t *testing.T) {
+	data := t.TempDir()
+	journal := filepath.Join(data, "restore", "swap.json")
+	if err := os.MkdirAll(filepath.Dir(journal), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte(`{"state":"swapped"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RollbackFiles(t.Context(), filepath.Join(data, "ingrest"), data, filepath.Join(data, "db"), DBAuto, "test", &strings.Builder{}); !errors.Is(err, ErrRestoring) {
+		t.Fatalf("rollback during a restore: %v", err)
+	}
+}

@@ -1570,6 +1570,7 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) tick(ctx context.Context) {
 	s.reconcile(ctx)
+	s.ReportSwap(ctx)
 	rows, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
 		if ctx.Err() == nil {

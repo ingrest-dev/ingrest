@@ -81,6 +81,8 @@ func apiErr(err error) error {
 		return api.Conflict("no_previous", err.Error())
 	case errors.Is(err, ErrUpdating):
 		return api.Conflict("update_running", err.Error())
+	case errors.Is(err, ErrRestoring):
+		return api.Conflict("restore_running", err.Error())
 	}
 	return err
 }

@@ -20,15 +20,16 @@ import (
 )
 
 type PanelRestore struct {
-	Actor    string
-	Restic   string
-	Repo     string
-	Snapshot string
-	Target   string
-	Env      []string
-	Rclone   string
-	Options  []string
-	Out      io.Writer
+	Actor      string
+	ForgetUndo bool
+	Restic     string
+	Repo       string
+	Snapshot   string
+	Target     string
+	Env        []string
+	Rclone     string
+	Options    []string
+	Out        io.Writer
 }
 
 type PanelRestored struct {
@@ -142,6 +143,9 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSwapEnd(filepath.Join(o.Target, data), o.ForgetUndo); err != nil {
+		return nil, err
+	}
 	if err := o.run(ctx, o.Out, "restore", snap.ID, "--target", o.Target, "--include", dbFile); err != nil {
 		o.dropStage(stage, data)
 		return nil, err
@@ -157,6 +161,13 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 		o.dropStage(stage, data)
 		return nil, fmt.Errorf("update the panel database from the backup, nothing was changed: %w", err)
 	}
+	reopen := func() {}
+	if o.ForgetUndo {
+		if reopen, err = endSwap(ctx, o.Target, data); err != nil {
+			o.dropStage(stage, data)
+			return nil, err
+		}
+	}
 	paths := slices.DeleteFunc(slices.Clone(it.Paths), func(p string) bool { return p == dbFile })
 	if len(paths) > 0 {
 		args := []string{"restore", snap.ID, "--target", o.Target}
@@ -164,6 +175,7 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 			args = append(args, "--include", p)
 		}
 		if err := o.run(ctx, o.Out, args...); err != nil {
+			reopen()
 			o.dropStage(stage, data)
 			return nil, err
 		}
@@ -180,7 +192,10 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 		return nil, err
 	}
 	if kept > 0 {
-		_, _ = fmt.Fprintf(o.Out, "The replaced database is kept as %s\n", dst+preRestore)
+		_, _ = fmt.Fprintf(o.Out, "The replaced database is kept as %s until the next panel restore\n", dst+preRestore)
+	}
+	if o.ForgetUndo {
+		dropSwapCopies(o.Target, data)
 	}
 	o.dropStage(stage, data)
 	other := slices.DeleteFunc(slices.Clone(snap.Paths), func(p string) bool { return p == stage || slices.Contains(it.Paths, p) })
@@ -298,7 +313,7 @@ func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it 
 	return path, drop, nil
 }
 
-func RestorePanelArchive(ctx context.Context, dir, target, actor string, out io.Writer) (*PanelRestored, error) {
+func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetUndo bool, out io.Writer) (*PanelRestored, error) {
 	if out == nil {
 		out = io.Discard
 	}
@@ -325,6 +340,9 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, out io.
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSwapEnd(filepath.Join(target, data), forgetUndo); err != nil {
+		return nil, err
+	}
 	allow := []string{stripRoot(filepath.Join(data, "ingrest.db"))}
 	for _, p := range it.Paths[1:] {
 		allow = append(allow, stripRoot(p))
@@ -345,16 +363,22 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, out io.
 	if err := markRestored(ctx, checked, hold); err != nil {
 		return nil, fmt.Errorf("update the panel database from the backup, nothing was changed: %w", err)
 	}
+	r, err := openItem(ctx, st, folder, snap, it)
+	if err != nil {
+		return nil, err
+	}
+	if forgetUndo {
+		if _, err := endSwap(ctx, target, data); err != nil {
+			_ = r.Close()
+			return nil, err
+		}
+	}
 	putBack, kept, err := setAside(dst)
 	if err != nil {
+		_ = r.Close()
 		return nil, err
 	}
 	undo := func() { discardRestored(dst, putBack) }
-	r, err := openItem(ctx, st, folder, snap, it)
-	if err != nil {
-		undo()
-		return nil, err
-	}
 	err = extractTar(ctx, r, target, "", allow, asLogger(out))
 	_ = r.Close()
 	if err == nil {
@@ -365,7 +389,10 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, out io.
 		return nil, err
 	}
 	if kept > 0 {
-		_, _ = fmt.Fprintf(out, "The replaced database is kept as %s\n", dst+preRestore)
+		_, _ = fmt.Fprintf(out, "The replaced database is kept as %s until the next panel restore\n", dst+preRestore)
+	}
+	if forgetUndo {
+		dropSwapCopies(target, data)
 	}
 	var other []string
 	for _, x := range m.Items {

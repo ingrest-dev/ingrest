@@ -995,6 +995,8 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 	panel.DrainHistory(ctx, a.Config.Paths.Data, a.History)
 	go panel.ConfirmUpdate(ctx, a.Config.Paths.Data, a.History)
+	a.Backups.ReportSwap(ctx)
+	go backups.ConfirmSwap(ctx, a.Config.Paths.Data)
 	err := a.Server.Run(ctx)
 	cancel()
 	a.Jobs.Wait()

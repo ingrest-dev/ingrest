@@ -76,6 +76,13 @@ func usage(w io.Writer) {
 	}
 }
 
+func dataDir(cfgPath string) string {
+	if cfg, err := config.Load(cfgPath); err == nil {
+		return cfg.Paths.Data
+	}
+	return config.Default().Paths.Data
+}
+
 func configFlag(fs *flag.FlagSet) *string {
 	def := os.Getenv("INGREST_CONFIG")
 	if def == "" {

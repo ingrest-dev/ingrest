@@ -513,9 +513,69 @@ func TestResticFlow(t *testing.T) {
 	row, _ := s.setRow(ctx, set.ID)
 	pw, _ := s.setPassword(row)
 	root := t.TempDir()
-	res, err := RestorePanel(ctx, PanelRestore{Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + root}})
+	journalAt(t, filepath.Join(root, s.deps.Data), swapSwapped)
+	if _, err := RestorePanel(ctx, PanelRestore{Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + root}}); !errors.Is(err, errSwapUnfinished) {
+		t.Fatalf("restored over an unfinished swap: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, panelFile)); err == nil {
+		t.Fatal("a refused restore wrote panel files")
+	}
+	journalAt(t, filepath.Join(root, s.deps.Data), swapConfirmed)
+	if _, err := RestorePanel(ctx, PanelRestore{Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + root}}); !errors.Is(err, ErrSwapUndoable) {
+		t.Fatalf("restored over a swap that can be undone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, panelFile)); err == nil {
+		t.Fatal("a refused restore wrote panel files")
+	}
+	if _, err := RestorePanel(ctx, PanelRestore{ForgetUndo: true, Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=wrong", "HOME=" + root}}); err == nil {
+		t.Fatal("restored with a wrong password")
+	}
+	if st := journalState(t, filepath.Join(root, s.deps.Data)); st != swapConfirmed {
+		t.Fatalf("a restore that failed before changing files dropped the undo: %s", st)
+	}
+	if os.Geteuid() != 0 {
+		blocked := filepath.Join(root, filepath.Dir(panelFile))
+		if err := os.MkdirAll(blocked, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(blocked, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RestorePanel(ctx, PanelRestore{ForgetUndo: true, Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + root}}); err == nil {
+			t.Fatal("restored into a read-only folder")
+		}
+		if st := journalState(t, filepath.Join(root, s.deps.Data)); st != swapConfirmed {
+			t.Fatalf("a restore that failed before the database dropped the undo: %s", st)
+		}
+		if err := os.Chmod(blocked, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	swapData := filepath.Join(root, s.deps.Data)
+	sw := newSwapper(swapData)
+	j, _ := sw.load()
+	keptLive := filepath.Join(t.TempDir(), "kept")
+	j.Dirs, j.Database = []SwapDir{{Path: keptLive}}, filepath.Join(s.deps.Data, "ingrest.db")
+	if err := sw.save(j); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, filepath.Dir(keptLive), map[string]string{"kept.pre-restore/a": "host"})
+	writeTree(t, filepath.Join(root, filepath.Dir(keptLive)), map[string]string{"kept.pre-restore/a": "a", "kept.post-restore/b": "b"})
+	writeTree(t, swapData, map[string]string{"ingrest.db.post-restore": "x", "restore/updates-previous.post-restore/release.json": "{}"})
+	res, err := RestorePanel(ctx, PanelRestore{ForgetUndo: true, Restic: bin, Repo: filepath.Join(repoDir, set.ID), Target: root, Env: []string{"RESTIC_PASSWORD=" + pw, "HOME=" + root}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if st := journalState(t, filepath.Join(root, s.deps.Data)); st != swapEnded {
+		t.Fatalf("the restore left the swap journal %s", st)
+	}
+	for _, p := range []string{filepath.Join(root, keptLive+".pre-restore"), filepath.Join(root, keptLive+".post-restore"), filepath.Join(swapData, "ingrest.db.post-restore"), sw.prevPost()} {
+		if exists(p) {
+			t.Fatalf("%s kept after the undo was dropped", p)
+		}
+	}
+	if !exists(keptLive + ".pre-restore/a") {
+		t.Fatal("a restore into a target removed a copy of this host")
 	}
 	if res.Database != filepath.Join(root, s.deps.Data, "ingrest.db") || res.Set != "files" || res.SetID != set.ID || slices.ContainsFunc(res.Paths, stagePath) {
 		t.Fatalf("panel restore %+v", res)
