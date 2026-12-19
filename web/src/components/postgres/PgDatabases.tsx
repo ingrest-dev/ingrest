@@ -6,6 +6,7 @@ import { useImmer } from "use-immer";
 import { cn } from "@/lib/utils";
 import {
   ArchiveRestore,
+  DatabaseBackup,
   CircleCheck,
   CircleX,
   Copy,
@@ -16,6 +17,7 @@ import {
   Puzzle,
   Trash2,
 } from "lucide-react";
+import { useBackupRestore } from "@/components/backups/ObjectBackups";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   clonePgDatabase,
@@ -83,6 +85,8 @@ export default function PgDatabases({ instance, extensions, ref }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const id = instance.id;
+  const backups = useBackupRestore();
+  const fromBackup = (database: string) => backups.find([{ kind: "pg", instance: id, database }]);
   const online = instance.state === "running";
   const dbs = useQuery({
     ...queries.pgDatabases(id),
@@ -466,6 +470,16 @@ export default function PgDatabases({ instance, extensions, ref }: Props) {
                             {t("postgres.db.menu.restore")}
                           </DropdownMenuItem>
                         ) : null}
+                        {!d.system && fromBackup(d.name) ? (
+                          <DropdownMenuItem
+                            onClick={() => {
+                              backups.open(fromBackup(d.name)!);
+                            }}
+                          >
+                            <DatabaseBackup />
+                            {t("backups.object.menu")}
+                          </DropdownMenuItem>
+                        ) : null}
                         {!d.system ? (
                           <DropdownMenuItem
                             onClick={() => {
@@ -630,6 +644,7 @@ export default function PgDatabases({ instance, extensions, ref }: Props) {
           {t("postgres.db.dropDump")}
         </label>
       </ConfirmDialog>
+      {backups.sheet}
     </>
   );
 }

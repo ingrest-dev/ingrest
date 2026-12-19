@@ -58,7 +58,8 @@ it("tells what a restore did, and keeps old restore rows readable", async () => 
       warnings: ["restored into /opt/ingrest/data/backups/restores/x"],
       restore: {
         mode: "original",
-        items: ["pg:i1/shop", "volume:docker/appdata", "path:/srv/sites/demo"],
+        items: ["pg:i1/shop", "volume:docker/appdata", "path:/srv/sites/demo", "path:/var/www"],
+        subpaths: { "path:/srv/sites/demo": ["public", "app.php"] },
         results: [
           { key: "pg:i1/shop", kind: "pg", label: "main/shop", action: "replace", target: "shop" },
           {
@@ -91,7 +92,9 @@ it("tells what a restore did, and keeps old restore rows readable", async () => 
     return r;
   });
   const fresh = rows[0]!.textContent ?? "";
-  expect(fresh).toContain("Over the current · Database shop, Volume appdata, Site demo");
+  expect(fresh).toContain(
+    "Over the current · Database shop, Volume appdata, Site demo: public, app.php, /var/www",
+  );
   expect(fresh).toContain("Site demo: disk full");
   expect(fresh).not.toContain("restored into");
   expect(fresh).not.toContain("pg:i1");

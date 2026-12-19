@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { RouterLink, useRoute, useRouter } from "@/lib/nav";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useImmer } from "use-immer";
 import { cn } from "@/lib/utils";
 import { Dynamic } from "@/lib/dynamic";
@@ -91,7 +91,7 @@ import {
 } from "@/components/kit/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/kit/tabs";
 import { useCrumbs } from "@/composables/crumbs";
-import { formatDate, setServerZone } from "@/composables/datetime";
+import { formatDate } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { requestSudo, withSudo } from "@/composables/sudo";
 import { ApiError } from "@/api/http";
@@ -134,10 +134,6 @@ export default function BackupsPage(_props: Props) {
   const instances: Record<string, string> = Object.fromEntries(
     (pg.data?.items ?? []).map((i) => [i.id, i.name]),
   );
-  const timezone = data.data?.timezone;
-  useEffect(() => {
-    if (timezone) setServerZone(timezone);
-  }, [timezone]);
   const selectedId = String(route.query.set ?? "");
   const setSelectedId = (v: string) => router.patch({ set: v || undefined });
   const current = sets.find((s) => s.id === selectedId) ?? null;

@@ -1,8 +1,10 @@
 import SectionBadges from "@/components/sites/SectionBadges";
+import ObjectBackups from "@/components/backups/ObjectBackups";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRoute, useRouter } from "@/lib/nav";
 import {
+  ArchiveRestore,
   ArrowUpRight,
   ChartColumn,
   Lightbulb,
@@ -212,6 +214,7 @@ export default function SiteEditPage({ id }: Props) {
         group: "files",
         hidden: !site?.dir || !["static", "proxy"].includes(draft.type),
       },
+      { key: "backups", icon: ArchiveRestore, group: "files", hidden: !site?.dir },
       { key: "config", icon: FileCode2, group: "files" },
     ];
     return all.filter((s) => !s.hidden);
@@ -579,7 +582,9 @@ export default function SiteEditPage({ id }: Props) {
                 return (
                   <>
                     {draft.spec.custom !== undefined &&
-                    !["analytics", "recommendations", "files", "config"].includes(value) ? (
+                    !["analytics", "recommendations", "files", "backups", "config"].includes(
+                      value,
+                    ) ? (
                       <Alert variant="warning">
                         <TriangleAlert />
                         <AlertTitle>{t("sites.mode.detached")}</AlertTitle>
@@ -637,6 +642,8 @@ export default function SiteEditPage({ id }: Props) {
                       <SiteLogs />
                     ) : value === "files" ? (
                       <SiteFiles />
+                    ) : value === "backups" ? (
+                      <ObjectBackups targets={[{ kind: "path", path: site.dir! }]} />
                     ) : value === "tls" ? (
                       <SiteTls />
                     ) : value === "headers" ? (

@@ -1,6 +1,7 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { OutboundRange } from "@/components/outbound/outbound";
 import type { RuntimeRange } from "@/components/runtime/runtime";
+import { setServerZone } from "@/composables/datetime";
 import { LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { queryClient } from "@/queryClient";
 import {
@@ -309,7 +310,14 @@ export const queries = {
   postgres: () =>
     queryOptions({ queryKey: ["postgres"], queryFn: async () => (await listPgInstances()).data }),
   backups: () =>
-    queryOptions({ queryKey: ["backups"], queryFn: async () => (await getBackups()).data }),
+    queryOptions({
+      queryKey: ["backups"],
+      queryFn: async () => {
+        const { data } = await getBackups();
+        if (data.timezone) setServerZone(data.timezone);
+        return data;
+      },
+    }),
   backupProviders: () =>
     queryOptions({
       queryKey: ["backup-providers"],

@@ -18,7 +18,7 @@ import {
 import { formatServerTime } from "@/composables/datetime";
 import { describeError } from "@/composables/feedback";
 import { runIcons, runTones } from "./backups";
-import { keyTitle, resultTitle } from "./restore";
+import { keyTitle, resultTitle, withPicks } from "./restore";
 import SkeletonRows from "@/components/SkeletonRows";
 
 type Props = { set: BackupSet };
@@ -99,7 +99,10 @@ export default function RunsView({ set }: Props) {
                             {restore.items
                               .map((key) => {
                                 const res = restore.results.find((x) => x.key === key);
-                                return res ? resultTitle(res) : keyTitle(key);
+                                return withPicks(
+                                  res ? resultTitle(res) : keyTitle(key),
+                                  restore.subpaths?.[key],
+                                );
                               })
                               .join(", ")}
                           </span>

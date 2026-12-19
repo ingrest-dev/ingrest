@@ -5,7 +5,13 @@ import { ArrowRight, Box, GitBranch, Package } from "lucide-react";
 import type { App, AppRelease } from "@/api/gen";
 import KpiStrip from "@/components/KpiStrip";
 import AppReleases from "@/components/deploy/AppReleases";
-import { formatMemory, isPrebuilt, releaseDuration, repoLabel } from "@/components/deploy/app";
+import {
+  composeDir,
+  formatMemory,
+  isPrebuilt,
+  releaseDuration,
+  repoLabel,
+} from "@/components/deploy/app";
 import type { AppSection } from "@/components/deploy/editor";
 import { Badge } from "@/components/kit/badge";
 import { TextButton } from "@/components/kit/text-button";
@@ -183,7 +189,7 @@ export default function AppOverview({
               )
             : row(t("deploy.fact.resources"), limits(s.run.cpu, s.run.memory))}
           {app.kind === "compose"
-            ? row(t("deploy.fact.data"), `/srv/apps/${app.name}/shared`, true)
+            ? row(t("deploy.fact.data"), `${composeDir(app)}/shared`, true)
             : app.kind === "container" && s.run.port
               ? row(t("deploy.form.port"), String(s.run.port), true)
               : null}

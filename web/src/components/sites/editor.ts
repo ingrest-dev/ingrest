@@ -35,6 +35,7 @@ export type Section =
   | "headers"
   | "logs"
   | "files"
+  | "backups"
   | "config";
 
 export const sectionFields: Record<Section, string[]> = {
@@ -66,6 +67,7 @@ export const sectionFields: Record<Section, string[]> = {
   headers: ["spec.headers", "spec.request_headers"],
   logs: ["spec.logs"],
   files: ["spec.root", "spec.read", "spec.read_all"],
+  backups: [],
   config: ["spec.custom"],
 };
 

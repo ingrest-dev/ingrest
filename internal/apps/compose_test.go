@@ -885,6 +885,7 @@ func TestRenderComposeRefusesTheAppNetworkKey(t *testing.T) {
 func TestComposeKindIsFixed(t *testing.T) {
 	t.Parallel()
 	svc := newTestService(t)
+	svc.deps.AppsRoot = filepath.Join(t.TempDir(), "apps")
 	ctx := t.Context()
 	key, _, err := svc.CreateKey(ctx)
 	if err != nil {
@@ -909,8 +910,11 @@ func TestComposeKindIsFixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Kind != "compose" {
-		t.Fatalf("kind %s", b.Kind)
+	if b.Kind != "compose" || b.Dir != filepath.Join(svc.deps.AppsRoot, "blog") {
+		t.Fatalf("kind %s dir %q", b.Kind, b.Dir)
+	}
+	if a, _ = svc.Get(ctx, a.ID); a.Dir != "" {
+		t.Fatalf("container app dir %q", a.Dir)
 	}
 	back := b.Spec
 	back.Build = AppBuild{Builder: "railpack"}

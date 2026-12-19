@@ -577,6 +577,10 @@ export type App = {
      * Public key to add to the repository as a read-only deploy key
      */
     deploy_key?: string;
+    /**
+     * Folder of a compose app on the host: releases/ and shared/ live in it
+     */
+    dir?: string;
     env: Array<AppEnvItem>;
     has_token: boolean;
     /**

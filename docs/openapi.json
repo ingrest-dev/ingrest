@@ -1532,6 +1532,10 @@
             "description": "Public key to add to the repository as a read-only deploy key",
             "type": "string"
           },
+          "dir": {
+            "description": "Folder of a compose app on the host: releases/ and shared/ live in it",
+            "type": "string"
+          },
           "env": {
             "items": {
               "$ref": "#/components/schemas/AppEnvItem"

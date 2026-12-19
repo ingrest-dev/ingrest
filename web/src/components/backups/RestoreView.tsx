@@ -56,9 +56,9 @@ import {
   cleanSubpaths,
   defaultItems,
   itemTitle,
+  keyTitle,
   planLine,
   resultLinks,
-  resultTitle,
   type RestoreMode,
   type Subpaths,
 } from "./restore";
@@ -128,6 +128,7 @@ export default function RestoreView({
   });
   const all = contents.data ?? [];
   const chosen = (form.items ?? defaultItems(all)).filter((k) => all.some((i) => i.key === k));
+  const missing = contents.data ? (items ?? []).filter((k) => !all.some((i) => i.key === k)) : [];
   const panel = chosen.includes("panel");
   const rawTarget = form.mode === "directory" ? form.target.trim() : "";
   const target = useDebounced(rawTarget, 400);
@@ -172,7 +173,7 @@ export default function RestoreView({
   function pickSnapshot(id: string) {
     update((d) => {
       d.snapshot = id;
-      d.subpaths = {};
+      d.subpaths = subpaths ?? {};
     });
   }
   function start() {
@@ -371,6 +372,14 @@ export default function RestoreView({
                   })}
                 </ul>
               )}
+              {missing.length ? (
+                <Alert variant="warning">
+                  <TriangleAlert />
+                  <AlertDescription>
+                    {t("backups.restore.missing", { items: missing.map(keyTitle).join(", ") })}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
             </SheetSection>
             {panel ? (
               <SheetSection>
@@ -635,6 +644,7 @@ function RestorePlan({
 function RestoreSummary({ done }: { done: Done }) {
   const { t } = useTranslation();
   const results = done.details?.results ?? [];
+  const picks = done.details?.subpaths ?? {};
   return (
     <div className="flex flex-col gap-3">
       <span
@@ -671,7 +681,11 @@ function RestoreSummary({ done }: { done: Done }) {
                 ])}
               />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{resultTitle(r)}</span>
+                <span className="font-medium">
+                  {r.label
+                    ? itemTitle({ kind: r.kind, label: r.label, paths: [] }).title
+                    : keyTitle(r.key)}
+                </span>
                 {r.error ? (
                   <span className="text-destructive-fg text-xs break-words">{r.error}</span>
                 ) : (
@@ -680,6 +694,14 @@ function RestoreSummary({ done }: { done: Done }) {
                     {r.owner ? ` · ${t("backups.restore.result.owner", { owner: r.owner })}` : ""}
                   </span>
                 )}
+                {picks[r.key]?.length ? (
+                  <span className="text-muted-foreground font-mono text-xs break-all">
+                    {t("backups.restore.only", {
+                      count: picks[r.key]!.length,
+                      paths: picks[r.key]!.join(", "),
+                    })}
+                  </span>
+                ) : null}
                 {r.safety ? (
                   <span className="text-muted-foreground text-xs">
                     {r.kind === "pg"

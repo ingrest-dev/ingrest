@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArchiveRestore,
   ArrowUpRight,
   Check,
   Box,
@@ -80,6 +81,8 @@ import {
 import BuildFields from "@/components/deploy/fields/BuildFields";
 import DomainFields from "@/components/deploy/fields/DomainFields";
 import RunFields from "@/components/deploy/fields/RunFields";
+import ObjectBackups from "@/components/backups/ObjectBackups";
+import { appTargets } from "@/components/backups/coverage";
 import SourceFields from "@/components/deploy/fields/SourceFields";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/kit/alert";
 import { Badge } from "@/components/kit/badge";
@@ -256,6 +259,12 @@ function AppPage({
         group: "settings",
         count: env.length,
         hidden: isPreview,
+      },
+      {
+        key: "backups",
+        icon: ArchiveRestore,
+        group: "settings",
+        hidden: isPreview || !appTargets(live, isCompose).length,
       },
     ];
     return all.filter((s) => !s.hidden);
@@ -740,6 +749,8 @@ function AppPage({
               <FormSection title={t("deploy.sections.domain")}>
                 <DomainFields />
               </FormSection>
+            ) : value === "backups" ? (
+              <ObjectBackups targets={appTargets(live, isCompose)} />
             ) : (
               <AppEnv
                 app={live}

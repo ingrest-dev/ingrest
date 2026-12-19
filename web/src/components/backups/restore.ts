@@ -27,13 +27,17 @@ export function itemTitle(it: Named): { title: string; detail: string } {
       return { title: t("backups.restore.items.volume", { name: it.label }), detail: "" };
     default: {
       const p = it.paths[0] ?? it.label;
-      for (const [re, kind] of roots) {
-        const m = re.exec(p);
-        if (m) return { title: t(`backups.restore.items.${kind}`, { name: m[1] }), detail: p };
-      }
-      return { title: t("backups.restore.items.folder"), detail: p };
+      return { title: rootTitle(p) ?? t("backups.restore.items.folder"), detail: p };
     }
   }
+}
+
+function rootTitle(p: string): string | undefined {
+  for (const [re, kind] of roots) {
+    const m = re.exec(p);
+    if (m) return t(`backups.restore.items.${kind}`, { name: m[1] });
+  }
+  return undefined;
 }
 
 export function keyTitle(key: string): string {
@@ -42,13 +46,18 @@ export function keyTitle(key: string): string {
   const rest = i < 0 ? "" : key.slice(i + 1);
   if (kind === "volume")
     return itemTitle({ kind, label: rest.slice(rest.indexOf("/") + 1), paths: [] }).title;
-  return itemTitle({ kind, label: rest, paths: kind === "path" ? [rest] : [] }).title;
+  if (kind === "path") return rootTitle(rest) ?? rest;
+  return itemTitle({ kind, label: rest, paths: [] }).title;
 }
 
 export function resultTitle(r: Pick<BackupRestoreResult, "key" | "kind" | "label">): string {
-  return r.label
-    ? itemTitle({ kind: r.kind, label: r.label, paths: r.kind === "path" ? [r.label] : [] }).title
-    : keyTitle(r.key);
+  if (!r.label) return keyTitle(r.key);
+  if (r.kind === "path") return rootTitle(r.label) ?? r.label;
+  return itemTitle({ kind: r.kind, label: r.label, paths: [] }).title;
+}
+
+export function withPicks(title: string, picks?: string[]): string {
+  return picks?.length ? `${title}: ${picks.join(", ")}` : title;
 }
 
 export function browsable(it: Pick<BackupItem, "kind">) {

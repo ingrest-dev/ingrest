@@ -497,7 +497,8 @@ describe("RestoreView", () => {
     let status = "running";
     const details = {
       mode: "original",
-      items: ["pg:i1/shop", "path:/srv/sites/demo"],
+      items: ["pg:i1/shop", "path:/srv/sites/demo", "path:/var/www"],
+      subpaths: { "path:/srv/sites/demo": ["public"], "path:/var/www": ["a", "b"] },
       results: [
         {
           key: "pg:i1/shop",
@@ -517,6 +518,14 @@ describe("RestoreView", () => {
           target: "/srv/sites/demo",
           error: "disk full",
           safety: "abcd1234",
+        },
+        {
+          key: "path:/var/www",
+          kind: "path",
+          label: "/var/www",
+          action: "replace",
+          target: "/var/www",
+          safety: "ef567890",
         },
       ],
     };
@@ -551,6 +560,12 @@ describe("RestoreView", () => {
     expect(text()).toContain("owner shop");
     expect(text()).toContain("dump before the restore: dump-1");
     expect(text()).toContain("disk full");
+    const rows = [...sheet().querySelectorAll("li")].map((li) => li.textContent ?? "");
+    expect(rows.find((r) => r.includes("disk full"))).toContain("Only 1 path: public");
+    expect(rows.find((r) => r.includes("Replaced /var/www"))).toMatch(
+      /^Folder.*Only 2 paths: a, b/,
+    );
+    expect(rows.find((r) => r.includes("Replaced shop"))).not.toContain("Only");
     const links = Object.fromEntries(
       [...sheet().querySelectorAll<HTMLAnchorElement>("a")].map((a) => [
         a.textContent,
@@ -631,5 +646,60 @@ describe("RestoreView", () => {
     button("Restore").click();
     await vi.waitFor(() => expect(starts(calls)).toHaveLength(1));
     expect(starts(calls)[0]!.body).toMatchObject({ mode: "directory", target: "/root/restore" });
+  });
+  it("names the given items a snapshot lacks and keeps the given paths across snapshots", async () => {
+    const site = "path:/srv/sites/demo";
+    const calls = api((c) =>
+      c.path.endsWith(`/snapshots/${snaps[0]!.id}`)
+        ? { body: { items: items.filter((i) => i.key !== site) } }
+        : undefined,
+    );
+    updateSession({ sudoUntil: Date.now() + 600_000 });
+    await using screen = await render(
+      <RestoreSheet
+        open
+        start={{
+          set,
+          storage: "s1",
+          items: [site, "volume:docker/gone"],
+          subpaths: { [site]: ["public"] },
+        }}
+        onOpenChange={() => {}}
+      />,
+    );
+    const pick = async (i: number) => {
+      await screen.getByRole("combobox", { name: "Snapshot" }).click();
+      await screen.getByRole("option", { name: new RegExp(snaps[i]!.short_id) }).click();
+    };
+    const lacking = async (names: string) => {
+      await vi.waitFor(() => expect(text()).toContain(`Not in this snapshot: ${names}.`));
+    };
+    await lacking("Site demo, Volume gone");
+    expect(button("Restore").disabled).toBe(true);
+    expect(plans(calls)).toHaveLength(0);
+    for (const i of [1, 0, 2]) {
+      await pick(i);
+      if (i === 0) {
+        await lacking("Site demo, Volume gone");
+        expect(button("Restore").disabled).toBe(true);
+        continue;
+      }
+      await lacking("Volume gone");
+      await vi.waitFor(() => expect(plans(calls).at(-1)?.body?.snapshot).toBe(snaps[i]!.id));
+      expect(plans(calls).at(-1)!.body).toMatchObject({
+        items: [site],
+        subpaths: { [site]: ["public"] },
+      });
+      expect(text()).toContain("Only 1 path: public");
+      expect(checked("Site demo")).toBe(true);
+      await vi.waitFor(() => expect(button("Restore").disabled).toBe(false));
+    }
+    button("Restore").click();
+    await vi.waitFor(() => expect(starts(calls)).toHaveLength(1));
+    expect(starts(calls)[0]!.body).toMatchObject({
+      snapshot: snaps[2]!.id,
+      items: [site],
+      subpaths: { [site]: ["public"] },
+    });
   });
 });

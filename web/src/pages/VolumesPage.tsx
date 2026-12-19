@@ -2,6 +2,7 @@ import { DisabledHint } from "@/components/kit/disabled-hint";
 import { useTranslation } from "react-i18next";
 import FormActions from "@/components/FormActions";
 import { useState } from "react";
+import { useBackupRestore } from "@/components/backups/ObjectBackups";
 import { RouterLink } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/kit/badge";
@@ -66,6 +67,11 @@ export default function VolumesPage(_props: Props) {
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<"all" | "unprotected">("all");
   const needsBackup = (v: VolumeItem) => !v.system && !v.anonymous && !v.backups.length;
+  const backups = useBackupRestore();
+  const fromBackup = (v: VolumeItem) =>
+    v.runtime === "docker" && v.backups.length
+      ? backups.find([{ kind: "volume", name: v.name }])
+      : undefined;
   const unprotected = items.filter(needsBackup).length;
   const scopeOptions: { value: "all" | "unprotected"; label: string }[] = [
     {
@@ -327,6 +333,15 @@ export default function VolumesPage(_props: Props) {
                           >
                             {t("volumes.copyPath")}
                           </DropdownMenuItem>
+                          {fromBackup(v) ? (
+                            <DropdownMenuItem
+                              onClick={() => {
+                                backups.open(fromBackup(v)!);
+                              }}
+                            >
+                              {t("backups.object.menu")}
+                            </DropdownMenuItem>
+                          ) : null}
                         </DropdownMenuGroup>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
@@ -419,6 +434,7 @@ export default function VolumesPage(_props: Props) {
         error={removeError}
         onConfirm={remove}
       />
+      {backups.sheet}
     </>
   );
 }
