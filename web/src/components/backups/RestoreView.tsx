@@ -385,16 +385,29 @@ export default function RestoreView({
               <SheetSection>
                 <Alert>
                   <Server />
-                  <AlertTitle>{t("backups.restore.panel.title")}</AlertTitle>
-                  <AlertDescription className="flex flex-col items-start gap-3">
-                    {t("backups.restore.panel.hint")}
-                    <LinkButton
-                      variant="outline"
-                      to={`/backups/restore?${new URLSearchParams({ set: set.id, storage, snapshot: snapId }).toString()}`}
-                    >
-                      {t("backups.restore.panel.open")}
-                    </LinkButton>
-                  </AlertDescription>
+                  <AlertTitle>
+                    {set.spec.format === "archive"
+                      ? t("backups.restore.panel.archiveTitle")
+                      : t("backups.restore.panel.title")}
+                  </AlertTitle>
+                  {set.spec.format === "archive" ? (
+                    <AlertDescription className="flex flex-col items-start gap-2">
+                      {t("backups.restore.panel.archive")}
+                      <code className="font-mono text-xs break-all">
+                        ingrest restore --archive &lt;snapshot folder&gt;
+                      </code>
+                    </AlertDescription>
+                  ) : (
+                    <AlertDescription className="flex flex-col items-start gap-3">
+                      {t("backups.restore.panel.hint")}
+                      <LinkButton
+                        variant="outline"
+                        to={`/backups/restore?${new URLSearchParams({ set: set.id, storage, snapshot: snapId, ...(at ? { at } : {}) }).toString()}`}
+                      >
+                        {t("backups.restore.panel.open")}
+                      </LinkButton>
+                    </AlertDescription>
+                  )}
                 </Alert>
               </SheetSection>
             ) : (

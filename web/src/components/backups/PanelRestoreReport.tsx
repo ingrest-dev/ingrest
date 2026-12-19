@@ -26,7 +26,7 @@ import { ApiError } from "@/api/http";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import { formatDateTime, formatRelative } from "@/composables/datetime";
+import { formatRelative, formatServerTime } from "@/composables/datetime";
 import { describeError } from "@/composables/feedback";
 import { backupPanelUrl, markPanelRestore } from "@/composables/panelRestore";
 import { isSudoCanceled } from "@/composables/sudo";
@@ -112,7 +112,7 @@ export default function PanelRestoreReportView({
         description={t("backups.panelRestore.report.hint", {
           set: report.set,
           snapshot: short,
-          taken: formatDateTime(report.taken),
+          taken: formatServerTime(report.taken),
           prepared: formatRelative(report.prepared_at),
         })}
         bodyClass="gap-5"
@@ -145,7 +145,7 @@ export default function PanelRestoreReportView({
             <dt className="text-muted-foreground text-xs">
               {t("backups.panelRestore.report.taken")}
             </dt>
-            <dd className="text-sm tabular-nums">{formatDateTime(report.taken)}</dd>
+            <dd className="text-sm tabular-nums">{formatServerTime(report.taken)}</dd>
           </div>
         </dl>
         <div className="overflow-x-auto">

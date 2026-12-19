@@ -25819,6 +25819,33 @@
         ],
         "type": "object"
       },
+      "SetPanelRestoreInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Read the storage as it was at this time, as for restoreBackup",
+            "format": "date-time",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Full snapshot id",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "storage": {
+            "description": "Storage id holding the snapshot",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "snapshot"
+        ],
+        "type": "object"
+      },
       "Settings": {
         "additionalProperties": false,
         "properties": {
@@ -39131,6 +39158,71 @@
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
+      }
+    },
+    "/backups/sets/{id}/panel-restore": {
+      "post": {
+        "description": "Same stage as stagePanelRestore, read with this panel's own set credentials: no recovery keys. restic sets only; read the report with getPanelRestore.",
+        "operationId": "stageSetPanelRestore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPanelRestoreInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Prepare a rollback of this panel from its own set (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
       }
     },
     "/backups/sets/{id}/restore": {

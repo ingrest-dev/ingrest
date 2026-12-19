@@ -5,7 +5,7 @@ import type { PanelRestoreSource } from "@/api/gen";
 import EmptyRow from "@/components/EmptyRow";
 import { TextButton } from "@/components/kit/text-button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { formatDateTime } from "@/composables/datetime";
+import { formatServerTime } from "@/composables/datetime";
 import { cn } from "@/lib/utils";
 
 export interface PanelRestoreChoice {
@@ -84,7 +84,7 @@ export default function PanelRestoreSources({ sources, choice, disabled, onChoos
                       className="mt-0.5"
                     />
                     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-sm tabular-nums">{formatDateTime(s.time)}</span>
+                      <span className="text-sm tabular-nums">{formatServerTime(s.time)}</span>
                       <span className="text-muted-foreground font-mono text-xs">{s.short_id}</span>
                       {!s.panel && (
                         <span className="text-muted-foreground text-xs">

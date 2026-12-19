@@ -6,7 +6,10 @@ import {
   dropPanelRestore,
   getPanelRestore,
   inspectPanelRestore,
+  listBackupSnapshots,
   stagePanelRestore,
+  stageSetPanelRestore,
+  type PanelRestoreReport,
   type PanelRestoreSource,
 } from "@/api/gen";
 import { ApiError } from "@/api/http";
@@ -37,6 +40,10 @@ import { useSubmit } from "@/composables/submit";
 import { isSudoCanceled, withSudo } from "@/composables/sudo";
 import { session } from "@/session";
 import { clearPanelRestore } from "@/composables/panelRestore";
+import { formatServerTime } from "@/composables/datetime";
+import { TextButton } from "@/components/kit/text-button";
+import { useRoute, useRouter } from "@/lib/nav";
+import { queries } from "@/queries";
 
 const preparedKey = ["panel-restore"] as const;
 const empty: PanelRestoreTextValue = { text: "", file: "" };
@@ -69,9 +76,26 @@ export default function PanelRestorePage(_props: Props) {
   );
 }
 
+type Own = { set: string; storage: string; snapshot: string; at?: string };
+
+function ownOf(query: Record<string, unknown>): Own | null {
+  const [set, storage, snapshot, at] = [query.set, query.storage, query.snapshot, query.at].map(
+    (v) => (typeof v === "string" ? v : ""),
+  );
+  return set && storage && snapshot ? { set, storage, snapshot, at: at || undefined } : null;
+}
+
+function sameStage(r: PanelRestoreReport, own: Own) {
+  return r.set_id === own.set && r.snapshot.startsWith(own.snapshot);
+}
+
 function PanelRestoreFlow() {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const route = useRoute();
+  const router = useRouter();
+  const own = ownOf(route.query);
+  useQuery(queries.backups());
   const [asked, setAsked] = useState(() => session().sudoUntil > Date.now());
   const [applied, setApplied] = useState<PanelRestoreApplied | null>(null);
   const prepared = useQuery({
@@ -172,6 +196,34 @@ function PanelRestoreFlow() {
       </ListCard>
     );
   if (prepared.isError) return <ErrorAlert>{describeError(prepared.error)}</ErrorAlert>;
+  if (own && !(prepared.data && sameStage(prepared.data, own) && !staging))
+    return (
+      <OwnSnapshot
+        own={own}
+        prepared={prepared.data ?? null}
+        job={stageJob}
+        busy={stage.busy}
+        message={stage.message}
+        onPrepare={() =>
+          void stage.run(async () => {
+            setChanged(false);
+            setStageJob({ id: "", running: false });
+            const { data } = await stageSetPanelRestore({
+              path: { id: own.set },
+              body: { storage: own.storage, snapshot: own.snapshot, at: own.at },
+            });
+            setStageJob({ id: data.job_id, running: true });
+          })
+        }
+        onFinished={(ok) => {
+          setStageJob((j) => ({ ...j, running: false }));
+          if (ok) void qc.invalidateQueries({ queryKey: preparedKey });
+        }}
+        onKeys={() =>
+          router.patch({ set: undefined, storage: undefined, snapshot: undefined, at: undefined })
+        }
+      />
+    );
   if (prepared.data)
     return (
       <div className="flex flex-col gap-6">
@@ -278,5 +330,94 @@ function PanelRestoreFlow() {
         </FormSection>
       )}
     </div>
+  );
+}
+
+function OwnSnapshot({
+  own,
+  prepared,
+  job,
+  busy,
+  message,
+  onPrepare,
+  onFinished,
+  onKeys,
+}: {
+  own: Own;
+  prepared: PanelRestoreReport | null;
+  job: { id: string; running: boolean };
+  busy: boolean;
+  message: string;
+  onPrepare: () => void;
+  onFinished: (ok: boolean) => void;
+  onKeys: () => void;
+}) {
+  const { t } = useTranslation();
+  const sets = useQuery(queries.backups());
+  const snaps = useQuery({
+    queryKey: ["backup-snapshots", own.set, own.storage, own.at],
+    queryFn: async () =>
+      (
+        await listBackupSnapshots({
+          path: { id: own.set },
+          query: { storage: own.storage, at: own.at },
+        })
+      ).data.items,
+    staleTime: 30_000,
+  });
+  const set = sets.data?.sets.find((x) => x.id === own.set);
+  const snap = snaps.data?.find((x) => x.id === own.snapshot);
+  const gone = snaps.isSuccess && !snap;
+  return (
+    <FormSection
+      title={t("backups.panelRestore.own.title")}
+      description={t("backups.panelRestore.own.hint")}
+    >
+      <div className="flex flex-col gap-4">
+        {snaps.isPending || sets.isPending ? (
+          <SkeletonRows count={1} row="h-10" />
+        ) : snaps.isError ? (
+          <ErrorAlert>{describeError(snaps.error)}</ErrorAlert>
+        ) : gone ? (
+          <ErrorAlert>{t("backups.panelRestore.own.gone")}</ErrorAlert>
+        ) : (
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium">{set?.name ?? own.set}</span>
+            <span className="text-muted-foreground text-sm">
+              {formatServerTime(snap?.time)} · <span className="font-mono">{snap?.short_id}</span>
+            </span>
+          </div>
+        )}
+        {prepared && !job.id ? (
+          <Alert variant="warning">
+            <TriangleAlert />
+            <AlertDescription>
+              {t("backups.panelRestore.own.replaces", {
+                set: prepared.set,
+                snapshot: prepared.snapshot.slice(0, 8),
+              })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {message && <ErrorAlert>{message}</ErrorAlert>}
+        {job.id && (
+          <JobLog
+            jobId={job.id}
+            maxHeight="30vh"
+            serverTime
+            onFinished={(s) => onFinished(s === "succeeded")}
+          />
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <TextButton className="mr-auto" onClick={onKeys}>
+            {t("backups.panelRestore.own.keys")}
+          </TextButton>
+          <Button disabled={!snap || busy || job.running} onClick={onPrepare}>
+            {(busy || job.running) && <Spinner />}
+            {t("backups.panelRestore.sources.prepare")}
+          </Button>
+        </div>
+      </div>
+    </FormSection>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -37,6 +38,15 @@ type panelRestoreStageIn struct {
 		Access   string `json:"access,omitempty" maxLength:"1048576" doc:"Same storage access text as for inspectPanelRestore"`
 		Source   string `json:"source" minLength:"1" maxLength:"64" doc:"id of a source from inspectPanelRestore"`
 		Snapshot string `json:"snapshot" minLength:"1" maxLength:"64"`
+	}
+}
+
+type setPanelRestoreIn struct {
+	ID   string `path:"id" format:"uuid"`
+	Body struct {
+		Storage  string     `json:"storage" minLength:"1" maxLength:"64" doc:"Storage id holding the snapshot"`
+		Snapshot string     `json:"snapshot" minLength:"8" maxLength:"64" doc:"Full snapshot id"`
+		At       *time.Time `json:"at,omitempty" doc:"Read the storage as it was at this time, as for restoreBackup"`
 	}
 }
 
@@ -134,6 +144,23 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 			return nil, panelRestoreErr(err)
 		}
 		audit.Detail(ctx, "snapshot", b.Snapshot)
+		audit.Detail(ctx, "job", id)
+		return api.NewAccepted(id, string(jobs.StatusQueued)), nil
+	})
+
+	o = op("stageSetPanelRestore", http.MethodPost, "/backups/sets/{id}/panel-restore")
+	o.Summary = "Prepare a rollback of this panel from its own set (job)"
+	o.Description = "Same stage as stagePanelRestore, read with this panel's own set credentials: no recovery keys. restic sets only; read the report with getPanelRestore."
+	o.Status = http.StatusAccepted
+	api.Register(r, o, func(ctx context.Context, in *setPanelRestoreIn) (*api.Accepted, error) {
+		if err := localOnly(ctx); err != nil {
+			return nil, err
+		}
+		id, err := svc.StageOwnPanelRestore(ctx, in.ID, in.Body.Storage, in.Body.Snapshot, in.Body.At, auth.ActorOf(ctx))
+		if err != nil {
+			return nil, panelRestoreErr(err)
+		}
+		audit.Detail(ctx, "snapshot", in.Body.Snapshot)
 		audit.Detail(ctx, "job", id)
 		return api.NewAccepted(id, string(jobs.StatusQueued)), nil
 	})

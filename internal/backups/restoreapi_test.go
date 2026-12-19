@@ -44,11 +44,13 @@ func TestPanelRestoreAPIGuards(t *testing.T) {
 		{http.MethodGet, "/backups/panel-restore"},
 		{http.MethodDelete, "/backups/panel-restore"},
 		{http.MethodPost, "/backups/panel-restore/apply"},
+		{http.MethodPost, "/backups/sets/0190a6d4-0000-7000-8000-000000000000/panel-restore"},
 	}
 	bodies := map[string]any{
-		"/backups/panel-restore/inspect": map[string]any{"keys": "nothing"},
-		"/backups/panel-restore/stage":   map[string]any{"keys": "nothing", "source": "0011223344556677", "snapshot": "abcd1234"},
-		"/backups/panel-restore/apply":   map[string]any{"stage": "s"},
+		"/backups/sets/0190a6d4-0000-7000-8000-000000000000/panel-restore": map[string]any{"storage": "s", "snapshot": "abcd1234"},
+		"/backups/panel-restore/inspect":                                   map[string]any{"keys": "nothing"},
+		"/backups/panel-restore/stage":                                     map[string]any{"keys": "nothing", "source": "0011223344556677", "snapshot": "abcd1234"},
+		"/backups/panel-restore/apply":                                     map[string]any{"stage": "s"},
 	}
 	for _, c := range []struct {
 		name string
@@ -81,6 +83,9 @@ func TestPanelRestoreAPIGuards(t *testing.T) {
 	}
 	if resp := h.Do(http.MethodPost, "/backups/panel-restore/inspect", "X-CSRF-Token: c", map[string]any{"keys": "nothing"}); resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "body.keys") {
 		t.Fatalf("inspect bad keys: %d %s", resp.Code, resp.Body.String())
+	}
+	if resp := h.Do(http.MethodPost, "/backups/sets/0190a6d4-0000-7000-8000-000000000000/panel-restore", "X-CSRF-Token: c", map[string]any{"storage": "s", "snapshot": "abcd1234"}); resp.Code != http.StatusNotFound {
+		t.Fatalf("own stage of an unknown set: %d %s", resp.Code, resp.Body.String())
 	}
 	if resp := h.Do(http.MethodPost, "/backups/panel-restore/apply", "X-CSRF-Token: c", map[string]any{"stage": "s"}); resp.Code != http.StatusNotFound {
 		t.Fatalf("apply without a stage: %d %s", resp.Code, resp.Body.String())

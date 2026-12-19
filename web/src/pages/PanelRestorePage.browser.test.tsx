@@ -12,6 +12,8 @@ import PanelRestorePage from "./PanelRestorePage";
 const KEYS =
   "# set: panel · storage: local (local)\nRESTIC_REPOSITORY='/srv/repo/x'\nRESTIC_PASSWORD='p'\n";
 
+const OWN = "01a16e00-0000-7000-8000-0000000000c1";
+
 const sources: PanelRestoreSource[] = [
   {
     id: "aa00000000000001",
@@ -65,6 +67,7 @@ const report: PanelRestoreReport = {
 
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[];
+let queries: string[];
 let staged: boolean;
 let authStatus: () => Response;
 let overview: () => unknown;
@@ -95,6 +98,7 @@ function job(id: string, status: string) {
 
 beforeEach(() => {
   calls = [];
+  queries = [];
   staged = false;
   applyStatus = "succeeded";
   shown = report;
@@ -122,6 +126,7 @@ beforeEach(() => {
     const body =
       input.method === "GET" ? null : await input.text().then((t) => (t ? JSON.parse(t) : null));
     calls.push({ method: input.method, path, body });
+    queries.push(new URL(input.url).search);
     if (path === "/backups/panel-restore" && input.method === "GET")
       return staged
         ? respond(shown)
@@ -158,6 +163,14 @@ beforeEach(() => {
             passkeys_enabled: false,
           });
     if (path === "/backups") return respond(overview());
+    if (path === `/backups/sets/${OWN}/snapshots`)
+      return respond({
+        items: sources[1]!.snapshots.map((x) => ({ ...x, storage_id: "s1", added: 1 })),
+      });
+    if (path === `/backups/sets/${OWN}/panel-restore`) {
+      shown = { ...report, snapshot: (body as { snapshot: string }).snapshot };
+      return respond({ job_id: "stage1", status: "queued" }, 202);
+    }
     return respond({ items: [] });
   });
 });
@@ -816,4 +829,91 @@ it("does not read the prepared restore again once it is applied", async () => {
   } finally {
     Object.assign(restoreTiming, prev);
   }
+});
+
+function openOwn(snapshot: string, at = "") {
+  overview = () => ({
+    sets: [
+      {
+        id: OWN,
+        name: "panel",
+        enabled: true,
+        spec: { format: "restic", sources: [{ kind: "panel" }], storages: ["s1"] },
+        repos: [{ storage_id: "s1", storage_name: "local", snapshots: 3 }],
+      },
+    ],
+    storages: [],
+    keys: {},
+    access: {},
+    timezone: "Pacific/Honolulu",
+    restic: "0.19",
+  });
+  return render(
+    <>
+      <PanelRestorePage />
+      <Where />
+    </>,
+    { path: `/backups/restore?set=${OWN}&storage=s1&snapshot=${snapshot}${at ? `&at=${at}` : ""}` },
+  );
+}
+
+it("rolls this panel back from its own set without keys", async () => {
+  await using screen = await openOwn("2222bbbb".repeat(8));
+  await expect.element(screen.getByText(/00:00:00 UTC−10/)).toBeVisible();
+  expect(document.body.textContent).toContain("2222bbbb");
+  expect(document.querySelector("#pr-keys")).toBeNull();
+  await screen.getByRole("button", { name: "Prepare restore" }).click();
+  await expect.element(screen.getByText("Check before restoring")).toBeVisible();
+  expect(document.body.textContent).toMatch(/taken 12\/17\/2026,? 00:00:00 UTC−10/);
+  const stages = calls.filter((c) => c.method === "POST" && c.path.endsWith("/panel-restore"));
+  expect(stages).toEqual([
+    {
+      method: "POST",
+      path: `/backups/sets/${OWN}/panel-restore`,
+      body: { storage: "s1", snapshot: "2222bbbb".repeat(8) },
+    },
+  ]);
+  expect(calls.some((c) => c.path.startsWith("/backups/panel-restore/"))).toBe(false);
+  await screen.getByRole("button", { name: "Discard prepared restore" }).click();
+  await expect.element(screen.getByRole("button", { name: "Prepare restore" })).toBeEnabled();
+  expect(document.querySelector("#pr-keys")).toBeNull();
+  expect(document.body.textContent).not.toContain("is prepared already");
+  await screen.getByRole("button", { name: "Restore from keys instead" }).click();
+  await expect.element(screen.getByLabelText("Recovery keys")).toBeVisible();
+  expect(calls.filter((c) => c.path === `/backups/sets/${OWN}/panel-restore`)).toHaveLength(1);
+});
+
+it("says when another restore is prepared or the snapshot is gone", async () => {
+  staged = true;
+  shown = { ...report, snapshot: "1111aaaa".repeat(8) };
+  {
+    await using screen = await openOwn("2222bbbb".repeat(8));
+    await expect
+      .element(screen.getByText(/A restore from panel, snapshot 1111aaaa, is prepared already/))
+      .toBeVisible();
+    expect(document.body.textContent).not.toContain("Check before restoring");
+    await screen.getByRole("button", { name: "Prepare restore" }).click();
+    await expect.element(screen.getByText("Check before restoring")).toBeVisible();
+  }
+  staged = false;
+  {
+    await using screen = await openOwn("9999dddd".repeat(8));
+    await expect.element(screen.getByText(/no such snapshot any more/)).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Prepare restore" })).toBeDisabled();
+  }
+});
+
+it("reads the storage as of the chosen time for an own rollback", async () => {
+  const at = "2026-12-17T12:00:00.000Z";
+  await using screen = await openOwn("2222bbbb".repeat(8), at);
+  await expect.element(screen.getByRole("button", { name: "Prepare restore" })).toBeEnabled();
+  const list = calls.findIndex((c) => c.path === `/backups/sets/${OWN}/snapshots`);
+  expect(new URLSearchParams(queries[list]).get("at")).toBe(at);
+  await screen.getByRole("button", { name: "Prepare restore" }).click();
+  await expect.element(screen.getByText("Check before restoring")).toBeVisible();
+  expect(calls.find((c) => c.path === `/backups/sets/${OWN}/panel-restore`)?.body).toEqual({
+    storage: "s1",
+    snapshot: "2222bbbb".repeat(8),
+    at,
+  });
 });

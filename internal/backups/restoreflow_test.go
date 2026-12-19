@@ -585,6 +585,120 @@ func TestPanelRestoreStagesAnOlderDatabase(t *testing.T) {
 	}
 }
 
+func TestPanelRestoreFromOwnSet(t *testing.T) {
+	r := newPanelRestoreRig(t)
+	ctx := t.Context()
+	runner := r.start(t)
+	writeTree(t, filepath.Dir(r.etc), map[string]string{"etc/config.yaml": "listen: 127.0.0.1:2\nentry_path: /currententry\ntls:\n  cert: /c/cert.pem\n  key: /c/key.pem\n", "etc/master.key": "live key", "edge/certs/b.pem": "b"})
+	live := r.liveFiles(t)
+	started := 0
+	r.s.deps.StartSwap = func(context.Context) error { started++; return nil }
+	r.s.deps.Lockouts = func(context.Context, string, []string, []int, bool, *BackupListen) ([]PanelRestoreLockout, error) {
+		return nil, nil
+	}
+	row, err := r.s.setRow(ctx, r.set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, _ := setSpec(row)
+	storage := sp.Storages[0]
+	srcs, err := r.s.InspectPanelRestore(ctx, r.keys, "")
+	if err != nil || len(srcs) != 1 || len(srcs[0].Snapshots) != 1 {
+		t.Fatalf("sources %+v %v", srcs, err)
+	}
+	snap := srcs[0].Snapshots[0].ID
+	data := filepath.Join(t.TempDir(), "data")
+	writeTree(t, data, map[string]string{"a.txt": "a"})
+	other, err := r.s.CreateSet(ctx, BackupSetInput{Name: "data", Spec: BackupSetSpec{Sources: []BackupSource{{Kind: SourcePath, Path: data}}, Storages: []string{storage}, Keep: BackupKeep{Daily: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := uuid.Must(uuid.NewV7()).String()
+	if err := r.s.deps.Store.Q.InsertBackupRun(ctx, db.InsertBackupRunParams{ID: run, SetID: other.ID, Kind: "backup", Trigger: "manual", Status: "running", StartedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Handle(ctx, &testLog{t: t}, RunParams{Run: run, Set: other.ID}); err != nil {
+		t.Fatal(err)
+	}
+	dataSnaps, err := r.s.Snapshots(ctx, other.ID, storage, time.Time{})
+	if err != nil || len(dataSnaps) != 1 {
+		t.Fatalf("data snapshots %+v %v", dataSnaps, err)
+	}
+	archive, err := r.s.CreateSet(ctx, BackupSetInput{Name: "arch", Spec: BackupSetSpec{Format: FormatArchive, Sources: []BackupSource{{Kind: SourcePanel}}, Storages: []string{storage}, Keep: BackupKeep{Daily: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	for name, c := range map[string]struct {
+		set, storage, snapshot, field string
+		at                            *time.Time
+	}{
+		"latest":           {r.set, storage, "latest", "snapshot", nil},
+		"bad id":           {r.set, storage, "../x", "snapshot", nil},
+		"other storage":    {r.set, uuid.Must(uuid.NewV7()).String(), snap, "storage", nil},
+		"archive set":      {archive.ID, storage, snap, "set", nil},
+		"time, no history": {r.set, storage, snap, "at", &past},
+	} {
+		if _, err := r.s.StageOwnPanelRestore(ctx, c.set, c.storage, c.snapshot, c.at, "admin"); fieldOf(err) != c.field {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, _, _, err := r.s.ownStageRequest(ctx, &testLog{t: t}, PanelRestoreStageParams{SetID: r.set, Storage: uuid.Must(uuid.NewV7()).String(), Snapshot: snap}); fieldOf(err) != "storage" {
+		t.Fatalf("a storage that left the set: %v", err)
+	}
+	if _, _, _, err := r.s.ownStageRequest(ctx, &testLog{t: t}, PanelRestoreStageParams{SetID: r.set, Storage: storage, Snapshot: snap, At: &past}); fieldOf(err) != "at" {
+		t.Fatalf("a time on a storage without history: %v", err)
+	}
+	if _, err := r.s.StageOwnPanelRestore(ctx, uuid.Must(uuid.NewV7()).String(), storage, snap, nil, "admin"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown set: %v", err)
+	}
+	id, err := r.s.StageOwnPanelRestore(ctx, other.ID, storage, dataSnaps[0].ID, nil, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, runner, id); j.Status != jobs.StatusFailed || !strings.Contains(j.Error, "has no panel") {
+		t.Fatalf("stage of a snapshot without the panel %+v", j)
+	}
+	if _, err := r.s.PanelRestoreReport(ctx); !errors.Is(err, ErrNoStage) {
+		t.Fatalf("a failed stage left a report: %v", err)
+	}
+	id, err = r.s.StageOwnPanelRestore(ctx, r.set, storage, snap, nil, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := waitJob(t, runner, id)
+	if j.Status != jobs.StatusSucceeded {
+		t.Fatalf("stage job %+v", j)
+	}
+	if strings.Contains(string(j.Params), r.password) || j.Target != "panel" {
+		t.Fatalf("job %s params %s", j.Target, j.Params)
+	}
+	if left := r.credentialsLeft(t); len(left) != 0 {
+		t.Fatalf("credentials left: %v", left)
+	}
+	if got := r.liveFiles(t); !maps.Equal(got, live) {
+		t.Fatalf("the stage changed the live panel: %v", got)
+	}
+	rep, err := r.s.PanelRestoreReport(ctx)
+	if err != nil || rep.SetID != r.set || rep.Set != "panel" || !strings.HasPrefix(rep.Snapshot, snap) {
+		t.Fatalf("report %+v %v", rep, err)
+	}
+	res, err := r.s.ApplyPanelRestore(ctx, rep.Stage, true, false, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, runner, res.Job); j.Status != jobs.StatusSucceeded || started != 1 {
+		t.Fatalf("apply %+v, helper started %d", j, started)
+	}
+	sw, err := newSwapper(r.s.deps.Data).load()
+	if err != nil || sw == nil || sw.State != swapPrepared || sw.SetID != r.set {
+		t.Fatalf("journal %+v %v", sw, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.etc+restoreNew, "master.key")); string(b) != "backup key" {
+		t.Fatalf("restored key %q", b)
+	}
+}
+
 func TestBackupPorts(t *testing.T) {
 	for _, c := range []struct {
 		name string

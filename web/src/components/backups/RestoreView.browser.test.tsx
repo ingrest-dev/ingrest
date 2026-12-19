@@ -415,6 +415,47 @@ describe("RestoreView", () => {
     expect(plans(calls).at(-1)?.body?.items).toEqual(["path:/srv/sites/demo"]);
   });
 
+  it("keeps the storage time in the way to the panel restore", async () => {
+    api();
+    const at = "2026-12-17T12:00:00.000Z";
+    await using _screen = await render(
+      <RestoreSheet
+        open
+        start={{ set, storage: "s1", at, snapshot: snaps[1]!.id }}
+        onOpenChange={() => {}}
+      />,
+    );
+    await vi.waitFor(() => expect(text()).toContain("Panel"));
+    checkbox("Panel").click();
+    const link = await vi.waitFor(() => {
+      const a = [...sheet().querySelectorAll<HTMLAnchorElement>("a")].find(
+        (x) => x.textContent === "Open panel restore",
+      );
+      expect(a).toBeDefined();
+      return a!;
+    });
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+      set: "set1",
+      storage: "s1",
+      snapshot: snaps[1]!.id,
+      at,
+    });
+  });
+
+  it("tells how to bring the panel back from an archive set", async () => {
+    api();
+    const archive = { ...set, spec: { ...set.spec, format: "archive" } } as BackupSet;
+    await using _screen = await render(
+      <RestoreSheet open start={{ set: archive, storage: "s1" }} onOpenChange={() => {}} />,
+    );
+    await vi.waitFor(() => expect(text()).toContain("Panel"));
+    checkbox("Panel").click();
+    await vi.waitFor(() => expect(text()).toContain("restored over SSH"));
+    expect(text()).toContain("ingrest restore --archive <snapshot folder>");
+    expect(text()).not.toContain("Open panel restore");
+    expect(button("Restore")).toBeUndefined();
+  });
+
   it("picks files in a view of the sheet and keeps the choice", async () => {
     const calls = api();
     updateSession({ sudoUntil: Date.now() + 600_000 });

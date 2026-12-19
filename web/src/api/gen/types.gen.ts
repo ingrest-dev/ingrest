@@ -10951,6 +10951,21 @@ export type SessionsOutBody = {
     items: Array<SessionItem>;
 };
 
+export type SetPanelRestoreInBody = {
+    /**
+     * Read the storage as it was at this time, as for restoreBackup
+     */
+    at?: string;
+    /**
+     * Full snapshot id
+     */
+    snapshot: string;
+    /**
+     * Storage id holding the snapshot
+     */
+    storage: string;
+};
+
 export type Settings = {
     /**
      * any listens on IPv4 and IPv6; inet and inet6 are the old names of ipv4 and ipv6
@@ -17046,6 +17061,33 @@ export type SetBackupSetEnabledResponses = {
 };
 
 export type SetBackupSetEnabledResponse = SetBackupSetEnabledResponses[keyof SetBackupSetEnabledResponses];
+
+export type StageSetPanelRestoreData = {
+    body: SetPanelRestoreInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/sets/{id}/panel-restore';
+};
+
+export type StageSetPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type StageSetPanelRestoreError = StageSetPanelRestoreErrors[keyof StageSetPanelRestoreErrors];
+
+export type StageSetPanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type StageSetPanelRestoreResponse = StageSetPanelRestoreResponses[keyof StageSetPanelRestoreResponses];
 
 export type RestoreBackupData = {
     body: BackupRestoreInput;

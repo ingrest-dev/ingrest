@@ -138,9 +138,12 @@ type panelRestoreState struct {
 }
 
 type PanelRestoreStageParams struct {
-	Request  string `json:"request"`
-	Set      string `json:"set"`
-	Snapshot string `json:"snapshot"`
+	Request  string     `json:"request"`
+	Set      string     `json:"set"`
+	SetID    string     `json:"set_id,omitempty"`
+	Storage  string     `json:"storage,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+	Snapshot string     `json:"snapshot"`
 }
 
 type PanelRestoreApplyParams struct {
@@ -186,6 +189,72 @@ func (s *Service) StagePanelRestore(ctx context.Context, keys, access, source, s
 	}
 	go s.dropStageRequest(context.WithoutCancel(ctx), id, j.ID, restoreStagePoll)
 	return j.ID, nil
+}
+
+func (s *Service) StageOwnPanelRestore(ctx context.Context, setID, storage, snapshot string, at *time.Time, actor string) (string, error) {
+	if snapshot == "latest" || !snapshotRe.MatchString(snapshot) {
+		return "", invalid("snapshot", "not a snapshot id")
+	}
+	set, err := s.setRow(ctx, setID)
+	if err != nil {
+		return "", err
+	}
+	sp, err := setSpec(set)
+	if err != nil {
+		return "", err
+	}
+	if sp.Format == FormatArchive {
+		return "", invalid("set", "an archive set brings the panel back with ingrest restore --archive")
+	}
+	if !slices.Contains(sp.Storages, storage) {
+		return "", invalid("storage", "not a storage of this set")
+	}
+	if at != nil {
+		if err := s.checkAt(ctx, storage, *at); err != nil {
+			return "", err
+		}
+	}
+	j, err := s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreStage, Target: set.Name, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreStageParams{Set: set.Name, SetID: set.ID, Storage: storage, At: at, Snapshot: snapshot}})
+	if err != nil {
+		return "", err
+	}
+	return j.ID, nil
+}
+
+func (s *Service) ownStageRequest(ctx context.Context, log Logger, p PanelRestoreStageParams) (context.Context, *stageRequest, func(), error) {
+	set, err := s.setRow(ctx, p.SetID)
+	if err != nil {
+		return ctx, nil, nil, err
+	}
+	sp, err := setSpec(set)
+	if err != nil {
+		return ctx, nil, nil, err
+	}
+	if !slices.Contains(sp.Storages, p.Storage) {
+		return ctx, nil, nil, invalid("storage", "not a storage of this set")
+	}
+	ctx, release, err := s.holdIDs(ctx, []string{p.Storage}, 0, log)
+	if err != nil {
+		return ctx, nil, nil, err
+	}
+	at := time.Time{}
+	if p.At != nil {
+		at = *p.At
+	}
+	t, err := s.targetOf(ctx, set, sp, p.Storage, at)
+	done := func() {
+		t.close()
+		release()
+	}
+	if err != nil {
+		done()
+		return ctx, nil, nil, storageErr(t.view, err)
+	}
+	if t.repo == nil {
+		done()
+		return ctx, nil, nil, errors.New("the set has no restic repository on this storage")
+	}
+	return ctx, &stageRequest{in: &restoreInputs{}, src: &restoreSource{repo: t.repo}, snapshot: p.Snapshot}, done, nil
 }
 
 func (s *Service) dropStageRequest(ctx context.Context, id, job string, every time.Duration) {
@@ -248,8 +317,15 @@ func (s *Service) takeStageRequest(id string) *stageRequest {
 }
 
 func (s *Service) runStage(ctx context.Context, log Logger, p PanelRestoreStageParams) error {
-	req := s.takeStageRequest(p.Request)
-	if req == nil {
+	var req *stageRequest
+	if p.SetID != "" {
+		held, own, done, err := s.ownStageRequest(ctx, log, p)
+		if err != nil {
+			return err
+		}
+		defer done()
+		ctx, req = held, own
+	} else if req = s.takeStageRequest(p.Request); req == nil {
 		return ErrStageGone
 	}
 	defer req.in.Close()

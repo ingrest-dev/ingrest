@@ -6150,6 +6150,14 @@ export default {
         "The panel was restored from a backup: sign in with the account from it, {{account}}. If the restore was rolled back, sign in as before; Backups shows why.",
       loginNoAccount:
         "The panel was restored from a backup: sign in with an account from it. If the restore was rolled back, sign in as before; Backups shows why.",
+      own: {
+        title: "Snapshot",
+        hint: "Rolls this panel back to a snapshot of its own set, no keys needed. Preparing copies the panel files from it to this server and checks them; nothing changes until you restore.",
+        gone: "This set has no such snapshot any more. Choose another one in Backups.",
+        replaces:
+          "A restore from {{set}}, snapshot {{snapshot}}, is prepared already: preparing this one replaces it.",
+        keys: "Restore from keys instead",
+      },
       keys: {
         title: "Keys",
         hint: "Upload or paste the files saved from Backups of the panel you restore. The texts stay on this page only and are gone when you leave it.",
@@ -6843,6 +6851,9 @@ export default {
         title: "The panel is restored on its own page",
         hint: "It stops, swaps its data and starts again; if the restored panel does not come up, the current one is put back.",
         open: "Open panel restore",
+        archiveTitle: "The panel of an archive set is restored over SSH",
+        archive:
+          "An archive set brings the panel back over SSH: stop the panel, run this command with the folder of the snapshot, start the panel.",
       },
       start: "Restore",
       running: "Restoring",

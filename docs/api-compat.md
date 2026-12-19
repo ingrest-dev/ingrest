@@ -74,6 +74,7 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - GET /backups/sets/{id}/snapshots/{snapshot}/files API path removed without deprecation
 - GET /backups/restore-copies API path removed without deprecation
 - DELETE /backups/restore-copies/{id} API path removed without deprecation
+- POST /backups/sets/{id}/panel-restore API path removed without deprecation
 - POST /backups/safety/{snapshot}/restore the request property `volume` became required
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
 - POST /alerts/rules removed the enum value `controller_outdated` of the request property `kind`
