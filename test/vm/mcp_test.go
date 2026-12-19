@@ -520,7 +520,7 @@ func TestMCPCompact(t *testing.T) {
 	if out, failed := compactCall(t, s, "read", "sites_list", nil); failed || out["items"] == nil {
 		t.Fatalf("sites_list: %v", out)
 	}
-	if out, failed := compactCall(t, s, "write", "sites_create", nil); !failed || !strings.Contains(fmt.Sprint(out), "ingrest_destroy") {
+	if out, failed := compactCall(t, s, "write", "sites_create", map[string]any{"plan_id": "x"}); !failed || !strings.Contains(fmt.Sprint(out), "ingrest_destroy") {
 		t.Fatalf("wrong kind: %v", out)
 	}
 
@@ -543,9 +543,11 @@ func TestMCPCompact(t *testing.T) {
 		t.Fatalf("plan state: %v", state)
 	}
 
-	scan, failed := compactCall(t, s, "write", "panel_doctor", nil)
-	if !failed {
+	if scan, failed := compactCall(t, s, "write", "panel_doctor", nil); failed {
 		t.Fatalf("read tool through write: %v", scan)
+	}
+	if out, failed := compactCall(t, s, "read", "sites_create", nil); !failed || !strings.Contains(fmt.Sprint(out), "ingrest_destroy") {
+		t.Fatalf("destroy tool through read: %v", out)
 	}
 	jobs, failed := compactCall(t, s, "read", "jobs_list", map[string]any{"limit": 1})
 	if failed {
