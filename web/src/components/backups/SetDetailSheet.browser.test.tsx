@@ -56,7 +56,11 @@ describe("SetDetailSheet downloads", () => {
   it("downloads from the snapshot row, not from the restore form", async () => {
     vi.stubGlobal("fetch", async (input: Request) => {
       const url = new URL(input.url);
-      const body = url.pathname.endsWith("/snapshots") ? { items: [snap] } : { items };
+      const body = url.pathname.endsWith("/snapshots")
+        ? { items: [snap] }
+        : url.pathname.endsWith("/restore/plan")
+          ? { blockers: [], items: [] }
+          : { items };
       return new Response(JSON.stringify(body), {
         headers: { "Content-Type": "application/json" },
       });
@@ -87,13 +91,13 @@ describe("SetDetailSheet downloads", () => {
     expect(u.searchParams.get("storage")).toBe("s1");
 
     await screen.getByRole("button", { name: "Restore" }).click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("What to restore"));
-    await vi.waitFor(() => expect(document.body.textContent).toContain("main/app"));
-    const form = [...document.querySelectorAll("span")]
-      .find((s) => s.textContent === "What to restore")!
-      .closest("div")!.parentElement!;
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-slot="sheet-title"]')?.textContent).toBe("Restore"),
+    );
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Database app"));
+    const sheet = document.querySelector<HTMLElement>('[data-slot="sheet-content"]')!;
     expect(
-      [...form.querySelectorAll("button")].some((b) => b.textContent?.includes("Download")),
+      [...sheet.querySelectorAll("button")].some((b) => b.textContent?.includes("Download")),
     ).toBe(false);
   });
 });
@@ -203,24 +207,26 @@ describe("SetDetailSheet storage as of", () => {
           : undefined;
       seen.push({ path: url.pathname, at: url.searchParams.get("at"), body });
       const out =
-        input.method === "POST"
-          ? { job_id: "j1", run_id: "r1" }
-          : url.pathname.endsWith("/jobs/j1")
-            ? {
-                id: "j1",
-                kind: "backups.restore",
-                status: "running",
-                created_at: snap.time,
-                started_at: snap.time,
-                updated_at: snap.time,
-              }
-            : url.pathname.endsWith("/logs")
-              ? { items: [] }
-              : url.pathname.endsWith("/snapshots")
-                ? { items: [url.searchParams.get("at") ? old : snap] }
-                : { items };
+        input.method === "POST" && url.pathname.endsWith("/restore/plan")
+          ? { blockers: [], items: [] }
+          : input.method === "POST"
+            ? { job_id: "j1", run_id: "r1" }
+            : url.pathname.endsWith("/jobs/j1")
+              ? {
+                  id: "j1",
+                  kind: "backups.restore",
+                  status: "running",
+                  created_at: snap.time,
+                  started_at: snap.time,
+                  updated_at: snap.time,
+                }
+              : url.pathname.endsWith("/logs")
+                ? { items: [] }
+                : url.pathname.endsWith("/snapshots")
+                  ? { items: [url.searchParams.get("at") ? old : snap] }
+                  : { items };
       return new Response(JSON.stringify(out), {
-        status: input.method === "POST" ? 202 : 200,
+        status: input.method === "POST" && !url.pathname.endsWith("/plan") ? 202 : 200,
         headers: { "Content-Type": "application/json" },
       });
     });
@@ -242,8 +248,7 @@ describe("SetDetailSheet storage as of", () => {
     const shown = () => document.querySelector('[data-slot="sheet-content"]')?.textContent ?? "";
     const input = () => document.querySelector<HTMLInputElement>("#bs-as-of");
     const last = (suffix: string) => seen.filter((r) => r.path.endsWith(suffix)).at(-1);
-    const restoreForm = () =>
-      [...document.querySelectorAll("span")].find((s) => s.textContent === "What to restore");
+    const title = () => document.querySelector('[data-slot="sheet-title"]')?.textContent;
     await vi.waitFor(() => expect(last("/snapshots")).toBeDefined());
     expect(input()).toBeNull();
 
@@ -285,17 +290,28 @@ describe("SetDetailSheet storage as of", () => {
     expect(new URL(clicked[0]!).searchParams.get("at")).toBe(iso);
 
     await screen.getByRole("button", { name: "Restore" }).click();
-    await vi.waitFor(() => expect(restoreForm()).toBeDefined());
-    await vi.waitFor(() => expect(document.body.textContent).toContain("main/app"));
-    const form = restoreForm()!.closest("div")!.parentElement!;
-    const start = [...form.querySelectorAll("button")].filter((b) => b.textContent === "Restore");
-    start.at(-1)!.click();
+    await vi.waitFor(() => expect(title()).toBe("Restore"));
+    await vi.waitFor(() => expect(last("/restore/plan")).toBeDefined());
+    expect(last("/restore/plan")?.body).toMatchObject({ storage: "s2", snapshot: old.id, at: iso });
+    expect(last(`/snapshots/${old.id}`)?.at).toBe(iso);
+    const start = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[data-slot="sheet-footer"] button')].find(
+        (b) => b.textContent === "Restore",
+      )!;
+    await vi.waitFor(() => expect(start().disabled).toBe(false));
+    start().click();
     await vi.waitFor(() => expect(last("/restore")).toBeDefined());
     expect(last("/restore")?.body).toMatchObject({ storage: "s2", snapshot: old.id, at: iso });
+    await vi.waitFor(() => expect(shown()).toContain("Restoring"));
+    await screen.getByRole("button", { name: "Back" }).click();
+    await vi.waitFor(() => expect(title()).toBe("nightly"));
+    await expect
+      .poll(() => document.querySelector("[role=dialog]")?.contains(document.activeElement))
+      .toBe(true);
+    expect(new Date(input()!.value).toISOString()).toBe(iso);
 
     await screen.getByLabelText("Storage as of").fill("2026-11-21T10:00:00");
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(restoreForm()).toBeUndefined());
     await vi.waitFor(() =>
       expect(last("/snapshots")?.at).toBe(new Date("2026-11-21T10:00:00").toISOString()),
     );
@@ -310,7 +326,9 @@ describe("SetDetailSheet storage as of", () => {
     await vi.waitFor(() => expect(shown()).toContain(old.short_id));
     await screen.getByRole("tab", { name: "Local" }).click();
     await vi.waitFor(() => expect(input()).toBeNull());
-    expect(seen.filter((r) => r.path.endsWith("/snapshots") && r.at)).toHaveLength(2);
+    expect(
+      new Set(seen.filter((r) => r.path.endsWith("/snapshots") && r.at).map((r) => r.at)),
+    ).toEqual(new Set([iso, new Date("2026-11-21T10:00:00").toISOString()]));
     await screen.getByRole("tab", { name: "Vault" }).click();
     await vi.waitFor(() => expect(input()?.value).toBe(""));
     await vi.waitFor(() => expect(shown()).toContain(snap.short_id));

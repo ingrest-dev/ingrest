@@ -266,22 +266,23 @@ type BackupSet struct {
 }
 
 type BackupRun struct {
-	ID         string     `json:"id"`
-	SetID      string     `json:"set_id"`
-	Kind       string     `json:"kind" enum:"backup,check,test,restore"`
-	Trigger    string     `json:"trigger" enum:"schedule,manual"`
-	Actor      string     `json:"actor,omitempty"`
-	Status     string     `json:"status" enum:"running,succeeded,partial,failed"`
-	JobID      string     `json:"job_id,omitempty"`
-	Snapshot   string     `json:"snapshot,omitempty"`
-	Added      int64      `json:"added" doc:"Bytes added to the repository"`
-	Total      int64      `json:"total" doc:"Bytes processed"`
-	Files      int64      `json:"files"`
-	Warnings   []string   `json:"warnings"`
-	Error      string     `json:"error,omitempty"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	Duration   float64    `json:"duration" doc:"Seconds"`
+	ID         string                `json:"id"`
+	SetID      string                `json:"set_id"`
+	Kind       string                `json:"kind" enum:"backup,check,test,restore"`
+	Trigger    string                `json:"trigger" enum:"schedule,manual"`
+	Actor      string                `json:"actor,omitempty"`
+	Status     string                `json:"status" enum:"running,succeeded,partial,failed"`
+	JobID      string                `json:"job_id,omitempty"`
+	Snapshot   string                `json:"snapshot,omitempty"`
+	Added      int64                 `json:"added" doc:"Bytes added to the repository"`
+	Total      int64                 `json:"total" doc:"Bytes processed"`
+	Files      int64                 `json:"files"`
+	Warnings   []string              `json:"warnings"`
+	Error      string                `json:"error,omitempty"`
+	StartedAt  time.Time             `json:"started_at"`
+	FinishedAt *time.Time            `json:"finished_at,omitempty"`
+	Duration   float64               `json:"duration" doc:"Seconds"`
+	Restore    *BackupRestoreDetails `json:"restore,omitempty" doc:"Restore runs: what was asked and what each item became"`
 }
 
 type BackupSnapshot struct {
@@ -364,12 +365,54 @@ func findSource(sources []BackupSource, key string) (BackupSource, bool) {
 }
 
 type BackupRestoreInput struct {
-	Storage  string     `json:"storage" doc:"Storage id holding the snapshot"`
-	Snapshot string     `json:"snapshot" minLength:"8" maxLength:"64"`
-	Items    []string   `json:"items" minItems:"1" maxItems:"100" doc:"Item keys from the snapshot contents"`
-	Mode     string     `json:"mode" enum:"original,copy,directory" doc:"original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new <name>_restored databases, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target"`
-	Target   string     `json:"target,omitempty" maxLength:"1024" doc:"directory mode: absolute path; default <data>/backups/restores/<run>"`
-	At       *time.Time `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+	Storage  string              `json:"storage" doc:"Storage id holding the snapshot"`
+	Snapshot string              `json:"snapshot" minLength:"8" maxLength:"64"`
+	Items    []string            `json:"items" minItems:"1" maxItems:"100" doc:"Item keys from the snapshot contents"`
+	Mode     string              `json:"mode" enum:"original,copy,directory" doc:"original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new <name>_restored_<snapshot> databases owned like the source, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target"`
+	Target   string              `json:"target,omitempty" maxLength:"1024" doc:"directory mode: absolute path; default <data>/backups/restores/<run>"`
+	At       *time.Time          `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+	Subpaths map[string][]string `json:"subpaths,omitempty" maxProperties:"100" doc:"Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is"`
+}
+
+type BackupRestorePlan struct {
+	Dir      string                  `json:"dir,omitempty" doc:"Folder the files go to in copy and directory modes; the default gets a new folder per restore below it"`
+	Items    []BackupRestorePlanItem `json:"items"`
+	Blockers []string                `json:"blockers" doc:"Reasons the restore cannot start; items carry their own blocker too"`
+}
+
+type BackupRestorePlanItem struct {
+	Key      string   `json:"key"`
+	Label    string   `json:"label"`
+	Kind     string   `json:"kind" enum:"pg,volume,path,panel"`
+	Action   string   `json:"action" enum:"new,replace,files" doc:"new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder"`
+	Target   string   `json:"target" doc:"Database, volume or path written; files: the path in the snapshot, written below dir with its layout"`
+	Owner    string   `json:"owner,omitempty" doc:"Databases: owner role of the result"`
+	Instance string   `json:"instance,omitempty" doc:"Databases: PostgreSQL instance id"`
+	Paths    []string `json:"paths,omitempty" doc:"Only these paths inside the item are restored"`
+	Keeps    string   `json:"keeps" enum:"safety_snapshot,safety_dump,none" doc:"Copy of the current data taken before it is replaced"`
+	Stops    []string `json:"stops,omitempty" doc:"Volumes: containers stopped during the restore"`
+	Notes    []string `json:"notes"`
+	Blocker  string   `json:"blocker,omitempty"`
+}
+
+type BackupRestoreResult struct {
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	Kind     string `json:"kind" enum:"pg,volume,path,panel"`
+	Action   string `json:"action" enum:"new,replace,files"`
+	Target   string `json:"target"`
+	Owner    string `json:"owner,omitempty"`
+	Instance string `json:"instance,omitempty" doc:"Databases: PostgreSQL instance id"`
+	Safety   string `json:"safety,omitempty" doc:"Safety snapshot id or safety dump id kept before the replace"`
+	Error    string `json:"error,omitempty"`
+}
+
+type BackupRestoreDetails struct {
+	Mode     string                `json:"mode" enum:"original,copy,directory"`
+	Items    []string              `json:"items"`
+	Subpaths map[string][]string   `json:"subpaths,omitempty"`
+	Target   string                `json:"target,omitempty" doc:"Folder of copy and directory modes"`
+	Results  []BackupRestoreResult `json:"results"`
 }
 
 func (in BackupRestoreInput) asOf() time.Time {

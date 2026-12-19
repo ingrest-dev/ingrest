@@ -27,6 +27,7 @@ import {
   dismissFailedPanelRestore,
   getBackupExport,
   getSafetySnapshots,
+  listBackupRestoreCopies,
   resumeBackupSchedules,
   listPgInstances,
   runBackupSet,
@@ -41,7 +42,7 @@ import BackupExportDialog, {
 import EmptyRow from "@/components/EmptyRow";
 import ListCard from "@/components/ListCard";
 import PageHeader from "@/components/PageHeader";
-import SafetyCard from "@/components/backups/SafetyCard";
+import CopiesTab from "@/components/backups/CopiesTab";
 import SetDetailSheet from "@/components/backups/SetDetailSheet";
 import SetSheet from "@/components/backups/SetSheet";
 import StorageSheet from "@/components/backups/StorageSheet";
@@ -112,6 +113,11 @@ export default function BackupsPage(_props: Props) {
   const safety = useQuery({
     queryKey: ["backups", "safety"],
     queryFn: async () => (await getSafetySnapshots()).data,
+  });
+  const copies = useQuery({
+    queryKey: ["backup-copies"],
+    queryFn: async () => (await listBackupRestoreCopies()).data,
+    retry: false,
   });
   const tab = (() => {
     const key = route.hash.slice(1) as Tab;
@@ -653,9 +659,11 @@ export default function BackupsPage(_props: Props) {
               <span className="text-muted-foreground text-xs tabular-nums">{storages.length}</span>
             </TabsTrigger>
             <TabsTrigger value="safety">
-              {t("backups.safety.title")}
+              {t("backups.safety.tab")}
               <span className="text-muted-foreground text-xs tabular-nums">
-                {safety.data?.snapshots.length ?? ""}
+                {safety.data
+                  ? safety.data.snapshots.length + (copies.data?.copies.length ?? 0)
+                  : ""}
               </span>
             </TabsTrigger>
           </TabsList>
@@ -914,7 +922,7 @@ export default function BackupsPage(_props: Props) {
             </ListCard>
           </TabsContent>
           <TabsContent value="safety">
-            <SafetyCard />
+            <CopiesTab />
           </TabsContent>
         </Tabs>
       )}

@@ -1267,6 +1267,28 @@ export type BackupExportSavedInBody = {
     version: string;
 };
 
+export type BackupFileEntry = {
+    mtime: string;
+    name: string;
+    size: number;
+    type: 'dir' | 'file' | 'symlink' | 'other';
+};
+
+export type BackupFileList = {
+    /**
+     * Folders first, then by name
+     */
+    entries: Array<BackupFileEntry>;
+    /**
+     * Entries whose names are not valid UTF-8: restore the whole folder to get them
+     */
+    skipped?: number;
+    /**
+     * The folder holds more entries than one listing returns
+     */
+    truncated: boolean;
+};
+
 export type BackupItem = {
     /**
      * Archive sets: file of the item in the snapshot folder
@@ -1350,6 +1372,52 @@ export type BackupRepo = {
     verified_snapshot?: string;
 };
 
+export type BackupRestoreCopies = {
+    /**
+     * Newest first
+     */
+    copies: Array<BackupRestoreCopy>;
+    /**
+     * Copies kept after each restore into this folder; older ones are deleted
+     */
+    keep: number;
+    path: string;
+};
+
+export type BackupRestoreCopy = {
+    created: string;
+    /**
+     * Folder name: id of the restore run or job that wrote it
+     */
+    id: string;
+    /**
+     * What was restored into it
+     */
+    items: Array<string>;
+    path: string;
+    /**
+     * A restore still writes into it
+     */
+    running: boolean;
+    set_id?: string;
+    set_name?: string;
+    size: number;
+    snapshot?: string;
+};
+
+export type BackupRestoreDetails = {
+    items: Array<string>;
+    mode: 'original' | 'copy' | 'directory';
+    results: Array<BackupRestoreResult>;
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
+     * Folder of copy and directory modes
+     */
+    target?: string;
+};
+
 export type BackupRestoreInput = {
     /**
      * Read the storage as it was at this time (protected S3 storages keep earlier versions)
@@ -1360,7 +1428,7 @@ export type BackupRestoreInput = {
      */
     items: Array<string>;
     /**
-     * original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new <name>_restored databases, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target
+     * original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new <name>_restored_<snapshot> databases owned like the source, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target
      */
     mode: 'original' | 'copy' | 'directory';
     snapshot: string;
@@ -1369,9 +1437,81 @@ export type BackupRestoreInput = {
      */
     storage: string;
     /**
+     * Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is
+     */
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
      * directory mode: absolute path; default <data>/backups/restores/<run>
      */
     target?: string;
+};
+
+export type BackupRestorePlan = {
+    /**
+     * Reasons the restore cannot start; items carry their own blocker too
+     */
+    blockers: Array<string>;
+    /**
+     * Folder the files go to in copy and directory modes; the default gets a new folder per restore below it
+     */
+    dir?: string;
+    items: Array<BackupRestorePlanItem>;
+};
+
+export type BackupRestorePlanItem = {
+    /**
+     * new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder
+     */
+    action: 'new' | 'replace' | 'files';
+    blocker?: string;
+    /**
+     * Databases: PostgreSQL instance id
+     */
+    instance?: string;
+    /**
+     * Copy of the current data taken before it is replaced
+     */
+    keeps: 'safety_snapshot' | 'safety_dump' | 'none';
+    key: string;
+    kind: 'pg' | 'volume' | 'path' | 'panel';
+    label: string;
+    notes: Array<string>;
+    /**
+     * Databases: owner role of the result
+     */
+    owner?: string;
+    /**
+     * Only these paths inside the item are restored
+     */
+    paths?: Array<string>;
+    /**
+     * Volumes: containers stopped during the restore
+     */
+    stops?: Array<string>;
+    /**
+     * Database, volume or path written; files: the path in the snapshot, written below dir with its layout
+     */
+    target: string;
+};
+
+export type BackupRestoreResult = {
+    action: 'new' | 'replace' | 'files';
+    error?: string;
+    /**
+     * Databases: PostgreSQL instance id
+     */
+    instance?: string;
+    key: string;
+    kind: 'pg' | 'volume' | 'path' | 'panel';
+    label: string;
+    owner?: string;
+    /**
+     * Safety snapshot id or safety dump id kept before the replace
+     */
+    safety?: string;
+    target: string;
 };
 
 export type BackupRun = {
@@ -1390,6 +1530,10 @@ export type BackupRun = {
     id: string;
     job_id?: string;
     kind: 'backup' | 'check' | 'test' | 'restore';
+    /**
+     * Restore runs: what was asked and what each item became
+     */
+    restore?: BackupRestoreDetails;
     set_id: string;
     snapshot?: string;
     started_at: string;
@@ -10643,22 +10787,30 @@ export type SafetyOverview = {
 
 export type SafetyRestoreInput = {
     /**
-     * new: into a new volume; original: over the existing volume, its containers are stopped meanwhile
+     * Item of the snapshot: volume:<runtime>/<name> or path:<absolute path>; wins over volume
+     */
+    item?: string;
+    /**
+     * new: into a new volume, a folder into <data>/backups/restores/<job>; original: over the existing volume (its containers are stopped meanwhile) or folder
      */
     mode: 'new' | 'original';
     /**
-     * new mode: volume name; default <name>-restored-<snapshot>
+     * new mode of a volume: volume name; default <name>-restored-<snapshot>
      */
     name?: string;
     /**
      * runtime/name of a volume in the snapshot
      */
-    volume: string;
+    volume?: string;
 };
 
 export type SafetySnapshot = {
     added: number;
     id: string;
+    /**
+     * Folders and files a snapshot taken before a restore holds
+     */
+    paths?: Array<string>;
     /**
      * What the snapshot was taken for, e.g. update:nginx or stack:crm
      */
@@ -16577,6 +16729,58 @@ export type ListBackupProvidersResponses = {
 
 export type ListBackupProvidersResponse = ListBackupProvidersResponses[keyof ListBackupProvidersResponses];
 
+export type ListBackupRestoreCopiesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-copies';
+};
+
+export type ListBackupRestoreCopiesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupRestoreCopiesError = ListBackupRestoreCopiesErrors[keyof ListBackupRestoreCopiesErrors];
+
+export type ListBackupRestoreCopiesResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestoreCopies;
+};
+
+export type ListBackupRestoreCopiesResponse = ListBackupRestoreCopiesResponses[keyof ListBackupRestoreCopiesResponses];
+
+export type DeleteBackupRestoreCopyData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/restore-copies/{id}';
+};
+
+export type DeleteBackupRestoreCopyErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupRestoreCopyError = DeleteBackupRestoreCopyErrors[keyof DeleteBackupRestoreCopyErrors];
+
+export type DeleteBackupRestoreCopyResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupRestoreCopyResponse = DeleteBackupRestoreCopyResponses[keyof DeleteBackupRestoreCopyResponses];
+
 export type DismissFailedPanelRestoreData = {
     body?: never;
     path?: never;
@@ -16866,6 +17070,33 @@ export type RestoreBackupResponses = {
 
 export type RestoreBackupResponse = RestoreBackupResponses[keyof RestoreBackupResponses];
 
+export type PlanBackupRestoreData = {
+    body: BackupRestoreInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/sets/{id}/restore/plan';
+};
+
+export type PlanBackupRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PlanBackupRestoreError = PlanBackupRestoreErrors[keyof PlanBackupRestoreErrors];
+
+export type PlanBackupRestoreResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestorePlan;
+};
+
+export type PlanBackupRestoreResponse = PlanBackupRestoreResponses[keyof PlanBackupRestoreResponses];
+
 export type RunBackupSetData = {
     body: BackupRunInBody;
     path: {
@@ -17002,6 +17233,10 @@ export type DownloadBackupItemData = {
          */
         item: string;
         /**
+         * Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)
+         */
+        path?: string;
+        /**
          * Read the storage as it was at this time (protected S3 storages keep earlier versions)
          */
         at?: string;
@@ -17026,6 +17261,48 @@ export type DownloadBackupItemResponses = {
 };
 
 export type DownloadBackupItemResponse = DownloadBackupItemResponses[keyof DownloadBackupItemResponses];
+
+export type ListBackupSnapshotFilesData = {
+    body?: never;
+    path: {
+        id: string;
+        snapshot: string;
+    };
+    query: {
+        storage: string;
+        /**
+         * Key of a folder or volume item
+         */
+        item: string;
+        /**
+         * Folder inside the item, relative to it; empty for its top
+         */
+        path?: string;
+        /**
+         * Read the storage as it was at this time (protected S3 storages keep earlier versions)
+         */
+        at?: string;
+    };
+    url: '/backups/sets/{id}/snapshots/{snapshot}/files';
+};
+
+export type ListBackupSnapshotFilesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupSnapshotFilesError = ListBackupSnapshotFilesErrors[keyof ListBackupSnapshotFilesErrors];
+
+export type ListBackupSnapshotFilesResponses = {
+    /**
+     * OK
+     */
+    200: BackupFileList;
+};
+
+export type ListBackupSnapshotFilesResponse = ListBackupSnapshotFilesResponses[keyof ListBackupSnapshotFilesResponses];
 
 export type ExportBackupStorageAccessData = {
     body?: never;

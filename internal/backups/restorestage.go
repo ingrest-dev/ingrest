@@ -184,12 +184,12 @@ func (s *Service) StagePanelRestore(ctx context.Context, keys, access, source, s
 		}
 		return "", err
 	}
-	go s.dropStageRequest(context.WithoutCancel(ctx), id, j.ID)
+	go s.dropStageRequest(context.WithoutCancel(ctx), id, j.ID, restoreStagePoll)
 	return j.ID, nil
 }
 
-func (s *Service) dropStageRequest(ctx context.Context, id, job string) {
-	t := time.NewTicker(restoreStagePoll)
+func (s *Service) dropStageRequest(ctx context.Context, id, job string, every time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for range t.C {
 		s.panelRestore.mu.Lock()

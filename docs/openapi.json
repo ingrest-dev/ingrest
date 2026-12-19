@@ -2971,6 +2971,64 @@
         ],
         "type": "object"
       },
+      "BackupFileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "mtime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "dir",
+              "file",
+              "symlink",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "size",
+          "mtime"
+        ],
+        "type": "object"
+      },
+      "BackupFileList": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "Folders first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/BackupFileEntry"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Entries whose names are not valid UTF-8: restore the whole folder to get them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "The folder holds more entries than one listing returns",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "truncated"
+        ],
+        "type": "object"
+      },
       "BackupItem": {
         "additionalProperties": false,
         "properties": {
@@ -3206,6 +3264,125 @@
         ],
         "type": "object"
       },
+      "BackupRestoreCopies": {
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/BackupRestoreCopy"
+            },
+            "type": "array"
+          },
+          "keep": {
+            "description": "Copies kept after each restore into this folder; older ones are deleted",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "copies",
+          "path",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Folder name: id of the restore run or job that wrote it",
+            "type": "string"
+          },
+          "items": {
+            "description": "What was restored into it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "running": {
+            "description": "A restore still writes into it",
+            "type": "boolean"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "set_name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "created",
+          "size",
+          "running",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "original",
+              "copy",
+              "directory"
+            ],
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRestoreResult"
+            },
+            "type": "array"
+          },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "target": {
+            "description": "Folder of copy and directory modes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "items",
+          "results"
+        ],
+        "type": "object"
+      },
       "BackupRestoreInput": {
         "additionalProperties": false,
         "properties": {
@@ -3224,7 +3401,7 @@
             "type": "array"
           },
           "mode": {
-            "description": "original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new \u003cname\u003e_restored databases, volumes into new \u003cname\u003e-restored-\u003csnapshot\u003e volumes, other items like directory; directory: files under target",
+            "description": "original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new \u003cname\u003e_restored_\u003csnapshot\u003e databases owned like the source, volumes into new \u003cname\u003e-restored-\u003csnapshot\u003e volumes, other items like directory; directory: files under target",
             "enum": [
               "original",
               "copy",
@@ -3241,6 +3418,17 @@
             "description": "Storage id holding the snapshot",
             "type": "string"
           },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is",
+            "maxProperties": 100,
+            "type": "object"
+          },
           "target": {
             "description": "directory mode: absolute path; default \u003cdata\u003e/backups/restores/\u003crun\u003e",
             "maxLength": 1024,
@@ -3252,6 +3440,169 @@
           "snapshot",
           "items",
           "mode"
+        ],
+        "type": "object"
+      },
+      "BackupRestorePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "blockers": {
+            "description": "Reasons the restore cannot start; items carry their own blocker too",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dir": {
+            "description": "Folder the files go to in copy and directory modes; the default gets a new folder per restore below it",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRestorePlanItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "blockers"
+        ],
+        "type": "object"
+      },
+      "BackupRestorePlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder",
+            "enum": [
+              "new",
+              "replace",
+              "files"
+            ],
+            "type": "string"
+          },
+          "blocker": {
+            "type": "string"
+          },
+          "instance": {
+            "description": "Databases: PostgreSQL instance id",
+            "type": "string"
+          },
+          "keeps": {
+            "description": "Copy of the current data taken before it is replaced",
+            "enum": [
+              "safety_snapshot",
+              "safety_dump",
+              "none"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pg",
+              "volume",
+              "path",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "owner": {
+            "description": "Databases: owner role of the result",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Only these paths inside the item are restored",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stops": {
+            "description": "Volumes: containers stopped during the restore",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target": {
+            "description": "Database, volume or path written; files: the path in the snapshot, written below dir with its layout",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "action",
+          "target",
+          "keeps",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreResult": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "new",
+              "replace",
+              "files"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "instance": {
+            "description": "Databases: PostgreSQL instance id",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pg",
+              "volume",
+              "path",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "safety": {
+            "description": "Safety snapshot id or safety dump id kept before the replace",
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "action",
+          "target"
         ],
         "type": "object"
       },
@@ -3296,6 +3647,10 @@
               "restore"
             ],
             "type": "string"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/BackupRestoreDetails",
+            "description": "Restore runs: what was asked and what each item became"
           },
           "set_id": {
             "type": "string"
@@ -25057,8 +25412,13 @@
       "SafetyRestoreInput": {
         "additionalProperties": false,
         "properties": {
+          "item": {
+            "description": "Item of the snapshot: volume:\u003cruntime\u003e/\u003cname\u003e or path:\u003cabsolute path\u003e; wins over volume",
+            "maxLength": 4200,
+            "type": "string"
+          },
           "mode": {
-            "description": "new: into a new volume; original: over the existing volume, its containers are stopped meanwhile",
+            "description": "new: into a new volume, a folder into \u003cdata\u003e/backups/restores/\u003cjob\u003e; original: over the existing volume (its containers are stopped meanwhile) or folder",
             "enum": [
               "new",
               "original"
@@ -25066,7 +25426,7 @@
             "type": "string"
           },
           "name": {
-            "description": "new mode: volume name; default \u003cname\u003e-restored-\u003csnapshot\u003e",
+            "description": "new mode of a volume: volume name; default \u003cname\u003e-restored-\u003csnapshot\u003e",
             "maxLength": 128,
             "type": "string"
           },
@@ -25078,7 +25438,6 @@
           }
         },
         "required": [
-          "volume",
           "mode"
         ],
         "type": "object"
@@ -25092,6 +25451,13 @@
           },
           "id": {
             "type": "string"
+          },
+          "paths": {
+            "description": "Folders and files a snapshot taken before a restore holds",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "reason": {
             "description": "What the snapshot was taken for, e.g. update:nginx or stack:crm",
@@ -38125,6 +38491,104 @@
         "x-ingrest-sudo": false
       }
     },
+    "/backups/restore-copies": {
+      "get": {
+        "description": "Folders that restores into a copy wrote, newest first. After each such restore only the 3 newest are kept; folders chosen as a restore target are never listed or deleted.",
+        "operationId": "listBackupRestoreCopies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestoreCopies"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restore copies in \u003cdata\u003e/backups/restores",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/restore-copies/{id}": {
+      "delete": {
+        "description": "409 while a restore still writes into it.",
+        "operationId": "deleteBackupRestoreCopy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete a restore copy",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
     "/backups/restore-failed": {
       "delete": {
         "description": "Removes the restore_failed notice from the backups overview. Does nothing when there is none.",
@@ -38239,7 +38703,7 @@
             "session": []
           }
         ],
-        "summary": "Volume snapshots taken before image updates and stack applies",
+        "summary": "Snapshots taken before image updates, stack applies and restores",
         "tags": [
           "Backups"
         ],
@@ -38304,7 +38768,7 @@
     },
     "/backups/safety/{snapshot}/restore": {
       "post": {
-        "description": "new: into a new volume that a container or stack can then use; original: over the existing volume with its containers stopped.",
+        "description": "new: a volume into a new volume that a container or stack can then use, a folder into \u003cdata\u003e/backups/restores/\u003cjob\u003e (the 3 newest copies are kept); original: over the existing volume with its containers stopped, or over the folder after a safety snapshot of it. The job result lists the target and that safety snapshot.",
         "operationId": "restoreSafetySnapshot",
         "parameters": [
           {
@@ -38357,7 +38821,7 @@
             "session": []
           }
         ],
-        "summary": "Restore a volume from a safety snapshot (job)",
+        "summary": "Restore a volume or folder from a safety snapshot (job)",
         "tags": [
           "Backups"
         ],
@@ -38667,7 +39131,7 @@
     },
     "/backups/sets/{id}/restore": {
       "post": {
-        "description": "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped; paths are overwritten in place. directory: files are written below target, default \u003cdata\u003e/backups/restores/\u003crun\u003e.",
+        "description": "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped (a missing volume is created); paths are overwritten in place after a safety snapshot. directory: files are written below target, default \u003cdata\u003e/backups/restores/\u003crun\u003e. planBackupRestore previews the same body; the job refuses to start when the preview has blockers.",
         "operationId": "restoreBackup",
         "parameters": [
           {
@@ -38728,6 +39192,74 @@
         "x-ingrest-external": true,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/sets/{id}/restore/plan": {
+      "post": {
+        "description": "What restoreBackup with the same body would create or replace, the copies kept before a replace, and the blockers. Nothing is written; the restore job checks the same again when it starts.",
+        "operationId": "planBackupRestore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestorePlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Preview a restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
@@ -39036,7 +39568,7 @@
     },
     "/backups/sets/{id}/snapshots/{snapshot}/download": {
       "get": {
-        "description": "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. Always audited.",
+        "description": "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. With path, only that file or folder of a folder or volume item (archive sets always send tar.gz). Always audited.",
         "operationId": "downloadBackupItem",
         "parameters": [
           {
@@ -39076,6 +39608,17 @@
             "schema": {
               "description": "Item key from the snapshot contents",
               "maxLength": 600,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)",
+              "maxLength": 4096,
               "type": "string"
             }
           },
@@ -39124,6 +39667,117 @@
           }
         ],
         "summary": "Download one item of a snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/sets/{id}/snapshots/{snapshot}/files": {
+      "get": {
+        "description": "One level of a folder or volume item, folders first. Archive sets read the whole item file for each listing.",
+        "operationId": "listBackupSnapshotFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "storage",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Key of a folder or volume item",
+            "explode": false,
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "description": "Key of a folder or volume item",
+              "maxLength": 600,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Folder inside the item, relative to it; empty for its top",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Folder inside the item, relative to it; empty for its top",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the storage as it was at this time (protected S3 storages keep earlier versions)",
+            "explode": false,
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "description": "Read the storage as it was at this time (protected S3 storages keep earlier versions)",
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupFileList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Files in a folder of a snapshot",
         "tags": [
           "Backups"
         ],

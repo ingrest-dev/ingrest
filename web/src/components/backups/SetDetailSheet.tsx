@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
-import { useImmer } from "use-immer";
 import { Dynamic } from "@/lib/dynamic";
 import { cn } from "@/lib/utils";
 import {
@@ -20,7 +19,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getBackupSnapshotContents,
   listBackupSnapshots,
-  restoreBackup,
   runBackupSet,
   setBackupSetEnabled,
   type BackupItem,
@@ -35,7 +33,6 @@ import { formatBytes } from "@/components/containers/ctr";
 import { formatRun } from "@/components/cron/cron";
 import { Alert, AlertDescription, AlertTitle, ErrorAlert } from "@/components/kit/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +45,6 @@ import {
 } from "@/components/kit/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
   SheetContent,
@@ -60,16 +56,14 @@ import {
 import { SheetBody } from "@/components/kit/sheet-layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/kit/spinner";
-import { formatDate, validLocalInput } from "@/composables/datetime";
+import { formatServerTime, validLocalInput } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
-import { isSudoCanceled, requestSudo, withSudo } from "@/composables/sudo";
-import { withNode } from "@/composables/node";
-import { session } from "@/session";
 import { sourceIcons, storageNames } from "./backups";
 import RunsView from "./RunsView";
+import { downloadBackup } from "./download";
+import RestoreView from "./RestoreView";
 import SkeletonRows from "@/components/SkeletonRows";
 
-type Mode = "copy" | "directory" | "original";
 type Props = {
   set: BackupSet;
 } & {
@@ -81,7 +75,8 @@ type Props = {
 export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDelete }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [view, setView] = useState<"detail" | "runs">("detail");
+  const [view, setView] = useState<"detail" | "runs" | "restore">("detail");
+  const [restoreSnap, setRestoreSnap] = useState("");
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
@@ -180,16 +175,6 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
       queryKey: ["backup-snapshots", set.id],
     });
   }
-  const [restore, updateRestore] = useImmer({
-    open: false,
-    snap: null as BackupSnapshot | null,
-    items: [] as string[],
-    mode: "copy" as Mode,
-    target: "",
-    error: "",
-    busy: false,
-    jobId: "",
-  });
   const [setId, setSetId] = useState(set.id);
   if (setId !== set.id) {
     setSetId(set.id);
@@ -197,121 +182,32 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
     setStorage(set.repos[0]?.storage_id ?? "");
     setAsOf("");
     setDraft("");
-    updateRestore((d) => {
-      d.open = false;
-    });
-  }
-  const contents = useQuery({
-    queryKey: ["backup-contents", set.id, storage, restore.snap?.id, at],
-    queryFn: async () =>
-      (
-        await getBackupSnapshotContents({
-          path: {
-            id: set.id,
-            snapshot: restore.snap!.id,
-          },
-          query: {
-            storage: storage,
-            at,
-          },
-        })
-      ).data.items,
-    enabled: restore.open && !!restore.snap,
-    staleTime: Infinity,
-  });
-  const [seenContents, setSeenContents] = useState(contents.data);
-  if (seenContents !== contents.data) {
-    const items = contents.data;
-    setSeenContents(items);
-    if (items && restore.open && !restore.jobId)
-      updateRestore((d) => {
-        d.items = items.filter((i) => i.kind !== "panel").map((i) => i.key);
-      });
   }
   function openRestore(s: BackupSnapshot) {
-    updateRestore({
-      open: true,
-      snap: s,
-      items: contents.data ? contents.data.filter((i) => i.kind !== "panel").map((i) => i.key) : [],
-      mode: "copy",
-      target: "",
-      error: "",
-      busy: false,
-      jobId: "",
-    });
-  }
-  function closeRestore() {
-    updateRestore((d) => {
-      d.open = false;
-    });
+    setRestoreSnap(s.id);
+    setView("restore");
   }
   function changeView(next: { storage?: string; asOf?: string }) {
     if (next.storage !== undefined) setStorage(next.storage);
     setAsOf(next.asOf ?? "");
     setDraft(next.asOf ?? "");
-    updateRestore((d) => {
-      d.open = false;
-    });
-  }
-  function toggleItem(key: string) {
-    updateRestore((d) => {
-      const i = d.items.indexOf(key);
-      if (i >= 0) d.items.splice(i, 1);
-      else d.items.push(key);
-      if (d.items.includes("panel") && d.mode === "original") d.mode = "directory";
-    });
-  }
-  const hasPanel = restore.items.includes("panel");
-  const modes = (["copy", "directory", "original"] as Mode[]).map((m) => ({
-    value: m,
-    label: t(`backups.restore.modes.${m}`),
-    sub: t(`backups.restore.modes.${m}Hint`),
-    disabled: m === "original" && hasPanel,
-  }));
-  async function startRestore() {
-    const r = restore;
-    if (!r.snap) return;
-    const snapId = r.snap.id;
-    updateRestore((d) => {
-      d.busy = true;
-      d.error = "";
-    });
-    try {
-      const { data } = await withSudo(() =>
-        restoreBackup({
-          path: {
-            id: set.id,
-          },
-          body: {
-            storage: storage,
-            snapshot: snapId,
-            items: r.items,
-            mode: r.mode,
-            target: r.mode === "directory" ? r.target.trim() : "",
-            at,
-          },
-        }),
-      );
-      updateRestore((d) => {
-        d.jobId = data.job_id ?? "";
-      });
-      void qc.invalidateQueries({
-        queryKey: ["backups"],
-      });
-    } catch (err) {
-      updateRestore((d) => {
-        d.error = describeError(err);
-      });
-    } finally {
-      updateRestore((d) => {
-        d.busy = false;
-      });
-    }
   }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
-        {view === "runs" ? (
+        {view === "restore" ? (
+          <RestoreView
+            set={set}
+            storage={storage}
+            at={at}
+            snapshot={restoreSnap}
+            onBack={() => {
+              finished();
+              setView("detail");
+            }}
+            onClose={() => onOpenChange?.(false)}
+          />
+        ) : view === "runs" ? (
           <>
             <SheetHeader>
               <SheetTitle className="truncate">
@@ -420,7 +316,12 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                     <Spinner className="size-3.5" />
                     {t(`backups.run.running.${set.running.kind}`)}
                   </span>
-                  <JobLog jobId={set.running.job_id} maxHeight="220px" onFinished={finished} />
+                  <JobLog
+                    serverTime
+                    jobId={set.running.job_id}
+                    maxHeight="220px"
+                    onFinished={finished}
+                  />
                 </div>
               ) : failed ? (
                 <Alert
@@ -554,7 +455,7 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                       <div className="flex min-w-0 flex-1 items-center gap-2 pb-4">
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span
-                            title={formatDate(s.time)}
+                            title={formatServerTime(s.time)}
                             className="flex items-center gap-1 text-sm font-medium"
                           >
                             {formatRun(s.time)}
@@ -587,128 +488,6 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                   ))}
                 </div>
               )}
-              {restore.open && restore.snap ? (
-                <div className="bg-muted/50 mx-5 mb-5 flex flex-col gap-3 rounded-lg border p-5">
-                  <span className="text-xs font-semibold">
-                    {t("backups.restore.title", {
-                      id: restore.snap.short_id,
-                    })}
-                  </span>
-                  {!restore.jobId ? (
-                    <>
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-muted-foreground text-xs">
-                          {t("backups.restore.what")}
-                        </span>
-                        {contents.isPending ? (
-                          <Skeleton className="h-16" />
-                        ) : contents.isError ? (
-                          <span className="text-destructive-fg text-xs break-words">
-                            {describeError(contents.error)}
-                          </span>
-                        ) : null}
-                        {(contents.data ?? []).map((it) => (
-                          <div key={it.key} className="flex items-center gap-1">
-                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
-                              <Checkbox
-                                checked={restore.items.includes(it.key)}
-                                onCheckedChange={() => {
-                                  toggleItem(it.key);
-                                }}
-                              />
-                              <Dynamic
-                                is={sourceIcons[it.kind]}
-                                className="text-muted-foreground size-3.5 shrink-0"
-                              />
-                              <span
-                                className={cn([
-                                  "min-w-0 truncate",
-                                  it.kind === "panel" ? "" : "font-mono",
-                                ])}
-                              >
-                                {it.label}
-                              </span>
-                            </label>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-muted-foreground text-sm">
-                          {t("backups.restore.where")}
-                        </span>
-                        <RadioGroup
-                          value={restore.mode}
-                          onValueChange={(v) =>
-                            updateRestore((d) => {
-                              d.mode = v as Mode;
-                            })
-                          }
-                          className="gap-2"
-                        >
-                          {modes.map((m) => (
-                            <label
-                              key={m.value}
-                              className={cn([
-                                "flex items-start gap-2",
-                                m.disabled ? "opacity-50" : "cursor-pointer",
-                              ])}
-                            >
-                              <RadioGroupItem
-                                value={m.value}
-                                disabled={m.disabled}
-                                className="mt-0.5"
-                              />
-                              <span className="flex flex-col">
-                                <span className="text-xs">{m.label}</span>
-                                <span className="text-muted-foreground text-xs">{m.sub}</span>
-                              </span>
-                            </label>
-                          ))}
-                        </RadioGroup>
-                        {restore.mode === "directory" ? (
-                          <Input
-                            className="font-mono"
-                            value={restore.target}
-                            onChange={(e) =>
-                              updateRestore((d) => {
-                                d.target = e.target.value;
-                              })
-                            }
-                            placeholder={t("backups.restore.targetPlaceholder")}
-                          />
-                        ) : null}
-                      </div>
-                      {hasPanel ? (
-                        <span className="text-muted-foreground text-sm">
-                          {t("backups.restore.panelHint")}
-                        </span>
-                      ) : null}
-                      {restore.error ? (
-                        <span className="text-destructive-fg text-xs break-words">
-                          {restore.error}
-                        </span>
-                      ) : null}
-                    </>
-                  ) : (
-                    <JobLog jobId={restore.jobId} maxHeight="240px" onFinished={finished} />
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={closeRestore}>
-                      {restore.jobId ? t("common.close") : t("common.cancel")}
-                    </Button>
-                    {!restore.jobId ? (
-                      <Button
-                        variant={restore.mode === "original" ? "destructive" : "default"}
-                        disabled={restore.busy || !restore.items.length}
-                        onClick={startRestore}
-                      >
-                        {restore.busy ? <Spinner /> : null}
-                        {t("backups.panel.restore")}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
             </SheetBody>
           </>
         )}
@@ -752,23 +531,8 @@ function SnapshotDownload({
     if (it.kind === "pg") return t("backups.download.dump");
     return it.kind === "path" ? t("backups.download.fileOrArchive") : "tar.gz";
   }
-  async function download(key: string) {
-    try {
-      if (session().sudoUntil <= Date.now()) await requestSudo();
-      const q = new URLSearchParams({ storage, item: key });
-      if (at) q.set("at", at);
-      const a = document.createElement("a");
-      a.href = withNode(
-        `/api/v1/backups/sets/${set.id}/snapshots/${snap.id}/download?${q.toString()}`,
-      );
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      notifySuccess(t("backups.download.started"));
-    } catch (err) {
-      if (!isSudoCanceled(err)) notifyError(err);
-    }
+  function download(key: string) {
+    void downloadBackup({ set: set.id, storage, snapshot: snap.id, item: key, at });
   }
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -797,7 +561,7 @@ function SnapshotDownload({
             </div>
           ) : (
             items.data.map((it) => (
-              <DropdownMenuItem key={it.key} onClick={() => void download(it.key)}>
+              <DropdownMenuItem key={it.key} onClick={() => download(it.key)}>
                 <Dynamic is={sourceIcons[it.kind]} />
                 <span
                   className={cn([

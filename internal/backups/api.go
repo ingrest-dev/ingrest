@@ -124,7 +124,21 @@ type backupDownloadIn struct {
 	Snapshot string    `path:"snapshot" maxLength:"64"`
 	Storage  string    `query:"storage" format:"uuid" required:"true"`
 	Item     string    `query:"item" maxLength:"600" required:"true" doc:"Item key from the snapshot contents"`
+	Path     string    `query:"path" maxLength:"4096" doc:"Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)"`
 	At       time.Time `query:"at" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+}
+
+type backupFilesIn struct {
+	ID       string    `path:"id" format:"uuid"`
+	Snapshot string    `path:"snapshot" maxLength:"64"`
+	Storage  string    `query:"storage" format:"uuid" required:"true"`
+	Item     string    `query:"item" maxLength:"600" required:"true" doc:"Key of a folder or volume item"`
+	Path     string    `query:"path" maxLength:"4096" doc:"Folder inside the item, relative to it; empty for its top"`
+	At       time.Time `query:"at" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+}
+
+type backupFilesOut struct {
+	Body BackupFileList
 }
 
 type backupContentsOut struct {
@@ -136,6 +150,10 @@ type backupContentsOut struct {
 type backupRestoreIn struct {
 	ID   string `path:"id" format:"uuid"`
 	Body BackupRestoreInput
+}
+
+type backupRestorePlanOut struct {
+	Body BackupRestorePlan
 }
 
 type backupTestIn struct {
@@ -228,7 +246,11 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			if err := run.Params(&p); err != nil {
 				return nil, err
 			}
-			return nil, svc.Handle(ctx, run, p)
+			err := svc.Handle(ctx, run, p)
+			if d := svc.restoreDetails(ctx, p); d != nil {
+				return d, err
+			}
+			return nil, err
 		}, Canceled: func(ctx context.Context, j *jobs.Job) {
 			var p RunParams
 			if err := json.Unmarshal(j.Params, &p); err == nil {
@@ -495,11 +517,23 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	})
 
 	api.Register(r, api.Op{
+		ID: "listBackupSnapshotFiles", Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/files", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true,
+		Summary:     "Files in a folder of a snapshot",
+		Description: "One level of a folder or volume item, folders first. Archive sets read the whole item file for each listing.",
+	}, func(ctx context.Context, in *backupFilesIn) (*backupFilesOut, error) {
+		list, err := svc.Files(ctx, in.ID, in.Storage, in.Snapshot, in.Item, in.Path, in.At)
+		if err != nil {
+			return nil, apiErr(err)
+		}
+		return &backupFilesOut{Body: *list}, nil
+	})
+
+	api.Register(r, api.Op{
 		ID: "downloadBackupItem", Produces: []string{"application/octet-stream"}, Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}/download", Tag: tag, Scope: "backups:read", Sudo: true, ReadOnly: true, NoMCP: true,
 		Summary:     "Download one item of a snapshot",
-		Description: "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. Always audited.",
+		Description: "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. With path, only that file or folder of a folder or volume item (archive sets always send tar.gz). Always audited.",
 	}, func(ctx context.Context, in *backupDownloadIn) (*huma.StreamResponse, error) {
-		d, err := svc.PrepareDownload(ctx, in.ID, in.Storage, in.Snapshot, in.Item, in.At)
+		d, err := svc.PrepareDownload(ctx, in.ID, in.Storage, in.Snapshot, in.Item, in.Path, in.At)
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -507,6 +541,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		audit.SetTarget(ctx, in.ID)
 		audit.Detail(ctx, "snapshot", in.Snapshot)
 		audit.Detail(ctx, "item", in.Item)
+		if in.Path != "" {
+			audit.Detail(ctx, "path", in.Path)
+		}
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
 			hc.SetHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name}))
 			hc.SetHeader("Cache-Control", "no-store")
@@ -526,7 +563,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	api.Register(r, api.Op{
 		ID: "restoreBackup", Method: http.MethodPost, Path: "/backups/sets/{id}/restore", Tag: tag, Scope: "backups:write", Sudo: true, Destructive: true, Status: http.StatusAccepted, External: true,
 		Summary:     "Restore items of a snapshot (job)",
-		Description: "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped; paths are overwritten in place. directory: files are written below target, default <data>/backups/restores/<run>.",
+		Description: "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped (a missing volume is created); paths are overwritten in place after a safety snapshot. directory: files are written below target, default <data>/backups/restores/<run>. planBackupRestore previews the same body; the job refuses to start when the preview has blockers.",
 	}, func(ctx context.Context, in *backupRestoreIn) (*backupRunOut, error) {
 		body := in.Body
 		if err := svc.PrepareRestore(ctx, in.ID, &body); err != nil {
@@ -539,12 +576,28 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		audit.SetTarget(ctx, name)
 		audit.Detail(ctx, "snapshot", body.Snapshot)
 		audit.Detail(ctx, "items", body.Items)
+		if len(body.Subpaths) > 0 {
+			audit.Detail(ctx, "subpaths", body.Subpaths)
+		}
 		audit.Detail(ctx, "mode", body.Mode)
 		audit.Detail(ctx, "job", run.JobID)
 		return &backupRunOut{Body: *run}, nil
 	})
 
+	api.Register(r, api.Op{
+		ID: "planBackupRestore", Method: http.MethodPost, Path: "/backups/sets/{id}/restore/plan", Tag: tag, Scope: "backups:write", Sudo: true, ReadOnly: true,
+		Summary:     "Preview a restore",
+		Description: "What restoreBackup with the same body would create or replace, the copies kept before a replace, and the blockers. Nothing is written; the restore job checks the same again when it starts.",
+	}, func(ctx context.Context, in *backupRestoreIn) (*backupRestorePlanOut, error) {
+		plan, err := svc.PlanRestore(ctx, in.ID, in.Body)
+		if err != nil {
+			return nil, apiErr(err)
+		}
+		return &backupRestorePlanOut{Body: *plan}, nil
+	})
+
 	registerSafety(r, svc, runner, tag)
+	registerCopies(r, svc, tag)
 	registerPanelRestore(r, svc, runner, tag)
 
 	api.Register(r, api.Op{

@@ -70,6 +70,8 @@ beforeEach(() => {
         restic: "0.18.1",
       });
     if (path === "/backups/safety") return respond({ snapshots: [] });
+    if (path === "/backups/restore-copies")
+      return respond({ copies: [], keep: 3, path: "/opt/ingrest/data/backups/restores" });
     if (path === "/backups/restore-failed" && input.method === "DELETE") {
       dismissed++;
       failed = undefined;

@@ -537,12 +537,21 @@ func TestPanelRestoreStagesAnOlderDatabase(t *testing.T) {
 	known := store.Migrations()
 	older := known[len(known)-2]
 	r := newPanelRestoreRig(t, func(s *Service) {
-		p, err := goose.NewProvider(goose.DialectSQLite3, s.deps.Store.DB, os.DirFS("../store/migrations"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := p.DownTo(t.Context(), older); err != nil {
-			t.Fatal(err)
+		s.dbCopy = func(ctx context.Context, dst string) error {
+			if err := s.deps.Store.Backup(ctx, dst); err != nil {
+				return err
+			}
+			st, err := store.Open(ctx, dst)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			p, err := goose.NewProvider(goose.DialectSQLite3, st.DB, os.DirFS("../store/migrations"))
+			if err != nil {
+				return err
+			}
+			_, err = p.DownTo(ctx, older)
+			return err
 		}
 	})
 	ctx := t.Context()
@@ -614,10 +623,10 @@ func TestStageRequestOutlivesAFailedLookup(t *testing.T) {
 	cancel()
 	done := make(chan struct{})
 	go func() {
-		r.s.dropStageRequest(broken, "a", "0190a6d4-0000-7000-8000-000000000000")
+		r.s.dropStageRequest(broken, "a", "0190a6d4-0000-7000-8000-000000000000", restoreStagePoll)
 		close(done)
 	}()
-	r.s.dropStageRequest(t.Context(), "b", "0190a6d4-0000-7000-8000-000000000000")
+	r.s.dropStageRequest(t.Context(), "b", "0190a6d4-0000-7000-8000-000000000000", restoreStagePoll)
 	time.Sleep(50 * restoreStagePoll)
 	r.s.panelRestore.mu.Lock()
 	_, kept := r.s.panelRestore.reqs["a"]

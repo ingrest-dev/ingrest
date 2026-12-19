@@ -54,6 +54,8 @@ init)
 	fi
 	mkdir -p "$url"
 	: > "$url/config"
+	echo "created restic repository 0123 at $url"
+	echo "Please note that knowledge of your password is required to access"
 	;;
 backup)
 	if [ -f "$ctl/backup_fail" ]; then
@@ -314,6 +316,22 @@ type fakePG struct {
 	check    error
 	holds    int
 	modes    []string
+	facts    map[string]postgres.RestoreFacts
+	factsErr error
+	onHold   func()
+}
+
+func (f *fakePG) RestoreFacts(_ context.Context, id, database, copyName string) (postgres.RestoreFacts, error) {
+	if f.factsErr != nil {
+		return postgres.RestoreFacts{}, f.factsErr
+	}
+	out, ok := f.facts[id+"/"+database]
+	if !ok {
+		out = postgres.RestoreFacts{Exists: true, Owner: database, Role: true}
+	}
+	out.CopyExists = f.facts[id+"/"+copyName].Exists
+	out.User = "postgres"
+	return out, nil
 }
 
 func (f *fakePG) DumpTo(_ context.Context, _ postgres.Logger, id, database, format string, raw bool, dst string) error {
@@ -336,12 +354,19 @@ func (f *fakePG) DumpTo(_ context.Context, _ postgres.Logger, id, database, form
 }
 
 func (f *fakePG) Hold(context.Context, postgres.Logger, string) (func(), error) {
+	if f.onHold != nil {
+		f.onHold()
+	}
 	f.holds++
 	return func() { f.holds-- }, nil
 }
 
 func (f *fakePG) PrepareRestore(_ context.Context, id string, in postgres.RestoreInput, _ string) (*postgres.RestoreParams, string, error) {
-	return &postgres.RestoreParams{Instance: id, Database: in.Database, Mode: in.Mode, Source: in.Path, Temp: true}, in.Database, nil
+	p := &postgres.RestoreParams{Instance: id, Database: in.Database, Mode: in.Mode, Owner: in.Owner, Source: in.Path, Temp: true}
+	if in.Mode == "clean" {
+		p.SafetyID = "dump-" + in.Database
+	}
+	return p, in.Database, nil
 }
 
 func (f *fakePG) RunRestore(_ context.Context, _ postgres.Logger, p postgres.RestoreParams) error {
@@ -349,7 +374,16 @@ func (f *fakePG) RunRestore(_ context.Context, _ postgres.Logger, p postgres.Res
 		f.onRest()
 	}
 	f.restores = append(f.restores, p)
-	return f.fail["restore"]
+	if err := f.fail["restore"]; err != nil {
+		return err
+	}
+	if p.Mode == "new" {
+		if f.facts == nil {
+			f.facts = map[string]postgres.RestoreFacts{}
+		}
+		f.facts[p.Instance+"/"+p.Database] = postgres.RestoreFacts{Exists: true, Owner: p.Owner}
+	}
+	return nil
 }
 
 func (f *fakePG) PitrKeys(context.Context) ([]postgres.PitrKey, error) { return nil, nil }
@@ -1104,7 +1138,7 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 	t.Run("restic fails: containers stay stopped, safety snapshot exists", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1")
 		r.flag("restore_fail", true)
-		_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m)
+		_, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m, nil)
 		if err == nil || !strings.Contains(err.Error(), "safety snapshot") {
 			t.Fatalf("error %v", err)
 		}
@@ -1118,7 +1152,7 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 	t.Run("no safety snapshot: nothing is restored, containers start", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1")
 		r.flag("backup_fail", true)
-		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
+		if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m, nil); err == nil {
 			t.Fatal("restored without a safety snapshot")
 		}
 		if r.calls("dump --archive") != 0 || !slices.Equal(fv.calls, []string{"stop:c1", "start:c1"}) {
@@ -1128,7 +1162,7 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 	t.Run("a failed stop restarts the ones already stopped", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1", "c2", "c3")
 		fv.fail["stop:c2"] = errors.New("system container")
-		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil {
+		if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m, nil); err == nil {
 			t.Fatal("no error")
 		}
 		if !slices.Equal(fv.calls, []string{"stop:c1", "stop:c2", "start:c1"}) || r.calls("dump --archive") != 0 {
@@ -1138,14 +1172,14 @@ func TestVolumeRestoreFailureInjection(t *testing.T) {
 	t.Run("a system container is refused before anything stops", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1")
 		fv.vols[0].System = true
-		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m); err == nil || len(fv.calls) != 0 {
+		if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m, nil); err == nil || len(fv.calls) != 0 {
 			t.Fatalf("%v %v", err, fv.calls)
 		}
 	})
 	t.Run("a failed start is a warning", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1")
 		fv.fail["start:c1"] = errors.New("port in use")
-		warns, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m)
+		warns, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, snap, it, m, nil)
 		if err != nil || len(warns) != 1 || !strings.Contains(warns[0], "port in use") {
 			t.Fatalf("%v %v", warns, err)
 		}
@@ -1185,7 +1219,7 @@ func TestVolumeSwappedDuringRestore(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.ctl, "swap"), []byte(dir+" "+outside+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	_, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1465,7 +1499,7 @@ func TestDatabaseRestoreHoldsTheInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := BackupItem{Key: sourceKey(src), Kind: SourcePG, Paths: []string{"/pg/shop.dump"}}
-	if err := r.s.restorePG(t.Context(), &testLog{t: t}, tgt, "s1", it, &manifest{Sources: []BackupSource{src}}, "tester", false); err != nil {
+	if _, _, _, err := r.s.restorePG(t.Context(), &testLog{t: t}, tgt, BackupRestoreInput{Snapshot: "s1", Mode: "original"}, it, &manifest{Sources: []BackupSource{src}}, "tester", newPlanItem(it)); err != nil {
 		t.Fatal(err)
 	}
 	if held != 1 || pg.holds != 0 {
@@ -1924,7 +1958,7 @@ func TestDatabaseRestoreStopsOnFailedDump(t *testing.T) {
 	src := BackupSource{Kind: SourcePG, Instance: "i1", Database: "app"}
 	it := BackupItem{Key: sourceKey(src), Kind: SourcePG, Label: "app", Paths: []string{"/stage/app.dump"}}
 	r.flag("dump_fail", true)
-	err := r.s.restorePG(t.Context(), &testLog{t: t}, r.target(), "0123456789abcdef", it, &manifest{Sources: []BackupSource{src}}, "admin", false)
+	_, _, _, err := r.s.restorePG(t.Context(), &testLog{t: t}, r.target(), BackupRestoreInput{Snapshot: "0123456789abcdef", Mode: "original"}, it, &manifest{Sources: []BackupSource{src}}, "admin", newPlanItem(it))
 	if err == nil || len(pg.restores) != 0 {
 		t.Fatalf("restored from a failed dump: %v %+v", err, pg.restores)
 	}
@@ -1933,7 +1967,7 @@ func TestDatabaseRestoreStopsOnFailedDump(t *testing.T) {
 func TestIdleSystemVolumeRestores(t *testing.T) {
 	r, fv, m, it, tgt := volumeRig(t)
 	fv.vols[0].System = true
-	if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+	if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil); err != nil {
 		t.Fatalf("no container runs on it: %v", err)
 	}
 }
@@ -2304,7 +2338,7 @@ func TestVolumeRestoreKeepsTheKeyAndSkipsPlantedLinks(t *testing.T) {
 	}
 	put(t, filepath.Join(r.ctl, "tree"), map[string]string{"sub/new": "y", "top": "z", "etc/master.key": "OLD", "etc/other": "o"})
 	for round := range 2 {
-		if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+		if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
 		if b, err := os.ReadFile(r.s.deps.MasterKey); err != nil || string(b) != "KEY" {
@@ -2352,7 +2386,7 @@ func TestStagedVolumeRestore(t *testing.T) {
 	}
 
 	put(t, r.ctl, map[string]string{"restore_fail": ""})
-	_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+	_, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil)
 	if !errors.Is(err, errUnchanged) {
 		t.Fatalf("failed restic restore: %v", err)
 	}
@@ -2366,7 +2400,7 @@ func TestStagedVolumeRestore(t *testing.T) {
 	if err := os.Remove(filepath.Join(r.ctl, "restore_fail")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m); err != nil {
+	if _, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"etc/master.key": "KEY", "etc/other": "o", "sub/new": "y", "top": "z"} {
@@ -2408,7 +2442,7 @@ func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
 		return list
 	}
 	restore := func() error {
-		_, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m)
+		_, _, err := r.s.restoreVolume(t.Context(), &testLog{t: t}, tgt, "0123456789abcdef", it, m, nil)
 		return err
 	}
 

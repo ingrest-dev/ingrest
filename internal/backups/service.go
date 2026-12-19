@@ -45,6 +45,7 @@ type Postgres interface {
 	RunRestore(ctx context.Context, log postgres.Logger, p postgres.RestoreParams) error
 	PitrKeys(ctx context.Context) ([]postgres.PitrKey, error)
 	CheckDump(ctx context.Context, log postgres.Logger, id, path string) error
+	RestoreFacts(ctx context.Context, id, database, copyName string) (postgres.RestoreFacts, error)
 }
 
 type Containers interface {
@@ -78,6 +79,7 @@ type Service struct {
 	refsMu   sync.Mutex
 	now      func() time.Time
 	free     func(path string) (int64, error)
+	dbCopy   func(ctx context.Context, dst string) error
 	wake     chan struct{}
 	delay    []time.Duration
 	sshWait  time.Duration
@@ -96,6 +98,10 @@ type Service struct {
 
 	safetyMu    sync.Mutex
 	safetyKeyMu sync.Mutex
+	copiesMu    sync.Mutex
+	restoring   pathRestores
+	sizesMu     sync.Mutex
+	copySizes   map[string]copySize
 	pausedMu    sync.Mutex
 	stagesMu    sync.Mutex
 
@@ -104,7 +110,7 @@ type Service struct {
 }
 
 func NewService(deps Deps) *Service {
-	return &Service{deps: deps, now: time.Now, free: freeBytes, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+	return &Service{deps: deps, now: time.Now, free: freeBytes, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
 }
 
 func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
@@ -729,6 +735,15 @@ func runView(r db.BackupRun) *BackupRun {
 	}
 	if r.Warnings != "" {
 		_ = json.Unmarshal([]byte(r.Warnings), &out.Warnings)
+	}
+	if r.Details != "" {
+		var d BackupRestoreDetails
+		if json.Unmarshal([]byte(r.Details), &d) == nil {
+			if d.Results == nil {
+				d.Results = []BackupRestoreResult{}
+			}
+			out.Restore = &d
+		}
 	}
 	if r.FinishedAt.Valid {
 		t := r.FinishedAt.Time

@@ -282,6 +282,8 @@ func validIdent(field, name string) error {
 	return nil
 }
 
+func ValidDatabaseName(name string) error { return validDBName("database", name) }
+
 func validDBName(field, name string) error {
 	if err := validIdent(field, name); err != nil {
 		return err

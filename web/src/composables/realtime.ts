@@ -231,7 +231,7 @@ export const tagKeys: Record<string, string[][]> = {
   Logs: [["log-storage"]],
   Disk: [["disk"], ["disk-dirs"], ["maint-settings"], ["cleanup-preview"], ["container-logs"]],
   Alerts: [["alerts"], ["notifications"]],
-  Backups: [["backups"], ["backup-snapshots"], ["backup-runs"]],
+  Backups: [["backups"], ["backup-snapshots"], ["backup-runs"], ["backup-copies"]],
   PostgreSQL: [
     ["postgres"],
     ["updates"],

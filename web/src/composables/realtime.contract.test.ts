@@ -47,6 +47,7 @@ const notLive = new Set([
   "jobs",
   "backup-contents",
   "backup-providers",
+  "backup-restore-plan",
   "container-events",
   "firewall-counters",
   "metrics",

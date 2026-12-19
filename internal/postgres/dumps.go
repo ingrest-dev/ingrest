@@ -152,6 +152,36 @@ func (s *Service) databaseExists(ctx context.Context, r db.PgInstance, name stri
 	return owner, err
 }
 
+type RestoreFacts struct {
+	Exists     bool
+	Owner      string
+	CopyExists bool
+	Role       bool
+	User       string
+}
+
+func (s *Service) RestoreFacts(ctx context.Context, id, database, copyName string) (RestoreFacts, error) {
+	r, err := s.row(ctx, id)
+	if err != nil {
+		return RestoreFacts{}, err
+	}
+	if err := s.writable(ctx, id); err != nil {
+		return RestoreFacts{}, err
+	}
+	conn, err := s.connect(ctx, r, "")
+	if err != nil {
+		return RestoreFacts{}, err
+	}
+	defer closeConn(conn)
+	out := RestoreFacts{User: r.Username}
+	err = conn.QueryRow(ctx, `SELECT
+		COALESCE((SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = $1), ''),
+		EXISTS (SELECT 1 FROM pg_database WHERE datname = $1),
+		EXISTS (SELECT 1 FROM pg_database WHERE datname = $2),
+		EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, database, copyName).Scan(&out.Owner, &out.Exists, &out.CopyExists, &out.Role)
+	return out, err
+}
+
 func (s *Service) databaseSize(ctx context.Context, r db.PgInstance, name string) (int64, error) {
 	conn, err := s.connect(ctx, r, "")
 	if err != nil {

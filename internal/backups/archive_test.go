@@ -2,7 +2,6 @@ package backups
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -303,7 +302,7 @@ func TestArchiveSequence(t *testing.T) {
 	}
 
 	r.restore("database copy", BackupRestoreInput{Snapshot: second, Mode: "copy", Items: []string{"pg:i1/app"}})
-	if last := r.pg.restores[len(r.pg.restores)-1]; last.Database != "app_restored" || last.Mode != "new" {
+	if last := r.pg.restores[len(r.pg.restores)-1]; last.Database != "app_restored_"+strings.ToLower(second) || last.Mode != "new" || last.Owner != "app" {
 		t.Fatalf("database copy %+v", last)
 	}
 
@@ -318,14 +317,14 @@ func TestArchiveSequence(t *testing.T) {
 		if _, err := r.s.Contents(t.Context(), r.set, storage, second, time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("contents from a storage outside the set: %v", err)
 		}
-		if _, err := r.s.PrepareDownload(t.Context(), r.set, storage, second, "volume:docker/data", time.Time{}); fieldOf(err) != "storage" {
+		if _, err := r.s.PrepareDownload(t.Context(), r.set, storage, second, "volume:docker/data", "", time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("download from a storage outside the set: %v", err)
 		}
 	}
 	if snaps, err := r.s.Snapshots(t.Context(), r.set, r.st, time.Time{}); err != nil || !slices.ContainsFunc(snaps, func(s BackupSnapshot) bool { return s.ShortID == second || s.ID == second }) {
 		t.Fatalf("snapshots after refused reads: %v %+v", err, snaps)
 	}
-	dl, err := r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", time.Time{})
+	dl, err := r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +337,22 @@ func TestArchiveSequence(t *testing.T) {
 	vi := slices.IndexFunc(items, func(it BackupItem) bool { return it.Kind == SourceVolume })
 	if !dl.File || dl.Name != "data-"+second+".tar.zst" || hex.EncodeToString(sum[:]) != items[vi].SHA256 || dl.Size != int64(buf.Len()) {
 		t.Fatalf("download %s %v %d", dl.Name, dl.File, buf.Len())
+	}
+
+	dl, err = r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "db", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	if err := dl.Write(t.Context(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if got := untar(t, buf.Bytes()); dl.File || dl.Name != "db-"+second+".tar.gz" || got["db/file"] == "" || len(got) != 2 {
+		t.Fatalf("part of a volume %s %v", dl.Name, got)
+	}
+	dl, _ = r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "nope", time.Time{})
+	if err := dl.Write(t.Context(), io.Discard); !errors.Is(err, errNotInSnapshot) {
+		t.Fatalf("a missing path streamed: %v", err)
 	}
 
 	if run, err := r.run("check", nil); err != nil || run.Status != "succeeded" {
@@ -805,22 +820,6 @@ func TestExtractGuards(t *testing.T) {
 		if fi, err := os.Lstat(filepath.Join(nested, n)); err != nil || fi.ModTime().Equal(old) {
 			t.Fatalf("%s got the time of a replaced folder: %v", n, err)
 		}
-	}
-	for _, tc := range []struct {
-		entries []tar.Header
-		root    string
-		want    bool
-	}{
-		{[]tar.Header{{Name: "srv/a/", Typeflag: tar.TypeDir, Mode: 0o755}}, "srv/a", true},
-		{[]tar.Header{{Name: "./", Typeflag: tar.TypeDir, Mode: 0o755}}, "", true},
-		{[]tar.Header{{Name: "srv/a", Typeflag: tar.TypeReg, Mode: 0o644}}, "srv/a", false},
-		{[]tar.Header{{Name: "srv/b/", Typeflag: tar.TypeDir, Mode: 0o755}}, "srv/a", false},
-	} {
-		zr, _ := zstd.NewReader(bytes.NewReader(tarZst(t, tc.entries, map[string]string{"srv/a": "x"})))
-		if got, err := startsWithDir(bufio.NewReader(zr), tc.root); err != nil || got != tc.want {
-			t.Errorf("startsWithDir(%v, %q) = %v, %v", tc.entries[0].Name, tc.root, got, err)
-		}
-		zr.Close()
 	}
 	if os.Geteuid() != 0 {
 		dir := t.TempDir()

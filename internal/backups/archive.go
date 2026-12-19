@@ -2,9 +2,8 @@ package backups
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
-	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -989,6 +988,47 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 }
 
 func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, keep map[fileID]bool, log Logger) error {
+	return extractWith(ctx, r, rootDir, extractOpts{strip: strip, allow: allow, keep: keep, log: log})
+}
+
+type extractOpts struct {
+	strip  string
+	allow  []string
+	pick   []string
+	picked map[string]bool
+	keep   map[fileID]bool
+	before func() error
+	enter  func(pick string) error
+	log    Logger
+}
+
+func (o *extractOpts) pickOf(name string) (string, bool) {
+	for _, p := range o.pick {
+		if name == p || strings.HasPrefix(name, p+"/") {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func (o *extractOpts) skip(root *os.Root, name string, dir bool) bool {
+	if o.pick == nil {
+		return false
+	}
+	if p, ok := o.pickOf(name); ok {
+		if o.picked != nil {
+			o.picked[p] = true
+		}
+		return false
+	}
+	if !dir || name == "" || !slices.ContainsFunc(o.pick, func(p string) bool { return strings.HasPrefix(p, name+"/") }) {
+		return true
+	}
+	_, err := root.Lstat(name)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+func extractWith(ctx context.Context, r io.Reader, rootDir string, o extractOpts) error {
 	if err := os.MkdirAll(rootDir, 0o700); err != nil {
 		return err
 	}
@@ -997,10 +1037,19 @@ func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, all
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return extractIn(ctx, r, root, strip, allow, keep, log)
+	return extractIn(ctx, r, root, o)
 }
 
-func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, allow []string, keep map[fileID]bool, log Logger) error {
+func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) error {
+	strip, allow, keep, log := o.strip, o.allow, o.keep, o.log
+	begun := o.before == nil
+	begin := func() error {
+		if begun {
+			return nil
+		}
+		begun = true
+		return o.before()
+	}
 	tr := tar.NewReader(r)
 	type dirTime struct {
 		name string
@@ -1009,6 +1058,7 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, al
 	var dirs []dirTime
 	links := map[string]bool{}
 	made := map[string]bool{}
+	entered := map[string]bool{}
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1031,9 +1081,18 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, al
 			}
 			name = strings.TrimPrefix(rest, "/")
 		}
-		if name == "" || name == "." {
+		if name == "." {
+			name = ""
+		}
+		if o.skip(root, name, h.Typeflag == tar.TypeDir) {
+			continue
+		}
+		if name == "" {
 			if h.Typeflag != tar.TypeDir {
 				return fmt.Errorf("%s is not a folder in the archive", h.Name)
+			}
+			if err := begin(); err != nil {
+				return err
 			}
 			if !keptIn(root, ".", keep) {
 				_ = root.Lchown(".", h.Uid, h.Gid)
@@ -1048,6 +1107,15 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, strip string, al
 		}
 		if viaLink(links, path.Dir(name)) || links[name] && h.Typeflag == tar.TypeDir {
 			return fmt.Errorf("entry %q goes through a link in the archive", h.Name)
+		}
+		if err := begin(); err != nil {
+			return err
+		}
+		if p, ok := o.pickOf(name); ok && o.enter != nil && !entered[p] {
+			entered[p] = true
+			if err := o.enter(p); err != nil {
+				return err
+			}
 		}
 		if d := path.Dir(name); d != "." && !made[d] {
 			if err := mkdirsIn(root, d); err != nil {
@@ -1171,15 +1239,6 @@ func viaLink(links map[string]bool, name string) bool {
 
 var errUnchanged = errors.New("nothing was changed")
 
-func startsWithDir(r *bufio.Reader, root string) (bool, error) {
-	head, err := r.Peek(r.Size())
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, err
-	}
-	h, err := tar.NewReader(bytes.NewReader(head)).Next()
-	return err == nil && h.Typeflag == tar.TypeDir && strings.TrimSuffix(path.Clean(h.Name), "/") == cmp.Or(root, "."), nil
-}
-
 func underAny(name string, roots []string) bool {
 	if roots == nil {
 		return true
@@ -1288,47 +1347,124 @@ func (s *Service) itemToFile(ctx context.Context, t target, setID, snap string, 
 	return errors.Join(err, f.Close())
 }
 
-func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, root *os.Root) error {
+func (s *Service) archiveIntoDir(ctx context.Context, log Logger, t target, setID, snap string, items []BackupItem, subs map[string][]string, root *os.Root) error {
+	var missing []string
 	for _, it := range items {
 		log.Logf("Extracting %s", it.File)
-		err := s.archiveItemIn(ctx, log, t, setID, snap, it, root)
+		lost, err := s.archiveItemIn(ctx, log, t, setID, snap, it, subs[it.Key], root)
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.Label, err)
 		}
+		if len(lost) > 0 {
+			missing = append(missing, it.Label+": "+strings.Join(lost, ", "))
+		}
 	}
-	return nil
+	return notInSnapshot(missing)
 }
 
-func (s *Service) archiveItemIn(ctx context.Context, log Logger, t target, setID, snap string, it BackupItem, root *os.Root) error {
+func notInSnapshot(missing []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", errNotInSnapshot, strings.Join(missing, "; "))
+}
+
+func itemLayout(it BackupItem) string {
+	switch it.Kind {
+	case SourcePG:
+		return strings.TrimSuffix(it.File, ".zst")
+	case SourceVolume:
+		return "volumes/" + downloadName(it.Label)
+	case SourcePanel:
+		return ""
+	}
+	return stripRoot(it.Paths[0])
+}
+
+func filesTarget(archive bool, dir string, it BackupItem) string {
+	switch {
+	case archive:
+		return filepath.Join(dir, filepath.FromSlash(itemLayout(it)))
+	case it.Kind == SourcePanel || len(it.Paths) == 0:
+		return dir
+	}
+	return filepath.Join(dir, stripRoot(it.Paths[0]))
+}
+
+func (s *Service) archiveItemIn(ctx context.Context, log Logger, t target, setID, snap string, it BackupItem, subs []string, root *os.Root) ([]string, error) {
 	r, err := openItem(ctx, t.obj, setID, snap, it)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer r.Close()
 	if it.Kind == SourcePG {
-		name := strings.TrimSuffix(it.File, ".zst")
+		name := itemLayout(it)
 		if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		_, err = io.Copy(f, r)
-		return errors.Join(err, f.Close())
+		return nil, errors.Join(err, f.Close())
 	}
 	sub := root
 	if it.Kind == SourceVolume {
-		name := "volumes/" + downloadName(it.Label)
+		name := itemLayout(it)
 		if err := root.MkdirAll(name, 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		if sub, err = root.OpenRoot(name); err != nil {
-			return err
+			return nil, err
 		}
 		defer func() { _ = sub.Close() }()
 	}
-	return extractIn(ctx, r, sub, "", nil, nil, log)
+	o := extractOpts{log: log}
+	if len(subs) > 0 {
+		o.picked = map[string]bool{}
+		for _, p := range subs {
+			o.pick = append(o.pick, itemSpot(it, "").sub(p).tar)
+		}
+	}
+	if err := extractIn(ctx, r, sub, o); err != nil {
+		return nil, err
+	}
+	var missing []string
+	for i, p := range o.pick {
+		if !o.picked[p] {
+			missing = append(missing, subs[i])
+		}
+	}
+	return missing, nil
+}
+
+func (s *Service) archiveSubDownload(set db.BackupSet, sp BackupSetSpec, storageID, snapshot string, it BackupItem, sub string, at time.Time) *Download {
+	root := downloadName(path.Base(sub))
+	return &Download{Name: root + "-" + snapshot + ".tar.gz", run: func(ctx context.Context, w io.Writer) error {
+		ctx, release, err := s.holdIDs(ctx, []string{storageID}, 0, nil)
+		if err != nil {
+			return err
+		}
+		defer release()
+		t, err := s.targetOf(ctx, set, sp, storageID, at)
+		defer t.close()
+		if err != nil {
+			return err
+		}
+		r, err := openItem(ctx, t.obj, set.ID, snapshot, it)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		zw := gzip.NewWriter(w)
+		tw := tar.NewWriter(zw)
+		matched, err := copyTarUnder(tar.NewReader(r), tw, itemSpot(it, "").sub(sub).tar, root)
+		if err == nil && !matched {
+			err = fmt.Errorf("%s is not in the snapshot: %w", sub, errNotInSnapshot)
+		}
+		return errors.Join(err, tw.Close(), zw.Close())
+	}}
 }
 
 func (s *Service) archiveDownload(set db.BackupSet, sp BackupSetSpec, storageID, snapshot string, it BackupItem, at time.Time) *Download {
