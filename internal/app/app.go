@@ -514,7 +514,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
-		Drift: a.Drift, ConfigPath: cfg.Path(), Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
+		Drift: a.Drift, ConfigPath: cfg.Path(), ForeignRoots: []string{cfg.Paths.Sites, cfg.Paths.Apps, cfg.Paths.Stacks},
+		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
 		EntryNext: restoredEntryCookie,
 	})
 	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })

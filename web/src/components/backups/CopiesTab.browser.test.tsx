@@ -45,12 +45,17 @@ const copy = (id: string, running = false) => ({
 });
 const done = "019b2f00-0000-7000-8000-000000000001";
 const busy = "019b2f00-0000-7000-8000-000000000002";
+const far = "019b2f00-0000-7000-8000-000000000003";
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
 function api() {
   const calls: Call[] = [];
-  let copies = [copy(busy, true), copy(done)];
+  let copies = [
+    copy(busy, true),
+    copy(done),
+    { ...copy(far), set_id: "", set_name: "far-data", foreign: true },
+  ];
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = new URL(input.url);
     const body =
@@ -207,6 +212,8 @@ describe("CopiesTab", () => {
     expect(row(busy).textContent).toContain("Restoring");
     expect(row(done).textContent).not.toContain("Restoring");
     expect(row(done).textContent).toContain("data · 00aa0000");
+    expect(row(done).textContent).not.toContain("another server");
+    expect(row(far).textContent).toContain("far-data of another server · 00aa0000");
     expect(window.innerWidth).toBeLessThan(640);
     await vi.waitFor(() => expect(document.querySelectorAll("table")).toHaveLength(2));
     for (const table of document.querySelectorAll("table"))

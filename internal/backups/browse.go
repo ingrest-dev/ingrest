@@ -56,6 +56,10 @@ func (s *Service) Files(ctx context.Context, setID, storageID, snapshot, key, su
 	if err != nil {
 		return nil, storageErr(o.t.view, err)
 	}
+	return s.itemFiles(ctx, o.t, setID, snapshot, m, key, sub)
+}
+
+func (s *Service) itemFiles(ctx context.Context, t target, setID, snapshot string, m *manifest, key, sub string) (*BackupFileList, error) {
 	i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
 	if i < 0 {
 		return nil, invalid("item", "the snapshot has no such item")
@@ -65,13 +69,14 @@ func (s *Service) Files(ctx context.Context, setID, storageID, snapshot, key, su
 		return nil, invalid("item", "only folders and volumes can be browsed")
 	}
 	var list *BackupFileList
-	if o.t.obj != nil {
-		list, err = s.archiveFiles(ctx, o.t, setID, snapshot, it, sub)
+	var err error
+	if t.obj != nil {
+		list, err = s.archiveFiles(ctx, t, setID, snapshot, it, sub)
 	} else {
-		list, err = s.resticFiles(ctx, o.t, snapshot, path.Join(it.Paths[0], sub))
+		list, err = s.resticFiles(ctx, t, snapshot, path.Join(it.Paths[0], sub))
 	}
 	if err != nil {
-		return nil, storageErr(o.t.view, err)
+		return nil, storageErr(t.view, err)
 	}
 	slices.SortFunc(list.Entries, func(a, b BackupFileEntry) int {
 		return cmp.Or(cmp.Compare(rankDir(a), rankDir(b)), strings.Compare(a.Name, b.Name))

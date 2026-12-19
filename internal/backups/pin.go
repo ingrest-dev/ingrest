@@ -198,7 +198,7 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 				return err
 			}
 		}
-		if err := extractKeeping(ctx, br, target, "", nil, keep, log); err != nil {
+		if err := extractWith(ctx, br, target, extractOpts{keep: keep, log: log, untrusted: t.foreign}); err != nil {
 			return err
 		}
 		return top.applyUnlessKept(pin, keep)
@@ -297,7 +297,11 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 	if err := unix.Mkdirat(parent.fd(), name, 0o700); err != nil {
 		return fmt.Errorf("staging folder: %w; %w", err, errUnchanged)
 	}
-	if err := s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+src, "--target", stage, "--sparse"); err != nil {
+	args := []string{"restore", snapshot + ":" + src, "--target", stage, "--sparse"}
+	if t.foreign {
+		args = append(args, "--exclude-xattr", "security.*")
+	}
+	if err := s.restic(ctx, t.repo, nil, log, args...); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	from, err := unix.Openat(parent.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -305,6 +309,11 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = unix.Close(from) }()
+	if t.foreign {
+		if err := untrustTree("/proc/self/fd/"+strconv.Itoa(from), log); err != nil {
+			return fmt.Errorf("drop setuid bits and device files: %w; %w", err, errUnchanged)
+		}
+	}
 	if clear {
 		if err := clearDir(pin.path(), keep); err != nil {
 			return err

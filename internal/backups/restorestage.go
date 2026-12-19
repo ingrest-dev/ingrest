@@ -1,7 +1,6 @@
 package backups
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -129,6 +128,7 @@ type stageRequest struct {
 	in       *restoreInputs
 	src      *restoreSource
 	snapshot string
+	restore  *BackupRestoreInput
 }
 
 type panelRestoreState struct {
@@ -159,36 +159,13 @@ func (s *Service) StagePanelRestore(ctx context.Context, keys, access, source, s
 	if snapshot == "latest" || !snapshotRe.MatchString(snapshot) {
 		return "", invalid("snapshot", "not a snapshot id")
 	}
-	in, err := s.restoreInputs(keys, access)
+	in, src, err := s.foreignSource(keys, access, source)
 	if err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(in.sources, func(r *restoreSource) bool { return r.view.ID == source })
-	if i < 0 {
-		in.Close()
-		return "", invalid("source", "no repository with this id in the keys")
-	}
-	src := in.sources[i]
-	if src.repo == nil {
-		in.Close()
-		return "", invalid("source", "%s", src.view.Problem)
-	}
-	id := uuid.Must(uuid.NewV7()).String()
-	s.panelRestore.mu.Lock()
-	if s.panelRestore.reqs == nil {
-		s.panelRestore.reqs = map[string]*stageRequest{}
-	}
-	s.panelRestore.reqs[id] = &stageRequest{in: in, src: src, snapshot: snapshot}
-	s.panelRestore.mu.Unlock()
-	j, err := s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreStage, Target: src.view.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreStageParams{Request: id, Set: src.view.Set, Snapshot: snapshot}})
-	if err != nil {
-		if req := s.takeStageRequest(id); req != nil {
-			req.in.Close()
-		}
-		return "", err
-	}
-	go s.dropStageRequest(context.WithoutCancel(ctx), id, j.ID, restoreStagePoll)
-	return j.ID, nil
+	return s.submitRequest(ctx, &stageRequest{in: in, src: src, snapshot: snapshot}, func(id string) (*jobs.Job, error) {
+		return s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreStage, Target: src.view.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreStageParams{Request: id, Set: src.view.Set, Snapshot: snapshot}})
+	})
 }
 
 func (s *Service) StageOwnPanelRestore(ctx context.Context, setID, storage, snapshot string, at *time.Time, actor string) (string, error) {
@@ -345,36 +322,16 @@ func (s *Service) runStage(ctx context.Context, log Logger, p PanelRestoreStageP
 
 func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageRequest, tree string) error {
 	r := req.src.repo
-	var snaps []resticSnapshot
-	if err := s.resticJSON(ctx, r, &snaps, "snapshots", req.snapshot); err != nil {
+	snap, stageP, m, err := s.foreignSnapshot(ctx, log, r, req.snapshot)
+	if err != nil {
 		return err
 	}
-	if len(snaps) != 1 {
-		return fmt.Errorf("snapshot %s not found", req.snapshot)
-	}
-	snap := snaps[0]
-	i := slices.IndexFunc(snap.Paths, stagePath)
-	if i < 0 {
-		return errors.New("not an Ingrest snapshot")
-	}
-	stageP := snap.Paths[i]
 	data, err := stageData(stageP)
 	if err != nil {
 		return err
 	}
 	if data != s.deps.Data {
 		return fmt.Errorf("the backup keeps the panel data in %s, this server in %s: restore it with ingrest restore", data, s.deps.Data)
-	}
-	var buf bytes.Buffer
-	if err := s.restic(ctx, r, &buf, log, "dump", snap.ID, filepath.Join(stageP, "manifest.json")); err != nil {
-		return err
-	}
-	var m manifest
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		return fmt.Errorf("manifest: %w", err)
-	}
-	if err := m.check(); err != nil {
-		return fmt.Errorf("manifest: %w", err)
 	}
 	idx := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Kind == SourcePanel })
 	if idx < 0 {

@@ -372,6 +372,8 @@ type BackupRestoreInput struct {
 	Target   string              `json:"target,omitempty" maxLength:"1024" doc:"directory mode: absolute path; default <data>/backups/restores/<run>"`
 	At       *time.Time          `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
 	Subpaths map[string][]string `json:"subpaths,omitempty" maxProperties:"100" doc:"Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is"`
+
+	foreign *foreignTarget
 }
 
 type BackupRestorePlan struct {
@@ -413,6 +415,14 @@ type BackupRestoreDetails struct {
 	Subpaths map[string][]string   `json:"subpaths,omitempty"`
 	Target   string                `json:"target,omitempty" doc:"Folder of copy and directory modes"`
 	Results  []BackupRestoreResult `json:"results"`
+}
+
+func (in BackupRestoreInput) sourceOf(m *manifest, key string) (BackupSource, bool) {
+	src, ok := findSource(m.Sources, key)
+	if ok && in.foreign != nil && src.Kind == SourcePG {
+		src.Instance = in.foreign.instances[key]
+	}
+	return src, ok
 }
 
 func (in BackupRestoreInput) asOf() time.Time {

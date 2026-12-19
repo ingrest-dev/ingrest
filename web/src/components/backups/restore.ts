@@ -138,3 +138,12 @@ export function resultLinks(r: BackupRestoreResult): ResultLink[] {
     out.push({ to: "/backups#safety", label: t("backups.restore.result.openCopies") });
   return out;
 }
+
+export function dbName(label: string) {
+  return label.slice(label.lastIndexOf("/") + 1);
+}
+
+export function defaultInstance(label: string, locals: { id: string; name: string }[]) {
+  const name = label.slice(0, Math.max(label.lastIndexOf("/"), 0));
+  return locals.find((i) => i.name === name)?.id ?? (locals.length === 1 ? locals[0]!.id : "");
+}

@@ -31,6 +31,7 @@ type BackupRestoreCopy struct {
 	SetName  string    `json:"set_name,omitempty"`
 	Snapshot string    `json:"snapshot,omitempty"`
 	Items    []string  `json:"items" doc:"What was restored into it"`
+	Foreign  bool      `json:"foreign,omitempty" doc:"Restored from another server's set (set_name is that set)"`
 }
 
 type BackupRestoreCopies struct {
@@ -154,13 +155,33 @@ func (s *Service) describeCopy(ctx context.Context, c *BackupRestoreCopy) {
 		return
 	}
 	j, err := s.deps.Runner.Get(ctx, c.ID)
-	if err != nil || j.Kind != JobSafetyRestore {
+	if err != nil {
 		return
 	}
-	var p SafetyParams
-	if json.Unmarshal(j.Params, &p) == nil {
-		c.Snapshot = short8(p.Snapshot)
-		c.Items = append(c.Items, j.Target)
+	switch j.Kind {
+	case JobSafetyRestore:
+		var p SafetyParams
+		if json.Unmarshal(j.Params, &p) == nil {
+			c.Snapshot = short8(p.Snapshot)
+			c.Items = append(c.Items, j.Target)
+		}
+	case JobForeignRestore:
+		var p ForeignRestoreParams
+		if json.Unmarshal(j.Params, &p) != nil {
+			return
+		}
+		c.SetName, c.Snapshot, c.Foreign = p.Set, short8(p.Snapshot), true
+		var d BackupRestoreDetails
+		if json.Unmarshal(j.Result, &d) == nil {
+			for _, res := range d.Results {
+				if res.Action == "files" {
+					c.Items = append(c.Items, res.Label)
+				}
+			}
+		}
+		if len(c.Items) == 0 {
+			c.Items = append(c.Items, p.Items...)
+		}
 	}
 }
 

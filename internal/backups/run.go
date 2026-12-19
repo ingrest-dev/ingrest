@@ -144,11 +144,12 @@ func (s *Service) finish(ctx context.Context, runID string, started time.Time, r
 }
 
 type target struct {
-	view storageView
-	repo *repo
-	obj  objStore
-	set  string
-	err  error
+	view    storageView
+	repo    *repo
+	obj     objStore
+	set     string
+	err     error
+	foreign bool
 }
 
 func (t target) close() {
@@ -1072,8 +1073,12 @@ func (s *Service) snapshotGone(ctx context.Context, r *repo, setID, snapshot str
 	if setID == safetySet {
 		tag = safetyTag
 	}
+	return s.snapshotAbsent(ctx, r, snapshot, "--tag", tag)
+}
+
+func (s *Service) snapshotAbsent(ctx context.Context, r *repo, snapshot string, filter ...string) bool {
 	var snaps []resticSnapshot
-	if err := s.resticJSON(ctx, r, &snaps, "snapshots", "--no-lock", "--tag", tag); err != nil {
+	if err := s.resticJSON(ctx, r, &snaps, append([]string{"snapshots", "--no-lock"}, filter...)...); err != nil {
 		return false
 	}
 	if snapshot == "latest" {
@@ -1100,6 +1105,10 @@ func (s *Service) PrepareRestore(ctx context.Context, setID string, in *BackupRe
 	if err := s.checkAt(ctx, in.Storage, in.asOf()); err != nil {
 		return err
 	}
+	return s.prepareItems(in)
+}
+
+func (s *Service) prepareItems(in *BackupRestoreInput) error {
 	switch in.Mode {
 	case "directory":
 		if in.Target != "" {
@@ -1150,6 +1159,10 @@ func (s *Service) restoreRun(ctx context.Context, log Logger, set db.BackupSet, 
 	if err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
+	return s.restoreItems(ctx, log, t, m, in, run.ID, run.Actor, d)
+}
+
+func (s *Service) restoreItems(ctx context.Context, log Logger, t target, m *manifest, in BackupRestoreInput, runID, actor string, d *BackupRestoreDetails) result {
 	items, err := pickItems(m, in.Items)
 	if err != nil {
 		return result{status: "failed", err: err.Error()}
@@ -1171,7 +1184,7 @@ func (s *Service) restoreRun(ctx context.Context, log Logger, set db.BackupSet, 
 	}
 	dir := ""
 	if in.Mode != "original" {
-		dir = cmp.Or(in.Target, s.copiesDir(run.ID))
+		dir = cmp.Or(in.Target, s.copiesDir(runID))
 	}
 	var files []BackupItem
 	var errs, warnings []string
@@ -1189,7 +1202,7 @@ func (s *Service) restoreRun(ctx context.Context, log Logger, set db.BackupSet, 
 			continue
 		}
 		log.Logf("== %s", it.Label)
-		safety, final, warns, err := s.restoreItem(ctx, log, t, in, it, m, run.Actor, pi)
+		safety, final, warns, err := s.restoreItem(ctx, log, t, in, it, m, actor, pi)
 		warnings = append(warnings, warns...)
 		r := resultOf(final, safety, "")
 		if err != nil {
@@ -1207,7 +1220,7 @@ func (s *Service) restoreRun(ctx context.Context, log Logger, set db.BackupSet, 
 		d.Target = dir
 		sub := s.restoreDir(ctx, log, t, in.Snapshot, files, in.Subpaths, dir)
 		if in.Target == "" {
-			s.rotateCopies(ctx, log, run.ID)
+			s.rotateCopies(ctx, log, runID)
 		}
 		warnings = append(warnings, sub.warnings...)
 		if sub.status == "failed" {
@@ -1485,7 +1498,7 @@ func (s *Service) restoreIntoDir(ctx context.Context, log Logger, t target, snap
 }
 
 func (s *Service) restorePG(ctx context.Context, log Logger, t target, in BackupRestoreInput, it BackupItem, m *manifest, actor string, pi BackupRestorePlanItem) (string, BackupRestorePlanItem, []string, error) {
-	src, ok := findSource(m.Sources, it.Key)
+	src, ok := in.sourceOf(m, it.Key)
 	if !ok {
 		return "", pi, nil, errNoSource
 	}

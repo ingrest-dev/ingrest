@@ -83,7 +83,7 @@ export default {
     runtime: "Runtime",
     library: "Library",
     events: "Events",
-    panelRestore: "Restore the panel",
+    panelRestore: "Restore from keys",
     apiReference: "API reference",
     ui: "UI kit",
     firewall: "Firewall",
@@ -2886,6 +2886,7 @@ export default {
       backups_safety_restore: "Restore a snapshot before changes",
       backups_panel_restore_stage: "Panel restore preparation",
       backups_panel_restore_apply: "Panel restore",
+      backups_foreign_restore: "Restore from another server",
       postgres_pitr_apply: "PITR setup",
       postgres_pitr_backup: "PostgreSQL base backup",
       postgres_pitr_pull: "PITR download from storage",
@@ -6101,6 +6102,7 @@ export default {
       running: "Restoring",
       open: "Open in Files",
       unknown: "Restore {{id}}",
+      foreign: "{{set}} of another server",
       deleteTitle: "Delete restore copy?",
       deleteHint: "Folder {{path}} and everything in it are deleted.",
     },
@@ -6137,14 +6139,17 @@ export default {
       save: "Save keys",
     },
     panelRestore: {
-      menu: "Restore the panel",
+      menu: "Restore from keys…",
       title: "Restore the panel",
       subtitle:
         "Bring this panel back from a backup set with the panel in it: accounts, settings, sites, apps and sets. Their data is restored from the sets afterwards.",
+      keysTitle: "Restore from keys",
+      keysSubtitle:
+        "Open the backup sets of this or another server with their saved keys: bring the panel back, or restore folders, volumes and databases onto this server.",
       remote:
         "The panel restore works on the server you signed in to. Switch to it to restore its panel.",
       switchLocal: "Switch to this server",
-      sudo: "Confirm it is you to start the panel restore.",
+      sudo: "Confirm it is you to start the restore.",
       sudoConfirm: "Confirm",
       login:
         "The panel was restored from a backup: sign in with the account from it, {{account}}. If the restore was rolled back, sign in as before; Backups shows why.",
@@ -6160,7 +6165,7 @@ export default {
       },
       keys: {
         title: "Keys",
-        hint: "Upload or paste the files saved from Backups of the panel you restore. The texts stay on this page only and are gone when you leave it.",
+        hint: "Upload or paste the files saved in Backups of the server whose backups you open. The texts stay on this page only and are gone when you leave it.",
         keys: "Recovery keys",
         keysHint: "Backups → Save recovery keys: the repository passwords.",
         access: "Storage access",
@@ -6173,11 +6178,14 @@ export default {
       },
       sources: {
         title: "Backups",
-        hint: "Choose a snapshot. Preparing copies the panel files from it to this server and checks them; nothing changes until you restore.",
+        hint: "Choose a snapshot. Restore data brings its folders, volumes and databases onto this server. Prepare restore copies the panel files from it and checks them; nothing changes until you restore.",
         storage: "{{storage}} ({{kind}})",
         none: "No snapshots in this set",
         noPanel: "no panel at this server's paths",
-        empty: "These keys hold no restic set with the panel.",
+        empty: "These keys hold no restic set.",
+        data: "Restore data…",
+        dataOnly:
+          "This snapshot has no panel at this server's paths: only its data can be restored.",
         showAll: "Show all {{count}}",
         prepare: "Prepare restore",
       },
@@ -6788,6 +6796,13 @@ export default {
     restore: {
       title: "Restore",
       description: "{{set}} · snapshot {{id}}",
+      foreignDescription: "{{set}} of another server · snapshot {{id}}",
+      foreignPanel:
+        "The panel in this snapshot comes back with Prepare restore on this page, not from here.",
+      instance: {
+        label: "PostgreSQL instance for database {{database}}",
+        none: "This server has no PostgreSQL instance yet: create one in Databases, or restore the dump into a folder.",
+      },
       snapshot: "Snapshot",
       what: "What to restore",
       where: "Where",

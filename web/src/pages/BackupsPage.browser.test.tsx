@@ -365,7 +365,9 @@ it("opens the panel restore from the menu on this server only", async () => {
     await using screen = await render(<BackupsPage />);
     await expect.element(screen.getByText("files", { exact: true })).toBeVisible();
     await screen.getByRole("button", { name: "Actions", exact: true }).click();
-    await expect.element(screen.getByRole("menuitem", { name: "Restore the panel" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Restore from keys…" }))
+      .toBeVisible();
     await userEvent.keyboard("{Escape}");
   }
   setCurrentNode("node-1");
@@ -377,7 +379,7 @@ it("opens the panel restore from the menu on this server only", async () => {
       .element(screen.getByRole("menuitem", { name: "Save recovery keys" }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("menuitem", { name: "Restore the panel" }))
+      .element(screen.getByRole("menuitem", { name: "Restore from keys…" }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
   } finally {

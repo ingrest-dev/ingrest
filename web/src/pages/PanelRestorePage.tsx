@@ -23,12 +23,15 @@ import PanelRestoreReportView, {
 } from "@/components/backups/PanelRestoreReport";
 import PanelRestoreSources, {
   firstChoice,
+  newestSnapshots,
   type PanelRestoreChoice,
 } from "@/components/backups/PanelRestoreSources";
 import PanelRestoreText, {
   type PanelRestoreTextValue,
 } from "@/components/backups/PanelRestoreText";
 import PanelRestoreWaiting from "@/components/backups/PanelRestoreWaiting";
+import RestoreView from "@/components/backups/RestoreView";
+import { Sheet, SheetContent } from "@/components/kit/sheet";
 import { Alert, AlertAction, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import { Spinner } from "@/components/kit/spinner";
 import { Button } from "@/components/ui/button";
@@ -53,11 +56,12 @@ export default function PanelRestorePage(_props: Props) {
   const { t } = useTranslation();
   const node = useNode();
   const switchNode = useSwitchNode();
+  const own = ownOf(useRoute().query);
   return (
     <>
       <PageHeader
-        title={t("backups.panelRestore.title")}
-        subtitle={t("backups.panelRestore.subtitle")}
+        title={t(own ? "backups.panelRestore.title" : "backups.panelRestore.keysTitle")}
+        subtitle={t(own ? "backups.panelRestore.subtitle" : "backups.panelRestore.keysSubtitle")}
       />
       {node !== LOCAL_NODE ? (
         <Alert>
@@ -119,9 +123,12 @@ function PanelRestoreFlow() {
   const [stageJob, setStageJob] = useState({ id: "", running: false });
   const [discarding, setDiscarding] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [data, setData] = useState({ open: false, round: 0 });
   const find = useSubmit({ known: ["keys", "access"] });
   const stage = useSubmit({ known: [] });
   const staging = stageJob.running;
+  const source = sources?.find((x) => x.id === choice?.source);
+  const chosen = source?.snapshots.find((x) => x.id === choice?.snapshot);
   async function inspect() {
     await find.run(async () => {
       const { data } = await inspectPanelRestore({
@@ -321,14 +328,47 @@ function PanelRestoreFlow() {
               }}
             />
           )}
-          <div className="flex justify-end">
-            <Button disabled={!choice || stage.busy || staging} onClick={() => void prepare()}>
+          {chosen && !chosen.panel ? (
+            <p className="text-muted-foreground text-sm">
+              {t("backups.panelRestore.sources.dataOnly")}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button
+              variant="outline"
+              disabled={!chosen || staging}
+              onClick={() => setData((d) => ({ open: true, round: d.round + 1 }))}
+            >
+              {t("backups.panelRestore.sources.data")}
+            </Button>
+            <Button
+              disabled={!chosen?.panel || stage.busy || staging}
+              onClick={() => void prepare()}
+            >
               {(stage.busy || staging) && <Spinner />}
               {t("backups.panelRestore.sources.prepare")}
             </Button>
           </div>
         </FormSection>
       )}
+      <Sheet open={data.open} onOpenChange={(open) => setData((d) => ({ ...d, open }))}>
+        <SheetContent size="md">
+          {source && chosen ? (
+            <RestoreView
+              key={data.round}
+              foreign={{
+                keys: keys.text,
+                access: access.text,
+                source: source.id,
+                set: source.set,
+                snapshots: newestSnapshots(source),
+              }}
+              snapshot={chosen.id}
+              onClose={() => setData((d) => ({ ...d, open: false }))}
+            />
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

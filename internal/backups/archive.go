@@ -1000,6 +1000,8 @@ type extractOpts struct {
 	before func() error
 	enter  func(pick string) error
 	log    Logger
+
+	untrusted bool
 }
 
 func (o *extractOpts) pickOf(name string) (string, bool) {
@@ -1097,7 +1099,7 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 			if !keptIn(root, ".", keep) {
 				_ = root.Lchown(".", h.Uid, h.Gid)
 				_ = root.Chmod(".", h.FileInfo().Mode().Perm())
-				setXattrs(root, ".", h.PAXRecords, log)
+				setXattrs(root, ".", h.PAXRecords, log, o.untrusted)
 				dirs = append(dirs, dirTime{".", h.ModTime})
 			}
 			continue
@@ -1131,6 +1133,9 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 		}
 		fm := h.FileInfo().Mode()
 		mode := fm.Perm() | fm&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
+		if o.untrusted && h.Typeflag == tar.TypeReg {
+			mode = untrustedMode(mode)
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if fi, err := root.Lstat(name); err == nil && !fi.IsDir() {
@@ -1177,7 +1182,7 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 		}
 		if h.Typeflag != tar.TypeSymlink {
 			_ = root.Chmod(name, mode)
-			setXattrs(root, name, h.PAXRecords, log)
+			setXattrs(root, name, h.PAXRecords, log, o.untrusted)
 		}
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
@@ -1205,10 +1210,10 @@ func keptIn(root *os.Root, name string, keep map[fileID]bool) bool {
 
 const xattrPAX = "SCHILY.xattr."
 
-func setXattrs(root *os.Root, name string, pax map[string]string, log Logger) {
+func setXattrs(root *os.Root, name string, pax map[string]string, log Logger, untrusted bool) {
 	var attrs []string
 	for k := range pax {
-		if a, ok := strings.CutPrefix(k, xattrPAX); ok {
+		if a, ok := strings.CutPrefix(k, xattrPAX); ok && (!untrusted || !untrustedXattr(a)) {
 			attrs = append(attrs, a)
 		}
 	}

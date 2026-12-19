@@ -65,6 +65,17 @@ const report: PanelRestoreReport = {
   stage: "stage-1",
 };
 
+const foreignItems = [
+  { key: "panel", kind: "panel", label: "Ingrest", paths: ["/opt/ingrest/etc"] },
+  {
+    key: "path:/srv/sites/demo",
+    kind: "path",
+    label: "/srv/sites/demo",
+    paths: ["/srv/sites/demo"],
+  },
+  { key: "pg:i1/app", kind: "pg", label: "main/app", paths: ["/opt/ingrest/data/x/app.dump"] },
+];
+
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[];
 let queries: string[];
@@ -167,6 +178,64 @@ beforeEach(() => {
       return respond({
         items: sources[1]!.snapshots.map((x) => ({ ...x, storage_id: "s1", added: 1 })),
       });
+    if (path === "/backups/foreign/contents") return respond({ items: foreignItems });
+    if (path === "/backups/foreign/plan") {
+      const b = body as { mode: string; items: string[]; instances?: Record<string, string> };
+      return respond({
+        items: foreignItems
+          .filter((it) => b.items.includes(it.key))
+          .map((it) => ({
+            key: it.key,
+            label: it.label,
+            kind: it.kind,
+            action: b.mode === "directory" ? "files" : b.mode === "original" ? "replace" : "new",
+            target: it.label,
+            instance: it.kind === "pg" ? b.instances?.[it.key] : undefined,
+            keeps: b.mode === "original" ? "safety_snapshot" : "none",
+            notes: [],
+          })),
+        blockers: [],
+      });
+    }
+    if (path === "/backups/foreign/restore")
+      return respond({ job_id: "frestore1", status: "queued" }, 202);
+    if (path === "/jobs/frestore1")
+      return respond({
+        ...job("frestore1", "succeeded"),
+        kind: "backups.foreign_restore",
+        result: {
+          mode: "original",
+          items: ["path:/srv/sites/demo", "pg:i1/app"],
+          results: [
+            {
+              key: "path:/srv/sites/demo",
+              kind: "path",
+              label: "/srv/sites/demo",
+              action: "replace",
+              target: "/srv/sites/demo",
+            },
+            {
+              key: "pg:i1/app",
+              kind: "pg",
+              label: "main/app",
+              action: "replace",
+              target: "app",
+              instance: "pg-a",
+            },
+          ],
+        },
+      });
+    if (path === "/postgres")
+      return respond({
+        items: [
+          { id: "pg-a", name: "other" },
+          { id: "pg-b", name: "main" },
+        ],
+        default_major: 18,
+        extensions: [],
+        majors: [18],
+        runtimes: [],
+      });
     if (path === `/backups/sets/${OWN}/panel-restore`) {
       shown = { ...report, snapshot: (body as { snapshot: string }).snapshot };
       return respond({ job_id: "stage1", status: "queued" }, 202);
@@ -204,9 +273,19 @@ async function stageIt(screen: Awaited<ReturnType<typeof open>>) {
     .element(screen.getByText("the storage access is needed to open this storage"))
     .toBeVisible();
   const newest = screen.getByRole("radio").nth(1);
+  const prepare = screen.getByRole("button", { name: "Prepare restore" });
+  const data = screen.getByRole("button", { name: "Restore data…" });
   await expect.element(newest).toBeChecked();
-  await expect.element(screen.getByRole("radio").nth(0)).toHaveAttribute("data-disabled");
-  await screen.getByRole("button", { name: "Prepare restore" }).click();
+  await expect.element(prepare).toBeEnabled();
+  await screen.getByRole("radio").nth(0).click();
+  await expect.element(screen.getByText(/only its data can be restored/)).toBeVisible();
+  await expect.element(prepare).toBeDisabled();
+  await expect.element(data).toBeEnabled();
+  await newest.click();
+  await expect.element(newest).toBeChecked();
+  await expect.element(screen.getByText(/only its data can be restored/)).not.toBeInTheDocument();
+  await expect.element(prepare).toBeEnabled();
+  await prepare.click();
   await expect.element(screen.getByText("Check before restoring")).toBeVisible();
 }
 
@@ -862,6 +941,7 @@ it("rolls this panel back from its own set without keys", async () => {
   await expect.element(screen.getByText(/00:00:00 UTC−10/)).toBeVisible();
   expect(document.body.textContent).toContain("2222bbbb");
   expect(document.querySelector("#pr-keys")).toBeNull();
+  await expect.element(screen.getByRole("heading", { name: "Restore the panel" })).toBeVisible();
   await screen.getByRole("button", { name: "Prepare restore" }).click();
   await expect.element(screen.getByText("Check before restoring")).toBeVisible();
   expect(document.body.textContent).toMatch(/taken 12\/17\/2026,? 00:00:00 UTC−10/);
@@ -880,6 +960,8 @@ it("rolls this panel back from its own set without keys", async () => {
   expect(document.body.textContent).not.toContain("is prepared already");
   await screen.getByRole("button", { name: "Restore from keys instead" }).click();
   await expect.element(screen.getByLabelText("Recovery keys")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Restore from keys" })).toBeVisible();
+  expect(document.body.textContent).not.toContain("Restore the panel");
   expect(calls.filter((c) => c.path === `/backups/sets/${OWN}/panel-restore`)).toHaveLength(1);
 });
 
@@ -916,4 +998,66 @@ it("reads the storage as of the chosen time for an own rollback", async () => {
     snapshot: "2222bbbb".repeat(8),
     at,
   });
+});
+
+it("restores the data of another server's snapshot with a chosen PostgreSQL instance", async () => {
+  await using screen = await open();
+  await expect.element(screen.getByLabelText("Recovery keys")).toBeVisible();
+  await userEvent.fill(screen.getByLabelText("Recovery keys").element(), KEYS);
+  await screen.getByRole("button", { name: "Find backups" }).click();
+  await screen.getByRole("radio").nth(0).click();
+  await screen.getByRole("button", { name: "Restore data…" }).click();
+  const sheet = screen.getByRole("dialog");
+  await expect.element(sheet.getByText("/srv/sites/demo").first()).toBeVisible();
+  await expect.element(sheet.getByText(/comes back with Prepare restore/)).toBeVisible();
+  expect(sheet.getByRole("checkbox").all()).toHaveLength(2);
+  const read = calls.find((c) => c.path === "/backups/foreign/contents");
+  expect(read?.body).toEqual({
+    keys: KEYS,
+    source: "aa00000000000002",
+    snapshot: "3333cccc".repeat(8),
+  });
+  const plans = () =>
+    calls
+      .filter((c) => c.path === "/backups/foreign/plan")
+      .map((c) => c.body as Record<string, unknown>);
+  const instance = sheet.getByRole("combobox", { name: "PostgreSQL instance for database app" });
+  await expect.element(instance).toHaveTextContent("main");
+  await vi.waitFor(() =>
+    expect(plans().at(-1)).toMatchObject({
+      mode: "copy",
+      keys: KEYS,
+      instances: { "pg:i1/app": "pg-b" },
+    }),
+  );
+  await instance.click();
+  await screen.getByRole("option", { name: "other" }).click();
+  await vi.waitFor(() => expect(plans().at(-1)?.instances).toEqual({ "pg:i1/app": "pg-a" }));
+  await sheet.getByRole("tab", { name: "Into a folder" }).click();
+  await expect.element(instance).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(plans().at(-1)).toMatchObject({ mode: "directory" }));
+  expect(plans().at(-1)).not.toHaveProperty("instances");
+  await sheet.getByRole("tab", { name: "Over the current" }).click();
+  await expect.element(instance).toHaveTextContent("other");
+  await vi.waitFor(() =>
+    expect(plans().at(-1)).toMatchObject({ mode: "original", instances: { "pg:i1/app": "pg-a" } }),
+  );
+  const start = sheet.getByRole("button", { name: "Restore", exact: true });
+  await expect.element(start).toBeEnabled();
+  await start.click();
+  await screen.getByRole("alertdialog").getByRole("button", { name: "Replace" }).click();
+  await expect.element(sheet.getByText("Restored", { exact: true })).toBeVisible();
+  const sent = calls.filter((c) => c.path === "/backups/foreign/restore");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.body).toMatchObject({
+    keys: KEYS,
+    source: "aa00000000000002",
+    snapshot: "3333cccc".repeat(8),
+    mode: "original",
+    items: ["path:/srv/sites/demo", "pg:i1/app"],
+    instances: { "pg:i1/app": "pg-a" },
+  });
+  expect(sent[0]!.body).not.toHaveProperty("storage");
+  expect(queries.filter((q) => q.includes("RESTIC") || q.includes("keys"))).toEqual([]);
+  expect(calls.some((c) => c.path.startsWith("/backups/sets/"))).toBe(false);
 });

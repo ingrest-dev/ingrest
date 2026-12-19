@@ -3033,6 +3033,164 @@
         ],
         "type": "object"
       },
+      "BackupForeignFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "item": {
+            "description": "Key of a folder or volume item",
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Folder inside the item, relative to it; empty for its top",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "BackupForeignRestoreInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "instances": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Database items (by key): id of the PostgreSQL instance on this server that gets the database",
+            "maxProperties": 100,
+            "type": "object"
+          },
+          "items": {
+            "description": "Item keys from getForeignBackupContents",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "mode": {
+            "description": "As for restoreBackup; in place, folders go back only inside the sites, apps and stacks folders of this server",
+            "enum": [
+              "original",
+              "copy",
+              "directory"
+            ],
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "As for restoreBackup",
+            "maxProperties": 100,
+            "type": "object"
+          },
+          "target": {
+            "description": "directory mode: absolute path; default \u003cdata\u003e/backups/restores/\u003cjob\u003e",
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "mode",
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "BackupForeignSource": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
       "BackupItem": {
         "additionalProperties": false,
         "properties": {
@@ -3300,6 +3458,10 @@
           "created": {
             "format": "date-time",
             "type": "string"
+          },
+          "foreign": {
+            "description": "Restored from another server's set (set_name is that set)",
+            "type": "boolean"
           },
           "id": {
             "description": "Folder name: id of the restore run or job that wrote it",
@@ -38177,6 +38339,222 @@
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/contents": {
+      "post": {
+        "description": "Reads the manifest of a snapshot from a source of inspectPanelRestore, opened with the same keys and access texts for this call only.",
+        "operationId": "getForeignBackupContents",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupContentsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Items in a snapshot of another server's set",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/files": {
+      "post": {
+        "description": "As listBackupSnapshotFiles, for a source of inspectPanelRestore.",
+        "operationId": "listForeignBackupFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupFileList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Files in a folder of another server's snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/plan": {
+      "post": {
+        "description": "As planBackupRestore. Databases need an instance of this server in instances; the panel item is refused (stagePanelRestore replaces the panel); in place, folders go back only inside the sites, apps and stacks folders.",
+        "operationId": "planForeignBackupRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestorePlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Preview a restore from another server's snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/restore": {
+      "post": {
+        "description": "As restoreBackup for a source of inspectPanelRestore; planForeignBackupRestore previews the same body and the job refuses to start on blockers. The texts stay in memory until the job starts, never in its parameters; the job result lists what was restored.",
+        "operationId": "restoreForeignBackup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restore items of another server's snapshot (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
         "x-ingrest-sudo": true
       }
     },

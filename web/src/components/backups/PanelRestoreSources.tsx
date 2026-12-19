@@ -27,9 +27,11 @@ export function newestSnapshots(src: PanelRestoreSource) {
 }
 
 export function firstChoice(sources: PanelRestoreSource[]): PanelRestoreChoice | null {
-  for (const src of sources) {
-    const snap = newestSnapshots(src).find((s) => s.panel);
-    if (snap) return { source: src.id, snapshot: snap.id };
+  for (const panel of [true, false]) {
+    for (const src of sources) {
+      const snap = newestSnapshots(src).find((s) => s.panel || !panel);
+      if (snap) return { source: src.id, snapshot: snap.id };
+    }
   }
   return null;
 }
@@ -75,12 +77,12 @@ export default function PanelRestoreSources({ sources, choice, disabled, onChoos
                     key={s.id}
                     className={cn(
                       "flex min-w-0 items-start gap-2",
-                      s.panel && !disabled ? "cursor-pointer" : "opacity-60",
+                      disabled ? "opacity-60" : "cursor-pointer",
                     )}
                   >
                     <RadioGroupItem
                       value={`${src.id}:${s.id}`}
-                      disabled={!s.panel || disabled}
+                      disabled={disabled}
                       className="mt-0.5"
                     />
                     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">

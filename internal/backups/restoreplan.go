@@ -83,7 +83,7 @@ func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items 
 	}
 	for _, it := range items {
 		pi := newPlanItem(it)
-		src, ok := findSource(m.Sources, it.Key)
+		src, ok := in.sourceOf(m, it.Key)
 		subs := in.Subpaths[it.Key]
 		pi.Paths = subs
 		files := in.Mode == "directory" || in.Mode == "copy" && (it.Kind != SourcePG && it.Kind != SourceVolume || len(subs) > 0)
@@ -95,6 +95,8 @@ func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items 
 			}
 		case !ok && (it.Kind == SourcePG || it.Kind == SourceVolume):
 			pi.Action, pi.Blocker = "new", errNoSource.Error()
+		case in.foreign != nil && it.Kind == SourcePG && src.Instance == "":
+			pi.Action, pi.Target, pi.Blocker = "new", src.Database, "choose a PostgreSQL instance on this server"
 		case it.Kind == SourcePG:
 			_ = s.planDatabase(ctx, &pi, src, in)
 		case it.Kind == SourceVolume:
@@ -104,6 +106,12 @@ func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items 
 			s.planPath(&pi, it.Paths[0], itemSpots(it, it.Paths[0], subs))
 		default:
 			pi.Action, pi.Target, pi.Blocker = "replace", it.Label, "cannot be restored in place"
+		}
+		if pi.Blocker == "" && in.foreign != nil {
+			pi.Blocker = in.foreign.blocker(it, src, pi)
+		}
+		if in.foreign != nil && (it.Kind == SourcePath || it.Kind == SourceVolume) {
+			pi.Notes = append(pi.Notes, "setuid and setgid bits, file capabilities and device files are dropped; owner numbers and ACLs of the other server stay")
 		}
 		if pi.Blocker == "" && len(subs) > 0 {
 			switch {

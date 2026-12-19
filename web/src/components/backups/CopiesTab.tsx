@@ -260,7 +260,10 @@ export default function CopiesTab() {
                           </span>
                           <span className="break-words">
                             {[
-                              c.set_name || t("backups.copies.unknown", { id: c.id.slice(0, 8) }),
+                              c.foreign && c.set_name
+                                ? t("backups.copies.foreign", { set: c.set_name })
+                                : c.set_name ||
+                                  t("backups.copies.unknown", { id: c.id.slice(0, 8) }),
                               c.snapshot,
                             ]
                               .filter(Boolean)

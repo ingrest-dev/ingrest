@@ -128,7 +128,7 @@ export const pages: PageRoute[] = [
   {
     path: "/backups/restore",
     page: "PanelRestorePage",
-    title: "backups.panelRestore.title",
+    title: "backups.restore.title",
     parent: { title: "nav.backups", to: "/backups" },
   },
   { path: "/metrics", page: "MetricsPage", title: "nav.metrics" },

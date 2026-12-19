@@ -599,6 +599,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	registerSafety(r, svc, runner, tag)
 	registerCopies(r, svc, tag)
 	registerPanelRestore(r, svc, runner, tag)
+	registerForeign(r, svc, runner, tag)
 
 	api.Register(r, api.Op{
 		ID: "exportBackupKeys", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/backups/keys", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,

@@ -2,12 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Download, File, FileQuestion, Folder, Link2 } from "lucide-react";
-import {
-  listBackupSnapshotFiles,
-  type BackupFileEntry,
-  type BackupItem,
-  type BackupSet,
-} from "@/api/gen";
+import type { BackupFileEntry, BackupItem } from "@/api/gen";
 import { ApiError } from "@/api/http";
 import EmptyRow from "@/components/EmptyRow";
 import SkeletonRows from "@/components/SkeletonRows";
@@ -21,10 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatServerTime } from "@/composables/datetime";
 import { describeError } from "@/composables/feedback";
-import { isSudoCanceled, withSudo } from "@/composables/sudo";
+import { isSudoCanceled } from "@/composables/sudo";
 import { Dynamic } from "@/lib/dynamic";
-import { downloadBackup } from "./download";
 import { coveredBy, itemTitle, joinRel, togglePath } from "./restore";
+import type { RestoreSource } from "./restoreSource";
 
 const icons: Record<BackupFileEntry["type"], typeof File> = {
   dir: Folder,
@@ -34,38 +29,19 @@ const icons: Record<BackupFileEntry["type"], typeof File> = {
 };
 
 type Props = {
-  set: BackupSet;
-  storage: string;
+  source: RestoreSource;
   snapshot: string;
-  at?: string;
   item: BackupItem;
   picked: string[];
   onPick: (next: string[]) => void;
   onDone: () => void;
 };
-export default function RestoreFiles({
-  set,
-  storage,
-  snapshot,
-  at,
-  item,
-  picked,
-  onPick,
-  onDone,
-}: Props) {
+export default function RestoreFiles({ source, snapshot, item, picked, onPick, onDone }: Props) {
   const { t } = useTranslation();
   const [dir, setDir] = useState("");
   const files = useQuery({
-    queryKey: ["backup-files", set.id, storage, snapshot, item.key, dir, at],
-    queryFn: async () =>
-      (
-        await withSudo(() =>
-          listBackupSnapshotFiles({
-            path: { id: set.id, snapshot },
-            query: { storage, item: item.key, path: dir || undefined, at },
-          }),
-        )
-      ).data,
+    queryKey: source.filesKey(snapshot, item.key, dir),
+    queryFn: () => source.files(snapshot, item.key, dir),
     staleTime: Infinity,
     retry: false,
   });
@@ -101,7 +77,7 @@ export default function RestoreFiles({
             </span>
           ))}
         </nav>
-        {set.spec.format === "archive" ? (
+        {source.archive ? (
           <p className="text-muted-foreground border-b px-5 py-2.5 text-sm">
             {t("backups.restore.files.archive")}
           </p>
@@ -157,21 +133,12 @@ export default function RestoreFiles({
                     {e.type === "file" ? `${formatBytes(e.size)} · ` : ""}
                     {formatServerTime(e.mtime)}
                   </span>
-                  {e.type === "dir" || e.type === "file" ? (
+                  {source.download && (e.type === "dir" || e.type === "file") ? (
                     <Button
                       variant="ghost"
                       size="icon-sm"
                       aria-label={t("backups.restore.files.download", { name: e.name })}
-                      onClick={() =>
-                        void downloadBackup({
-                          set: set.id,
-                          storage,
-                          snapshot,
-                          item: item.key,
-                          at,
-                          path: rel,
-                        })
-                      }
+                      onClick={() => void source.download?.(snapshot, item.key, rel)}
                     >
                       <Download />
                     </Button>

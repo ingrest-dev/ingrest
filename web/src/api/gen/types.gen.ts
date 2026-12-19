@@ -1293,6 +1293,95 @@ export type BackupFileList = {
     truncated: boolean;
 };
 
+export type BackupForeignFilesInput = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Key of a folder or volume item
+     */
+    item: string;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * Folder inside the item, relative to it; empty for its top
+     */
+    path?: string;
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+};
+
+export type BackupForeignRestoreInput = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Database items (by key): id of the PostgreSQL instance on this server that gets the database
+     */
+    instances?: {
+        [key: string]: string;
+    };
+    /**
+     * Item keys from getForeignBackupContents
+     */
+    items: Array<string>;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * As for restoreBackup; in place, folders go back only inside the sites, apps and stacks folders of this server
+     */
+    mode: 'original' | 'copy' | 'directory';
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+    /**
+     * As for restoreBackup
+     */
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
+     * directory mode: absolute path; default <data>/backups/restores/<job>
+     */
+    target?: string;
+};
+
+export type BackupForeignSource = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+};
+
 export type BackupItem = {
     /**
      * Archive sets: file of the item in the snapshot folder
@@ -1390,6 +1479,10 @@ export type BackupRestoreCopies = {
 
 export type BackupRestoreCopy = {
     created: string;
+    /**
+     * Restored from another server's set (set_name is that set)
+     */
+    foreign?: boolean;
     /**
      * Folder name: id of the restore run or job that wrote it
      */
@@ -16572,6 +16665,106 @@ export type MarkBackupExportSavedResponses = {
 };
 
 export type MarkBackupExportSavedResponse = MarkBackupExportSavedResponses[keyof MarkBackupExportSavedResponses];
+
+export type GetForeignBackupContentsData = {
+    body: BackupForeignSource;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/contents';
+};
+
+export type GetForeignBackupContentsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetForeignBackupContentsError = GetForeignBackupContentsErrors[keyof GetForeignBackupContentsErrors];
+
+export type GetForeignBackupContentsResponses = {
+    /**
+     * OK
+     */
+    200: BackupContentsOutBody;
+};
+
+export type GetForeignBackupContentsResponse = GetForeignBackupContentsResponses[keyof GetForeignBackupContentsResponses];
+
+export type ListForeignBackupFilesData = {
+    body: BackupForeignFilesInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/files';
+};
+
+export type ListForeignBackupFilesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListForeignBackupFilesError = ListForeignBackupFilesErrors[keyof ListForeignBackupFilesErrors];
+
+export type ListForeignBackupFilesResponses = {
+    /**
+     * OK
+     */
+    200: BackupFileList;
+};
+
+export type ListForeignBackupFilesResponse = ListForeignBackupFilesResponses[keyof ListForeignBackupFilesResponses];
+
+export type PlanForeignBackupRestoreData = {
+    body: BackupForeignRestoreInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/plan';
+};
+
+export type PlanForeignBackupRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PlanForeignBackupRestoreError = PlanForeignBackupRestoreErrors[keyof PlanForeignBackupRestoreErrors];
+
+export type PlanForeignBackupRestoreResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestorePlan;
+};
+
+export type PlanForeignBackupRestoreResponse = PlanForeignBackupRestoreResponses[keyof PlanForeignBackupRestoreResponses];
+
+export type RestoreForeignBackupData = {
+    body: BackupForeignRestoreInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/restore';
+};
+
+export type RestoreForeignBackupErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RestoreForeignBackupError = RestoreForeignBackupErrors[keyof RestoreForeignBackupErrors];
+
+export type RestoreForeignBackupResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type RestoreForeignBackupResponse = RestoreForeignBackupResponses[keyof RestoreForeignBackupResponses];
 
 export type ExportBackupKeysData = {
     body?: never;

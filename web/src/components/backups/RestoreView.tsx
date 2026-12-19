@@ -14,16 +14,7 @@ import {
   Server,
   TriangleAlert,
 } from "lucide-react";
-import {
-  getBackupSnapshotContents,
-  getJob,
-  listBackupSnapshots,
-  planBackupRestore,
-  restoreBackup,
-  type BackupRestoreDetails,
-  type BackupRestoreInput,
-  type BackupSet,
-} from "@/api/gen";
+import { getJob, type BackupRestoreDetails, type BackupSet } from "@/api/gen";
 import { ApiError } from "@/api/http";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import JobLog from "@/components/JobLog";
@@ -44,16 +35,19 @@ import { Input } from "@/components/ui/input";
 import { formatServerTime } from "@/composables/datetime";
 import { describeError } from "@/composables/feedback";
 import { useSubmit } from "@/composables/submit";
-import { requestSudo, withSudo } from "@/composables/sudo";
+import { requestSudo } from "@/composables/sudo";
 import { session } from "@/session";
 import { Dynamic } from "@/lib/dynamic";
 import { useDebounced } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
+import { queries } from "@/queries";
 import { sourceIcons } from "./backups";
 import RestoreFiles from "./RestoreFiles";
 import {
   browsable,
   cleanSubpaths,
+  dbName,
+  defaultInstance,
   defaultItems,
   itemTitle,
   keyTitle,
@@ -62,6 +56,7 @@ import {
   type RestoreMode,
   type Subpaths,
 } from "./restore";
+import { foreignSource, setSource, type ForeignStart, type RestoreBody } from "./restoreSource";
 
 export type RestoreStart = {
   set: BackupSet;
@@ -72,7 +67,12 @@ export type RestoreStart = {
   subpaths?: Subpaths;
 };
 
-type Props = RestoreStart & {
+export type ForeignRestoreStart = {
+  foreign: ForeignStart;
+  snapshot?: string;
+};
+
+type Props = (RestoreStart | ForeignRestoreStart) & {
   onBack?: () => void;
   onClose: () => void;
 };
@@ -81,16 +81,14 @@ type Done = { status: "succeeded" | "partial" | "failed"; details?: BackupRestor
 
 const resultIcons = { pg: Database, volume: HardDrive, path: FolderOpen, panel: Server };
 
-export default function RestoreView({
-  set,
-  storage,
-  at,
-  snapshot,
-  items,
-  subpaths,
-  onBack,
-  onClose,
-}: Props) {
+export default function RestoreView(props: Props) {
+  const { snapshot, onBack, onClose } = props;
+  const own = "set" in props ? props : null;
+  const items = own?.items;
+  const subpaths = own?.subpaths;
+  const src = own
+    ? setSource(own.set, own.storage, own.at)
+    : foreignSource((props as ForeignRestoreStart).foreign);
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [form, update] = useImmer({
@@ -99,6 +97,7 @@ export default function RestoreView({
     subpaths: subpaths ?? ({} as Subpaths),
     mode: "copy" as RestoreMode,
     target: "",
+    instances: {} as Record<string, string>,
     browse: "",
     confirm: false,
     jobId: "",
@@ -107,45 +106,50 @@ export default function RestoreView({
   const [asked, setAsked] = useState(() => session().sudoUntil > Date.now());
   const { busy, errors, message, run } = useSubmit();
   const snaps = useQuery({
-    queryKey: ["backup-snapshots", set.id, storage, at],
-    queryFn: async () =>
-      (await listBackupSnapshots({ path: { id: set.id }, query: { storage, at } })).data.items,
+    queryKey: src.snapshotsKey,
+    queryFn: src.snapshots,
     staleTime: 30_000,
   });
   const snapId = form.snapshot || snaps.data?.[0]?.id || "";
   const snap = snaps.data?.find((s) => s.id === snapId);
   const contents = useQuery({
-    queryKey: ["backup-contents", set.id, storage, snapId, at],
-    queryFn: async () =>
-      (
-        await getBackupSnapshotContents({
-          path: { id: set.id, snapshot: snapId },
-          query: { storage, at },
-        })
-      ).data.items,
+    queryKey: src.contentsKey(snapId),
+    queryFn: () => src.contents(snapId),
     enabled: !!snapId,
     staleTime: Infinity,
+    retry: src.foreign ? false : 3,
   });
-  const all = contents.data ?? [];
+  const listed = contents.data ?? [];
+  const all = src.foreign ? listed.filter((i) => i.kind !== "panel") : listed;
   const chosen = (form.items ?? defaultItems(all)).filter((k) => all.some((i) => i.key === k));
   const missing = contents.data ? (items ?? []).filter((k) => !all.some((i) => i.key === k)) : [];
   const panel = chosen.includes("panel");
   const rawTarget = form.mode === "directory" ? form.target.trim() : "";
   const target = useDebounced(rawTarget, 400);
-  const input: BackupRestoreInput = {
-    storage,
+  const pg = useQuery({ ...queries.postgres(), enabled: src.foreign });
+  const locals = pg.data?.items ?? [];
+  const databases =
+    src.foreign && form.mode !== "directory"
+      ? all.filter((i) => i.kind === "pg" && chosen.includes(i.key))
+      : [];
+  const instances = Object.fromEntries(
+    databases.map((d) => [d.key, form.instances[d.key] ?? defaultInstance(d.label, locals)]),
+  );
+  const input: RestoreBody = {
     snapshot: snapId,
     items: chosen,
     mode: form.mode,
     target: target || undefined,
     subpaths: cleanSubpaths(form.subpaths, chosen),
-    at,
+    ...(databases.length
+      ? { instances: Object.fromEntries(Object.entries(instances).filter(([, v]) => v)) }
+      : {}),
   };
   const relative = !!rawTarget && !rawTarget.startsWith("/");
   const settled = target === rawTarget && !relative;
   const plan = useQuery({
-    queryKey: ["backup-restore-plan", set.id, input],
-    queryFn: async () => (await planBackupRestore({ path: { id: set.id }, body: input })).data,
+    queryKey: src.planKey(input),
+    queryFn: () => src.plan(input),
     enabled:
       asked && !!snapId && chosen.length > 0 && !panel && settled && !form.jobId && !form.browse,
     retry: false,
@@ -178,19 +182,16 @@ export default function RestoreView({
   }
   function start() {
     void run(async () => {
-      const { data } = await withSudo(() =>
-        restoreBackup({ path: { id: set.id }, body: { ...input, target: rawTarget || undefined } }),
-      );
+      const job = await src.restore({ ...input, target: rawTarget || undefined });
       update((d) => {
-        d.jobId = data.job_id ?? "";
+        d.jobId = job;
         d.confirm = false;
       });
       refresh();
     });
   }
   function refresh() {
-    for (const key of [["backups"], ["backup-runs", set.id], ["backup-copies"]])
-      void qc.invalidateQueries({ queryKey: key });
+    for (const key of src.refresh) void qc.invalidateQueries({ queryKey: key });
   }
   async function finished(status: string) {
     refresh();
@@ -220,10 +221,8 @@ export default function RestoreView({
     if (item)
       return (
         <RestoreFiles
-          set={set}
-          storage={storage}
+          source={src}
           snapshot={snapId}
-          at={at}
           item={item}
           picked={form.subpaths[item.key] ?? []}
           onPick={(next) =>
@@ -260,7 +259,10 @@ export default function RestoreView({
       <SheetHeader>
         <SheetTitle>{t("backups.restore.title")}</SheetTitle>
         <SheetDescription className="break-words">
-          {t("backups.restore.description", { set: set.name, id: snap?.short_id ?? "…" })}
+          {t(src.foreign ? "backups.restore.foreignDescription" : "backups.restore.description", {
+            set: src.name,
+            id: snap?.short_id ?? "…",
+          })}
         </SheetDescription>
       </SheetHeader>
       <SheetBody>
@@ -372,6 +374,9 @@ export default function RestoreView({
                   })}
                 </ul>
               )}
+              {src.foreign && listed.some((i) => i.kind === "panel") ? (
+                <p className="text-muted-foreground text-sm">{t("backups.restore.foreignPanel")}</p>
+              ) : null}
               {missing.length ? (
                 <Alert variant="warning">
                   <TriangleAlert />
@@ -386,11 +391,11 @@ export default function RestoreView({
                 <Alert>
                   <Server />
                   <AlertTitle>
-                    {set.spec.format === "archive"
+                    {src.archive
                       ? t("backups.restore.panel.archiveTitle")
                       : t("backups.restore.panel.title")}
                   </AlertTitle>
-                  {set.spec.format === "archive" ? (
+                  {src.archive || !own ? (
                     <AlertDescription className="flex flex-col items-start gap-2">
                       {t("backups.restore.panel.archive")}
                       <code className="font-mono text-xs break-all">
@@ -402,7 +407,7 @@ export default function RestoreView({
                       {t("backups.restore.panel.hint")}
                       <LinkButton
                         variant="outline"
-                        to={`/backups/restore?${new URLSearchParams({ set: set.id, storage, snapshot: snapId, ...(at ? { at } : {}) }).toString()}`}
+                        to={`/backups/restore?${new URLSearchParams({ set: own.set.id, storage: own.storage, snapshot: snapId, ...(own.at ? { at: own.at } : {}) }).toString()}`}
                       >
                         {t("backups.restore.panel.open")}
                       </LinkButton>
@@ -452,6 +457,34 @@ export default function RestoreView({
                       ) : null}
                     </Field>
                   ) : null}
+                  {databases.length && !locals.length && pg.isSuccess ? (
+                    <p className="text-muted-foreground text-sm">
+                      {t("backups.restore.instance.none")}
+                    </p>
+                  ) : null}
+                  {locals.length
+                    ? databases.map((d) => (
+                        <Field key={d.key}>
+                          <FieldLabel>
+                            {t("backups.restore.instance.label", {
+                              database: dbName(d.label),
+                            })}
+                          </FieldLabel>
+                          <SearchSelect
+                            aria-label={t("backups.restore.instance.label", {
+                              database: dbName(d.label),
+                            })}
+                            value={instances[d.key] ?? ""}
+                            onValueChange={(v) =>
+                              update((x) => {
+                                x.instances[d.key] = v;
+                              })
+                            }
+                            options={locals.map((i) => ({ value: i.id, label: i.name }))}
+                          />
+                        </Field>
+                      ))
+                    : null}
                 </SheetSection>
                 <SheetSection title={t("backups.restore.plan.title")}>
                   <RestorePlan

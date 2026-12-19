@@ -3,7 +3,9 @@ import { enableMapSet } from "immer";
 import type { BackupSet } from "@/api/gen";
 import { render } from "../../../test/render";
 import { updateSession } from "@/session";
+import { Sheet, SheetContent } from "@/components/kit/sheet";
 import RestoreSheet from "./RestoreSheet";
+import RestoreView from "./RestoreView";
 import SetDetailSheet from "./SetDetailSheet";
 
 enableMapSet();
@@ -742,5 +744,90 @@ describe("RestoreView", () => {
       items: [site],
       subpaths: { [site]: ["public"] },
     });
+  });
+
+  it("browses another server's snapshot without downloads and says when no PostgreSQL is here", async () => {
+    const calls = api((c) => {
+      if (c.path === "/api/v1/postgres") return { body: { items: [] } };
+      if (c.path.endsWith("/foreign/plan"))
+        return {
+          body: {
+            ...planFor(c.body!),
+            blockers:
+              c.body!.mode !== "directory" && (c.body!.items as string[]).includes("pg:i1/shop")
+                ? ["main/shop: choose a PostgreSQL instance on this server"]
+                : [],
+          },
+        };
+      if (c.path.endsWith("/foreign/files"))
+        return {
+          body: {
+            truncated: false,
+            entries:
+              c.body!.path === "public"
+                ? [{ name: "index.html", type: "file", size: 10, mtime: snaps[0]!.time }]
+                : [{ name: "public", type: "dir", size: 0, mtime: snaps[0]!.time }],
+          },
+        };
+      return undefined;
+    });
+    updateSession({ sudoUntil: Date.now() + 600_000 });
+    const foreign = {
+      keys: "KEYS TEXT",
+      source: "aa00000000000002",
+      set: "far-data",
+      snapshots: snaps.slice(0, 3).map((x) => ({ ...x, panel: false })),
+    };
+    await using screen = await render(
+      <Sheet open>
+        <SheetContent size="md">
+          <RestoreView foreign={foreign} onClose={() => {}} />
+        </SheetContent>
+      </Sheet>,
+    );
+    await vi.waitFor(() => expect(text()).toContain("Site demo"));
+    expect(text()).toContain("far-data of another server");
+    expect(text()).toContain("comes back with Prepare restore");
+    expect(sheet().querySelectorAll('[role="checkbox"]')).toHaveLength(3);
+    await vi.waitFor(() => expect(text()).toContain("no PostgreSQL instance yet"));
+    await vi.waitFor(() => expect(text()).toContain("choose a PostgreSQL instance on this server"));
+    expect(button("Restore").disabled).toBe(true);
+    const plan = calls.filter((c) => c.path.endsWith("/foreign/plan")).at(-1)!;
+    expect(plan.body).toMatchObject({
+      keys: "KEYS TEXT",
+      source: "aa00000000000002",
+      snapshot: snaps[0]!.id,
+    });
+    expect(plan.body!.instances).toEqual({});
+    tab("Into a folder").click();
+    await vi.waitFor(() => expect(button("Restore").disabled).toBe(false));
+    expect(text()).not.toContain("no PostgreSQL instance yet");
+    [...sheet().querySelectorAll("li")]
+      .find((l) => l.textContent?.includes("Site demo"))!
+      .querySelector<HTMLButtonElement>("button")!
+      .click();
+    await vi.waitFor(() => expect(text()).toContain("public"));
+    expect(sheet().querySelector('[aria-label^="Download"]')).toBeNull();
+    await screen.getByRole("button", { name: "Open public" }).click();
+    await vi.waitFor(() => expect(text()).toContain("index.html"));
+    expect(sheet().querySelector('[aria-label^="Download"]')).toBeNull();
+    const lists = calls.filter((c) => c.path.endsWith("/foreign/files")).map((c) => c.body);
+    expect(lists).toEqual([
+      {
+        keys: "KEYS TEXT",
+        source: "aa00000000000002",
+        snapshot: snaps[0]!.id,
+        item: "path:/srv/sites/demo",
+      },
+      {
+        keys: "KEYS TEXT",
+        source: "aa00000000000002",
+        snapshot: snaps[0]!.id,
+        item: "path:/srv/sites/demo",
+        path: "public",
+      },
+    ]);
+    expect(calls.some((c) => [...c.query.values()].some((v) => v.includes("KEYS")))).toBe(false);
+    expect(calls.some((c) => c.path.includes("/backups/sets/"))).toBe(false);
   });
 });

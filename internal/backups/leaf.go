@@ -99,7 +99,7 @@ func (s *Service) resticNodeInto(ctx context.Context, log Logger, t target, snap
 				return err
 			}
 			defer func() { _ = sub.Close() }()
-			if err := extractIn(ctx, br, sub, extractOpts{log: log}); err != nil {
+			if err := extractIn(ctx, br, sub, extractOpts{log: log, untrusted: t.foreign}); err != nil {
 				return err
 			}
 			return n.applyIn(sub, ".")
@@ -173,6 +173,9 @@ func (s *Service) leafInto(ctx context.Context, log Logger, t target, snapshot s
 		return err
 	}
 	mode := n.perm()
+	if t.foreign {
+		mode = untrustedMode(mode)
+	}
 	err = s.restic(ctx, t.repo, f, log, "dump", snapshot, n.Path)
 	if err == nil {
 		if err = f.Chown(n.UID, n.GID); noOwner(err) {

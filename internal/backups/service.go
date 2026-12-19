@@ -56,21 +56,22 @@ type Containers interface {
 }
 
 type Deps struct {
-	Store      *store.Store
-	Box        *secrets.Box
-	Tools      *tools.Tools
-	Runner     *jobs.Runner
-	PG         Postgres
-	Containers Containers
-	Data       string
-	Panel      []string
-	MasterKey  string
-	ConfigPath string
-	Lockouts   func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
-	StartSwap  func(ctx context.Context) error
-	EntryNext  func(key []byte, entryPath string) (*http.Cookie, error)
-	OnChange   func(op, target string)
-	Drift      *drift.Board
+	Store        *store.Store
+	Box          *secrets.Box
+	Tools        *tools.Tools
+	Runner       *jobs.Runner
+	PG           Postgres
+	Containers   Containers
+	Data         string
+	Panel        []string
+	MasterKey    string
+	ConfigPath   string
+	ForeignRoots []string
+	Lockouts     func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
+	StartSwap    func(ctx context.Context) error
+	EntryNext    func(key []byte, entryPath string) (*http.Cookie, error)
+	OnChange     func(op, target string)
+	Drift        *drift.Board
 }
 
 type Service struct {
