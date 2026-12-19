@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,6 +150,20 @@ func (s *Service) foreignSource(keys, access, source string) (*restoreInputs, *r
 	return in, src, nil
 }
 
+func (s *Service) openForeign(ctx context.Context, in BackupForeignSource) (*restoreInputs, target, *manifest, string, error) {
+	ri, src, err := s.foreignSource(in.Keys, in.Access, in.Source)
+	if err != nil {
+		return nil, target{}, nil, "", err
+	}
+	t := foreignTargetOf(src)
+	snap, _, m, err := s.foreignSnapshot(ctx, discard{}, src.repo, in.Snapshot)
+	if err != nil {
+		ri.Close()
+		return nil, t, nil, "", storageErr(t.view, err)
+	}
+	return ri, t, m, snap.ID, nil
+}
+
 func foreignTargetOf(src *restoreSource) target {
 	return target{view: storageView{id: src.view.ID, name: cmp.Or(src.view.Storage, src.view.Set), kind: src.view.Kind}, repo: src.repo, foreign: true}
 }
@@ -191,17 +206,13 @@ func (s *Service) foreignSnapshot(ctx context.Context, log Logger, r *repo, snap
 }
 
 func (s *Service) ForeignContents(ctx context.Context, in BackupForeignSource) ([]BackupItem, error) {
-	ri, src, err := s.foreignSource(in.Keys, in.Access, in.Source)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	ri, _, m, _, err := s.openForeign(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	defer ri.Close()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	_, _, m, err := s.foreignSnapshot(ctx, discard{}, src.repo, in.Snapshot)
-	if err != nil {
-		return nil, storageErr(foreignTargetOf(src).view, err)
-	}
+	ri.Close()
 	return m.Items, nil
 }
 
@@ -211,17 +222,12 @@ func (s *Service) ForeignFiles(ctx context.Context, in BackupForeignFilesInput) 
 			return nil, err
 		}
 	}
-	ri, src, err := s.foreignSource(in.Keys, in.Access, in.Source)
+	ri, t, m, snap, err := s.openForeign(ctx, in.BackupForeignSource)
 	if err != nil {
 		return nil, err
 	}
 	defer ri.Close()
-	t := foreignTargetOf(src)
-	snap, _, m, err := s.foreignSnapshot(ctx, discard{}, src.repo, in.Snapshot)
-	if err != nil {
-		return nil, storageErr(t.view, err)
-	}
-	return s.itemFiles(ctx, t, "", snap.ID, m, in.Item, in.Path)
+	return s.itemFiles(ctx, t, "", snap, m, in.Item, in.Path)
 }
 
 func (s *Service) prepareForeign(in BackupForeignRestoreInput) (BackupRestoreInput, error) {
@@ -248,17 +254,12 @@ func (s *Service) PlanForeignRestore(ctx context.Context, in BackupForeignRestor
 	if err != nil {
 		return nil, err
 	}
-	ri, src, err := s.foreignSource(in.Keys, in.Access, in.Source)
+	ri, t, m, snap, err := s.openForeign(ctx, in.BackupForeignSource)
 	if err != nil {
 		return nil, err
 	}
 	defer ri.Close()
-	t := foreignTargetOf(src)
-	snap, _, m, err := s.foreignSnapshot(ctx, discard{}, src.repo, in.Snapshot)
-	if err != nil {
-		return nil, storageErr(t.view, err)
-	}
-	rin.Snapshot = snap.ID
+	rin.Snapshot = snap
 	items, err := pickItems(m, rin.Items)
 	if err != nil {
 		return nil, err
@@ -370,7 +371,7 @@ func registerForeign(r *api.Registry, svc *Service, runner *jobs.Runner, tag str
 	o.Description = "Reads the manifest of a snapshot from a source of inspectPanelRestore, opened with the same keys and access texts for this call only."
 	o.ReadOnly = true
 	api.Register(r, o, func(ctx context.Context, in *foreignSourceIn) (*backupContentsOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		items, err := svc.ForeignContents(ctx, in.Body)
@@ -387,7 +388,7 @@ func registerForeign(r *api.Registry, svc *Service, runner *jobs.Runner, tag str
 	o.Description = "As listBackupSnapshotFiles, for a source of inspectPanelRestore."
 	o.ReadOnly = true
 	api.Register(r, o, func(ctx context.Context, in *foreignFilesIn) (*backupFilesOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		list, err := svc.ForeignFiles(ctx, in.Body)
@@ -402,7 +403,7 @@ func registerForeign(r *api.Registry, svc *Service, runner *jobs.Runner, tag str
 	o.Description = "As planBackupRestore. Databases need an instance of this server in instances; the panel item is refused (stagePanelRestore replaces the panel); in place, folders go back only inside the sites, apps and stacks folders."
 	o.ReadOnly = true
 	api.Register(r, o, func(ctx context.Context, in *foreignRestoreIn) (*backupRestorePlanOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		plan, err := svc.PlanForeignRestore(ctx, in.Body)
@@ -417,7 +418,7 @@ func registerForeign(r *api.Registry, svc *Service, runner *jobs.Runner, tag str
 	o.Description = "As restoreBackup for a source of inspectPanelRestore; planForeignBackupRestore previews the same body and the job refuses to start on blockers. The texts stay in memory until the job starts, never in its parameters; the job result lists what was restored."
 	o.Destructive, o.Status = true, http.StatusAccepted
 	api.Register(r, o, func(ctx context.Context, in *foreignRestoreIn) (*api.Accepted, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		b := in.Body
@@ -434,4 +435,107 @@ func registerForeign(r *api.Registry, svc *Service, runner *jobs.Runner, tag str
 		audit.Detail(ctx, "job", id)
 		return api.NewAccepted(id, string(jobs.StatusQueued)), nil
 	})
+}
+
+type ForeignKeys struct {
+	s  *Service
+	in *restoreInputs
+}
+
+type ForeignLatest struct {
+	Source   string
+	Set      string
+	Storage  string
+	Snapshot string
+	Time     time.Time
+	Paths    []string
+	Items    []BackupItem
+	ItemsErr string
+}
+
+type ForeignInPlace struct {
+	Source    string
+	Snapshot  string
+	Items     []string
+	Subpaths  map[string][]string
+	Instances map[string]string
+}
+
+func (s *Service) OpenForeignKeys(keys, access string) (*ForeignKeys, error) {
+	in, err := s.restoreInputs(keys, access)
+	if err != nil {
+		return nil, err
+	}
+	return &ForeignKeys{s: s, in: in}, nil
+}
+
+func (k *ForeignKeys) Close() { k.in.Close() }
+
+func (s *Service) SubmitWithKeys(ctx context.Context, k *ForeignKeys, submit func(request string) (*jobs.Job, error)) (string, error) {
+	return s.submitRequest(ctx, &stageRequest{in: k.in}, submit)
+}
+
+func (s *Service) TakeForeignKeys(request string) (*ForeignKeys, error) {
+	req := s.takeStageRequest(request)
+	if req == nil {
+		return nil, ErrRequestGone
+	}
+	return &ForeignKeys{s: s, in: req.in}, nil
+}
+
+func (k *ForeignKeys) Latest(ctx context.Context) []ForeignLatest {
+	var mu sync.Mutex
+	var out []ForeignLatest
+	k.s.eachSnapshots(ctx, k.in, func(src *restoreSource, snaps []resticSnapshot) {
+		if len(snaps) == 0 {
+			return
+		}
+		sn := snaps[0]
+		l := ForeignLatest{Source: src.view.ID, Set: src.view.Set, Storage: src.view.Storage, Snapshot: sn.ID, Time: sn.Time}
+		for _, p := range sn.Paths {
+			if !stagePath(p) {
+				l.Paths = append(l.Paths, p)
+			}
+		}
+		mctx, cancel := context.WithTimeout(ctx, restoreProbe)
+		if _, _, m, err := k.s.foreignSnapshot(mctx, discard{}, src.repo, sn.ID); err != nil {
+			l.ItemsErr = storageErr(foreignTargetOf(src).view, err).Error()
+		} else {
+			l.Items = m.Items
+		}
+		cancel()
+		mu.Lock()
+		out = append(out, l)
+		mu.Unlock()
+	})
+	slices.SortFunc(out, func(a, b ForeignLatest) int { return cmp.Compare(a.Set+a.Storage, b.Set+b.Storage) })
+	return out
+}
+
+func (k *ForeignKeys) RestoreInPlace(ctx context.Context, log Logger, r ForeignInPlace, runID, actor string) (*BackupRestoreDetails, error) {
+	s := k.s
+	rin, err := s.prepareForeign(BackupForeignRestoreInput{BackupForeignSource: BackupForeignSource{Snapshot: r.Snapshot}, Items: r.Items, Mode: "original", Subpaths: r.Subpaths, Instances: r.Instances})
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(k.in.sources, func(x *restoreSource) bool { return x.view.ID == r.Source })
+	if i < 0 || k.in.sources[i].repo == nil {
+		return nil, invalid("source", "not a source in the keys")
+	}
+	src := k.in.sources[i]
+	t := foreignTargetOf(src)
+	snap, _, m, err := s.foreignSnapshot(ctx, log, src.repo, r.Snapshot)
+	if err != nil {
+		return nil, storageErr(t.view, err)
+	}
+	rin.Snapshot = snap.ID
+	d := &BackupRestoreDetails{Mode: rin.Mode, Items: rin.Items, Subpaths: rin.Subpaths, Results: []BackupRestoreResult{}}
+	res := s.restoreItems(ctx, log, t, m, rin, runID, actor, d)
+	switch res.status {
+	case "failed":
+		return d, errors.New(res.err)
+	case "partial":
+		return d, &PartialError{Msg: res.err}
+	}
+	return d, nil
 }

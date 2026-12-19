@@ -13054,6 +13054,26 @@
         ],
         "type": "object"
       },
+      "KeysInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Same storage access text as for inspectPanelRestore",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
       "KeysState": {
         "additionalProperties": false,
         "properties": {
@@ -15359,6 +15379,519 @@
         ],
         "type": "object"
       },
+      "MigrateApp": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "description": "Why the app cannot move here; nothing is renamed on its own",
+            "type": "string"
+          },
+          "builder": {
+            "type": "string"
+          },
+          "certificate": {
+            "description": "Name of the certificate that moves with it",
+            "type": "string"
+          },
+          "data": {
+            "description": "Snapshots in the keys that hold its items, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imported": {
+            "description": "The app was moved here already",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Volumes and folders that hold its data",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Repository or image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "builder",
+          "notes",
+          "items",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateAppChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "One snapshot per item of the app; items left out start empty",
+            "items": {
+              "$ref": "#/components/schemas/MigratePick"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "deploy": {
+            "description": "Build and start the first release after the move",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "App id from getMigrationInventory",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "MigrateCertificate": {
+        "additionalProperties": false,
+        "properties": {
+          "dns_credential": {
+            "description": "Name of its DNS credential in the backup",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "not_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sites": {
+            "description": "Sites of the backup that use it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "subjects",
+          "sites",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "MigrateData": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "Folder item of the snapshot that holds the site folder",
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "source": {
+            "description": "Source id from inspectPanelRestore",
+            "type": "string"
+          },
+          "storage": {
+            "type": "string"
+          },
+          "subpath": {
+            "description": "The site folder inside the item, when the item is a parent folder",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "set",
+          "storage",
+          "snapshot",
+          "time",
+          "item"
+        ],
+        "type": "object"
+      },
+      "MigrateDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "type": "string"
+          },
+          "create": {
+            "description": "No instance with this name here: the move creates a managed one",
+            "type": "boolean"
+          },
+          "data": {
+            "description": "Sets in the keys whose newest snapshot holds the database, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "exists": {
+            "description": "A database with this name is on the instance here: only replace moves it, after a safety dump",
+            "type": "boolean"
+          },
+          "imported": {
+            "description": "The database was moved here already",
+            "type": "boolean"
+          },
+          "instance": {
+            "description": "PostgreSQL instance name, the same on both servers",
+            "type": "string"
+          },
+          "key": {
+            "description": "Database item of the backup",
+            "type": "string"
+          },
+          "major": {
+            "description": "PostgreSQL major version on the other server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "role": {
+            "description": "Role named like the database whose password the other panel keeps: it gets the same password here",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "instance",
+          "major",
+          "notes",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateDatabaseChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MigratePick",
+            "description": "Snapshot whose dump is restored; item is the database key"
+          },
+          "key": {
+            "description": "Database key from getMigrationInventory",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "replace": {
+            "description": "Replace a database of the same name here; a safety dump is taken first",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateImportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "apps": {
+            "description": "Apps from getMigrationInventory; they move after the databases and sites",
+            "items": {
+              "$ref": "#/components/schemas/MigrateAppChoice"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "databases": {
+            "description": "Databases from getMigrationInventory; they move before the sites",
+            "items": {
+              "$ref": "#/components/schemas/MigrateDatabaseChoice"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateSiteChoice"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "stage": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "stage",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "MigrateInventory": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "description": "Git and compose apps; previews, releases and library apps do not move",
+            "items": {
+              "$ref": "#/components/schemas/MigrateApp"
+            },
+            "type": "array"
+          },
+          "certificates": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateCertificate"
+            },
+            "type": "array"
+          },
+          "databases": {
+            "description": "Databases of managed PostgreSQL instances found in the newest snapshots of the keys",
+            "items": {
+              "$ref": "#/components/schemas/MigrateDatabase"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "owned": {
+            "description": "Sites that belong to apps or library apps; they move with their app",
+            "items": {
+              "$ref": "#/components/schemas/MigrateOwned"
+            },
+            "type": "array"
+          },
+          "set": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateSite"
+            },
+            "type": "array"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "stage": {
+            "description": "Pass it to importMigration: a stage prepared again meanwhile is refused",
+            "type": "string"
+          },
+          "taken": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "set",
+          "snapshot",
+          "taken",
+          "sites",
+          "certificates",
+          "owned",
+          "databases",
+          "apps",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "MigrateOwned": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MigratePick": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "maxLength": 4200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "subpath": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "snapshot",
+          "item"
+        ],
+        "type": "object"
+      },
+      "MigrateSite": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "description": "Why the site cannot move here; nothing is renamed on its own",
+            "type": "string"
+          },
+          "certificate": {
+            "description": "Name of the site's certificate in the backup",
+            "type": "string"
+          },
+          "data": {
+            "description": "Sets in the keys whose newest snapshot holds the site folder, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "folder": {
+            "description": "Site folder on the other server",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imported": {
+            "description": "The site was moved here already",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "domains",
+          "enabled",
+          "folder",
+          "notes",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateSiteChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MigratePick",
+            "description": "Where its files come from; none moves only the settings"
+          },
+          "id": {
+            "description": "Site id from getMigrationInventory",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "NamesOutBody": {
         "additionalProperties": false,
         "properties": {
@@ -17485,6 +18018,13 @@
             },
             "type": "array"
           },
+          "notes": {
+            "description": "Differences between the backup and this server that a move works around",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "old_copies": {
             "description": "Copies kept by an earlier panel restore or undo; this restore removes them",
             "items": {
@@ -17494,6 +18034,13 @@
           },
           "prepared_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "import: prepared to move sites here; applyPanelRestore refuses it",
+            "enum": [
+              "import"
+            ],
             "type": "string"
           },
           "reconnect": {
@@ -17622,6 +18169,14 @@
             "description": "Same keys text as for inspectPanelRestore",
             "maxLength": 262144,
             "minLength": 1,
+            "type": "string"
+          },
+          "purpose": {
+            "description": "import prepares a move of sites here (Backups → Move sites); applyPanelRestore refuses it. Default replace",
+            "enum": [
+              "replace",
+              "import"
+            ],
             "type": "string"
           },
           "snapshot": {
@@ -38602,6 +39157,114 @@
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/migrate/import": {
+      "post": {
+        "description": "Brings the chosen sites, their certificates and DNS credentials here, restores each site folder from the chosen snapshot first and keeps the Shield mode and WAF profile of each site. Objects that moved already are skipped; nothing is deleted when a step fails.",
+        "operationId": "importMigration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrateImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move sites here from the prepared stage (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/migrate/inventory": {
+      "post": {
+        "description": "Reads the stage prepared by stagePanelRestore with purpose import: sites with their certificates, what blocks each one and which sets in the keys hold its folder. Nothing changes.",
+        "operationId": "getMigrationInventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeysInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrateInventory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What a prepared move brings here",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
         "x-ingrest-sudo": true
       }
     },

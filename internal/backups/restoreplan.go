@@ -20,15 +20,11 @@ func (s *Service) PlanRestore(ctx context.Context, setID string, in BackupRestor
 	if err := s.PrepareRestore(ctx, setID, &in); err != nil {
 		return nil, err
 	}
-	ctx, o, err := s.openSetStorage(ctx, setID, in.Storage, in.asOf())
+	ctx, o, m, err := s.openSnapshot(ctx, setID, in.Storage, in.Snapshot, in.asOf())
 	if err != nil {
 		return nil, err
 	}
 	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, in.Snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
 	items, err := pickItems(m, in.Items)
 	if err != nil {
 		return nil, err

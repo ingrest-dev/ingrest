@@ -79,6 +79,8 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - POST /backups/foreign/files API path removed without deprecation
 - POST /backups/foreign/plan API path removed without deprecation
 - POST /backups/foreign/restore API path removed without deprecation
+- POST /backups/migrate/import API path removed without deprecation
+- POST /backups/migrate/inventory API path removed without deprecation
 - POST /backups/safety/{snapshot}/restore the request property `volume` became required
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
 - POST /alerts/rules removed the enum value `controller_outdated` of the request property `kind`

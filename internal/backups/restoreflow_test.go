@@ -208,7 +208,7 @@ func TestPanelRestoreStageAndApply(t *testing.T) {
 		}
 	}
 	for name, args := range map[string][2]string{"latest": {src, "latest"}, "bad id": {src, "../x"}, "unknown source": {"0011223344556677", snap}} {
-		if _, err := r.s.StagePanelRestore(ctx, r.keys, "", args[0], args[1], "admin"); err == nil {
+		if _, err := r.s.StagePanelRestore(ctx, r.keys, "", args[0], args[1], "", "admin"); err == nil {
 			t.Fatalf("%s: staged", name)
 		}
 	}
@@ -218,7 +218,7 @@ func TestPanelRestoreStageAndApply(t *testing.T) {
 	}
 	stage := func(step string) {
 		t.Helper()
-		id, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "admin")
+		id, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "", "admin")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -417,7 +417,7 @@ func TestPanelRestoreJobsQueue(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	id, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "admin")
+	id, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestPanelRestoreJobsQueue(t *testing.T) {
 	if left := r.credentialsLeft(t); len(left) != 2 {
 		t.Fatalf("a queued stage lost its request: %v", left)
 	}
-	if _, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "admin"); !errors.Is(err, ErrRestoreQueued) {
+	if _, err := r.s.StagePanelRestore(ctx, r.keys, "", src, snap, "", "admin"); !errors.Is(err, ErrRestoreQueued) {
 		t.Fatalf("second stage: %v", err)
 	}
 	if err := r.s.DropPanelRestore(ctx); !errors.Is(err, ErrRestoreQueued) {
@@ -466,7 +466,7 @@ func TestPanelRestoreStageRefusesAnotherLayout(t *testing.T) {
 		t.Fatalf("sources %+v %v", srcs, err)
 	}
 	r.s.deps.Panel = []string{r.etc}
-	id, err := r.s.StagePanelRestore(t.Context(), r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "admin")
+	id, err := r.s.StagePanelRestore(t.Context(), r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,6 +478,129 @@ func TestPanelRestoreStageRefusesAnotherLayout(t *testing.T) {
 	}
 	if left := r.credentialsLeft(t); len(left) != 0 {
 		t.Fatalf("credentials left: %v", left)
+	}
+}
+
+func TestPanelRestoreStageForImport(t *testing.T) {
+	r := newPanelRestoreRig(t)
+	runner := r.start(t)
+	ctx := t.Context()
+	srcs, err := r.s.InspectPanelRestore(ctx, r.keys, "")
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("sources %+v %v", srcs, err)
+	}
+	if _, err := r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "other", "admin"); fieldOf(err) != "purpose" {
+		t.Fatalf("unknown purpose: %v", err)
+	}
+	if _, err := r.s.ImportStage(); !errors.Is(err, ErrNoStage) {
+		t.Fatalf("no stage: %v", err)
+	}
+	r.s.deps.Panel = []string{r.etc}
+	id, err := r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, PurposeImport, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, runner, id); j.Status != jobs.StatusSucceeded {
+		t.Fatalf("import stage on another layout %+v", j)
+	}
+	rep, err := r.s.PanelRestoreReport(ctx)
+	if err != nil || rep.Purpose != PurposeImport || len(rep.Notes) == 0 || len(rep.Lockouts) != 0 || rep.OldCopies != nil {
+		t.Fatalf("report %+v %v", rep, err)
+	}
+	if _, err := r.s.ApplyPanelRestore(ctx, rep.Stage, true, true, "admin"); !errors.Is(err, ErrStageImport) {
+		t.Fatalf("apply of an import stage: %v", err)
+	}
+	st, err := r.s.ImportStage()
+	if err != nil || st.ID != rep.Stage || len(st.Key) == 0 || st.Config == nil {
+		t.Fatalf("import stage %+v %v", st, err)
+	}
+	fst, err := st.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admins int
+	if err := fst.DB.QueryRowContext(ctx, "SELECT count(*) FROM admin").Scan(&admins); err != nil {
+		t.Fatal(err)
+	}
+	_ = fst.Close()
+	if b, err := st.ReadFile(r.s.deps.ConfigPath, 1<<20); err != nil || len(b) == 0 {
+		t.Fatalf("config read %d %v", len(b), err)
+	}
+	if _, err := st.ReadFile(r.s.deps.ConfigPath, 3); err == nil {
+		t.Fatal("a file over the limit was read")
+	}
+	if _, err := st.ReadFile("relative", 10); err == nil {
+		t.Fatal("a relative path was read")
+	}
+	tree := r.s.panelRestoreDir("tree")
+	link := filepath.Join(tree, filepath.Dir(r.s.deps.ConfigPath), "link.pem")
+	if err := os.Symlink("/etc/hostname", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReadFile(filepath.Join(filepath.Dir(r.s.deps.ConfigPath), "link.pem"), 1<<20); err == nil {
+		t.Fatal("a link in the stage was followed")
+	}
+
+	if _, err := r.s.SubmitStaged(ctx, uuid.Must(uuid.NewV7()).String(), jobs.Spec{Kind: JobMigrateImport}); !errors.Is(err, ErrStageChanged) {
+		t.Fatalf("submit for another stage: %v", err)
+	}
+	other, err := r.s.ImportStage()
+	if err != nil {
+		t.Fatalf("second reader: %v", err)
+	}
+	other.Close()
+	if err := r.s.DropPanelRestore(ctx); !errors.Is(err, ErrStageBusy) {
+		t.Fatalf("drop while the stage is read: %v", err)
+	}
+	old := time.Now().Add(-restoreStageTTL - time.Hour)
+	if err := os.Chtimes(r.s.panelRestoreDir(stageFile), old, old); err != nil {
+		t.Fatal(err)
+	}
+	r.s.sweepStage(ctx)
+	if _, err := os.Stat(r.s.panelRestoreDir(stageFile)); err != nil {
+		t.Fatalf("stage swept while read: %v", err)
+	}
+	if again, err := r.s.ImportStage(); err != nil {
+		t.Fatalf("read after a refused drop: %v", err)
+	} else {
+		again.Close()
+	}
+	st.Close()
+	st.Close()
+	r.s.sweepStage(ctx)
+	if exists(r.s.panelRestoreDir()) {
+		t.Fatal("an old stage stayed after the sweep")
+	}
+	r.s.panelRestore.tree.Lock()
+	_, err = r.s.ImportStage()
+	r.s.panelRestore.tree.Unlock()
+	if !errors.Is(err, ErrRestoreQueued) {
+		t.Fatalf("read while the stage changes: %v", err)
+	}
+	id, err = r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, runner, id); j.Status != jobs.StatusFailed {
+		t.Fatalf("replace stage on another layout %+v", j)
+	}
+	r.s.deps.Panel = []string{r.etc, r.certs}
+	id, err = r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, runner, id); j.Status != jobs.StatusSucceeded {
+		t.Fatalf("replace stage %+v", j)
+	}
+	rep, err = r.s.PanelRestoreReport(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.ImportStage(); !errors.Is(err, ErrStageReplace) {
+		t.Fatalf("import from a replace stage: %v", err)
+	}
+	if _, err := r.s.SubmitStaged(ctx, rep.Stage, jobs.Spec{Kind: JobMigrateImport}); !errors.Is(err, ErrStageReplace) {
+		t.Fatalf("submit on a replace stage: %v", err)
 	}
 }
 
@@ -496,7 +619,7 @@ func TestPanelRestoreStageRefusesLinks(t *testing.T) {
 	if err != nil || len(srcs) != 1 {
 		t.Fatalf("sources %+v %v", srcs, err)
 	}
-	id, err := r.s.StagePanelRestore(t.Context(), r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "admin")
+	id, err := r.s.StagePanelRestore(t.Context(), r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +683,7 @@ func TestPanelRestoreStagesAnOlderDatabase(t *testing.T) {
 	if err != nil || len(srcs) != 1 {
 		t.Fatalf("sources %+v %v", srcs, err)
 	}
-	id, err := r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "admin")
+	id, err := r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

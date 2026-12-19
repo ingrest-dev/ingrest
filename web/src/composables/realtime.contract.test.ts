@@ -51,6 +51,7 @@ const notLive = new Set([
   "container-events",
   "firewall-counters",
   "metrics",
+  "migrate-inventory",
   "oauth-request",
   "pg-activity",
   "pg-connection",

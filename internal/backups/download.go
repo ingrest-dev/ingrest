@@ -51,15 +51,11 @@ func (s *Service) PrepareDownload(ctx context.Context, setID, storageID, snapsho
 			return nil, err
 		}
 	}
-	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	ctx, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
 		return nil, err
 	}
 	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
 	i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
 	if i < 0 {
 		return nil, invalid("item", "the snapshot has no such item")

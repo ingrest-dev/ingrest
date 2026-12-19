@@ -38,6 +38,7 @@ type panelRestoreStageIn struct {
 		Access   string `json:"access,omitempty" maxLength:"1048576" doc:"Same storage access text as for inspectPanelRestore"`
 		Source   string `json:"source" minLength:"1" maxLength:"64" doc:"id of a source from inspectPanelRestore"`
 		Snapshot string `json:"snapshot" minLength:"1" maxLength:"64"`
+		Purpose  string `json:"purpose,omitempty" enum:"replace,import" doc:"import prepares a move of sites here (Backups → Move sites); applyPanelRestore refuses it. Default replace"`
 	}
 }
 
@@ -62,7 +63,7 @@ type panelRestoreApplyIn struct {
 	}
 }
 
-func localOnly(ctx context.Context) error {
+func LocalOnly(ctx context.Context) error {
 	if p := auth.PrincipalFrom(ctx); p != nil && p.Remote {
 		return api.Conflict("local_only", "restore the panel of a node in that node's own panel")
 	}
@@ -83,6 +84,12 @@ func panelRestoreErr(err error) error {
 		return api.Conflict("stage_changed", err.Error())
 	case errors.Is(err, ErrRestoreQueued):
 		return api.Conflict("restore_queued", err.Error())
+	case errors.Is(err, ErrStageImport):
+		return api.Conflict("stage_import", err.Error())
+	case errors.Is(err, ErrStageReplace):
+		return api.Conflict("stage_replace", err.Error())
+	case errors.Is(err, ErrStageBusy):
+		return api.Conflict("stage_busy", err.Error())
 	case errors.Is(err, ErrUpdateRunning), errors.Is(err, ErrUpdateUnconfirmed):
 		return api.Conflict("update_running", err.Error())
 	}
@@ -118,7 +125,7 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Description = "Opens every repository in the keys text (with the storage access text for remote storages) and lists its Ingrest snapshots. Credentials live in a temporary folder for the call only. A source that cannot be opened carries a problem."
 	o.External, o.Idempotent, o.MaxBody = true, true, 4<<20
 	api.Register(r, o, func(ctx context.Context, in *panelRestoreInspectIn) (*panelRestoreInspectOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		srcs, err := svc.InspectPanelRestore(ctx, in.Body.Keys, in.Body.Access)
@@ -135,15 +142,22 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Description = "Restores the panel files of the snapshot into a stage folder and checks them; nothing on the server changes. A new stage replaces the old one. Read the report with getPanelRestore."
 	o.External, o.Status, o.MaxBody = true, http.StatusAccepted, 4<<20
 	api.Register(r, o, func(ctx context.Context, in *panelRestoreStageIn) (*api.Accepted, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		b := in.Body
-		id, err := svc.StagePanelRestore(ctx, b.Keys, b.Access, b.Source, b.Snapshot, auth.ActorOf(ctx))
+		purpose := b.Purpose
+		if purpose == "replace" {
+			purpose = ""
+		}
+		id, err := svc.StagePanelRestore(ctx, b.Keys, b.Access, b.Source, b.Snapshot, purpose, auth.ActorOf(ctx))
 		if err != nil {
 			return nil, panelRestoreErr(err)
 		}
 		audit.Detail(ctx, "snapshot", b.Snapshot)
+		if purpose != "" {
+			audit.Detail(ctx, "purpose", purpose)
+		}
 		audit.Detail(ctx, "job", id)
 		return api.NewAccepted(id, string(jobs.StatusQueued)), nil
 	})
@@ -153,7 +167,7 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Description = "Same stage as stagePanelRestore, read with this panel's own set credentials: no recovery keys. restic sets only; read the report with getPanelRestore."
 	o.Status = http.StatusAccepted
 	api.Register(r, o, func(ctx context.Context, in *setPanelRestoreIn) (*api.Accepted, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		id, err := svc.StageOwnPanelRestore(ctx, in.ID, in.Body.Storage, in.Body.Snapshot, in.Body.At, auth.ActorOf(ctx))
@@ -170,7 +184,7 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Description = "What the restore brings back and what it replaces; lockouts lists what would block your own address. 404 no_stage when nothing is prepared."
 	o.ReadOnly = true
 	api.Register(r, o, func(ctx context.Context, _ *struct{}) (*panelRestoreReportOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		rep, err := svc.PanelRestoreReport(ctx)
@@ -184,7 +198,7 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Summary = "Drop the prepared panel restore"
 	o.Status = http.StatusNoContent
 	api.Register(r, o, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		return nil, panelRestoreErr(svc.DropPanelRestore(ctx))
@@ -195,7 +209,7 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 	o.Description = "Stops the panel, puts the restored files in place and starts the restored panel; when it does not run cleanly within 10 minutes the previous panel comes back. Sign in afterwards with an account from the backup. 409 lockouts until confirm_lockouts is set."
 	o.Destructive, o.Status = true, http.StatusAccepted
 	api.Register(r, o, func(ctx context.Context, in *panelRestoreApplyIn) (*panelRestoreApplyOut, error) {
-		if err := localOnly(ctx); err != nil {
+		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
 		started, err := svc.ApplyPanelRestore(ctx, in.Body.Stage, in.Body.KeepAddress, in.Body.ConfirmLockouts, auth.ActorOf(ctx))
@@ -212,3 +226,5 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 		return out, nil
 	})
 }
+
+func APIError(err error) error { return panelRestoreErr(err) }

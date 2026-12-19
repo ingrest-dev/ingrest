@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 
-export const PANEL_RESTORE_FILE_MAX = 1 << 20;
+const PANEL_RESTORE_FILE_MAX = 1 << 20;
 
 export interface PanelRestoreTextValue {
   text: string;

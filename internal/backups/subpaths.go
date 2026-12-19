@@ -158,15 +158,11 @@ func (s *Service) archiveSpots(ctx context.Context, log Logger, t target, snapsh
 	if err := foreignLinkIn(base); err != nil {
 		return unchanged(err)
 	}
-	pin, err := pinDir(base)
+	pin, root, err := pinRoot(base)
 	if err != nil {
 		return unchanged(err)
 	}
 	defer func() { _ = pin.Close() }()
-	root, err := os.OpenRoot(pin.path())
-	if err != nil {
-		return unchanged(pin.named(err))
-	}
 	defer func() { _ = root.Close() }()
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {

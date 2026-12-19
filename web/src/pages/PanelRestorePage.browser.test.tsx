@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import type { PanelRestoreReport, PanelRestoreSource } from "@/api/gen";
+import type { MigrateInventory, PanelRestoreReport, PanelRestoreSource } from "@/api/gen";
 import { restoreTiming } from "@/components/backups/PanelRestoreWaiting";
 import { LOCAL_NODE, setCurrentNode } from "@/composables/node";
 import { clearPanelRestore, panelRestoreMark } from "@/composables/panelRestore";
@@ -65,6 +65,248 @@ const report: PanelRestoreReport = {
   stage: "stage-1",
 };
 
+const SITE_A = "01a16e00-0000-7000-8000-0000000000a1";
+const SITE_D = "01a16e00-0000-7000-8000-0000000000a4";
+const LAYOUT = "the backup keeps the panel data in /var/ingrest, this server in /opt/ingrest/data";
+
+const moveReport: PanelRestoreReport = {
+  ...report,
+  purpose: "import",
+  stage: "stage-m",
+  notes: [LAYOUT],
+};
+
+const inventory: MigrateInventory = {
+  stage: "stage-m",
+  set: "panel",
+  snapshot: "2222bbbb".repeat(8),
+  taken: "2026-12-17T10:00:00Z",
+  sites: [
+    {
+      id: SITE_A,
+      name: "demo",
+      type: "static",
+      domains: ["demo.example.test"],
+      enabled: true,
+      certificate: "demo-cert",
+      folder: "/srv/sites/demo",
+      notes: [],
+      data: [
+        {
+          source: "aa00000000000002",
+          set: "panel",
+          storage: "local",
+          snapshot: "2222bbbb".repeat(8),
+          time: "2026-12-17T10:00:00Z",
+          item: "path:/srv/sites",
+          subpath: "demo",
+        },
+        {
+          source: "aa00000000000003",
+          set: "sites",
+          storage: "local",
+          snapshot: "4444dddd".repeat(8),
+          time: "2026-12-16T10:00:00Z",
+          item: "path:/srv/sites/demo",
+        },
+      ],
+    },
+    {
+      id: "01a16e00-0000-7000-8000-0000000000a2",
+      name: "blog",
+      type: "proxy",
+      domains: ["blog.example.test"],
+      enabled: true,
+      folder: "/srv/sites/blog",
+      blocker: "a site named blog exists here",
+      notes: [],
+      data: [],
+    },
+    {
+      id: "01a16e00-0000-7000-8000-0000000000a3",
+      name: "old",
+      type: "static",
+      domains: ["old.example.test"],
+      enabled: true,
+      folder: "/srv/sites/old",
+      imported: true,
+      notes: [],
+      data: [],
+    },
+    {
+      id: SITE_D,
+      name: "api",
+      type: "proxy",
+      domains: ["api.example.test"],
+      enabled: false,
+      certificate: "api-cert",
+      folder: "/srv/sites/api",
+      notes: [],
+      data: [],
+    },
+  ],
+  certificates: [
+    {
+      id: "c1",
+      name: "demo-cert",
+      source: "acme",
+      subjects: ["demo.example.test"],
+      dns_credential: "dns-main",
+      sites: ["demo"],
+      notes: [],
+    },
+    {
+      id: "c2",
+      name: "api-cert",
+      source: "upload",
+      subjects: ["api.example.test"],
+      sites: ["api"],
+      notes: ["its export and container hooks stay behind: set them again here"],
+    },
+  ],
+  owned: [{ name: "shop", reason: "belongs to the app shop" }],
+  databases: [],
+  apps: [],
+  notes: [LAYOUT],
+};
+
+const APP_S = "01a16e00-0000-7000-8000-0000000000b1";
+const APP_C = "01a16e00-0000-7000-8000-0000000000b2";
+const APP_P = "01a16e00-0000-7000-8000-0000000000b3";
+const SNAP_N = "5555eeee".repeat(8);
+const SNAP_O = "6666ffff".repeat(8);
+const volData = (item: string, set: string, snapshot: string, source: string) => ({
+  source,
+  set,
+  storage: "local",
+  snapshot,
+  time: set === "panel" ? "2026-12-17T10:00:00Z" : "2026-12-16T10:00:00Z",
+  item,
+});
+
+const appsInventory: MigrateInventory = {
+  ...inventory,
+  apps: [
+    {
+      id: APP_S,
+      name: "shop",
+      builder: "railpack",
+      source: "git@example.test:acme/shop.git",
+      domain: "shop.example.test",
+      certificate: "shop-cert",
+      notes: ["its site is made again by the first deploy"],
+      items: ["volume:docker/ingrest-app-shop-data"],
+      data: [
+        volData("volume:docker/ingrest-app-shop-data", "panel", SNAP_N, "aa00000000000002"),
+        volData("volume:docker/ingrest-app-shop-data", "vols", SNAP_O, "aa00000000000004"),
+      ],
+    },
+    {
+      id: APP_C,
+      name: "stack",
+      builder: "compose",
+      notes: [],
+      items: ["volume:docker/ingrest-app-stack_db", "path:/srv/apps/stack/shared"],
+      data: [volData("volume:docker/ingrest-app-stack_db", "panel", SNAP_N, "aa00000000000002")],
+    },
+    {
+      id: APP_P,
+      name: "idle",
+      builder: "dockerfile",
+      paused: true,
+      notes: [],
+      items: [],
+      data: [],
+    },
+    {
+      id: "01a16e00-0000-7000-8000-0000000000b4",
+      name: "taken",
+      builder: "dockerfile",
+      blocker: "an app named taken exists here",
+      notes: [],
+      items: [],
+      data: [],
+    },
+  ],
+  databases: [
+    {
+      key: "pg:i1/shop",
+      name: "shop",
+      instance: "main",
+      major: 18,
+      role: "shop",
+      notes: [],
+      data: [
+        volData("pg:i1/shop", "panel", SNAP_N, "aa00000000000002"),
+        volData("pg:i1/shop", "dbs", SNAP_O, "aa00000000000005"),
+      ],
+    },
+    {
+      key: "pg:i1/app",
+      name: "app",
+      instance: "main",
+      major: 18,
+      exists: true,
+      notes: [],
+      data: [volData("pg:i1/app", "panel", SNAP_N, "aa00000000000002")],
+    },
+    {
+      key: "pg:i1/old",
+      name: "old",
+      instance: "main",
+      major: 18,
+      imported: true,
+      notes: [],
+      data: [volData("pg:i1/old", "panel", SNAP_N, "aa00000000000002")],
+    },
+    {
+      key: "pg:i3/logs",
+      name: "logs",
+      instance: "second",
+      major: 17,
+      create: true,
+      notes: ["PostgreSQL 17 is not offered here: the instance gets 18"],
+      data: [volData("pg:i3/logs", "panel", SNAP_N, "aa00000000000002")],
+    },
+  ],
+};
+
+const appsResult = {
+  outcomes: [
+    { kind: "pg_instance", name: "second", id: "inst-2", action: "imported" },
+    { kind: "pg_role", name: "main/shop", action: "imported" },
+    { kind: "database", name: "main/shop", id: "inst-1/shop", action: "imported" },
+    { kind: "database", name: "main/app", id: "inst-1/app", action: "imported" },
+    { kind: "database", name: "second/logs", id: "inst-2/logs", action: "imported" },
+    { kind: "data", name: "shop: docker/ingrest-app-shop-data", action: "imported" },
+    {
+      kind: "app",
+      name: "shop",
+      id: APP_S,
+      action: "imported",
+      notes: [`point the repository webhook to this panel: /hooks/git/${APP_S}`],
+    },
+    { kind: "deploy", name: "shop", id: "job-shop", action: "started" },
+    { kind: "app", name: "stack", action: "failed", error: "runtime docker@rl1 is not available" },
+    { kind: "app", name: "idle", id: APP_P, action: "imported" },
+  ],
+};
+
+const moveResult = {
+  outcomes: [
+    { kind: "certificate", name: "demo-cert", id: "c1", action: "imported" },
+    { kind: "files", name: "demo", action: "imported" },
+    {
+      kind: "site",
+      name: "demo",
+      id: SITE_A,
+      action: "imported",
+      notes: ["listen address 192.0.2.7 is not on this server: dropped"],
+    },
+    { kind: "site", name: "api", action: "failed", error: "nginx -t failed for api" },
+  ],
+};
+
 const foreignItems = [
   { key: "panel", kind: "panel", label: "Ingrest", paths: ["/opt/ingrest/etc"] },
   {
@@ -86,6 +328,8 @@ let applyStatus: string;
 let shown: PanelRestoreReport;
 let restaged: boolean;
 let keepShown: boolean;
+let moveChanged: boolean;
+let withApps: boolean;
 
 function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -115,6 +359,8 @@ beforeEach(() => {
   shown = report;
   restaged = false;
   keepShown = false;
+  moveChanged = false;
+  withApps = false;
   clearPanelRestore();
   updateSession({ sudoUntil: Date.now() + 60_000 });
   authStatus = () =>
@@ -147,6 +393,29 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (path === "/backups/panel-restore/inspect") return respond({ sources });
+    if (path === "/backups/panel-restore/stage" && (body as { purpose?: string }).purpose) {
+      shown = moveReport;
+      return respond({ job_id: "stage1", status: "queued" }, 202);
+    }
+    if (path === "/backups/migrate/inventory") {
+      const inv = withApps ? appsInventory : inventory;
+      return respond(shown.stage === "stage-m" ? inv : { ...inv, stage: shown.stage });
+    }
+    if (path === "/backups/migrate/import" && moveChanged) {
+      shown = { ...moveReport, stage: "stage-n", snapshot: "1111aaaa".repeat(8) };
+      return respond(
+        { status: 409, code: "stage_changed", detail: "the prepared restore changed" },
+        409,
+      );
+    }
+    if (path === "/backups/migrate/import")
+      return respond({ job_id: "move1", status: "queued" }, 202);
+    if (path === "/jobs/move1")
+      return respond({
+        ...job("move1", "failed"),
+        kind: "migrate.import",
+        result: withApps ? appsResult : moveResult,
+      });
     if (path === "/backups/panel-restore/stage")
       return respond({ job_id: "stage1", status: "queued" }, 202);
     if (path === "/backups/panel-restore/apply" && restaged) {
@@ -1060,4 +1329,313 @@ it("restores the data of another server's snapshot with a chosen PostgreSQL inst
   expect(sent[0]!.body).not.toHaveProperty("storage");
   expect(queries.filter((q) => q.includes("RESTIC") || q.includes("keys"))).toEqual([]);
   expect(calls.some((c) => c.path.startsWith("/backups/sets/"))).toBe(false);
+});
+
+async function moveIt(screen: Awaited<ReturnType<typeof open>>) {
+  await expect.element(screen.getByLabelText("Recovery keys")).toBeVisible();
+  await userEvent.fill(screen.getByLabelText("Recovery keys").element(), KEYS);
+  await screen.getByRole("button", { name: "Find backups" }).click();
+  const move = screen.getByRole("button", { name: "Move sites and apps here" });
+  await expect.element(screen.getByRole("radio").nth(1)).toBeChecked();
+  await screen.getByRole("radio").nth(0).click();
+  await expect.element(move).toBeDisabled();
+  await screen.getByRole("radio").nth(1).click();
+  await expect.element(move).toBeEnabled();
+  await move.click();
+  await expect.element(screen.getByText(/Snapshot 2222bbbb of set panel/)).toBeVisible();
+}
+
+function inventoryReads() {
+  return calls.filter((c) => c.path === "/backups/migrate/inventory");
+}
+
+it("moves the chosen sites from a prepared stage and shows what moved", async () => {
+  await using screen = await open();
+  await moveIt(screen);
+  const stage = calls.find((c) => c.path === "/backups/panel-restore/stage")!;
+  expect(stage.body).toEqual({
+    keys: KEYS,
+    source: sources[1].id,
+    snapshot: "2222bbbb".repeat(8),
+    purpose: "import",
+  });
+  expect(inventoryReads().map((c) => c.body)).toEqual([{ keys: KEYS }]);
+  await expect.element(screen.getByText(LAYOUT)).toBeVisible();
+  await expect.element(screen.getByText("a site named blog exists here")).toBeVisible();
+  await expect.element(screen.getByText(/belongs to the app shop/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Restore the panel" }))
+    .not.toBeInTheDocument();
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+  const start = screen.getByRole("button", { name: /^Move here( \(\d+\))?$/ });
+  const check = async (on: string[], certs: string[]) => {
+    for (const n of ["demo", "blog", "old", "api"])
+      await expect.element(box(n)).toHaveAttribute("aria-checked", String(on.includes(n)));
+    await expect.element(box("blog")).toBeDisabled();
+    await expect.element(box("old")).toBeDisabled();
+    await expect.element(start).toHaveTextContent(`Move here (${on.length})`);
+    for (const c of ["demo-cert", "api-cert"])
+      if (certs.includes(c))
+        await expect.element(screen.getByText(c, { exact: true })).toBeVisible();
+      else await expect.element(screen.getByText(c, { exact: true })).not.toBeInTheDocument();
+  };
+  await check(["demo", "api"], ["demo-cert", "api-cert"]);
+  const files = screen.getByRole("combobox", { name: "Files of demo" });
+  await expect.element(files).toMatchTextContent(/^panel · /);
+  await expect
+    .element(screen.getByText("No set in these keys holds /srv/sites/api: only the settings move."))
+    .toBeVisible();
+  expect(screen.getByRole("combobox").all()).toHaveLength(1);
+  await files.click();
+  await screen.getByRole("option", { name: /^sites ·/ }).click();
+  await expect.element(files).toMatchTextContent(/^sites · /);
+  await check(["demo", "api"], ["demo-cert", "api-cert"]);
+  await box("api").click();
+  await check(["demo"], ["demo-cert"]);
+  await box("demo").click();
+  await expect.element(files).not.toBeInTheDocument();
+  await expect.element(start).toBeDisabled();
+  await expect.element(start).toMatchTextContent(/^Move here$/);
+  await box("demo").click();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Files of demo" }))
+    .toMatchTextContent(/^sites · /);
+  await box("api").click();
+  await check(["demo", "api"], ["demo-cert", "api-cert"]);
+  await start.click();
+  const dialog = screen.getByRole("alertdialog");
+  await expect.element(dialog.getByText("demo", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("api", { exact: true })).toBeVisible();
+  expect(calls.some((c) => c.path === "/backups/migrate/import")).toBe(false);
+  await dialog.getByRole("button", { name: "Move here (2)" }).click();
+  await expect.element(screen.getByText(/Some steps did not finish/)).toBeVisible();
+  const sent = calls.filter((c) => c.path === "/backups/migrate/import");
+  expect(sent.map((c) => c.body)).toEqual([
+    {
+      keys: KEYS,
+      stage: "stage-m",
+      sites: [
+        {
+          id: SITE_A,
+          data: {
+            source: "aa00000000000003",
+            snapshot: "4444dddd".repeat(8),
+            item: "path:/srv/sites/demo",
+          },
+        },
+        { id: SITE_D },
+      ],
+    },
+  ]);
+  await expect.element(screen.getByText("nginx -t failed for api")).toBeVisible();
+  await expect
+    .element(screen.getByText("listen address 192.0.2.7 is not on this server: dropped"))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Open site" }))
+    .toHaveAttribute("href", expect.stringContaining(`/sites/${SITE_A}`));
+  expect(screen.getByRole("link", { name: "Open site" }).all()).toHaveLength(1);
+  await expect.element(screen.getByText(/point the DNS of the moved domains/)).toBeVisible();
+  await screen.getByRole("button", { name: "Choose more" }).click();
+  await expect.element(box("demo")).toBeVisible();
+  expect(inventoryReads()).toHaveLength(2);
+  await check(["demo", "api"], ["demo-cert", "api-cert"]);
+  expect(calls.some((c) => c.path === "/backups/panel-restore/apply")).toBe(false);
+  expect(queries.filter((q) => q.includes("RESTIC") || q.includes("keys"))).toEqual([]);
+});
+
+it("moves chosen apps and databases with their data and links what moved", async () => {
+  withApps = true;
+  await using screen = await open();
+  await moveIt(screen);
+  const box = (name: string) => screen.getByRole("checkbox", { name, exact: true });
+  const start = screen.getByRole("button", { name: /^Move here( \(\d+\))?$/ });
+  const shopData = screen.getByRole("combobox", { name: "Data of ingrest-app-shop-data" });
+  const stackData = screen.getByRole("combobox", { name: "Data of ingrest-app-stack_db" });
+  const dump = (name: string) => screen.getByRole("combobox", { name: `Dump of ${name}` });
+  const replaceNote = screen.getByText(/The database here is replaced with the dump/);
+  const check = async (apps: string[], dbs: string[], deploys: string[]) => {
+    for (const n of ["shop", "stack", "idle", "taken"])
+      await expect.element(box(n)).toHaveAttribute("aria-checked", String(apps.includes(n)));
+    for (const n of ["shop · main", "app · main", "old · main", "logs · second"])
+      await expect.element(box(n)).toHaveAttribute("aria-checked", String(dbs.includes(n)));
+    for (const n of ["taken", "old · main"]) await expect.element(box(n)).toBeDisabled();
+    for (const n of ["shop", "stack"]) {
+      const d = box(`Deploy ${n} after the move`);
+      if (!apps.includes(n)) await expect.element(d).not.toBeInTheDocument();
+      else await expect.element(d).toHaveAttribute("aria-checked", String(deploys.includes(n)));
+    }
+    await expect.element(box("Deploy idle after the move")).not.toBeInTheDocument();
+    if (apps.includes("idle"))
+      await expect
+        .element(screen.getByText(/Auto deploy is paused on the other server/))
+        .toBeVisible();
+    if (apps.includes("shop")) await expect.element(shopData).toBeVisible();
+    else await expect.element(shopData).not.toBeInTheDocument();
+    if (dbs.includes("app · main")) await expect.element(replaceNote).toBeVisible();
+    else await expect.element(replaceNote).not.toBeInTheDocument();
+    await expect.element(start).toHaveTextContent(`Move here (${2 + apps.length + dbs.length})`);
+  };
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop", "stack"]);
+  await expect.element(screen.getByText("an app named taken exists here")).toBeVisible();
+  await expect
+    .element(
+      screen.getByText(
+        "No set in these keys holds /srv/apps/stack/shared: the app starts without it.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("instance second is created", { exact: false }))
+    .toBeVisible();
+  await expect.element(shopData).toMatchTextContent(/^panel · /);
+  await shopData.click();
+  await screen.getByRole("option", { name: /^vols ·/ }).click();
+  await expect.element(shopData).toMatchTextContent(/^vols · /);
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop", "stack"]);
+  await box("shop").click();
+  await check(["stack", "idle"], ["shop · main", "logs · second"], ["stack"]);
+  await box("shop").click();
+  await expect.element(shopData).toMatchTextContent(/^vols · /);
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop", "stack"]);
+  await box("Deploy stack after the move").click();
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop"]);
+  await stackData.click();
+  await screen.getByRole("option", { name: "Start empty" }).click();
+  await expect.element(stackData).toMatchTextContent(/^Start empty/);
+  await box("app · main").click();
+  await check(["shop", "stack", "idle"], ["shop · main", "app · main", "logs · second"], ["shop"]);
+  await dump("shop · main").click();
+  await screen.getByRole("option", { name: /^dbs ·/ }).click();
+  await expect.element(dump("shop · main")).toMatchTextContent(/^dbs · /);
+  await box("app · main").click();
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop"]);
+  await box("app · main").click();
+  await check(["shop", "stack", "idle"], ["shop · main", "app · main", "logs · second"], ["shop"]);
+  await start.click();
+  const dialog = screen.getByRole("alertdialog");
+  for (const n of [
+    "demo",
+    "api",
+    "shop",
+    "stack",
+    "idle",
+    "shop · main",
+    "app · main · replaced",
+    "logs · second",
+  ])
+    await expect.element(dialog.getByText(n, { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("taken", { exact: true })).not.toBeInTheDocument();
+  expect(calls.some((c) => c.path === "/backups/migrate/import")).toBe(false);
+  await dialog.getByRole("button", { name: "Move here (8)" }).click();
+  await expect.element(screen.getByText(/Some steps did not finish/)).toBeVisible();
+  const pick = (item: string, snapshot: string, source: string) => ({ source, snapshot, item });
+  expect(calls.filter((c) => c.path === "/backups/migrate/import").map((c) => c.body)).toEqual([
+    {
+      keys: KEYS,
+      stage: "stage-m",
+      sites: [
+        {
+          id: SITE_A,
+          data: {
+            source: "aa00000000000002",
+            snapshot: "2222bbbb".repeat(8),
+            item: "path:/srv/sites",
+            subpath: "demo",
+          },
+        },
+        { id: SITE_D },
+      ],
+      apps: [
+        {
+          id: APP_S,
+          data: [pick("volume:docker/ingrest-app-shop-data", SNAP_O, "aa00000000000004")],
+          deploy: true,
+        },
+        { id: APP_C },
+        { id: APP_P },
+      ],
+      databases: [
+        { key: "pg:i1/shop", data: pick("pg:i1/shop", SNAP_O, "aa00000000000005") },
+        { key: "pg:i1/app", data: pick("pg:i1/app", SNAP_N, "aa00000000000002"), replace: true },
+        { key: "pg:i3/logs", data: pick("pg:i3/logs", SNAP_N, "aa00000000000002") },
+      ],
+    },
+  ]);
+  const links = (name: string) => screen.getByRole("link", { name });
+  await expect
+    .element(links("Open app").nth(0))
+    .toHaveAttribute("href", expect.stringContaining(`/deploy/${APP_S}`));
+  await expect
+    .element(links("Open app").nth(1))
+    .toHaveAttribute("href", expect.stringContaining(`/deploy/${APP_P}`));
+  expect(links("Open app").all()).toHaveLength(2);
+  await expect
+    .element(links("Deploy log"))
+    .toHaveAttribute("href", expect.stringContaining("/jobs/job-shop"));
+  expect(
+    links("Open instance")
+      .all()
+      .map((l) => l.element().getAttribute("href")?.split("/").pop()),
+  ).toEqual(["inst-2", "inst-1", "inst-1", "inst-2"]);
+  await expect.element(screen.getByText("runtime docker@rl1 is not available")).toBeVisible();
+  await expect.element(screen.getByText(/set the new webhook URL from their notes/)).toBeVisible();
+  await expect.element(screen.getByText(/point the DNS of the moved domains/)).toBeVisible();
+  await screen.getByRole("button", { name: "Choose more" }).click();
+  await check(["shop", "stack", "idle"], ["shop · main", "logs · second"], ["shop", "stack"]);
+  await expect.element(shopData).toMatchTextContent(/^panel · /);
+});
+
+it("asks for the keys again when it finds a prepared move without them", async () => {
+  staged = true;
+  shown = moveReport;
+  await using screen = await open();
+  const go = screen.getByRole("button", { name: "Continue" });
+  await expect.element(go).toBeDisabled();
+  expect(inventoryReads()).toHaveLength(0);
+  await expect
+    .element(screen.getByRole("button", { name: "Restore the panel" }))
+    .not.toBeInTheDocument();
+  await userEvent.fill(screen.getByLabelText("Recovery keys").element(), KEYS);
+  await go.click();
+  await expect.element(screen.getByRole("checkbox", { name: "demo" })).toBeVisible();
+  expect(inventoryReads().map((c) => c.body)).toEqual([{ keys: KEYS }]);
+  await screen.getByRole("button", { name: "Discard prepared move" }).click();
+  await expect.element(screen.getByRole("button", { name: "Find backups" })).toBeVisible();
+  await expect.element(screen.getByLabelText("Recovery keys")).toHaveValue(KEYS);
+  expect(calls.some((c) => c.method === "DELETE" && c.path === "/backups/panel-restore")).toBe(
+    true,
+  );
+});
+
+it("reads the new stage when the move was prepared again before the import", async () => {
+  moveChanged = true;
+  await using screen = await open();
+  await moveIt(screen);
+  await expect.element(screen.getByRole("checkbox", { name: "demo" })).toBeVisible();
+  await screen.getByRole("button", { name: "Move here (2)" }).click();
+  await screen.getByRole("alertdialog").getByRole("button", { name: "Move here (2)" }).click();
+  await expect.element(screen.getByText(/prepared again meanwhile/)).toBeVisible();
+  await expect.element(screen.getByRole("alertdialog")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Snapshot 1111aaaa of set panel/)).toBeVisible();
+  await vi.waitFor(() => expect(inventoryReads()).toHaveLength(2));
+  const sent = calls.filter((c) => c.path === "/backups/migrate/import");
+  expect(sent.map((c) => c.body)).toEqual([
+    {
+      keys: KEYS,
+      stage: "stage-m",
+      sites: [
+        {
+          id: SITE_A,
+          data: {
+            source: "aa00000000000002",
+            snapshot: "2222bbbb".repeat(8),
+            item: "path:/srv/sites",
+            subpath: "demo",
+          },
+        },
+        { id: SITE_D },
+      ],
+    },
+  ]);
 });

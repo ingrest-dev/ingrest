@@ -30,6 +30,7 @@ import PanelRestoreText, {
   type PanelRestoreTextValue,
 } from "@/components/backups/PanelRestoreText";
 import PanelRestoreWaiting from "@/components/backups/PanelRestoreWaiting";
+import MigrateView from "@/components/backups/MigrateView";
 import RestoreView from "@/components/backups/RestoreView";
 import { Sheet, SheetContent } from "@/components/kit/sheet";
 import { Alert, AlertAction, AlertDescription, ErrorAlert } from "@/components/kit/alert";
@@ -122,6 +123,7 @@ function PanelRestoreFlow() {
   const [choice, setChoice] = useState<PanelRestoreChoice | null>(null);
   const [stageJob, setStageJob] = useState({ id: "", running: false });
   const [discarding, setDiscarding] = useState(false);
+  const [purpose, setPurpose] = useState<"import" | undefined>(undefined);
   const [changed, setChanged] = useState(false);
   const [data, setData] = useState({ open: false, round: 0 });
   const find = useSubmit({ known: ["keys", "access"] });
@@ -138,9 +140,10 @@ function PanelRestoreFlow() {
       setChoice(firstChoice(data.sources));
     });
   }
-  async function prepare() {
+  async function prepare(want?: "import") {
     if (!choice) return;
     setChanged(false);
+    setPurpose(want);
     setStageJob({ id: "", running: false });
     await stage.run(async () => {
       const { data } = await stagePanelRestore({
@@ -149,6 +152,7 @@ function PanelRestoreFlow() {
           access: access.text || undefined,
           source: choice.source,
           snapshot: choice.snapshot,
+          purpose: want,
         },
       });
       setStageJob({ id: data.job_id, running: true });
@@ -241,17 +245,34 @@ function PanelRestoreFlow() {
             <AlertDescription>{t("backups.panelRestore.report.changed")}</AlertDescription>
           </Alert>
         )}
-        <PanelRestoreReportView
-          key={prepared.data.stage}
-          report={prepared.data}
-          discarding={discarding}
-          onDiscard={() => void discard()}
-          onApplied={(a) => {
-            setChanged(false);
-            setApplied(a);
-          }}
-          onStageChanged={() => setChanged(true)}
-        />
+        {prepared.data.purpose === "import" ? (
+          <MigrateView
+            key={prepared.data.stage}
+            report={prepared.data}
+            keys={keys}
+            access={access}
+            onKeys={setKeys}
+            onAccess={setAccess}
+            discarding={discarding}
+            onDiscard={() => void discard()}
+            onStageChanged={() => {
+              setChanged(true);
+              void qc.invalidateQueries({ queryKey: preparedKey });
+            }}
+          />
+        ) : (
+          <PanelRestoreReportView
+            key={prepared.data.stage}
+            report={prepared.data}
+            discarding={discarding}
+            onDiscard={() => void discard()}
+            onApplied={(a) => {
+              setChanged(false);
+              setApplied(a);
+            }}
+            onStageChanged={() => setChanged(true)}
+          />
+        )}
       </div>
     );
   return (
@@ -342,10 +363,18 @@ function PanelRestoreFlow() {
               {t("backups.panelRestore.sources.data")}
             </Button>
             <Button
+              variant="outline"
+              disabled={!chosen?.panel || stage.busy || staging}
+              onClick={() => void prepare("import")}
+            >
+              {(stage.busy || staging) && purpose && <Spinner />}
+              {t("backups.panelRestore.sources.move")}
+            </Button>
+            <Button
               disabled={!chosen?.panel || stage.busy || staging}
               onClick={() => void prepare()}
             >
-              {(stage.busy || staging) && <Spinner />}
+              {(stage.busy || staging) && !purpose && <Spinner />}
               {t("backups.panelRestore.sources.prepare")}
             </Button>
           </div>

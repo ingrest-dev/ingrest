@@ -19,6 +19,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
+	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"golang.org/x/sys/unix"
@@ -582,5 +583,43 @@ func TestUntrustedTarEntries(t *testing.T) {
 		if os.Geteuid() != 0 && tried == untrusted {
 			t.Errorf("untrusted %v: capability tried %v: %q", untrusted, tried, log.lines)
 		}
+	}
+}
+
+func TestForeignKeysLatestAndDatabaseInPlace(t *testing.T) {
+	r := newForeignRig(t)
+	ctx := t.Context()
+	k, err := r.s.OpenForeignKeys(r.keys, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	latest := k.Latest(ctx)
+	if len(latest) != 1 || latest[0].Snapshot != r.snap || !slices.Contains(latest[0].Paths, r.site) {
+		t.Fatalf("latest %+v", latest)
+	}
+	var keys []string
+	for _, it := range latest[0].Items {
+		keys = append(keys, it.Key)
+	}
+	slices.Sort(keys)
+	if want := []string{"path:" + r.site, "pg:i1/app", "volume:docker/data"}; !slices.Equal(keys, want) {
+		t.Fatalf("items %v, want %v", keys, want)
+	}
+	in := ForeignInPlace{Source: r.source, Snapshot: r.snap, Items: []string{"pg:i1/app"}}
+	if _, err := k.RestoreInPlace(ctx, &testLog{t: t}, in, "", "admin"); err == nil || len(r.pg.restores) != 0 {
+		t.Fatalf("a database without an instance here: %v %+v", err, r.pg.restores)
+	}
+	r.pg.facts = map[string]postgres.RestoreFacts{"local/app": {Role: true}}
+	in.Instances = map[string]string{"pg:i1/app": "local"}
+	d, err := k.RestoreInPlace(ctx, &testLog{t: t}, in, "", "admin")
+	if err != nil || len(r.pg.restores) != 1 {
+		t.Fatalf("database in place: %v %+v %+v", err, d, r.pg.restores)
+	}
+	if p := r.pg.restores[0]; p.Instance != "local" || p.Database != "app" || p.Owner != "app" {
+		t.Fatalf("restore %+v", p)
+	}
+	if len(d.Results) != 1 || d.Results[0].Action != "new" || d.Results[0].Instance != "local" {
+		t.Fatalf("results %+v", d.Results)
 	}
 }

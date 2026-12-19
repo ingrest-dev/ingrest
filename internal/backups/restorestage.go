@@ -34,6 +34,7 @@ const (
 	JobPanelRestoreStage = "backups.panel_restore_stage"
 	JobPanelRestoreApply = "backups.panel_restore_apply"
 	panelRestoreLock     = "panel-restore"
+	PurposeImport        = "import"
 	restoreStageTTL      = 24 * time.Hour
 	stageFile            = "stage.json"
 )
@@ -44,6 +45,9 @@ var (
 	ErrStageGone     = errors.New("the panel restarted after this restore was started; prepare it again")
 	ErrStageChanged  = errors.New("the prepared restore changed after it was checked; check the new report")
 	ErrRestoreQueued = errors.New("a panel restore job is queued or running; wait for it to finish")
+	ErrStageImport   = errors.New("this stage was prepared to move sites here, not to replace the panel; prepare a panel restore")
+	ErrStageReplace  = errors.New("the prepared stage replaces the panel; prepare the move again")
+	ErrStageBusy     = errors.New("the prepared stage is being read; try again in a moment")
 	restoreOthers    = jobs.OthersWait{Wait: 30 * time.Minute, Poll: 5 * time.Second, Stuck: 6 * time.Hour, Before: "before the panel restore", Refused: "the panel was not restored"}
 	restoreStagePoll = 2 * time.Second
 )
@@ -110,6 +114,8 @@ type PanelRestoreReport struct {
 	LockoutsBackupAddress []PanelRestoreLockout `json:"lockouts_backup_address" doc:"Taking the address from the backup"`
 	OldCopies             []string              `json:"old_copies" doc:"Copies kept by an earlier panel restore or undo; this restore removes them"`
 	Stage                 string                `json:"stage" doc:"Pass it to applyPanelRestore: a stage prepared again meanwhile is refused"`
+	Purpose               string                `json:"purpose,omitempty" enum:"import" doc:"import: prepared to move sites here; applyPanelRestore refuses it"`
+	Notes                 []string              `json:"notes,omitempty" doc:"Differences between the backup and this server that a move works around"`
 }
 
 type stageState struct {
@@ -135,6 +141,7 @@ type panelRestoreState struct {
 	mu   sync.Mutex
 	reqs map[string]*stageRequest
 	gate sync.Mutex
+	tree sync.RWMutex
 }
 
 type PanelRestoreStageParams struct {
@@ -144,6 +151,7 @@ type PanelRestoreStageParams struct {
 	Storage  string     `json:"storage,omitempty"`
 	At       *time.Time `json:"at,omitempty"`
 	Snapshot string     `json:"snapshot"`
+	Purpose  string     `json:"purpose,omitempty"`
 }
 
 type PanelRestoreApplyParams struct {
@@ -155,16 +163,19 @@ func (s *Service) panelRestoreDir(parts ...string) string {
 	return filepath.Join(append([]string{s.deps.Data, "restore", "stage"}, parts...)...)
 }
 
-func (s *Service) StagePanelRestore(ctx context.Context, keys, access, source, snapshot, actor string) (string, error) {
+func (s *Service) StagePanelRestore(ctx context.Context, keys, access, source, snapshot, purpose, actor string) (string, error) {
 	if snapshot == "latest" || !snapshotRe.MatchString(snapshot) {
 		return "", invalid("snapshot", "not a snapshot id")
+	}
+	if purpose != "" && purpose != PurposeImport {
+		return "", invalid("purpose", "replace or import")
 	}
 	in, src, err := s.foreignSource(keys, access, source)
 	if err != nil {
 		return "", err
 	}
 	return s.submitRequest(ctx, &stageRequest{in: in, src: src, snapshot: snapshot}, func(id string) (*jobs.Job, error) {
-		return s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreStage, Target: src.view.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreStageParams{Request: id, Set: src.view.Set, Snapshot: snapshot}})
+		return s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreStage, Target: src.view.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreStageParams{Request: id, Set: src.view.Set, Snapshot: snapshot, Purpose: purpose}})
 	})
 }
 
@@ -262,7 +273,7 @@ func (s *Service) panelRestoreQueued(ctx context.Context) error {
 	if s.deps.Runner.Held(panelRestoreLock) {
 		return ErrRestoreQueued
 	}
-	for _, kind := range []string{JobPanelRestoreStage, JobPanelRestoreApply} {
+	for _, kind := range []string{JobPanelRestoreStage, JobPanelRestoreApply, JobMigrateImport} {
 		for _, st := range []jobs.Status{jobs.StatusQueued, jobs.StatusRunning} {
 			js, err := s.deps.Runner.List(ctx, jobs.ListFilter{Kind: kind, Status: string(st), Limit: 1})
 			if err != nil {
@@ -306,6 +317,8 @@ func (s *Service) runStage(ctx context.Context, log Logger, p PanelRestoreStageP
 		return ErrStageGone
 	}
 	defer req.in.Close()
+	s.panelRestore.tree.Lock()
+	defer s.panelRestore.tree.Unlock()
 	if err := os.RemoveAll(s.panelRestoreDir()); err != nil {
 		return err
 	}
@@ -313,14 +326,14 @@ func (s *Service) runStage(ctx context.Context, log Logger, p PanelRestoreStageP
 	if err := os.MkdirAll(tree, 0o700); err != nil {
 		return err
 	}
-	err := s.stagePanelRestore(ctx, log, req, tree)
+	err := s.stagePanelRestore(ctx, log, req, tree, p.Purpose)
 	if err != nil {
 		_ = os.RemoveAll(s.panelRestoreDir())
 	}
 	return err
 }
 
-func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageRequest, tree string) error {
+func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageRequest, tree, purpose string) error {
 	r := req.src.repo
 	snap, stageP, m, err := s.foreignSnapshot(ctx, log, r, req.snapshot)
 	if err != nil {
@@ -330,8 +343,18 @@ func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageR
 	if err != nil {
 		return err
 	}
+	var notes []string
+	differs := func(msg string) error {
+		if purpose != PurposeImport {
+			return errors.New(msg + ": restore it with ingrest restore")
+		}
+		notes = append(notes, msg)
+		return nil
+	}
 	if data != s.deps.Data {
-		return fmt.Errorf("the backup keeps the panel data in %s, this server in %s: restore it with ingrest restore", data, s.deps.Data)
+		if err := differs(fmt.Sprintf("the backup keeps the panel data in %s, this server in %s", data, s.deps.Data)); err != nil {
+			return err
+		}
 	}
 	idx := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Kind == SourcePanel })
 	if idx < 0 {
@@ -348,7 +371,9 @@ func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageR
 			continue
 		}
 		if !slices.Contains(s.deps.Panel, p) {
-			return fmt.Errorf("the backup has the panel file %s that this server keeps elsewhere: restore it with ingrest restore", p)
+			if err := differs(fmt.Sprintf("the backup has the panel file %s that this server keeps elsewhere", p)); err != nil {
+				return err
+			}
 		}
 		paths = append(paths, p)
 	}
@@ -387,11 +412,13 @@ func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageR
 		return fmt.Errorf("the panel config in the backup: %w", err)
 	}
 	if cfg.Paths != s.currentPaths() {
-		return errors.New("the backup config.yaml has other panel folders than this server: restore it with ingrest restore")
+		if err := differs("the backup config.yaml has other panel folders than this server"); err != nil {
+			return err
+		}
 	}
 	rep := PanelRestoreReport{
 		Set: m.Set, SetID: filepath.Base(stageP), Snapshot: snap.ID, Taken: snap.Time.UTC(), PreparedAt: s.now().UTC(),
-		Items: holdItems(m.Items), Listen: cfg.Listen, EntryPath: cfg.EntryPath, Reconnect: []string{},
+		Items: holdItems(m.Items), Listen: cfg.Listen, EntryPath: cfg.EntryPath, Reconnect: []string{}, Purpose: purpose, Notes: notes,
 	}
 	if err := s.reportFrom(ctx, staged, &rep); err != nil {
 		return err
@@ -402,7 +429,11 @@ func (s *Service) stagePanelRestore(ctx context.Context, log Logger, req *stageR
 	if err != nil {
 		return err
 	}
-	log.Logf("The restore is prepared: check the report, then restore")
+	if purpose == PurposeImport {
+		log.Logf("The move is prepared: choose what to bring here")
+	} else {
+		log.Logf("The restore is prepared: check the report, then restore")
+	}
 	return fsutil.WriteFileAtomic(s.panelRestoreDir(stageFile), raw, 0o600)
 }
 
@@ -537,6 +568,9 @@ func (s *Service) reportOf(ctx context.Context, st *stageState) (*PanelRestoreRe
 	rep := st.Report
 	rep.Stage = st.ID
 	rep.Lockouts, rep.LockoutsBackupAddress = []PanelRestoreLockout{}, []PanelRestoreLockout{}
+	if rep.Purpose == PurposeImport {
+		return &rep, nil
+	}
 	rep.OldCopies = s.oldCopies(st)
 	if s.deps.Lockouts != nil {
 		db := s.panelRestoreDir("tree", st.Database)
@@ -597,6 +631,10 @@ func (s *Service) DropPanelRestore(ctx context.Context) error {
 	if j, err := newSwapper(s.deps.Data).load(); err == nil && j != nil && j.State == swapPrepared {
 		_, _ = UndoSwap(ctx, s.deps.Data, "")
 	}
+	if !s.panelRestore.tree.TryLock() {
+		return ErrStageBusy
+	}
+	defer s.panelRestore.tree.Unlock()
 	return os.RemoveAll(s.panelRestoreDir())
 }
 
@@ -611,9 +649,10 @@ func (s *Service) sweepStage(ctx context.Context) {
 	}
 	s.panelRestore.gate.Lock()
 	defer s.panelRestore.gate.Unlock()
-	if s.panelRestoreQueued(ctx) != nil {
+	if s.panelRestoreQueued(ctx) != nil || !s.panelRestore.tree.TryLock() {
 		return
 	}
+	defer s.panelRestore.tree.Unlock()
 	_ = os.RemoveAll(s.panelRestoreDir())
 }
 
@@ -630,6 +669,9 @@ func (s *Service) ApplyPanelRestore(ctx context.Context, stage string, keepAddre
 	}
 	if st.ID != stage {
 		return out, ErrStageChanged
+	}
+	if st.Report.Purpose == PurposeImport {
+		return out, ErrStageImport
 	}
 	rep, err := s.reportOf(ctx, st)
 	if err != nil {
@@ -728,6 +770,9 @@ func (s *Service) runApply(ctx context.Context, run *jobs.Run, params PanelResto
 	if st.ID != params.Stage {
 		return ErrStageChanged
 	}
+	if st.Report.Purpose == PurposeImport {
+		return ErrStageImport
+	}
 	var made []string
 	ok := false
 	defer func() {
@@ -798,6 +843,8 @@ func (s *Service) runApply(ctx context.Context, run *jobs.Run, params PanelResto
 		return err
 	}
 	ok = true
+	s.panelRestore.tree.Lock()
+	defer s.panelRestore.tree.Unlock()
 	if err := os.Remove(s.panelRestoreDir(stageFile)); err != nil {
 		run.Logf("Could not remove the prepared restore: %v", err)
 	}

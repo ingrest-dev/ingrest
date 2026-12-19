@@ -35,7 +35,7 @@ export interface RestoreWatch {
 
 type Marked = { set_id?: string; snapshot?: string; at?: string } | undefined;
 
-export async function restoreOutcome(
+async function restoreOutcome(
   applied: PanelRestoreApplied,
   watch: RestoreWatch,
 ): Promise<RestoreOutcome> {

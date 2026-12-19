@@ -47,15 +47,11 @@ func (s *Service) Files(ctx context.Context, setID, storageID, snapshot, key, su
 			return nil, err
 		}
 	}
-	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	ctx, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
 		return nil, err
 	}
 	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
 	return s.itemFiles(ctx, o.t, setID, snapshot, m, key, sub)
 }
 

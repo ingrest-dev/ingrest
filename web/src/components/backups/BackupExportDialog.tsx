@@ -20,7 +20,7 @@ import { withSudo } from "@/composables/sudo";
 export type BackupExportKind = "keys" | "storage-access";
 export type BackupExportView = BackupExport & { kind: BackupExportKind };
 
-export const exportFileName: Record<BackupExportKind, string> = {
+const exportFileName: Record<BackupExportKind, string> = {
   keys: "ingrest-backup-keys.txt",
   "storage-access": "ingrest-storage-access.conf",
 };

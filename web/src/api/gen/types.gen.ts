@@ -5441,6 +5441,17 @@ export type Key = {
     type: string;
 };
 
+export type KeysInBody = {
+    /**
+     * Same storage access text as for inspectPanelRestore
+     */
+    access?: string;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+};
+
 export type KeysState = {
     exported_at?: string;
     /**
@@ -6379,6 +6390,238 @@ export type MetricsSite = {
     spark: Array<number>;
 };
 
+export type MigrateApp = {
+    /**
+     * Why the app cannot move here; nothing is renamed on its own
+     */
+    blocker?: string;
+    builder: string;
+    /**
+     * Name of the certificate that moves with it
+     */
+    certificate?: string;
+    /**
+     * Snapshots in the keys that hold its items, newest first
+     */
+    data: Array<MigrateData>;
+    domain?: string;
+    id: string;
+    /**
+     * The app was moved here already
+     */
+    imported?: boolean;
+    /**
+     * Volumes and folders that hold its data
+     */
+    items: Array<string>;
+    name: string;
+    notes: Array<string>;
+    paused?: boolean;
+    /**
+     * Repository or image
+     */
+    source?: string;
+};
+
+export type MigrateAppChoice = {
+    /**
+     * One snapshot per item of the app; items left out start empty
+     */
+    data?: Array<MigratePick>;
+    /**
+     * Build and start the first release after the move
+     */
+    deploy?: boolean;
+    /**
+     * App id from getMigrationInventory
+     */
+    id: string;
+};
+
+export type MigrateCertificate = {
+    /**
+     * Name of its DNS credential in the backup
+     */
+    dns_credential?: string;
+    id: string;
+    name: string;
+    not_after?: string;
+    notes: Array<string>;
+    /**
+     * Sites of the backup that use it
+     */
+    sites: Array<string>;
+    source: string;
+    subjects: Array<string>;
+};
+
+export type MigrateData = {
+    /**
+     * Folder item of the snapshot that holds the site folder
+     */
+    item: string;
+    set: string;
+    snapshot: string;
+    /**
+     * Source id from inspectPanelRestore
+     */
+    source: string;
+    storage: string;
+    /**
+     * The site folder inside the item, when the item is a parent folder
+     */
+    subpath?: string;
+    time: string;
+};
+
+export type MigrateDatabase = {
+    blocker?: string;
+    /**
+     * No instance with this name here: the move creates a managed one
+     */
+    create?: boolean;
+    /**
+     * Sets in the keys whose newest snapshot holds the database, newest first
+     */
+    data: Array<MigrateData>;
+    /**
+     * A database with this name is on the instance here: only replace moves it, after a safety dump
+     */
+    exists?: boolean;
+    /**
+     * The database was moved here already
+     */
+    imported?: boolean;
+    /**
+     * PostgreSQL instance name, the same on both servers
+     */
+    instance: string;
+    /**
+     * Database item of the backup
+     */
+    key: string;
+    /**
+     * PostgreSQL major version on the other server
+     */
+    major: number;
+    name: string;
+    notes: Array<string>;
+    /**
+     * Role named like the database whose password the other panel keeps: it gets the same password here
+     */
+    role?: string;
+};
+
+export type MigrateDatabaseChoice = {
+    /**
+     * Snapshot whose dump is restored; item is the database key
+     */
+    data: MigratePick;
+    /**
+     * Database key from getMigrationInventory
+     */
+    key: string;
+    /**
+     * Replace a database of the same name here; a safety dump is taken first
+     */
+    replace?: boolean;
+};
+
+export type MigrateImportInput = {
+    access?: string;
+    /**
+     * Apps from getMigrationInventory; they move after the databases and sites
+     */
+    apps?: Array<MigrateAppChoice>;
+    /**
+     * Databases from getMigrationInventory; they move before the sites
+     */
+    databases?: Array<MigrateDatabaseChoice>;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+    sites: Array<MigrateSiteChoice>;
+    stage: string;
+};
+
+export type MigrateInventory = {
+    /**
+     * Git and compose apps; previews, releases and library apps do not move
+     */
+    apps: Array<MigrateApp>;
+    certificates: Array<MigrateCertificate>;
+    /**
+     * Databases of managed PostgreSQL instances found in the newest snapshots of the keys
+     */
+    databases: Array<MigrateDatabase>;
+    notes: Array<string>;
+    /**
+     * Sites that belong to apps or library apps; they move with their app
+     */
+    owned: Array<MigrateOwned>;
+    set: string;
+    sites: Array<MigrateSite>;
+    snapshot: string;
+    /**
+     * Pass it to importMigration: a stage prepared again meanwhile is refused
+     */
+    stage: string;
+    taken: string;
+};
+
+export type MigrateOwned = {
+    name: string;
+    reason: string;
+};
+
+export type MigratePick = {
+    item: string;
+    snapshot: string;
+    source: string;
+    subpath?: string;
+};
+
+export type MigrateSite = {
+    /**
+     * Why the site cannot move here; nothing is renamed on its own
+     */
+    blocker?: string;
+    /**
+     * Name of the site's certificate in the backup
+     */
+    certificate?: string;
+    /**
+     * Sets in the keys whose newest snapshot holds the site folder, newest first
+     */
+    data: Array<MigrateData>;
+    domains: Array<string>;
+    enabled: boolean;
+    /**
+     * Site folder on the other server
+     */
+    folder: string;
+    id: string;
+    /**
+     * The site was moved here already
+     */
+    imported?: boolean;
+    name: string;
+    notes: Array<string>;
+    type: string;
+};
+
+export type MigrateSiteChoice = {
+    /**
+     * Where its files come from; none moves only the settings
+     */
+    data?: MigratePick;
+    /**
+     * Site id from getMigrationInventory
+     */
+    id: string;
+};
+
 export type NamesOutBody = {
     items: Array<OutboundName>;
 };
@@ -7303,10 +7546,18 @@ export type PanelRestoreReport = {
      */
     lockouts_backup_address: Array<PanelRestoreLockout>;
     /**
+     * Differences between the backup and this server that a move works around
+     */
+    notes?: Array<string>;
+    /**
      * Copies kept by an earlier panel restore or undo; this restore removes them
      */
     old_copies: Array<string>;
     prepared_at: string;
+    /**
+     * import: prepared to move sites here; applyPanelRestore refuses it
+     */
+    purpose?: 'import';
     /**
      * Storages to connect again after the restore: their sign-in changes on every use
      */
@@ -7357,6 +7608,10 @@ export type PanelRestoreStageInBody = {
      * Same keys text as for inspectPanelRestore
      */
     keys: string;
+    /**
+     * import prepares a move of sites here (Backups → Move sites); applyPanelRestore refuses it. Default replace
+     */
+    purpose?: 'replace' | 'import';
     snapshot: string;
     /**
      * id of a source from inspectPanelRestore
@@ -16790,6 +17045,56 @@ export type ExportBackupKeysResponses = {
 };
 
 export type ExportBackupKeysResponse = ExportBackupKeysResponses[keyof ExportBackupKeysResponses];
+
+export type ImportMigrationData = {
+    body: MigrateImportInput;
+    path?: never;
+    query?: never;
+    url: '/backups/migrate/import';
+};
+
+export type ImportMigrationErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ImportMigrationError = ImportMigrationErrors[keyof ImportMigrationErrors];
+
+export type ImportMigrationResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type ImportMigrationResponse = ImportMigrationResponses[keyof ImportMigrationResponses];
+
+export type GetMigrationInventoryData = {
+    body: KeysInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/migrate/inventory';
+};
+
+export type GetMigrationInventoryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetMigrationInventoryError = GetMigrationInventoryErrors[keyof GetMigrationInventoryErrors];
+
+export type GetMigrationInventoryResponses = {
+    /**
+     * OK
+     */
+    200: MigrateInventory;
+};
+
+export type GetMigrationInventoryResponse = GetMigrationInventoryResponses[keyof GetMigrationInventoryResponses];
 
 export type DropPanelRestoreData = {
     body?: never;

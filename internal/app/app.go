@@ -65,6 +65,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mcpserver"
 	"github.com/ingrest-dev/ingrest/internal/mesh"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
+	"github.com/ingrest-dev/ingrest/internal/migrate"
 	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/node"
@@ -520,6 +521,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })
 	backups.Register(a.Server.Registry(), a.Backups, a.Jobs, cron.Timezone)
+	migrate.Register(a.Server.Registry(), migrate.NewService(migrate.Deps{
+		Stage: a.importStage, Submit: a.Backups.SubmitStaged, Keys: migrateKeys{a.Backups},
+		Sites: a.Sites, Certs: a.Certs, Shield: a.Shield, PG: a.PG, CreatePG: a.migratePG, Apps: a.Apps, Registries: a.Regs, Volumes: a.Ctrs, AppsDir: cfg.Paths.Apps, Store: st, Data: cfg.Paths.Data, SitesDir: cfg.Paths.Sites,
+	}), a.Jobs)
 	a.Library, err = library.NewService(library.Deps{
 		Store: st, Box: box, Stacks: a.Stacks, PG: a.PG, Backups: a.Backups, Runtimes: a.PG.RuntimeKinds, Data: cfg.Paths.Data, WebLogs: a.Edge.Paths().Logs,
 		EnsureSite: a.librarySite, SiteFree: a.librarySiteFree, DeleteSite: a.deleteSiteAndCert, SiteShield: a.siteShield,

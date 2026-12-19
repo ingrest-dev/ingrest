@@ -1021,6 +1021,11 @@ func TestRunSwapDeadlineCountsFromTheStart(t *testing.T) {
 	}
 }
 
+func EndSwap(ctx context.Context, data string) error {
+	_, err := endSwap(ctx, "/", data)
+	return err
+}
+
 func TestEndSwapAfterAnInPlaceRestore(t *testing.T) {
 	ctx := t.Context()
 	if err := EndSwap(ctx, t.TempDir()); err != nil {

@@ -113,6 +113,20 @@ func rootLink(fd int, st *unix.Stat_t, hops int) (string, error) {
 	return string(buf[:n]), nil
 }
 
+func pinRoot(dir string) (*pinnedDir, *os.Root, error) {
+	pin, err := pinDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := os.OpenRoot(pin.path())
+	if err != nil {
+		err = pin.named(err)
+		_ = pin.Close()
+		return nil, nil, err
+	}
+	return pin, root, nil
+}
+
 func (p *pinnedDir) path() string { return "/proc/self/fd/" + strconv.Itoa(int(p.f.Fd())) }
 
 func (p *pinnedDir) Close() error { return p.f.Close() }

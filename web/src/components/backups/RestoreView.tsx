@@ -67,7 +67,7 @@ export type RestoreStart = {
   subpaths?: Subpaths;
 };
 
-export type ForeignRestoreStart = {
+type ForeignRestoreStart = {
   foreign: ForeignStart;
   snapshot?: string;
 };

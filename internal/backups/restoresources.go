@@ -234,6 +234,22 @@ func (s *Service) InspectPanelRestore(ctx context.Context, keys, access string) 
 		return nil, err
 	}
 	defer in.Close()
+	s.eachSnapshots(ctx, in, func(src *restoreSource, snaps []resticSnapshot) {
+		for i, sn := range snaps {
+			if i >= restoreSnapsKept {
+				break
+			}
+			src.view.Snapshots = append(src.view.Snapshots, PanelRestoreSnapshot{ID: sn.ID, Short: sn.ShortID, Time: sn.Time, Panel: s.panelSnapshot(sn)})
+		}
+	})
+	out := make([]PanelRestoreSource, 0, len(in.sources))
+	for _, src := range in.sources {
+		out = append(out, src.view)
+	}
+	return out, nil
+}
+
+func (s *Service) eachSnapshots(ctx context.Context, in *restoreInputs, fn func(src *restoreSource, newestFirst []resticSnapshot)) {
 	sem := make(chan struct{}, restoreParallel)
 	var wg sync.WaitGroup
 	for _, src := range in.sources {
@@ -251,20 +267,10 @@ func (s *Service) InspectPanelRestore(ctx context.Context, keys, access string) 
 				return
 			}
 			slices.SortFunc(snaps, func(a, b resticSnapshot) int { return b.Time.Compare(a.Time) })
-			for i, sn := range snaps {
-				if i >= restoreSnapsKept {
-					break
-				}
-				src.view.Snapshots = append(src.view.Snapshots, PanelRestoreSnapshot{ID: sn.ID, Short: sn.ShortID, Time: sn.Time, Panel: s.panelSnapshot(sn)})
-			}
+			fn(src, snaps)
 		})
 	}
 	wg.Wait()
-	out := make([]PanelRestoreSource, 0, len(in.sources))
-	for _, src := range in.sources {
-		out = append(out, src.view)
-	}
-	return out, nil
 }
 
 func restoreProblem(err error) string {

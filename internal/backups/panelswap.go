@@ -952,11 +952,6 @@ func checkSwapEnd(data string, forget bool) error {
 	return nil
 }
 
-func EndSwap(ctx context.Context, data string) error {
-	_, err := endSwap(ctx, "/", data)
-	return err
-}
-
 func endSwap(ctx context.Context, root, data string) (reopen func(), err error) {
 	w := newSwapper(filepath.Join(root, data))
 	unlock, err := w.lock(ctx)

@@ -983,6 +983,19 @@ func (s *Service) openSetStorage(ctx context.Context, setID, storageID string, a
 	return ctx, openSet{set: set, sp: sp, t: t, release: release}, nil
 }
 
+func (s *Service) openSnapshot(ctx context.Context, setID, storageID, snapshot string, at time.Time) (context.Context, openSet, *manifest, error) {
+	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	if err != nil {
+		return ctx, o, nil, err
+	}
+	m, err := s.manifest(ctx, o.t, setID, snapshot)
+	if err != nil {
+		o.close()
+		return ctx, openSet{}, nil, storageErr(o.t.view, err)
+	}
+	return ctx, o, m, nil
+}
+
 func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at time.Time) ([]BackupSnapshot, error) {
 	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
 	if err != nil {
@@ -1022,15 +1035,11 @@ func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at tim
 }
 
 func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, error) {
-	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	_, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
 		return nil, err
 	}
-	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
+	o.close()
 	return m.Items, nil
 }
 
@@ -1456,15 +1465,11 @@ func (s *Service) restoreDir(ctx context.Context, log Logger, t target, snapshot
 }
 
 func (s *Service) restoreIntoDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, subs map[string][]string, dir string) error {
-	pin, err := pinDir(dir)
+	pin, root, err := pinRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = pin.Close() }()
-	root, err := os.OpenRoot(pin.path())
-	if err != nil {
-		return pin.named(err)
-	}
 	defer func() { _ = root.Close() }()
 	if t.obj != nil {
 		return pin.named(s.archiveIntoDir(ctx, log, t, t.set, snapshot, items, subs, root))

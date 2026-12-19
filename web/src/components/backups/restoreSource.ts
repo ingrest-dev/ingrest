@@ -18,7 +18,7 @@ import {
 import { withSudo } from "@/composables/sudo";
 import { downloadBackup } from "./download";
 
-export type RestoreSnapshot = { id: string; short_id: string; time: string };
+type RestoreSnapshot = { id: string; short_id: string; time: string };
 
 export type RestoreBody = Omit<BackupRestoreInput, "storage" | "at"> & {
   instances?: Record<string, string>;

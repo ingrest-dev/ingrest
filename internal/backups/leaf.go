@@ -30,15 +30,11 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 	if err := foreignLinkIn(base); err != nil {
 		return unchanged(err)
 	}
-	pin, err := pinDir(base)
+	pin, root, err := pinRoot(base)
 	if err != nil {
 		return unchanged(err)
 	}
 	defer func() { _ = pin.Close() }()
-	root, err := os.OpenRoot(pin.path())
-	if err != nil {
-		return unchanged(pin.named(err))
-	}
 	defer func() { _ = root.Close() }()
 	rel, err := filepath.Rel(base, p)
 	if err != nil {
