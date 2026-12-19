@@ -1133,8 +1133,15 @@ func volumeRig(t *testing.T, ids ...string) (*resticRig, *fakeVolumes, *manifest
 	return r, fv, &manifest{Sources: []BackupSource{src}, Items: []BackupItem{it}}, it, tgt
 }
 
+func tarRoute(t *testing.T) {
+	saved := stableDir
+	stableDir = func(*unix.Stat_t) bool { return false }
+	t.Cleanup(func() { stableDir = saved })
+}
+
 func TestVolumeRestoreFailureInjection(t *testing.T) {
 	const snap = "0123456789abcdef"
+	tarRoute(t)
 	t.Run("restic fails: containers stay stopped, safety snapshot exists", func(t *testing.T) {
 		r, fv, m, it, tgt := volumeRig(t, "c1")
 		r.flag("restore_fail", true)
@@ -1201,6 +1208,7 @@ func (r *resticRig) lastCall(prefix string) string {
 }
 
 func TestVolumeSwappedDuringRestore(t *testing.T) {
+	tarRoute(t)
 	r, fv, m, it, tgt := volumeRig(t)
 	dir := fv.vols[0].Mountpoint
 	outside := t.TempDir()
@@ -1235,6 +1243,7 @@ func TestVolumeSwappedDuringRestore(t *testing.T) {
 }
 
 func TestNewVolumeSwappedDuringRestore(t *testing.T) {
+	tarRoute(t)
 	r, fv, m, it, tgt := volumeRig(t)
 	name := "data-restored-01234567"
 	dir, outside := filepath.Join(fv.root, name), t.TempDir()

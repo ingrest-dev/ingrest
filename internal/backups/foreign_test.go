@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -444,7 +445,7 @@ func (r *foreignRig) untrusted(t *testing.T, step string, j *jobs.Job, dir strin
 	if os.Geteuid() != 0 {
 		return
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "blk")); !errors.Is(err, os.ErrNotExist) {
+	if fi, err := os.Lstat(filepath.Join(dir, "blk")); err == nil && fi.Mode()&(fs.ModeDevice|fs.ModeCharDevice) != 0 || err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("%s: device file restored: %v", step, err)
 	}
 	if n, err := unix.Getxattr(filepath.Join(dir, "bin", "cap"), "security.capability", nil); n > 0 || !errors.Is(err, unix.ENODATA) {

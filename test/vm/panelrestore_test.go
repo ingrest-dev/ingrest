@@ -206,6 +206,68 @@ func TestPanelRestoreUI(t *testing.T) {
 	}
 	sa.want(t, http.StatusNoContent, "DELETE", "/api/v1/backups/restore-failed", nil, nil)
 	b.Run(t, "ingrest doctor")
+
+	ownRollback(t, a, adminA, set.ID, storage.ID)
+}
+
+func ownRollback(t *testing.T, a *Host, admin adminLogin, setID, storageID string) {
+	t.Helper()
+	a.API(t, "POST", "/sites", map[string]any{
+		"name": "later", "type": "static",
+		"spec": map[string]any{"domains": []string{"later.test.lan"}, "root": "public"},
+	}, nil)
+	var snaps struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	a.API(t, "GET", "/backups/sets/"+setID+"/snapshots?storage="+storageID, nil, &snaps)
+	if len(snaps.Items) == 0 {
+		t.Fatal("no snapshot of the own set")
+	}
+	s := admin.browser
+	s.want(t, http.StatusOK, "POST", "/api/v1/account/sudo/totp", map[string]string{"code": admin.nextCode(t)}, nil)
+	var started struct {
+		JobID string `json:"job_id"`
+	}
+	s.want(t, http.StatusAccepted, "POST", "/api/v1/backups/sets/"+setID+"/panel-restore",
+		map[string]string{"storage": storageID, "snapshot": snaps.Items[0].ID}, &started)
+	a.WaitJob(t, started.JobID)
+	var report struct {
+		Stage   string `json:"stage"`
+		Purpose string `json:"purpose"`
+		Backup  struct {
+			Sites int `json:"sites"`
+		} `json:"backup"`
+	}
+	s.want(t, http.StatusOK, "GET", "/api/v1/backups/panel-restore", nil, &report)
+	if report.Stage == "" || report.Purpose == "import" || report.Backup.Sites != 1 {
+		t.Fatalf("own rollback report: %+v", report)
+	}
+	before := a.instance(t)
+	s.want(t, http.StatusAccepted, "POST", "/api/v1/backups/panel-restore/apply", map[string]any{"stage": report.Stage, "keep_address": true}, &started)
+	end := time.Now().Add(3 * time.Minute)
+	for {
+		if now := a.instance(t); now != "" && now != before {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the panel did not restart after its own rollback")
+		}
+		time.Sleep(time.Second)
+	}
+	a.waitSwap(t, "confirmed", 2*time.Minute)
+	var sites struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	a.API(t, "GET", "/sites", nil, &sites)
+	data, _ := json.Marshal(sites)
+	if !strings.Contains(string(data), `"kept"`) || strings.Contains(string(data), `"later"`) {
+		t.Fatalf("sites after the own rollback: %s", data)
+	}
+	a.API(t, "DELETE", "/backups/restore-hold", nil, nil)
 }
 
 func (h *Host) instance(t *testing.T) string {
