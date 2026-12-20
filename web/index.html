@@ -14,6 +14,20 @@
     <meta name="application-name" content="Ingrest" />
     <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <script>
+      {
+        let pref = null;
+        try {
+          pref = localStorage.getItem("ingrest.theme");
+        } catch {}
+        if (
+          pref === "dark" ||
+          (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
+        ) {
+          document.documentElement.classList.add("dark");
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

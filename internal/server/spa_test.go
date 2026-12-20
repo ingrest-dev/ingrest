@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -140,5 +142,42 @@ func TestSPAPageNonceHead(t *testing.T) {
 		if rec.Code != http.StatusOK || i < 0 || !strings.HasSuffix(body[:i], c.before) || strings.Count(body, `property="csp-nonce"`) != 1 {
 			t.Errorf("%d: nonce not right after %q in %q", rec.Code, c.before, body[:min(len(body), 200)])
 		}
+	}
+}
+
+func TestSPAPageScriptHashes(t *testing.T) {
+	hash := func(script string) string {
+		sum := sha256.Sum256([]byte(script))
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	real, err := os.ReadFile("../../web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	boot := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllStringSubmatch(string(real), -1)
+	if len(boot) != 1 || !strings.Contains(boot[0][1], `classList.add("dark")`) {
+		t.Fatalf("web/index.html: want one inline theme script, got %q", boot)
+	}
+	for _, c := range []struct {
+		page, scriptSrc string
+	}{
+		{string(real), "script-src 'self' " + hash(boot[0][1]) + ";"},
+		{"<html><head><title>x</title></head></html>", "script-src 'self';"},
+		{`<html><head><script type="module" src="/a.js"></script></head></html>`, "script-src 'self';"},
+		{"<html><head><script>a()</script><SCRIPT>\nb()\n</SCRIPT></head></html>", "script-src 'self' " + hash("a()") + " " + hash("\nb()\n") + ";"},
+	} {
+		s := &Server{ui: fstest.MapFS{"index.html": {Data: []byte(c.page)}}}
+		rec := httptest.NewRecorder()
+		s.spa(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/sites", nil))
+		csp := rec.Header().Get("Content-Security-Policy")
+		if rec.Code != http.StatusOK || !strings.Contains(csp, c.scriptSrc) || strings.Count(csp, "sha256-") != strings.Count(c.scriptSrc, "sha256-") {
+			t.Errorf("%d: CSP %q, want %q", rec.Code, csp, c.scriptSrc)
+		}
+	}
+	rec := httptest.NewRecorder()
+	s := &Server{ui: fstest.MapFS{"index.html": {Data: real}, "favicon.svg": {Data: []byte("<svg/>")}}}
+	s.spa(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/favicon.svg", nil))
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != spaCSP {
+		t.Fatalf("asset CSP %q", csp)
 	}
 }

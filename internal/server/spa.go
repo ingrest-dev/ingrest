@@ -3,6 +3,8 @@ package server
 import (
 	"compress/gzip"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"mime"
@@ -17,17 +19,29 @@ import (
 
 const maxAsset = 64 << 20
 
-var headTag = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
+var (
+	headTag      = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
+	inlineScript = regexp.MustCompile(`(?is)<script>(.*?)</script>`)
+)
 
 const spaCSPRest = "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; " +
 	"frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'"
 
 const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self'; " + spaCSPRest
 
-func pageCSP(nonce string) string {
+func pageCSP(nonce, scripts string) string {
 	n := "'nonce-" + nonce + "'"
-	return "default-src 'self'; script-src 'self'; style-src 'self' " + n + "; style-src-elem 'self' " + n +
+	return "default-src 'self'; script-src 'self'" + scripts + "; style-src 'self' " + n + "; style-src-elem 'self' " + n +
 		"; style-src-attr 'unsafe-inline'; " + spaCSPRest
+}
+
+func scriptHashes(html []byte) string {
+	var b strings.Builder
+	for _, m := range inlineScript.FindAllSubmatch(html, -1) {
+		sum := sha256.Sum256(m[1])
+		b.WriteString(" 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'")
+	}
+	return b.String()
 }
 
 func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
@@ -106,9 +120,10 @@ func (s *Server) page(w http.ResponseWriter) {
 		return
 	}
 	nonce := rand.Text()
+	scripts := scriptHashes(html)
 	html = slices.Insert(html, head[1], []byte(`<meta property="csp-nonce" nonce="`+nonce+`">`)...)
 	h := w.Header()
-	h.Set("Content-Security-Policy", pageCSP(nonce))
+	h.Set("Content-Security-Policy", pageCSP(nonce, scripts))
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(html)
