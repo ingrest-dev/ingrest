@@ -77,7 +77,14 @@ func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, a
 				continue
 			}
 			out = s.nodeItems(ctx)
-		} else if status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: argNode(args)}); err == nil && status < http.StatusBadRequest {
+		} else {
+			status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: argNode(args)})
+			switch {
+			case status == http.StatusForbidden:
+				return fmt.Errorf("%s %q: names come from %s, which this caller cannot read; pass the id", arg, v, ref.list)
+			case err != nil || status >= http.StatusBadRequest:
+				return fmt.Errorf("%s %q: names come from %s, which failed (%s); pass the id", arg, v, ref.list, listFailure(status, err))
+			}
 			out = raw
 		}
 		id, msg := pickByName(out, v, ref.list)
@@ -104,6 +111,13 @@ func (s *Server) nodeItems(ctx context.Context) []byte {
 		items = append(items, map[string]any{"id": r.ID, "name": r.Name})
 	}
 	return mustJSON(map[string]any{"items": items})
+}
+
+func listFailure(status int, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return fmt.Sprintf("status %d", status)
 }
 
 func pickByName(out []byte, v, list string) (string, string) {
