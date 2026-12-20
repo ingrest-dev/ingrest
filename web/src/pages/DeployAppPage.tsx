@@ -264,7 +264,7 @@ function AppPage({
         key: "backups",
         icon: ArchiveRestore,
         group: "settings",
-        hidden: isPreview || !appTargets(live, isCompose).length,
+        hidden: isPreview || !appTargets(live, live.kind === "compose").length,
       },
     ];
     return all.filter((s) => !s.hidden);
@@ -750,7 +750,7 @@ function AppPage({
                 <DomainFields />
               </FormSection>
             ) : value === "backups" ? (
-              <ObjectBackups targets={appTargets(live, isCompose)} />
+              <ObjectBackups targets={appTargets(live, live.kind === "compose")} />
             ) : (
               <AppEnv
                 app={live}

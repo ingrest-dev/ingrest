@@ -272,7 +272,11 @@ describe("deploy app page", () => {
       [{ build: { builder: "compose", compose_file: "compose.yaml" }, run: runVolumes }, ["apps"]],
     ] as const) {
       current = app();
-      current = { ...current, spec: { ...current.spec, ...spec } } as App;
+      current = {
+        ...current,
+        kind: spec.build?.builder === "compose" ? "compose" : current.kind,
+        spec: { ...current.spec, ...spec },
+      } as App;
       await using _ = await open("overview");
       if (!sets) {
         expect(navButton("Backups")).toBeUndefined();
@@ -285,6 +289,19 @@ describe("deploy app page", () => {
       await vi.waitFor(() => expect(names()).toEqual(sets));
       expect(marks()).toEqual({});
       expect(bar()).toBe("");
+      if (current.kind !== "compose") continue;
+      navButton("Source").click();
+      await expect.poll(() => navButton("Source").getAttribute("aria-current")).toBe("page");
+      const image = [...document.querySelectorAll<HTMLButtonElement>("main button")].find(
+        (b) => b.textContent === "Registry image",
+      )!;
+      if (!image.disabled) {
+        image.click();
+        await vi.waitFor(() => expect(bar()).not.toBe(""));
+      }
+      navButton("Backups").click();
+      await expect.poll(() => navButton("Backups").getAttribute("aria-current")).toBe("page");
+      await vi.waitFor(() => expect(names()).toEqual(sets));
     }
   });
 
