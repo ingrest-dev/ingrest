@@ -58,10 +58,12 @@ type panelRestoreReportOut struct {
 type panelRestoreApplyIn struct {
 	Body struct {
 		Stage           string `json:"stage" minLength:"1" maxLength:"64" doc:"stage of the report you checked (getPanelRestore)"`
-		KeepAddress     bool   `json:"keep_address,omitempty" default:"true" doc:"Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup"`
+		KeepAddress     *bool  `json:"keep_address,omitempty" default:"true" doc:"Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup"`
 		ConfirmLockouts bool   `json:"confirm_lockouts,omitempty" doc:"Restore even though the report lists lockouts for the chosen address"`
 	}
 }
+
+func keepAddress(v *bool) bool { return v == nil || *v }
 
 func LocalOnly(ctx context.Context) error {
 	if p := auth.PrincipalFrom(ctx); p != nil && p.Remote {
@@ -212,12 +214,13 @@ func registerPanelRestore(r *api.Registry, svc *Service, runner *jobs.Runner, ta
 		if err := LocalOnly(ctx); err != nil {
 			return nil, err
 		}
-		started, err := svc.ApplyPanelRestore(ctx, in.Body.Stage, in.Body.KeepAddress, in.Body.ConfirmLockouts, auth.ActorOf(ctx))
+		keep := keepAddress(in.Body.KeepAddress)
+		started, err := svc.ApplyPanelRestore(ctx, in.Body.Stage, keep, in.Body.ConfirmLockouts, auth.ActorOf(ctx))
 		if err != nil {
 			return nil, panelRestoreErr(err)
 		}
 		audit.Force(ctx)
-		audit.Detail(ctx, "keep_address", in.Body.KeepAddress)
+		audit.Detail(ctx, "keep_address", keep)
 		audit.Detail(ctx, "job", started.Job)
 		out := &panelRestoreApplyOut{Body: api.NewAccepted(started.Job, string(jobs.StatusQueued)).Body}
 		if started.Entry != nil {

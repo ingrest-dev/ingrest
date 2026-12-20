@@ -556,6 +556,10 @@ func (s *Service) loadStage() (*stageState, error) {
 }
 
 func (s *Service) PanelRestoreReport(ctx context.Context) (*PanelRestoreReport, error) {
+	if !s.panelRestore.tree.TryRLock() {
+		return nil, ErrNoStage
+	}
+	defer s.panelRestore.tree.RUnlock()
 	st, err := s.loadStage()
 	if err != nil {
 		return nil, err
@@ -639,17 +643,18 @@ func (s *Service) DropPanelRestore(ctx context.Context) error {
 }
 
 func (s *Service) sweepStage(ctx context.Context) {
-	fi, err := os.Stat(s.panelRestoreDir(stageFile))
-	if errors.Is(err, os.ErrNotExist) {
-		if !exists(s.panelRestoreDir()) {
-			return
-		}
-	} else if err != nil || s.now().Sub(fi.ModTime()) < restoreStageTTL {
+	if !exists(s.panelRestoreDir()) {
 		return
 	}
 	s.panelRestore.gate.Lock()
 	defer s.panelRestore.gate.Unlock()
-	if s.panelRestoreQueued(ctx) != nil || !s.panelRestore.tree.TryLock() {
+	if s.panelRestoreQueued(ctx) != nil {
+		return
+	}
+	if fi, err := os.Stat(s.panelRestoreDir(stageFile)); err == nil && s.now().Sub(fi.ModTime()) < restoreStageTTL || err != nil && !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if !s.panelRestore.tree.TryLock() {
 		return
 	}
 	defer s.panelRestore.tree.Unlock()
@@ -662,49 +667,66 @@ type PanelRestoreStarted struct {
 }
 
 func (s *Service) ApplyPanelRestore(ctx context.Context, stage string, keepAddress, confirmLockouts bool, actor string) (PanelRestoreStarted, error) {
-	var out PanelRestoreStarted
+	st, rep, entry, err := s.applyCheck(ctx, stage, keepAddress, confirmLockouts)
+	if err == nil {
+		err = s.swapFree()
+	}
+	if err != nil {
+		return PanelRestoreStarted{}, err
+	}
+	j, err := s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreApply, Target: rep.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreApplyParams{KeepAddress: keepAddress, Stage: st.ID}})
+	if err != nil {
+		return PanelRestoreStarted{}, err
+	}
+	return PanelRestoreStarted{Job: j.ID, Entry: entry}, nil
+}
+
+func (s *Service) applyCheck(ctx context.Context, stage string, keepAddress, confirmLockouts bool) (*stageState, *PanelRestoreReport, *http.Cookie, error) {
+	if !s.panelRestore.tree.TryRLock() {
+		return nil, nil, nil, ErrRestoreQueued
+	}
+	defer s.panelRestore.tree.RUnlock()
 	st, err := s.loadStage()
 	if err != nil {
-		return out, err
+		return nil, nil, nil, err
 	}
 	if st.ID != stage {
-		return out, ErrStageChanged
+		return nil, nil, nil, ErrStageChanged
 	}
 	if st.Report.Purpose == PurposeImport {
-		return out, ErrStageImport
+		return nil, nil, nil, ErrStageImport
 	}
 	rep, err := s.reportOf(ctx, st)
 	if err != nil {
-		return out, err
+		return nil, nil, nil, err
 	}
 	locks := rep.Lockouts
 	if !keepAddress {
 		locks = rep.LockoutsBackupAddress
 	}
 	if len(locks) > 0 && !confirmLockouts {
-		return out, ErrLockouts
+		return nil, nil, nil, ErrLockouts
 	}
+	return st, rep, s.restoredEntry(st, keepAddress), nil
+}
+
+func (s *Service) swapFree() error {
 	if j, err := newSwapper(s.deps.Data).load(); err != nil {
-		return out, err
+		return err
 	} else if j != nil && slices.Contains([]string{swapSwapping, swapSwapped, swapUndoing}, j.State) {
-		return out, ErrSwapBusy
+		return ErrSwapBusy
 	}
 	w := newSwapper(s.deps.Data)
 	unlockUpdates, err := w.updatesLock()
 	if err != nil {
-		return out, err
+		return err
 	}
 	unconfirmed := exists(w.previous()) && !previousConfirmed(w.previous())
 	unlockUpdates()
 	if unconfirmed {
-		return out, ErrUpdateUnconfirmed
+		return ErrUpdateUnconfirmed
 	}
-	entry := s.restoredEntry(st, keepAddress)
-	j, err := s.submitPanelRestore(ctx, jobs.Spec{Kind: JobPanelRestoreApply, Target: rep.Set, LockKey: panelRestoreLock, Actor: actor, Params: PanelRestoreApplyParams{KeepAddress: keepAddress, Stage: st.ID}})
-	if err != nil {
-		return out, err
-	}
-	return PanelRestoreStarted{Job: j.ID, Entry: entry}, nil
+	return nil
 }
 
 func (s *Service) restoredEntry(st *stageState, keepAddress bool) *http.Cookie {

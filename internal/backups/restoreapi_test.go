@@ -1,7 +1,9 @@
 package backups
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +91,27 @@ func TestPanelRestoreAPIGuards(t *testing.T) {
 	}
 	if resp := h.Do(http.MethodPost, "/backups/panel-restore/apply", "X-CSRF-Token: c", map[string]any{"stage": "s"}); resp.Code != http.StatusNotFound {
 		t.Fatalf("apply without a stage: %d %s", resp.Code, resp.Body.String())
+	}
+}
+
+func TestPanelRestoreApplyKeepAddress(t *testing.T) {
+	_, api := humatest.New(t, huma.DefaultConfig("t", "1"))
+	var got []bool
+	huma.Post(api, "/apply", func(_ context.Context, in *panelRestoreApplyIn) (*struct{}, error) {
+		got = append(got, keepAddress(in.Body.KeepAddress))
+		return nil, nil
+	})
+	for _, body := range []map[string]any{
+		{"stage": "s", "keep_address": false},
+		{"stage": "s", "keep_address": true},
+		{"stage": "s"},
+		{"stage": "s", "keep_address": false, "confirm_lockouts": true},
+	} {
+		if resp := api.Post("/apply", body); resp.Code >= 300 {
+			t.Fatalf("%v: %d %s", body, resp.Code, resp.Body.String())
+		}
+	}
+	if want := []bool{false, true, true, false}; !slices.Equal(got, want) {
+		t.Fatalf("keep_address read as %v, want %v", got, want)
 	}
 }

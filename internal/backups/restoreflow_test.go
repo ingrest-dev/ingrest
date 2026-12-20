@@ -573,9 +573,11 @@ func TestPanelRestoreStageForImport(t *testing.T) {
 	}
 	r.s.panelRestore.tree.Lock()
 	_, err = r.s.ImportStage()
+	_, repErr := r.s.PanelRestoreReport(ctx)
+	_, applyErr := r.s.ApplyPanelRestore(ctx, "any", true, true, "admin")
 	r.s.panelRestore.tree.Unlock()
-	if !errors.Is(err, ErrRestoreQueued) {
-		t.Fatalf("read while the stage changes: %v", err)
+	if !errors.Is(err, ErrRestoreQueued) || !errors.Is(repErr, ErrNoStage) || !errors.Is(applyErr, ErrRestoreQueued) {
+		t.Fatalf("read while the stage changes: %v, report %v, apply %v", err, repErr, applyErr)
 	}
 	id, err = r.s.StagePanelRestore(ctx, r.keys, "", srcs[0].ID, srcs[0].Snapshots[0].ID, "", "admin")
 	if err != nil {
@@ -995,5 +997,74 @@ func TestRestoredEntryIsBestEffort(t *testing.T) {
 	writeTree(t, etc, map[string]string{"master.key": "good"})
 	if c := s.restoredEntry(st, false); c == nil || c.Value != "/backupentry" || read[len(read)-1] != "good" {
 		t.Fatalf("cookie of the restored panel: %+v, read %q", c, read)
+	}
+}
+
+func TestSweepStageChecksAgeUnderItsLocks(t *testing.T) {
+	s := newTestService(t)
+	ctx := t.Context()
+	file := s.panelRestoreDir(stageFile)
+	write := func(age time.Duration) {
+		t.Helper()
+		if err := os.MkdirAll(s.panelRestoreDir("tree"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(`{"id":"x"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(file, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(restoreStageTTL + time.Hour)
+	asked := make(chan struct{}, 1)
+	s.now = func() time.Time {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		return time.Now()
+	}
+	s.panelRestore.gate.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.sweepStage(ctx)
+	}()
+	select {
+	case <-asked:
+	case <-time.After(200 * time.Millisecond):
+	}
+	write(0)
+	s.panelRestore.gate.Unlock()
+	<-done
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("a stage prepared while the sweep waited was removed: %v", err)
+	}
+	write(restoreStageTTL + time.Hour)
+	s.sweepStage(ctx)
+	if exists(s.panelRestoreDir()) {
+		t.Fatal("an old stage stayed")
+	}
+	if err := os.MkdirAll(s.panelRestoreDir("tree"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.sweepStage(ctx)
+	if exists(s.panelRestoreDir()) {
+		t.Fatal("a stage folder without its record stayed")
+	}
+	write(0)
+	readable := false
+	s.now = func() time.Time {
+		if s.panelRestore.tree.TryRLock() {
+			readable = true
+			s.panelRestore.tree.RUnlock()
+		}
+		return time.Now()
+	}
+	s.sweepStage(ctx)
+	if _, err := os.Stat(file); err != nil || !readable {
+		t.Fatalf("a fresh stage: %v, readable while the sweep checked it %v", err, readable)
 	}
 }
