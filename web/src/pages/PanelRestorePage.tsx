@@ -91,7 +91,7 @@ function ownOf(query: Record<string, unknown>): Own | null {
 }
 
 function sameStage(r: PanelRestoreReport, own: Own) {
-  return r.set_id === own.set && r.snapshot.startsWith(own.snapshot);
+  return r.purpose !== "import" && r.set_id === own.set && r.snapshot.startsWith(own.snapshot);
 }
 
 function PanelRestoreFlow() {
@@ -461,10 +461,15 @@ function OwnSnapshot({
           <Alert variant="warning">
             <TriangleAlert />
             <AlertDescription>
-              {t("backups.panelRestore.own.replaces", {
-                set: prepared.set,
-                snapshot: prepared.snapshot.slice(0, 8),
-              })}
+              {t(
+                prepared.purpose === "import"
+                  ? "backups.panelRestore.own.replacesMove"
+                  : "backups.panelRestore.own.replaces",
+                {
+                  set: prepared.set,
+                  snapshot: prepared.snapshot.slice(0, 8),
+                },
+              )}
             </AlertDescription>
           </Alert>
         ) : null}

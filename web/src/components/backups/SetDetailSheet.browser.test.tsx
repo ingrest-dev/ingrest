@@ -4,6 +4,7 @@ import { enableMapSet } from "immer";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { updateSession } from "@/session";
+import { useRoute } from "@/lib/nav";
 import SetDetailSheet from "./SetDetailSheet";
 
 enableMapSet();
@@ -147,6 +148,258 @@ describe("SetDetailSheet run history", () => {
       await expect.element(screen.getByRole("button", { name: "Download" })).toBeVisible();
       expect(sheets()).toHaveLength(1);
     }
+  });
+});
+
+describe("SetDetailSheet panel rollback", () => {
+  const panelSource = { kind: "panel" };
+  const panelItem = items[0]!;
+  const siteItem = {
+    key: "path:/srv/sites",
+    kind: "path",
+    label: "/srv/sites",
+    paths: ["/srv/sites"],
+  };
+  const withSpec = (spec: object, extra: object = {}) =>
+    ({ ...set, ...extra, spec: { storages: ["s1"], ...spec } }) as unknown as BackupSet;
+  const title = () => document.querySelector('[data-slot="sheet-title"]')?.textContent;
+  const where = () => document.querySelector('[data-testid="where"]')?.textContent;
+  const restores = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[data-slot="sheet-content"] button')].filter(
+      (e) => e.textContent === "Restore",
+    );
+  function Where() {
+    return <output data-testid="where">{useRoute().fullPath}</output>;
+  }
+  function stub(contents: Record<string, unknown[] | number | Promise<unknown[]>>) {
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.pathname.endsWith("/snapshots")) {
+        return Response.json({ items: [snap, old] });
+      }
+      const m = /\/snapshots\/([^/]+)$/.exec(url.pathname);
+      if (m) {
+        reads.push(m[1]!);
+        const c = (await contents[m[1]!]) ?? [];
+        return typeof c === "number"
+          ? Response.json({ title: "boom", status: c }, { status: c })
+          : Response.json({ items: c });
+      }
+      return Response.json({ items: [], blockers: [] });
+    });
+    return reads;
+  }
+
+  it("goes to the panel restore wizard only for a snapshot that holds nothing but the panel", async () => {
+    const reads = stub({ [snap.id]: [panelItem], [old.id]: [panelItem, siteItem] });
+    const panelSet = withSpec({ format: "restic", sources: [panelSource] });
+    await using _screen = await render(
+      <>
+        <Where />
+        <SetDetailSheet set={panelSet} open />
+      </>,
+    );
+    await vi.waitFor(() => expect(restores()).toHaveLength(2));
+    restores()[1]!.click();
+    await vi.waitFor(() => expect(title()).toBe("Restore"));
+    expect(where()).toBe("/");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("/srv/sites"));
+    expect(reads.filter((r) => r === old.id)).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>('[data-slot="sheet-footer"] button')!.click();
+    await vi.waitFor(() => expect(title()).toBe("nightly"));
+    await vi.waitFor(() => expect(restores()).toHaveLength(2));
+    restores()[0]!.click();
+    await vi.waitFor(() => expect(where()).not.toBe("/"));
+    const url = new URL(where()!, "http://x");
+    expect(url.pathname).toBe("/backups/restore");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      set: "set1",
+      storage: "s1",
+      snapshot: snap.id,
+    });
+    expect(title()).toBe("nightly");
+  });
+
+  it("drops a slow contents read after a close, another click or another set", async () => {
+    const panelSet = withSpec({ format: "restic", sources: [panelSource] });
+    const spinning = () => restores().map((b) => !!b.querySelector('[role="status"]'));
+    const later = () => {
+      let open!: (v: unknown[]) => void;
+      const promise = new Promise<unknown[]>((r) => (open = r));
+      return { promise, open };
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+
+    let slow = later();
+    stub({ [snap.id]: slow.promise, [old.id]: [panelItem, siteItem] });
+    {
+      await using screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[0]!.click();
+      await vi.waitFor(() => expect(spinning()).toEqual([true, false]));
+      expect(restores().map((b) => b.disabled)).toEqual([false, false]);
+      await screen.rerender(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open={false} />
+        </>,
+      );
+      slow.open([panelItem]);
+      await settle();
+      expect(where()).toBe("/");
+      await screen.rerender(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      expect(title()).toBe("nightly");
+      await vi.waitFor(() => expect(spinning()).toEqual([false, false]));
+    }
+
+    slow = later();
+    stub({ [snap.id]: slow.promise, [old.id]: [panelItem, siteItem] });
+    {
+      await using _screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[0]!.click();
+      await vi.waitFor(() => expect(spinning()).toEqual([true, false]));
+      restores()[1]!.click();
+      await vi.waitFor(() => expect(title()).toBe("Restore"));
+      slow.open([panelItem]);
+      await settle();
+      expect(where()).toBe("/");
+      expect(title()).toBe("Restore");
+      expect(document.body.textContent).toContain(old.id);
+    }
+
+    slow = later();
+    stub({ [snap.id]: slow.promise });
+    {
+      const other = { ...panelSet, id: "set2", name: "weekly" } as BackupSet;
+      await using screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[0]!.click();
+      await vi.waitFor(() => expect(spinning()).toEqual([true, false]));
+      await screen.rerender(
+        <>
+          <Where />
+          <SetDetailSheet set={other} open />
+        </>,
+      );
+      slow.open([panelItem]);
+      await settle();
+      expect(where()).toBe("/");
+      expect(title()).toBe("weekly");
+      await vi.waitFor(() => expect(spinning()).toEqual([false, false]));
+    }
+  });
+
+  it("drops a slow contents read when the sheet unmounts or shows another view", async () => {
+    const panelSet = withSpec({ format: "restic", sources: [panelSource] });
+    const later = () => {
+      let open!: (v: unknown[]) => void;
+      const promise = new Promise<unknown[]>((r) => (open = r));
+      return { promise, open };
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+
+    let slow = later();
+    stub({ [snap.id]: slow.promise });
+    {
+      await using screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[0]!.click();
+      await screen.rerender(<Where />);
+      slow.open([panelItem]);
+      await settle();
+      expect(where()).toBe("/");
+    }
+
+    slow = later();
+    stub({ [snap.id]: slow.promise });
+    {
+      await using screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={panelSet} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[0]!.click();
+      await screen.getByRole("button", { name: "Actions" }).click();
+      await screen.getByRole("menuitem", { name: "Run history" }).click();
+      await vi.waitFor(() => expect(title()).toBe("Run history · nightly"));
+      slow.open([panelItem]);
+      await settle();
+      expect(where()).toBe("/");
+      expect(title()).toBe("Run history · nightly");
+    }
+  });
+
+  it("opens the restore sheet when the contents cannot be read", async () => {
+    stub({ [snap.id]: 500 });
+    await using _screen = await render(
+      <>
+        <Where />
+        <SetDetailSheet set={withSpec({ format: "restic", sources: [panelSource] })} open />
+      </>,
+    );
+    await vi.waitFor(() => expect(restores()).toHaveLength(2));
+    restores()[0]!.click();
+    await vi.waitFor(() => expect(title()).toBe("Restore"));
+    expect(where()).toBe("/");
+  });
+
+  it("keeps the restore sheet when the panel shares the set or the wizard cannot take it", async () => {
+    const cases = [
+      withSpec({ format: "restic", sources: [panelSource, { kind: "path", path: "/srv/sites" }] }),
+      withSpec({ format: "archive", sources: [panelSource] }),
+    ];
+    for (const s of cases) {
+      stub({ [snap.id]: [panelItem], [old.id]: [panelItem] });
+      await using _screen = await render(
+        <>
+          <Where />
+          <SetDetailSheet set={s} open />
+        </>,
+      );
+      await vi.waitFor(() => expect(restores()).toHaveLength(2));
+      restores()[1]!.click();
+      await vi.waitFor(() => expect(title()).toBe("Restore"));
+      expect(where()).toBe("/");
+    }
+    stub({});
+    await using _screen = await render(
+      <SetDetailSheet
+        set={withSpec({ format: "restic", sources: [panelSource] }, { running: { id: "r1" } })}
+        open
+      />,
+    );
+    await vi.waitFor(() => expect(restores()).toHaveLength(2));
+    for (const e of restores()) expect(e.disabled).toBe(true);
   });
 });
 

@@ -51,6 +51,7 @@ import {
   defaultItems,
   itemTitle,
   keyTitle,
+  panelRestoreTo,
   planLine,
   resultLinks,
   type RestoreMode,
@@ -403,15 +404,17 @@ export default function RestoreView(props: Props) {
                       </code>
                     </AlertDescription>
                   ) : (
-                    <AlertDescription className="flex flex-col items-start gap-3">
-                      {t("backups.restore.panel.hint")}
-                      <LinkButton
-                        variant="outline"
-                        to={`/backups/restore?${new URLSearchParams({ set: own.set.id, storage: own.storage, snapshot: snapId, ...(own.at ? { at: own.at } : {}) }).toString()}`}
-                      >
-                        {t("backups.restore.panel.open")}
-                      </LinkButton>
-                    </AlertDescription>
+                    <>
+                      <AlertDescription>{t("backups.restore.panel.hint")}</AlertDescription>
+                      <div className="col-start-2 mt-2">
+                        <LinkButton
+                          variant="outline"
+                          to={panelRestoreTo(own.set.id, own.storage, snapId, own.at)}
+                        >
+                          {t("backups.restore.panel.open")}
+                        </LinkButton>
+                      </div>
+                    </>
                   )}
                 </Alert>
               </SheetSection>

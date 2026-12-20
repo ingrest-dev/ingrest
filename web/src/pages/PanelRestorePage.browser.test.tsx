@@ -1254,6 +1254,27 @@ it("says when another restore is prepared or the snapshot is gone", async () => 
   }
 });
 
+it("does not take a prepared move of the same snapshot for a rollback", async () => {
+  staged = true;
+  shown = moveReport;
+  await using screen = await openOwn("2222bbbb".repeat(8));
+  await expect
+    .element(
+      screen.getByText(/A move of sites and apps from panel, snapshot 2222bbbb, is prepared/),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Restore the panel" })).toBeVisible();
+  expect(document.querySelector("#pr-keys")).toBeNull();
+  expect(document.body.textContent).not.toContain("Discard prepared move");
+  expect(document.body.textContent).not.toContain("is prepared already");
+  await screen.getByRole("button", { name: "Prepare restore" }).click();
+  await expect.element(screen.getByText("Check before restoring")).toBeVisible();
+  expect(document.body.textContent).not.toContain("A move of sites and apps");
+  expect(document.querySelector("#pr-keys")).toBeNull();
+  expect(calls.filter((c) => c.path === `/backups/sets/${OWN}/panel-restore`)).toHaveLength(1);
+  expect(calls.some((c) => c.path.startsWith("/backups/migrate/"))).toBe(false);
+});
+
 it("reads the storage as of the chosen time for an own rollback", async () => {
   const at = "2026-12-17T12:00:00.000Z";
   await using screen = await openOwn("2222bbbb".repeat(8), at);

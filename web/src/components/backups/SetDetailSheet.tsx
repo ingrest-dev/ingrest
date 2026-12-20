@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dynamic } from "@/lib/dynamic";
+import { useRouter } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -61,6 +62,8 @@ import { describeError, notifyError, notifySuccess } from "@/composables/feedbac
 import { sourceIcons, storageNames } from "./backups";
 import RunsView from "./RunsView";
 import { downloadBackup } from "./download";
+import { panelOnly, panelRestoreTo } from "./restore";
+import { setSource } from "./restoreSource";
 import RestoreView from "./RestoreView";
 import SkeletonRows from "@/components/SkeletonRows";
 
@@ -77,6 +80,10 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
   const qc = useQueryClient();
   const [view, setView] = useState<"detail" | "runs" | "restore">("detail");
   const [restoreSnap, setRestoreSnap] = useState("");
+  const [routing, setRouting] = useState("");
+  const pending = useRef("");
+  const clicks = useRef(0);
+  const router = useRouter();
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
@@ -91,6 +98,18 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
   const [asOf, setAsOf] = useState("");
   const [draft, setDraft] = useState("");
   const at = repo?.history && asOf ? new Date(asOf).toISOString() : undefined;
+  const scope = `${set.id}/${storage}/${at ?? ""}`;
+  useEffect(() => {
+    if (!open || view !== "detail" || !pending.current.startsWith(`${scope}/`)) {
+      pending.current = "";
+    }
+  });
+  useEffect(
+    () => () => {
+      pending.current = "";
+    },
+    [],
+  );
   const snaps = useQuery({
     queryKey: ["backup-snapshots", set.id, storage, at],
     queryFn: async () =>
@@ -183,9 +202,33 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
     setAsOf("");
     setDraft("");
   }
-  function openRestore(s: BackupSnapshot) {
+  async function openRestore(s: BackupSnapshot) {
+    if (panelOnly(set)) {
+      const src = setSource(set, storage, at);
+      const token = `${rowKey(s)}:${++clicks.current}`;
+      pending.current = token;
+      setRouting(token);
+      const items = await qc
+        .fetchQuery({
+          queryKey: src.contentsKey(s.id),
+          queryFn: () => src.contents(s.id),
+          staleTime: Infinity,
+          retry: false,
+        })
+        .catch(() => undefined);
+      setRouting((cur) => (cur === token ? "" : cur));
+      if (pending.current !== token) return;
+      pending.current = "";
+      if (items?.length && items.every((i) => i.kind === "panel")) {
+        void router.push(panelRestoreTo(set.id, storage, s.id, at));
+        return;
+      }
+    }
     setRestoreSnap(s.id);
     setView("restore");
+  }
+  function rowKey(s: BackupSnapshot) {
+    return `${scope}/${s.id}`;
   }
   function changeView(next: { storage?: string; asOf?: string }) {
     if (next.storage !== undefined) setStorage(next.storage);
@@ -477,10 +520,11 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                           variant="outline"
                           disabled={!!set.running}
                           onClick={() => {
-                            openRestore(s);
+                            void openRestore(s);
                           }}
                           className="shrink-0"
                         >
+                          {routing.startsWith(`${rowKey(s)}:`) ? <Spinner /> : null}
                           {t("backups.panel.restore")}
                         </Button>
                       </div>

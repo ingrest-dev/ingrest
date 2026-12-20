@@ -1,4 +1,4 @@
-import type { BackupItem, BackupRestorePlanItem, BackupRestoreResult } from "@/api/gen";
+import type { BackupItem, BackupRestorePlanItem, BackupRestoreResult, BackupSet } from "@/api/gen";
 import { t } from "@/i18n";
 
 export type RestoreMode = "copy" | "original" | "directory";
@@ -67,6 +67,16 @@ export function browsable(it: Pick<BackupItem, "kind">) {
 export function defaultItems(items: Pick<BackupItem, "key" | "kind">[]): string[] {
   const data = items.filter((i) => i.kind !== "panel").map((i) => i.key);
   return data.length ? data : items.map((i) => i.key);
+}
+
+export function panelOnly(set: Pick<BackupSet, "spec">): boolean {
+  const { format, sources } = set.spec;
+  return format !== "archive" && sources.length > 0 && sources.every((s) => s.kind === "panel");
+}
+
+export function panelRestoreTo(setId: string, storage: string, snapshot: string, at?: string) {
+  const q = new URLSearchParams({ set: setId, storage, snapshot, ...(at ? { at } : {}) });
+  return `/backups/restore?${q.toString()}`;
 }
 
 export function coveredBy(picked: string[], rel: string): string | undefined {

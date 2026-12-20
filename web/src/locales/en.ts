@@ -6162,6 +6162,8 @@ export default {
         gone: "This set has no such snapshot any more. Choose another one in Backups.",
         replaces:
           "A restore from {{set}}, snapshot {{snapshot}}, is prepared already: preparing this one replaces it.",
+        replacesMove:
+          "A move of sites and apps from {{set}}, snapshot {{snapshot}}, is prepared: preparing this restore replaces it.",
         keys: "Restore from keys instead",
       },
       keys: {
@@ -6955,9 +6957,9 @@ export default {
         action: "Replace",
       },
       panel: {
-        title: "The panel is restored on its own page",
-        hint: "It stops, swaps its data and starts again; if the restored panel does not come up, the current one is put back.",
-        open: "Open panel restore",
+        title: "The panel is restored separately",
+        hint: "It cannot be replaced while it runs. The restore wizard shows what changes, then restarts the panel with the data of this snapshot; if it does not start and run cleanly, the current one comes back.",
+        open: "Go to panel restore",
         archiveTitle: "The panel of an archive set is restored over SSH",
         archive:
           "An archive set brings the panel back over SSH: stop the panel, run this command with the folder of the snapshot, start the panel.",

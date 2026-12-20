@@ -385,7 +385,7 @@ describe("RestoreView", () => {
     expect(document.querySelector('[role="dialog"][data-slot="dialog-content"]')).toBeNull();
   });
 
-  it("sends the panel to its own page", async () => {
+  it("sends the panel to the restore wizard", async () => {
     const calls = api();
     updateSession({ sudoUntil: Date.now() + 600_000 });
     await using _screen = await render(
@@ -397,11 +397,15 @@ describe("RestoreView", () => {
     );
     await vi.waitFor(() => expect(text()).toContain("Panel"));
     checkbox("Panel").click();
-    await vi.waitFor(() => expect(text()).toContain("The panel is restored on its own page"));
+    await vi.waitFor(() => expect(text()).toContain("The panel is restored separately"));
     expect(checked("Database shop")).toBe(false);
     const link = [...sheet().querySelectorAll<HTMLAnchorElement>("a")].find(
-      (a) => a.textContent === "Open panel restore",
+      (a) => a.textContent === "Go to panel restore",
     )!;
+    expect(link.closest('[data-slot="alert-description"]')).toBeNull();
+    expect(getComputedStyle(link).textDecorationLine).toBe("none");
+    const hint = sheet().querySelector('[data-slot="alert-description"]')!.getBoundingClientRect();
+    expect(link.getBoundingClientRect().top).toBeGreaterThanOrEqual(hint.bottom);
     const url = new URL(link.href);
     expect(url.pathname).toBe("/backups/restore");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -431,7 +435,7 @@ describe("RestoreView", () => {
     checkbox("Panel").click();
     const link = await vi.waitFor(() => {
       const a = [...sheet().querySelectorAll<HTMLAnchorElement>("a")].find(
-        (x) => x.textContent === "Open panel restore",
+        (x) => x.textContent === "Go to panel restore",
       );
       expect(a).toBeDefined();
       return a!;
@@ -454,7 +458,7 @@ describe("RestoreView", () => {
     checkbox("Panel").click();
     await vi.waitFor(() => expect(text()).toContain("restored over SSH"));
     expect(text()).toContain("ingrest restore --archive <snapshot folder>");
-    expect(text()).not.toContain("Open panel restore");
+    expect(text()).not.toContain("Go to panel restore");
     expect(button("Restore")).toBeUndefined();
   });
 
