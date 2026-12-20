@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { enableMapSet } from "immer";
 import type { BackupSet } from "@/api/gen";
 import { render } from "../../../test/render";
+import { sudoDone, sudoOpen } from "@/composables/sudo";
 import { updateSession } from "@/session";
 import { Sheet, SheetContent } from "@/components/kit/sheet";
 import RestoreSheet from "./RestoreSheet";
@@ -372,8 +373,13 @@ describe("RestoreView", () => {
     expect(starts(calls)[0]!.body?.subpaths).toBeUndefined();
   });
 
-  it("asks for sudo only when the plan is wanted", async () => {
-    const calls = api();
+  it("asks for sudo only when the plan is wanted and starts only after a plan", async () => {
+    let failing = false;
+    const calls = api((c) =>
+      failing && c.path.endsWith("/restore/plan")
+        ? { status: 500, body: { status: 500, title: "Internal Server Error", detail: "boom" } }
+        : undefined,
+    );
     await using _screen = await render(
       <RestoreSheet open start={{ set, storage: "s1" }} onOpenChange={() => {}} />,
     );
@@ -383,6 +389,35 @@ describe("RestoreView", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(plans(calls)).toHaveLength(0);
     expect(document.querySelector('[role="dialog"][data-slot="dialog-content"]')).toBeNull();
+    expect(button("Restore").disabled).toBe(true);
+    tab("Over the current").click();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(button("Restore").disabled).toBe(true);
+    expect(plans(calls)).toHaveLength(0);
+
+    button("Confirm").click();
+    await vi.waitFor(() => expect(sudoOpen.get()).toBe(true));
+    updateSession({ sudoUntil: Date.now() + 600_000 });
+    sudoDone(true);
+    await vi.waitFor(() => expect(plans(calls).at(-1)?.body?.mode).toBe("original"));
+    await vi.waitFor(() => expect(button("Restore").disabled).toBe(false));
+
+    failing = true;
+    tab("As a copy").click();
+    await vi.waitFor(() => expect(text()).toContain("boom"));
+    expect(button("Restore").disabled).toBe(true);
+
+    failing = false;
+    tab("Over the current").click();
+    await vi.waitFor(() => expect(button("Restore").disabled).toBe(false));
+    button("Restore").click();
+    const dialog = await vi.waitFor(() => {
+      const d = document.querySelector<HTMLElement>("[role=alertdialog]");
+      expect(d).not.toBeNull();
+      return d!;
+    });
+    expect(dialog.textContent).not.toContain("The data of the chosen items is replaced");
+    expect(starts(calls)).toHaveLength(0);
   });
 
   it("sends the panel to the restore wizard", async () => {

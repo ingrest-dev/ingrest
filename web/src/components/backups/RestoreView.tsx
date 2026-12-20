@@ -163,7 +163,14 @@ export default function RestoreView(props: Props) {
   const blockers = plan.data?.blockers ?? [];
   const dir = plan.data?.dir ?? "";
   const canStart =
-    !!snapId && chosen.length > 0 && !panel && settled && !plan.isFetching && !blockers.length;
+    !!snapId &&
+    chosen.length > 0 &&
+    !panel &&
+    settled &&
+    asked &&
+    !plan.isFetching &&
+    (plan.isSuccess || unavailable) &&
+    !blockers.length;
 
   function setItems(next: string[]) {
     update((d) => {
