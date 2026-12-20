@@ -279,7 +279,7 @@ func (d *Detection) suggestRailpack(port int) {
 
 const (
 	nodeBuildImage = "node:26.14.0-alpine"
-	bunBuildImage  = "oven/bun:1.4.5-alpine"
+	bunBuildImage  = "oven/bun:1.5.0-alpine"
 )
 
 func staticToolchain(dir, pm string) (image, install string) {
