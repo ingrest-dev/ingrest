@@ -106,6 +106,11 @@ func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items 
 		if pi.Blocker == "" && in.foreign != nil {
 			pi.Blocker = in.foreign.blocker(it, src, pi)
 		}
+		if pi.Blocker == "" && in.foreign != nil && it.Kind == SourcePath && pi.Action != "files" {
+			if err := foreignEscape(in.foreign.roots, itemSpots(it, it.Paths[0], subs)); err != nil {
+				pi.Blocker = err.Error()
+			}
+		}
 		if in.foreign != nil && (it.Kind == SourcePath || it.Kind == SourceVolume) {
 			pi.Notes = append(pi.Notes, "setuid and setgid bits, file capabilities and device files are dropped; owner numbers and ACLs of the other server stay")
 		}

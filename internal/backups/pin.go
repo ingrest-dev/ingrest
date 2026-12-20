@@ -32,6 +32,8 @@ type pinnedDir struct {
 
 var stableDir = func(st *unix.Stat_t) bool { return st.Uid == 0 && st.Mode&0o022 == 0 }
 
+var rootOwned = func(uid uint32) bool { return uid == 0 }
+
 var errForeignLink = errors.New("a symlink owned by another user is on the way")
 
 func pinDir(dir string) (*pinnedDir, error) {
@@ -99,7 +101,7 @@ func pinDir(dir string) (*pinnedDir, error) {
 }
 
 func rootLink(fd int, st *unix.Stat_t, hops int) (string, error) {
-	if st.Uid != 0 {
+	if !rootOwned(st.Uid) {
 		return "", errForeignLink
 	}
 	if hops > 40 {

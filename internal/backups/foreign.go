@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -87,6 +88,81 @@ func (f *foreignTarget) inPlace(p string, picks []string) bool {
 	return slices.ContainsFunc(f.roots, func(r string) bool {
 		return fsutil.Within(r, p) && (filepath.Clean(r) != p || len(picks) > 0)
 	})
+}
+
+func (s *Service) fenced(t target, it BackupItem, pin *pinnedDir) error {
+	if !t.foreign || it.Kind != SourcePath {
+		return nil
+	}
+	real, err := os.Readlink(pin.path())
+	if err != nil {
+		return err
+	}
+	if outsideRoots(s.deps.ForeignRoots, real) {
+		return escapeErr(s.deps.ForeignRoots, pin.name, real)
+	}
+	return nil
+}
+
+func (s *Service) makeRoot(t target, it BackupItem, p string) error {
+	if !t.foreign || it.Kind != SourcePath {
+		return nil
+	}
+	for _, r := range s.deps.ForeignRoots {
+		r = filepath.Clean(r)
+		if r == p || !fsutil.Within(r, p) {
+			continue
+		}
+		if _, err := os.Lstat(r); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return fsutil.MkdirUnder(filepath.Dir(r), r, 0o755)
+	}
+	return nil
+}
+
+func foreignEscape(roots []string, spots []spot) error {
+	for _, sp := range spots {
+		dir := filepath.Dir(filepath.Clean(sp.live))
+		real, err := realOf(dir)
+		if err != nil {
+			return err
+		}
+		if outsideRoots(roots, real) {
+			return escapeErr(roots, dir, real)
+		}
+	}
+	return nil
+}
+
+func realOf(p string) (string, error) {
+	p, rest := filepath.Clean(p), ""
+	for p != "/" {
+		_, err := os.Lstat(p)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		p, rest = filepath.Dir(p), filepath.Join(filepath.Base(p), rest)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(real, rest), nil
+}
+
+func outsideRoots(roots []string, real string) bool {
+	return !slices.ContainsFunc(roots, func(r string) bool {
+		rr, err := realOf(r)
+		return err == nil && fsutil.Within(rr, real)
+	})
+}
+
+func escapeErr(roots []string, p, real string) error {
+	return fmt.Errorf("%s leads to %s: folders of another server go back only inside %s; restore a copy or into a folder", p, real, strings.Join(roots, ", "))
 }
 
 func untrustedXattr(name string) bool { return strings.HasPrefix(name, "security.") }

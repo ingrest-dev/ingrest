@@ -19,6 +19,10 @@ var errNotInSnapshot = errors.New("not in the snapshot")
 
 func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, sp spot) error {
 	p := filepath.Clean(sp.live)
+	unchanged := func(err error) error { return fmt.Errorf("%w; %w", err, errUnchanged) }
+	if err := s.makeRoot(t, it, p); err != nil {
+		return unchanged(err)
+	}
 	base := filepath.Dir(p)
 	for base != "/" {
 		if _, err := os.Lstat(base); !errors.Is(err, fs.ErrNotExist) {
@@ -26,7 +30,6 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 		}
 		base = filepath.Dir(base)
 	}
-	unchanged := func(err error) error { return fmt.Errorf("%w; %w", err, errUnchanged) }
 	if err := foreignLinkIn(base); err != nil {
 		return unchanged(err)
 	}
@@ -36,6 +39,9 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 	}
 	defer func() { _ = pin.Close() }()
 	defer func() { _ = root.Close() }()
+	if err := s.fenced(t, it, pin); err != nil {
+		return unchanged(err)
+	}
 	rel, err := filepath.Rel(base, p)
 	if err != nil {
 		return unchanged(err)

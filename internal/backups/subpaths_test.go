@@ -292,3 +292,155 @@ func TestSubpathRefusesLinksInside(t *testing.T) {
 		t.Fatalf("restore through a link swapped in after the plan: %v %v", err, tree(t, outside))
 	}
 }
+
+func trustLinks(t *testing.T) {
+	saved, me := rootOwned, uint32(os.Getuid())
+	rootOwned = func(uid uint32) bool { return uid == 0 || uid == me }
+	t.Cleanup(func() { rootOwned = saved })
+}
+
+func TestSubpathRefusesALinkedItemRoot(t *testing.T) {
+	r := subpathRig(t)
+	trustLinks(t)
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"a.txt": "outside", "sub/b.txt": "outside"})
+	want := tree(t, outside)
+	if err := os.RemoveAll(r.src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, r.src); err != nil {
+		t.Fatal(err)
+	}
+	key := "path:" + r.src
+	for _, subs := range [][]string{{"a.txt"}, {"a.txt", "sub"}} {
+		in := BackupRestoreInput{Snapshot: r.snap, Mode: "original", Items: []string{key}, Subpaths: map[string][]string{key: subs}}
+		if pi := planFor(r.plan("linked root", in), key); !strings.Contains(pi.Blocker, "is a link") {
+			t.Fatalf("plan of %v under a linked root: %+v", subs, pi)
+		}
+		if run, _ := r.startRestore("linked root", in); run.Status != "failed" || !same(tree(t, outside), want) {
+			t.Fatalf("restore of %v under a linked root: %+v %v", subs, run, tree(t, outside))
+		}
+	}
+	if run, _ := r.startRestore("whole item", BackupRestoreInput{Snapshot: r.snap, Mode: "original", Items: []string{key}}); run.Status != "succeeded" || !same(tree(t, outside), want) {
+		t.Fatalf("whole restore over a linked root: %+v %v", run, tree(t, outside))
+	}
+	if fi, err := os.Lstat(r.src); err != nil || !fi.IsDir() || tree(t, r.src)["sub/b.txt"] != "two" {
+		t.Fatalf("whole restore left %v %v", fi, err)
+	}
+}
+
+func TestForeignRestoreStaysInsideItsRoots(t *testing.T) {
+	r := subpathRig(t)
+	trustLinks(t)
+	ctx := t.Context()
+	roots := t.TempDir()
+	r.s.deps.ForeignRoots = []string{roots}
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"a.txt": "outside", "app/a.txt": "outside", "app/keep": "outside"})
+	want := tree(t, outside)
+	if err := os.Symlink(outside, filepath.Join(roots, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := r.s.setRow(ctx, r.set)
+	sp, _ := setSpec(row)
+	tgt, err := r.s.targetOf(ctx, row, sp, r.st, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tgt.close()
+	tgt.foreign = true
+	m, err := r.s.manifest(ctx, tgt, r.set, r.snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked, _ := pickItems(m, []string{"path:" + r.src})
+	it := picked[0]
+	calls := func() int {
+		raw, _ := os.ReadFile(filepath.Join(r.ctl, "calls"))
+		return strings.Count(string(raw), "\n")
+	}
+	demo := filepath.Join(roots, "demo")
+	for _, c := range []struct {
+		name string
+		live string
+		subs []string
+	}{
+		{"path under a linked root", demo, []string{"a.txt"}},
+		{"nested item, new path", filepath.Join(demo, "new"), nil},
+		{"nested item, folder", filepath.Join(demo, "app"), nil},
+		{"nested item, file", filepath.Join(demo, "a.txt"), nil},
+		{"nested item, parts", filepath.Join(demo, "app"), []string{"a.txt", "sub"}},
+	} {
+		spots := itemSpots(it, c.live, c.subs)
+		if err := foreignEscape(r.s.deps.ForeignRoots, spots); err == nil {
+			t.Fatalf("%s: escape check passed", c.name)
+		}
+		if err := r.s.restoreSpots(ctx, &testLog{t: t}, tgt, r.snap, it, spots); !errors.Is(err, errUnchanged) {
+			t.Fatalf("%s: restore %v", c.name, err)
+		}
+		if got := tree(t, outside); !same(got, want) {
+			t.Fatalf("%s: outside folder %v", c.name, got)
+		}
+		nested := it
+		nested.Key, nested.Paths = "path:"+c.live, []string{c.live}
+		in := BackupRestoreInput{Snapshot: r.snap, Mode: "original", Items: []string{nested.Key}, foreign: &foreignTarget{roots: r.s.deps.ForeignRoots}}
+		if c.subs != nil {
+			in.Subpaths = map[string][]string{nested.Key: c.subs}
+		}
+		if p := r.s.planRestore(ctx, tgt, m, []BackupItem{nested}, in, false); len(p.Blockers) != 1 {
+			t.Fatalf("%s: plan %+v", c.name, p)
+		}
+		before := calls()
+		if _, err := r.s.restorePath(ctx, &testLog{t: t}, tgt, r.snap, nested, c.subs); err == nil || calls() != before {
+			t.Fatalf("%s: restorePath %v, restic calls %d -> %d", c.name, err, before, calls())
+		}
+		if got := tree(t, outside); !same(got, want) {
+			t.Fatalf("%s: outside folder after the plan %v", c.name, got)
+		}
+	}
+	inside := filepath.Join(roots, "site")
+	if err := os.Mkdir(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.restoreSpots(ctx, &testLog{t: t}, tgt, r.snap, it, itemSpots(it, inside, []string{"a.txt", "sub"})); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, inside); got["a.txt"] != "one" || got["sub/deep/c.txt"] != "three" || !same(tree(t, outside), want) {
+		t.Fatalf("restore inside the roots %v", got)
+	}
+	apps := filepath.Join(r.src, "apps")
+	put(t, r.src, map[string]string{"apps/demo/shared/a.txt": "app"})
+	if err := os.Chmod(apps, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	snap := r.backup("apps")
+	if err := os.RemoveAll(apps); err != nil {
+		t.Fatal(err)
+	}
+	r.s.deps.ForeignRoots = append(r.s.deps.ForeignRoots, apps)
+	m, err = r.s.manifest(ctx, tgt, r.set, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked, _ = pickItems(m, []string{"path:" + r.src})
+	shared := filepath.Join(apps, "demo", "shared")
+	nested := picked[0]
+	nested.Key, nested.Paths = "path:"+shared, []string{shared}
+	in := BackupRestoreInput{Snapshot: snap, Mode: "original", Items: []string{nested.Key}, foreign: &foreignTarget{roots: r.s.deps.ForeignRoots}}
+	if p := r.s.planRestore(ctx, tgt, m, []BackupItem{nested}, in, false); len(p.Blockers) != 0 {
+		t.Fatalf("plan under a root not made yet %+v", p)
+	}
+	spots := itemSpots(picked[0], r.src, []string{"apps/demo/shared"})
+	if err := foreignEscape(r.s.deps.ForeignRoots, spots); err != nil {
+		t.Fatalf("escape check under a root not made yet: %v", err)
+	}
+	if err := r.s.restoreSpots(ctx, &testLog{t: t}, tgt, snap, picked[0], spots); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, shared); !same(got, map[string]string{"a.txt": "app"}) || !same(tree(t, outside), want) {
+		t.Fatalf("restore under a root not made yet %v", got)
+	}
+	if fi, err := os.Lstat(apps); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("root made by the restore: %v %v", fi.Mode(), err)
+	}
+}

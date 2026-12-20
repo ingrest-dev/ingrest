@@ -67,6 +67,9 @@ func (sp spot) linkOnTheWay() error {
 	if sp.root == "" {
 		return nil
 	}
+	if fi, err := os.Lstat(sp.root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a link: restore it whole, not single paths in it", sp.root)
+	}
 	rel, err := filepath.Rel(sp.root, sp.live)
 	if err != nil {
 		return err
@@ -164,6 +167,9 @@ func (s *Service) archiveSpots(ctx context.Context, log Logger, t target, snapsh
 	}
 	defer func() { _ = pin.Close() }()
 	defer func() { _ = root.Close() }()
+	if err := s.fenced(t, it, pin); err != nil {
+		return unchanged(err)
+	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
 		return unchanged(err)

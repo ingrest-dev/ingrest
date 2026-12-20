@@ -1307,7 +1307,7 @@ func foreignLinkIn(dir string) error {
 		if fi.Mode()&os.ModeSymlink == 0 {
 			continue
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Uid != 0 {
+		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || !rootOwned(st.Uid) {
 			return fmt.Errorf("%s is a symlink owned by another user; restore into a directory instead", cur)
 		}
 	}
@@ -1636,6 +1636,11 @@ func (s *Service) restoreVolume(ctx context.Context, log Logger, t target, snaps
 
 func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, subs []string) (string, error) {
 	spots := itemSpots(it, it.Paths[0], subs)
+	if t.foreign {
+		if err := foreignEscape(s.deps.ForeignRoots, spots); err != nil {
+			return "", err
+		}
+	}
 	job := safetyJob{reason: "restore:" + it.Paths[0], pinned: true}
 	for _, sp := range spots {
 		if err := foreignLinkIn(sp.live); err != nil {
@@ -1724,6 +1729,9 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = pin.Close() }()
+	if err := s.fenced(t, it, pin); err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
 	if err := pin.noMounts(); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
