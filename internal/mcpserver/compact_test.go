@@ -555,7 +555,7 @@ func TestSearchTokensMatchSingularAndPlural(t *testing.T) {
 func TestInstructionsPerProfile(t *testing.T) {
 	for _, set := range []MCPSettings{{Enabled: true}, {Enabled: true, Confirm: true}, {Enabled: true, ReadOnly: true, Confirm: true}} {
 		for _, c := range []Conn{compact, full} {
-			text := instructions(set, false, c, true)
+			text := instructions(set, c, guide{destructive: true})
 			approves := strings.Contains(text, "A person approves each destructive plan")
 			if approves != (set.Confirm && !set.ReadOnly) {
 				t.Errorf("%+v %s: approval line %v: %s", set, c.Profile, approves, text)
