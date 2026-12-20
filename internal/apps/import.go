@@ -88,7 +88,7 @@ func (s *Service) Import(ctx context.Context, in ImportApp) (*ImportedApp, error
 	}
 	out := &ImportedApp{}
 	id := in.ID
-	if uuid.Validate(id) != nil || slices.ContainsFunc(rows, func(r db.App) bool { return r.ID == id }) {
+	if !store.ValidID(id) || slices.ContainsFunc(rows, func(r db.App) bool { return r.ID == id }) {
 		id = uuid.Must(uuid.NewV7()).String()
 		out.Notes = append(out.Notes, "the app id is taken here: it gets a new one, so its webhook URL changes")
 	}
@@ -123,7 +123,7 @@ func (s *Service) Import(ctx context.Context, in ImportApp) (*ImportedApp, error
 	var key *db.InsertAppKeyParams
 	if in.Spec.Source.Auth == "key" {
 		kid := in.Key.ID
-		if _, err := s.deps.Store.Q.GetAppKey(ctx, kid); uuid.Validate(kid) != nil || err == nil {
+		if _, err := s.deps.Store.Q.GetAppKey(ctx, kid); !store.ValidID(kid) || err == nil {
 			kid = uuid.Must(uuid.NewV7()).String()
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err

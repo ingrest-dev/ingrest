@@ -60,7 +60,7 @@ func (s *Service) Import(ctx context.Context, in ImportSite, saveDir string, opt
 		return nil, err
 	}
 	out := &Imported{ID: in.ID}
-	if slices.ContainsFunc(list, func(x Site) bool { return x.ID == in.ID }) || uuid.Validate(in.ID) != nil {
+	if slices.ContainsFunc(list, func(x Site) bool { return x.ID == in.ID }) || !store.ValidID(in.ID) {
 		out.ID = uuid.Must(uuid.NewV7()).String()
 		out.Notes = append(out.Notes, "the site id is taken on this server: the site gets a new one")
 	}

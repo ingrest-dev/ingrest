@@ -22,6 +22,9 @@ type CredentialImport struct {
 }
 
 func (s *Service) ImportCredential(ctx context.Context, in CredentialImport) (*Credential, error) {
+	if !store.ValidID(in.ID) {
+		return nil, invalid("id", "not a uuid")
+	}
 	ci := CredentialInput{Name: in.Name, Provider: in.Provider, Values: in.Values, Zones: in.Zones}
 	p, err := cleanCredential(&ci)
 	if err != nil {
@@ -60,6 +63,9 @@ type CertImport struct {
 }
 
 func (s *Service) Import(ctx context.Context, in CertImport) (*Certificate, error) {
+	if !store.ValidID(in.ID) {
+		return nil, invalid("id", "not a uuid")
+	}
 	if err := validName(in.Name); err != nil {
 		return nil, err
 	}

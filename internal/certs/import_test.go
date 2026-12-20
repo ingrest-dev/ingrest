@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -79,5 +80,41 @@ func TestImportCertificate(t *testing.T) {
 	list, err := s.List(ctx)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("certificates %+v %v", list, err)
+	}
+}
+
+func TestImportRefusesOddIDs(t *testing.T) {
+	ctx := t.Context()
+	s := newService(t)
+	chain, key, err := selfSigned([]string{"shop.example.com"}, "ec256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(s.paths.Certs)
+	before, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.Must(uuid.NewV7()).String()
+	for _, odd := range []string{"../outside/evil", "a/b", "{" + id + "}", "urn:uuid:" + id, strings.ReplaceAll(id, "-", ""), strings.ToUpper(id), "x; y", ""} {
+		if _, err := s.Import(ctx, CertImport{ID: odd, Name: "shop", Source: SourceUpload, Chain: chain, Key: key}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("certificate id %q: %v", odd, err)
+		}
+		if _, err := s.ImportCredential(ctx, CredentialImport{ID: odd, Name: "dns", Provider: "cloudflare", Values: map[string]string{"CLOUDFLARE_DNS_API_TOKEN": "tok"}}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("credential id %q: %v", odd, err)
+		}
+		after, err := os.ReadDir(parent)
+		if err != nil || len(after) != len(before) {
+			t.Fatalf("id %q left files next to the certificates: %v %v", odd, after, err)
+		}
+		if entries, _ := os.ReadDir(s.paths.Certs); len(entries) != 0 {
+			t.Fatalf("id %q left files: %v", odd, entries)
+		}
+	}
+	if list, err := s.List(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("certificates %+v %v", list, err)
+	}
+	if _, err := s.Import(ctx, CertImport{ID: id, Name: "shop", Source: SourceUpload, Chain: chain, Key: key}); err != nil {
+		t.Fatal(err)
 	}
 }

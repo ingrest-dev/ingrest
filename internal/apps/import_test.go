@@ -103,7 +103,7 @@ func TestImportApp(t *testing.T) {
 	}
 
 	plain := in
-	plain.Name, plain.ID, plain.PreviewPassword, plain.Paused = "plain", "not-a-uuid", "", false
+	plain.Name, plain.ID, plain.PreviewPassword, plain.Paused = "plain", "{"+uuid.Must(uuid.NewV7()).String()+"}", "", false
 	imp, err = svc.Import(ctx, plain)
 	if err != nil || imp.App.Paused || imp.App.Spec.Preview.Enabled || len(imp.Notes) != 2 {
 		t.Fatalf("no preview password: %+v %v", imp, err)

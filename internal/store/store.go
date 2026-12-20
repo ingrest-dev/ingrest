@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/ncruces/go-sqlite3"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"github.com/pressly/goose/v3"
@@ -213,6 +214,11 @@ func (s *Store) Backup(ctx context.Context, dest string) error {
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
+
+func ValidID(id string) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
+}
 
 func Now() time.Time { return time.Now().UTC().Truncate(time.Second) }
 

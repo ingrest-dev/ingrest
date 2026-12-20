@@ -413,7 +413,20 @@ func (s *Service) Inventory(ctx context.Context, keys, access string) (*MigrateI
 	return out, nil
 }
 
+func badName(name string) string {
+	if sites.ValidName(name) != nil {
+		return fmt.Sprintf("%q is not a site name this server takes", name)
+	}
+	if sites.Reserved(name) != nil {
+		return name + " is reserved for the panel"
+	}
+	return ""
+}
+
 func blocker(local []sites.Site, row db.Site, sp siteSpec, ids map[string]string) (string, bool) {
+	if why := badName(row.Name); why != "" {
+		return why, false
+	}
 	for _, l := range local {
 		if l.ID == row.ID || l.ID == ids["site:"+row.ID] {
 			return "", true
@@ -487,6 +500,9 @@ func (s *Service) Import(ctx context.Context, in MigrateImportInput, actor strin
 		row := f.sites[idx]
 		if why, ok := f.owned[c.ID]; ok {
 			return "", invalid(fmt.Sprintf("sites[%d].id", i), "%s %s", row.Name, why)
+		}
+		if why := badName(row.Name); why != "" {
+			return "", invalid(fmt.Sprintf("sites[%d].id", i), "%s", why)
 		}
 		if c.Data == nil {
 			continue
@@ -765,8 +781,11 @@ func (r *run) credential(ctx context.Context, id string) (string, bool) {
 		return slices.ContainsFunc(r.creds, func(c certs.Credential) bool { return c.Name == n })
 	}, 64)
 	in := certs.CredentialImport{ID: id, Name: name, Provider: row.Provider, Values: values, Zones: zones}
+	if !store.ValidID(id) {
+		in.ID = uuid.Must(uuid.NewV7()).String()
+	}
 	cr, err := r.s.deps.Certs.ImportCredential(ctx, in)
-	if errors.Is(err, certs.ErrIDTaken) {
+	if errors.Is(err, certs.ErrIDTaken) && in.ID == id {
 		in.ID = uuid.Must(uuid.NewV7()).String()
 		cr, err = r.s.deps.Certs.ImportCredential(ctx, in)
 	}
@@ -840,7 +859,7 @@ func (r *run) certificate(ctx context.Context, id string) (string, bool) {
 		return slices.ContainsFunc(r.certs, func(c certs.Certificate) bool { return c.Name == n })
 	}, 40)
 	in := certs.CertImport{ID: id, Name: name, Source: certs.Source(row.Source), Spec: sp, Chain: chain, Key: key}
-	if slices.ContainsFunc(r.certs, func(c certs.Certificate) bool { return c.ID == id }) {
+	if !store.ValidID(id) || slices.ContainsFunc(r.certs, func(c certs.Certificate) bool { return c.ID == id }) {
 		in.ID = uuid.Must(uuid.NewV7()).String()
 	}
 	c, err := r.s.deps.Certs.Import(ctx, in)
@@ -969,15 +988,15 @@ func (r *run) mapSpec(row db.Site) (json.RawMessage, []string, error) {
 	var notes []string
 	if id, ok := r.certMap[old]; ok {
 		tls["certificate"], _ = json.Marshal(id)
+		b, err := json.Marshal(tls)
+		if err != nil {
+			return nil, nil, err
+		}
+		top["tls"] = b
 	} else {
-		delete(tls, "certificate")
-		notes = append(notes, "its certificate did not move: the site answers on plain HTTP until you pick or issue one")
+		delete(top, "tls")
+		notes = append(notes, "its certificate did not move: the site answers on plain HTTP until you pick or issue one; set HSTS, HTTP/3 and the TLS profile again then")
 	}
-	b, err := json.Marshal(tls)
-	if err != nil {
-		return nil, nil, err
-	}
-	top["tls"] = b
 	spec, err := json.Marshal(top)
 	return spec, notes, err
 }

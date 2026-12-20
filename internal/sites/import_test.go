@@ -114,6 +114,14 @@ func TestImportSites(t *testing.T) {
 	}
 	check("taken id", "blog", "shop", "twin")
 
+	braced := exported(t, from, from.create(proxySite("braced", "braced.example.com")))
+	braced.ID = "{" + braced.ID + "}"
+	imp, err = to.svc.Import(to.ctx, braced, save, sudoOpts)
+	if err != nil || imp.ID == braced.ID || len(imp.Notes) != 1 {
+		t.Fatalf("braced id %+v %v", imp, err)
+	}
+	check("braced id", "blog", "braced", "shop", "twin")
+
 	broken := exported(t, from, from.create(proxySite("broken", "broken.example.com")))
 	broken.File.Conf = "server {\n"
 	imp, err = to.svc.Import(to.ctx, broken, save, sudoOpts)
@@ -126,7 +134,7 @@ func TestImportSites(t *testing.T) {
 	if got := to.config(imp.ID).Content; !strings.Contains(got, "server_name broken.example.com;") {
 		t.Fatalf("fresh conf:\n%s", got)
 	}
-	check("broken file", "blog", "broken", "shop", "twin")
+	check("broken file", "blog", "braced", "broken", "shop", "twin")
 
 	edited := exported(t, from, from.create(proxySite("edited", "edited.example.com")))
 	edited.File.Conf = strings.Replace(edited.File.Conf, "    server_name edited.example.com;\n", "    server_name edited.example.com;\n    client_max_body_size 20m;\n", 1)
@@ -137,15 +145,15 @@ func TestImportSites(t *testing.T) {
 	if got, err := to.svc.Get(to.ctx, imp.ID); err != nil || got.Spec.MaxBodySize != "20m" {
 		t.Fatalf("hand edit not read into the settings: %+v %v", got, err)
 	}
-	check("edited file", "blog", "broken", "edited", "shop", "twin")
+	check("edited file", "blog", "braced", "broken", "edited", "shop", "twin")
 
 	bad := exported(t, from, from.create(proxySite("bad", "bad.example.com")))
 	bad.Spec = json.RawMessage(`{"domains":["bad.example.com"],"proxy":{"upstream":"nope"}}`)
 	if _, err := to.svc.Import(to.ctx, bad, save, sudoOpts); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid spec: %v", err)
 	}
-	check("invalid spec", "blog", "broken", "edited", "shop", "twin")
-	if n, err := to.svc.st.Q.ListSites(to.ctx, store.LocalNode); err != nil || len(n) != 5 {
+	check("invalid spec", "blog", "braced", "broken", "edited", "shop", "twin")
+	if n, err := to.svc.st.Q.ListSites(to.ctx, store.LocalNode); err != nil || len(n) != 6 {
 		t.Fatalf("rows %d %v", len(n), err)
 	}
 }

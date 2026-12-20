@@ -103,6 +103,7 @@ type fakeSites struct {
 	onImport func()
 	held     map[string]int
 	holdErr  map[string]error
+	certs    *fakeCerts
 }
 
 func (f *fakeSites) List(context.Context) ([]sites.Site, error) { return slices.Clone(f.list), nil }
@@ -128,6 +129,9 @@ func (f *fakeSites) Import(_ context.Context, in sites.ImportSite, _ string, opt
 	if !opts.Sudo {
 		return nil, sites.ErrSudoRequired
 	}
+	if err := errors.Join(sites.ValidName(in.Name), sites.Reserved(in.Name)); err != nil {
+		return nil, err
+	}
 	if err := f.fail[in.Name]; err != nil {
 		return nil, err
 	}
@@ -148,6 +152,9 @@ func (f *fakeSites) Import(_ context.Context, in sites.ImportSite, _ string, opt
 	var sp sites.Spec
 	if err := json.Unmarshal(in.Spec, &sp); err != nil {
 		return nil, err
+	}
+	if sp.TLS != nil && !slices.ContainsFunc(f.certs.certs, func(c certs.Certificate) bool { return c.ID == sp.TLS.Certificate }) {
+		return nil, fmt.Errorf("spec.tls.certificate: unknown certificate %q", sp.TLS.Certificate)
 	}
 	id := in.ID
 	if _, err := uuid.Parse(id); err != nil || slices.ContainsFunc(f.list, func(s sites.Site) bool { return s.ID == id }) {
@@ -370,6 +377,7 @@ func newRig(t *testing.T) *rig {
 	r.keys = &fakeKeys{data: r.data, held: map[string]bool{}}
 	r.sites = &fakeSites{fail: map[string]error{}, held: map[string]int{}, holdErr: map[string]error{}}
 	r.certs = &fakeCerts{}
+	r.sites.certs = r.certs
 	r.shield = &fakeShield{modes: map[string]string{}, waf: map[string]shield.SiteWAF{}}
 	r.pg = &fakePG{dbs: map[string][]string{}, dbErr: map[string]error{}, roles: map[string]map[string]string{}}
 	r.apps, r.regs, r.vols = &fakeApps{}, &fakeRegs{}, &fakeVolumes{}
@@ -432,7 +440,11 @@ func (r *rig) siteAs(id, name, spec string) string {
 
 func (r *rig) credential(name string) string {
 	r.t.Helper()
-	id := uuid.Must(uuid.NewV7()).String()
+	return r.credentialAs(uuid.Must(uuid.NewV7()).String(), name)
+}
+
+func (r *rig) credentialAs(id, name string) string {
+	r.t.Helper()
 	sealed, err := r.box.Seal([]byte(`{"CLOUDFLARE_DNS_API_TOKEN":"tok-`+name+`"}`), "dns-credential:"+id)
 	if err != nil {
 		r.t.Fatal(err)
@@ -447,7 +459,11 @@ func (r *rig) credential(name string) string {
 
 func (r *rig) cert(name, cred string, files bool, domains ...string) string {
 	r.t.Helper()
-	id := uuid.Must(uuid.NewV7()).String()
+	return r.certAs(uuid.Must(uuid.NewV7()).String(), name, cred, files, domains...)
+}
+
+func (r *rig) certAs(id, name, cred string, files bool, domains ...string) string {
+	r.t.Helper()
 	sp, _ := json.Marshal(certs.CertSpec{Domains: domains, CA: "letsencrypt", Challenge: "dns", DNSCredential: cred, Deploy: &certs.Deploy{Export: true}})
 	subj, _ := json.Marshal(domains)
 	now := time.Now().UTC()
@@ -984,6 +1000,13 @@ func TestMigrateRunPartial(t *testing.T) {
 		t.Fatalf("missing certificate files %+v", o)
 	}
 	nocert := r.outcome(res, "site", "nocert")
+	if len(r.sites.imported) != 2 {
+		t.Fatalf("imported sites %d: %+v", len(r.sites.imported), res.Outcomes)
+	}
+	var nocertSpec sites.Spec
+	if err := json.Unmarshal(r.sites.imported[1].Spec, &nocertSpec); err != nil || nocertSpec.TLS != nil || len(nocertSpec.Domains) != 1 {
+		t.Fatalf("site without its certificate kept TLS: %s %v", r.sites.imported[1].Spec, err)
+	}
 	if nocert.Action != "imported" || !strings.Contains(strings.Join(nocert.Notes, " "), "did not move") || strings.Contains(string(r.sites.imported[1].Spec), gone) {
 		t.Fatalf("site without its certificate %+v %s", nocert, r.sites.imported[1].Spec)
 	}
@@ -998,5 +1021,88 @@ func TestMigrateRunPartial(t *testing.T) {
 	res, err = r.run(MigrateSiteChoice{ID: r.ids["blog"]})
 	if err == nil || r.outcome(res, "site", "blog").Action != "failed" {
 		t.Fatalf("failed site %+v %v", res, err)
+	}
+}
+
+func TestMigrateRefusesOddSiteNames(t *testing.T) {
+	r := fixture(t)
+	ctx := t.Context()
+	r.sites.list = []sites.Site{{ID: uuid.Must(uuid.NewV7()).String(), Name: "victim"}}
+	r.data.latest = append(r.data.latest, backups.ForeignLatest{Source: "s-apps", Set: "apps", Storage: "far", Snapshot: strings.Repeat("d", 64), Time: time.Now().UTC(), Paths: []string{"/srv/apps"}})
+	odd := []string{"../sites/victim", "x/../victim", "../apps/web", "Bad_Name", "ingrest-x"}
+	for i, name := range odd {
+		r.site(name, fmt.Sprintf(`{"domains":["odd%d.example.com"]}`, i))
+	}
+	untouched := func(step string) {
+		t.Helper()
+		if len(r.data.restored) != 0 || len(r.sites.imported) != 0 || len(r.jobs) != 0 {
+			t.Fatalf("%s: restored %+v, imported %+v, jobs %d", step, r.data.restored, r.sites.imported, len(r.jobs))
+		}
+	}
+	inv, err := r.svc.Inventory(ctx, "keys", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range odd {
+		i := slices.IndexFunc(inv.Sites, func(s MigrateSite) bool { return s.Name == name })
+		if i < 0 || inv.Sites[i].Blocker == "" || inv.Sites[i].Imported {
+			t.Fatalf("site %q offered: %+v", name, inv.Sites)
+		}
+	}
+	untouched("inventory")
+	for _, name := range odd {
+		rel, _ := filepath.Rel("/srv/sites", filepath.Join("/srv/sites", name))
+		pick := &MigratePick{Source: "s-old", Snapshot: strings.Repeat("a", 64), Item: "path:/srv/sites", Subpath: rel}
+		if strings.HasPrefix(name, "../apps/") {
+			pick = &MigratePick{Source: "s-apps", Snapshot: strings.Repeat("d", 64), Item: "path:/srv/apps", Subpath: strings.TrimPrefix(name, "../apps/")}
+		}
+		if err := checkPick(filepath.Join("/srv/sites", name), *pick); err != nil {
+			t.Fatalf("pick for %q: %v", name, err)
+		}
+		for _, data := range []*MigratePick{nil, pick} {
+			_, err := r.svc.Import(ctx, MigrateImportInput{Keys: "keys", Stage: r.stage, Sites: []MigrateSiteChoice{{ID: r.ids[name], Data: data}}}, "admin")
+			if fieldOf(err) != "sites[0].id" {
+				t.Fatalf("import of %q with data %v: %v", name, data != nil, err)
+			}
+			untouched("import " + name)
+		}
+		r.keys.held["crafted"] = true
+		res, err := r.svc.Run(ctx, &testLog{}, "j", "admin", ImportParams{Request: "crafted", Stage: r.stage, Sites: []MigrateSiteChoice{{ID: r.ids[name], Data: pick}}})
+		if o := r.outcome(res, "site", name); err == nil || o.Action != "skipped" || o.Error == "" {
+			t.Fatalf("run of %q: %v %+v", name, err, o)
+		}
+		untouched("run " + name)
+	}
+}
+
+func TestMigrateNewIDsForOddForeignIDs(t *testing.T) {
+	r := newRig(t)
+	cred := r.credentialAs("cred-1", "cf")
+	odd := "../../../../tmp/zzevil"
+	r.certAs(odd, "evil", cred, true, "evil.example.com")
+	r.site("evil", `{"domains":["evil.example.com"],"tls":{"certificate":"`+odd+`"}}`)
+	for round := range 2 {
+		res, err := r.run(MigrateSiteChoice{ID: r.ids["evil"]})
+		if err != nil {
+			t.Fatalf("round %d: %v %+v", round, err, res)
+		}
+		if len(r.certs.imports) != 1 || len(r.certs.credIn) != 1 {
+			t.Fatalf("round %d: certificates %+v credentials %+v", round, r.certs.imports, r.certs.credIn)
+		}
+		in, cr := r.certs.imports[0], r.certs.credIn[0]
+		if !store.ValidID(in.ID) || !store.ValidID(cr.ID) || in.Spec.DNSCredential != cr.ID {
+			t.Fatalf("round %d: ids from the backup reached the import: %q %q %q", round, in.ID, cr.ID, in.Spec.DNSCredential)
+		}
+		site := r.outcome(res, "site", "evil")
+		if round == 0 && (site.Action != "imported" || r.outcome(res, "certificate", "evil").ID != in.ID || r.outcome(res, "dns_credential", "cf").ID != cr.ID) {
+			t.Fatalf("first move %+v", res.Outcomes)
+		}
+		if round == 1 && site.Action != "reused" {
+			t.Fatalf("second move %+v", res.Outcomes)
+		}
+		var sp sites.Spec
+		if err := json.Unmarshal(r.sites.imported[0].Spec, &sp); err != nil || sp.TLS == nil || sp.TLS.Certificate != in.ID {
+			t.Fatalf("round %d: site spec %s %v", round, r.sites.imported[0].Spec, err)
+		}
 	}
 }
