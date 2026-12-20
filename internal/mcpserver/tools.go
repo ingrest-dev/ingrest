@@ -247,6 +247,9 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 				hint := "From " + ln
 				if _, ok := nameLists[ln]; ok {
 					hint = nameHint + ". " + hint
+					if m, ok := props[p.Name].(map[string]any); ok {
+						delete(m, "format")
+					}
 				}
 				describeParam(props[p.Name], hint)
 				t.nameArg(p.Name, ln, lp)

@@ -140,8 +140,12 @@ func TestMCPIDSourcesAndNames(t *testing.T) {
 		"terminal_disconnect_user": "Id or name. From terminal_list_users",
 	} {
 		detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": tool})
-		if args, _ := detail["args"].(string); !strings.Contains(args, want) {
+		args, _ := detail["args"].(string)
+		if !strings.Contains(args, want) {
 			t.Fatalf("%s: want %q in %v", tool, want, detail)
+		}
+		if strings.Contains(want, "Id or name") && strings.Contains(args, "id*: uuid") {
+			t.Fatalf("%s: a name arg typed uuid: %s", tool, args)
 		}
 	}
 	for _, v := range []string{"nightly", jobID, "nightly"} {
