@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -965,15 +966,16 @@ func TestPrepareSwapRefusesMounts(t *testing.T) {
 			points[f[4]] = true
 		}
 	}
+	tmp := os.TempDir()
 	var point, holder string
-	for p := range points {
-		if p == "/" || strings.ContainsAny(p, `\ `) {
+	for _, p := range slices.Sorted(maps.Keys(points)) {
+		if p == "/" || strings.ContainsAny(p, `\ `) || fsutil.Within(p, tmp) {
 			continue
 		}
 		if point == "" {
 			point = p
 		}
-		if parent := filepath.Dir(p); parent != "/" && !points[parent] && holder == "" {
+		if parent := filepath.Dir(p); parent != "/" && !points[parent] && holder == "" && !fsutil.Within(parent, tmp) {
 			holder = parent
 		}
 	}
