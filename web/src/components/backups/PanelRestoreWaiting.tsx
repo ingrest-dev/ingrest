@@ -90,7 +90,6 @@ export default function PanelRestoreWaiting({ applied, onBack }: Props) {
   const moved = !applied.keepAddress;
   const finish = useEffectEvent(async (outcome: RestoreOutcome) => {
     if (outcome === "login") {
-      if (moved) return false;
       endSession(router.replace);
       return true;
     }
@@ -109,7 +108,7 @@ export default function PanelRestoreWaiting({ applied, onBack }: Props) {
     const tick = async () => {
       const outcome = await restoreOutcome(applied, watch);
       if (stopped) return;
-      if (watch.restarted || watch.fails > 0) setRestarting(true);
+      if (watch.restarted) setRestarting(true);
       if (outcome !== "pending" && (await finish(outcome))) return;
       const from = watch.restartedAt || watch.jobDoneAt || applied.at;
       if (from && Date.now() - from > restoreTiming.slow) setSlow(true);

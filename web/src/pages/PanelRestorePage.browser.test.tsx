@@ -736,6 +736,73 @@ it("does not take an earlier restore of the same snapshot for this one", async (
   }
 });
 
+it("sends a lost session to sign in when the panel took the backup address", async () => {
+  const prev = { ...restoreTiming };
+  Object.assign(restoreTiming, { poll: 20 });
+  try {
+    let polls = 0;
+    authStatus = () => {
+      polls++;
+      if (polls < 3) throw new TypeError("Failed to fetch");
+      return respond({
+        instance: "new",
+        authenticated: false,
+        setup_required: false,
+        passkeys_enabled: false,
+      });
+    };
+    await using screen = await open();
+    await stageIt(screen);
+    await screen.getByRole("switch", { name: "Keep this server's address" }).click();
+    await screen.getByRole("checkbox").click();
+    await screen.getByRole("button", { name: "Restore the panel" }).click();
+    await screen
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Restore the panel" })
+      .click();
+    await expect.element(screen.getByText(/The restored panel opens at/)).toBeVisible();
+    await expect.element(screen.getByTestId("where")).toHaveTextContent("/login");
+    expect(calls.find((c) => c.path === "/backups/panel-restore/apply")?.body).toMatchObject({
+      keep_address: false,
+    });
+    expect(polls).toBeGreaterThanOrEqual(3);
+  } finally {
+    Object.assign(restoreTiming, prev);
+  }
+});
+
+it("does not say the panel restarts after one failed poll", async () => {
+  const prev = { ...restoreTiming };
+  Object.assign(restoreTiming, { poll: 20 });
+  try {
+    applyStatus = "running";
+    let polls = 0;
+    authStatus = () => {
+      polls++;
+      if (polls === 1) throw new TypeError("Failed to fetch");
+      return respond({
+        instance: "old",
+        authenticated: true,
+        setup_required: false,
+        passkeys_enabled: false,
+      });
+    };
+    await using screen = await open();
+    await stageIt(screen);
+    await screen.getByRole("button", { name: "Restore the panel" }).click();
+    await screen
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Restore the panel" })
+      .click();
+    await expect.element(screen.getByText("Restoring the panel")).toBeVisible();
+    await vi.waitFor(() => expect(polls).toBeGreaterThan(4));
+    expect(document.body.textContent).not.toContain("The panel restarts");
+    expect(screen.getByTestId("where").element().textContent).toBe("/backups/restore");
+  } finally {
+    Object.assign(restoreTiming, prev);
+  }
+});
+
 it("follows the panel even when the end of the apply job never arrives", async () => {
   const prev = { ...restoreTiming };
   Object.assign(restoreTiming, { poll: 20 });
