@@ -184,7 +184,7 @@
         "type": "string"
       },
       "tool": {
-        "description": "Exact tool name: returns its description and argument types",
+        "description": "Exact tool name, or up to 5 names separated by commas: returns their descriptions and argument types",
         "type": "string"
       },
       "type": {

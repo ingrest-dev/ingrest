@@ -230,8 +230,18 @@ func (v *compactView) detail(t *tool, types string) (map[string]any, error) {
 
 func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[string]any) (any, error) {
 	types, _ := args["type"].(string)
-	if name, _ := args["tool"].(string); name != "" {
-		t, msg := v.lookup(name)
+	if raw, _ := args["tool"].(string); strings.TrimSpace(raw) != "" {
+		names := splitToolNames(raw)
+		if len(names) > 1 {
+			if types != "" {
+				return nil, errors.New("type works with one tool: pass tool=<name> type=Name1,Name2")
+			}
+			if len(names) > searchGroupsMax {
+				return nil, fmt.Errorf("at most %d tools in one call", searchGroupsMax)
+			}
+			return v.details(names)
+		}
+		t, msg := v.lookup(names[0])
 		if t == nil {
 			return nil, errors.New(msg)
 		}
@@ -262,6 +272,41 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 	}
 	if v.hidden > 0 {
 		out["hidden"] = fmt.Sprintf("%d destructive tools without a dry-run preview are hidden from this connection: %s", v.hidden, destructiveHelp)
+	}
+	return out, nil
+}
+
+func splitToolNames(raw string) []string {
+	var out []string
+	for n := range strings.SplitSeq(raw, ",") {
+		if n = strings.TrimSpace(n); n != "" && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (v *compactView) details(names []string) (any, error) {
+	var tools []map[string]any
+	var unknown []string
+	for _, n := range names {
+		t, msg := v.lookup(n)
+		if t == nil {
+			unknown = append(unknown, msg)
+			continue
+		}
+		d, err := v.detail(t, "")
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, d)
+	}
+	if len(tools) == 0 {
+		return nil, errors.New(strings.Join(unknown, "; "))
+	}
+	out := map[string]any{"tools": tools}
+	if len(unknown) > 0 {
+		out["unknown"] = unknown
 	}
 	return out, nil
 }
@@ -455,12 +500,12 @@ type metaTool struct {
 func (v *compactView) metaTools() []metaTool {
 	f, tr := false, true
 	search := nativeTool(searchTool, "Find Ingrest tools",
-		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns that tool's description and argument types. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
+		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of up to "+strconv.Itoa(searchGroupsMax)+" comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
 			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": searchGroupsMax, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
-			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
+			"tool":    map[string]any{"type": "string", "description": "Exact tool name, or up to " + strconv.Itoa(searchGroupsMax) + " names separated by commas: returns their descriptions and argument types"},
 			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
 			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, " + strconv.Itoa(searchLimit) + " by default"},

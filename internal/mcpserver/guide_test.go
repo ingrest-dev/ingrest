@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -85,5 +86,60 @@ func TestNodesSentenceCap(t *testing.T) {
 	}
 	if got := nodesSentence(names[:1]); got != "To act on another server pass node with its name: n00. nodes_list shows their ids and state." {
 		t.Fatalf("one node: %s", got)
+	}
+}
+
+func TestSearchDetailsSeveralTools(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	sess := session(t, s, destroyer(), compact)
+	type reply struct {
+		Name    string           `json:"name"`
+		Tools   []map[string]any `json:"tools"`
+		Unknown []string         `json:"unknown"`
+	}
+	for _, step := range []struct {
+		name    string
+		args    map[string]any
+		isErr   bool
+		single  string
+		tools   []string
+		unknown int
+	}{
+		{"one tool keeps its shape", map[string]any{"tool": "getThing"}, false, "getThing", nil, 0},
+		{"two tools in order", map[string]any{"tool": "listThings, getThing"}, false, "", []string{"listThings", "getThing"}, 0},
+		{"repeats collapse to one", map[string]any{"tool": "getThing,getThing"}, false, "getThing", nil, 0},
+		{"unknown names are listed", map[string]any{"tool": "getThing,nope"}, false, "", []string{"getThing"}, 1},
+		{"all unknown is an error", map[string]any{"tool": "nope,nada"}, true, "", nil, 0},
+		{"type needs one tool", map[string]any{"tool": "getThing,listThings", "type": "X"}, true, "", nil, 0},
+		{"too many tools", map[string]any{"tool": "a,b,c,d,e,f"}, true, "", nil, 0},
+		{"two tools again", map[string]any{"tool": "getThing,makeThing"}, false, "", []string{"getThing", "makeThing"}, 0},
+	} {
+		text, isErr := callTool(t, sess, searchTool, step.args)
+		if isErr != step.isErr {
+			t.Fatalf("%s: error %v: %s", step.name, isErr, text)
+		}
+		if isErr {
+			continue
+		}
+		var r reply
+		if err := json.Unmarshal([]byte(text), &r); err != nil {
+			t.Fatalf("%s: %v: %s", step.name, err, text)
+		}
+		if r.Name != step.single || len(r.Tools) != len(step.tools) || len(r.Unknown) != step.unknown {
+			t.Fatalf("%s: %s", step.name, text)
+		}
+		for i, want := range step.tools {
+			if r.Tools[i]["name"] != want || r.Tools[i]["args"] == nil || r.Tools[i]["kind"] == nil {
+				t.Fatalf("%s: tool %d: %s", step.name, i, text)
+			}
+		}
+		if step.unknown > 0 && !strings.Contains(r.Unknown[0], `unknown tool "nope"`) {
+			t.Fatalf("%s: %s", step.name, text)
+		}
+	}
+	scoped := session(t, s, destroyer(), Conn{Profile: ProfileCompact, Toolsets: []string{"mcp"}})
+	text, isErr := callTool(t, scoped, searchTool, map[string]any{"tool": "mcp_whoami,getThing"})
+	if isErr || !strings.Contains(text, "not in the toolsets") || !strings.Contains(text, `"name":"mcp_whoami"`) {
+		t.Fatalf("toolsets: %v %s", isErr, text)
 	}
 }
