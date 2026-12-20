@@ -261,10 +261,17 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 		return nil, err
 	}
 	limit := min(max(argInt(args, limitArg), 0), searchMaxLimit)
+	_, paged := args[limitArg]
+	if _, ok := args[offsetArg]; ok {
+		paged = true
+	}
 	var out map[string]any
-	if len(queries) > 1 {
+	switch {
+	case len(queries) == 0 && domain == "" && !paged:
+		out = v.overview()
+	case len(queries) > 1:
 		out = v.searchGroups(queries, domain, cmp.Or(limit, searchGroupLimit))
-	} else {
+	default:
 		if len(queries) == 1 {
 			query = queries[0]
 		}
@@ -278,6 +285,26 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 		out["hidden"] = fmt.Sprintf("%d destructive tools without a dry-run preview are hidden from this connection: %s", v.hidden, destructiveHelp)
 	}
 	return out, nil
+}
+
+var startTools = []string{"report_get", "panel_doctor", "mcp_whoami"}
+
+func (v *compactView) overview() map[string]any {
+	var start []string
+	for _, name := range startTools {
+		if i := slices.IndexFunc(v.tools, func(t *tool) bool { return t.def.Name == name }); i >= 0 {
+			start = append(start, v.summary(v.tools[i]))
+		}
+	}
+	out := map[string]any{
+		"domains": v.domains(),
+		"total":   len(v.tools),
+		"next":    "search by words, queries for several steps or a domain from domains; limit and offset page through every tool",
+	}
+	if len(start) > 0 {
+		out["start"] = start
+	}
+	return out
 }
 
 func splitToolNames(raw string) []string {
@@ -344,11 +371,15 @@ func searchQueries(query string, raw any) ([]string, error) {
 
 func (v *compactView) searchGroups(queries []string, domain string, limit int) map[string]any {
 	seen := map[string]bool{}
+	missed := false
 	var from, shown []*tool
 	groups := make([]map[string]any, 0, len(queries))
 	for _, q := range queries {
 		g, page := v.searchMatches(q, domain, limit, 0)
-		delete(g, "domains")
+		if _, ok := g["domains"]; ok {
+			missed = true
+			delete(g, "domains")
+		}
 		g["query"] = q
 		if page != nil {
 			items := make([]string, 0, len(page))
@@ -369,6 +400,9 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 	out := map[string]any{"results": groups}
 	if lists := v.idLists(from, shown); len(lists) > 0 {
 		out["ids_from"] = lists
+	}
+	if missed {
+		out["domains"] = v.domains()
 	}
 	return out
 }
@@ -510,7 +544,7 @@ type metaTool struct {
 func (v *compactView) metaTools() []metaTool {
 	f, tr := false, true
 	search := nativeTool(searchTool, "Find Ingrest tools",
-		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of up to "+strconv.Itoa(searchGroupsMax)+" comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
+		"Searches every operation of this connection by words, a domain, or an exact tool name. With no arguments it lists the domains and where to start; with words or a domain it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of up to "+strconv.Itoa(searchGroupsMax)+" comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
 			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": searchGroupsMax, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -149,5 +151,98 @@ func TestSearchDetailsSeveralTools(t *testing.T) {
 	text, isErr := callTool(t, scoped, searchTool, map[string]any{"tool": "mcp_whoami,getThing"})
 	if isErr || !strings.Contains(text, "not in the toolsets") || !strings.Contains(text, `"name":"mcp_whoami"`) {
 		t.Fatalf("toolsets: %v %s", isErr, text)
+	}
+}
+
+func TestSearchOverviewAndMissedDomains(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	addStartTools(s)
+	type reply struct {
+		Domains map[string]int   `json:"domains"`
+		Start   []string         `json:"start"`
+		Total   int              `json:"total"`
+		Matches []string         `json:"matches"`
+		Results []map[string]any `json:"results"`
+	}
+	read := func(sess *mcp.ClientSession, args map[string]any) reply {
+		t.Helper()
+		text, isErr := callTool(t, sess, searchTool, args)
+		if isErr {
+			t.Fatalf("%v: %s", args, text)
+		}
+		var r reply
+		if err := json.Unmarshal([]byte(text), &r); err != nil {
+			t.Fatalf("%v: %v: %s", args, err, text)
+		}
+		return r
+	}
+	names := func(lines []string) []string {
+		var out []string
+		for _, l := range lines {
+			out = append(out, strings.SplitN(l, " ", 2)[0])
+		}
+		return out
+	}
+	sudo := &auth.Principal{Source: auth.SourceToken, Actor: "token:s", TokenID: "s", Scopes: []string{"*", "sudo"}}
+	plain := &auth.Principal{Source: auth.SourceToken, Actor: "token:p", TokenID: "p", Scopes: []string{"*"}}
+	for _, step := range []struct {
+		name  string
+		p     *auth.Principal
+		args  map[string]any
+		check func(r reply) string
+	}{
+		{"no arguments give the overview", sudo, map[string]any{}, func(r reply) string {
+			if r.Domains["t"] == 0 || r.Total == 0 || r.Matches != nil || strings.Join(names(r.Start), ",") != "report_get,panel_doctor,mcp_whoami" {
+				return "overview"
+			}
+			return ""
+		}},
+		{"limit pages through every tool", sudo, map[string]any{"limit": 50}, func(r reply) string {
+			if len(r.Matches) == 0 || r.Domains != nil || r.Start != nil {
+				return "paged list"
+			}
+			return ""
+		}},
+		{"offset alone pages too", sudo, map[string]any{"offset": 1}, func(r reply) string {
+			if len(r.Matches) == 0 || r.Domains != nil {
+				return "offset list"
+			}
+			return ""
+		}},
+		{"a domain lists the domain", sudo, map[string]any{"domain": "t"}, func(r reply) string {
+			if len(r.Matches) == 0 || r.Start != nil {
+				return "domain list"
+			}
+			return ""
+		}},
+		{"queries that all match carry no domains", sudo, map[string]any{"queries": []string{"get thing", "make thing"}}, func(r reply) string {
+			if len(r.Results) != 2 || r.Domains != nil {
+				return "groups"
+			}
+			return ""
+		}},
+		{"a missed query adds the domains once", sudo, map[string]any{"queries": []string{"get thing", "zzqqx"}}, func(r reply) string {
+			if len(r.Results) != 2 || r.Domains["t"] == 0 || r.Results[1]["domains"] != nil {
+				return "missed group"
+			}
+			return ""
+		}},
+		{"without sudo the doctor is not a start", plain, map[string]any{}, func(r reply) string {
+			if strings.Join(names(r.Start), ",") != "report_get,mcp_whoami" {
+				return "start without sudo"
+			}
+			return ""
+		}},
+		{"no arguments again", sudo, map[string]any{}, func(r reply) string {
+			if r.Domains["t"] == 0 || len(r.Start) != 3 {
+				return "overview again"
+			}
+			return ""
+		}},
+	} {
+		r := read(session(t, s, step.p, compact), step.args)
+		if msg := step.check(r); msg != "" {
+			t.Fatalf("%s: %s: %+v", step.name, msg, r)
+		}
 	}
 }
