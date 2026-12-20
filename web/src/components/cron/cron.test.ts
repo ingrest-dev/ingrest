@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
 import type { CronJob } from "@/api/gen";
 import { i18n } from "@/i18n";
@@ -65,7 +65,7 @@ test("expand normalizes spaces and descriptors", () => {
   expect(expand("@every 5m")).toBe("@every 5m");
 });
 
-test("expand is stable on its own output", () => {
+test("expand is stable on its own output", async () => {
   const descriptor = fc.constantFrom("@yearly", "@annually", "@monthly", "@weekly", "@midnight");
   const noise = fc.stringMatching(/^[ \t]{0,3}$/);
   const parts = fc.array(fc.constantFrom("*", "0", "1-5", "*/2", "1,2"), {
@@ -76,7 +76,7 @@ test("expand is stable on its own output", () => {
     descriptor,
     fc.tuple(parts, noise).map(([p, n]) => p.join(` ${n}`)),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(expr, noise, (e, pad) => {
       const out = expand(`${pad}${e}${pad}`);
       expect(expand(out)).toBe(out);
@@ -166,10 +166,10 @@ function part(min: number, max: number): fc.Arbitrary<Part> {
   );
 }
 
-test("nextRuns agrees with a brute-force walk over every minute", () => {
+test("nextRuns agrees with a brute-force walk over every minute", async () => {
   const start = Date.UTC(2026, 0, 1);
   const horizon = 5 * 86_400_000;
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         mi: part(0, 59),
@@ -416,12 +416,12 @@ test("header lines split at the first colon and skip blanks", () => {
   ]);
 });
 
-test("headers survive the text form used by the sheet", () => {
+test("headers survive the text form used by the sheet", async () => {
   const header = fc.record({
     name: fc.stringMatching(/^[A-Za-z][A-Za-z0-9-]{0,8}$/),
     value: fc.stringMatching(/^[!-~]([ -~]{0,8}[!-~])?$/),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(header, { maxLength: 5 }), (list) => {
       const text = list.map((h) => `${h.name}: ${h.value}`).join("\n");
       expect(cronSpec(form({ kind: "http", headers: text })).headers).toEqual(list);

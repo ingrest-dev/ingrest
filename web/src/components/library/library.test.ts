@@ -1,5 +1,5 @@
 import { Database, Package } from "lucide-react";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { LibraryInstall, LibraryParam } from "@/api/gen";
 import {
@@ -55,8 +55,8 @@ test("paramValues drops only unset values and blank secrets", () => {
   expect(paramValues(params, { a: "x", s: "y", b: true })).toEqual({ a: "x", s: "y", b: true });
 });
 
-test("defaults pass through the form unchanged", () => {
-  fc.assert(
+test("defaults pass through the form unchanged", async () => {
+  await fc.assert(
     fc.property(
       fc.uniqueArray(
         fc.record({
@@ -80,11 +80,11 @@ test("defaults pass through the form unchanged", () => {
   );
 });
 
-test("slugify yields a valid slug or nothing", () => {
+test("slugify yields a valid slug or nothing", async () => {
   expect(slugify("My App 2!")).toBe("my-app-2");
   expect(slugify("---")).toBe("");
   expect(slugify(`${"a".repeat(39)}-b`)).toBe("a".repeat(39));
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 60 }), (s) => {
       expect(slugify(s)).toMatch(/^$|^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
     }),

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { PgLink } from "@/api/gen";
 import { i18n } from "@/i18n";
@@ -66,8 +66,8 @@ test("withPassword returns a bad URL as is", () => {
   expect(withPassword("not a url", "x")).toBe("not a url");
 });
 
-test("any password reads back from the URL", () => {
-  fc.assert(
+test("any password reads back from the URL", async () => {
+  await fc.assert(
     fc.property(fc.string({ minLength: 1, maxLength: 20 }), (password) => {
       const u = new URL(withPassword(url, password));
       expect(decodeURIComponent(u.password)).toBe(password);
@@ -81,9 +81,9 @@ test("maskPassword hides the password", () => {
   expect(maskPassword(url, "•••")).toBe("postgres://app:•••@db.local:5432/main?sslmode=disable");
 });
 
-test("psqlCommand keeps the argument one shell word", () => {
+test("psqlCommand keeps the argument one shell word", async () => {
   expect(psqlCommand("postgres://a:it's@h/db")).toBe("psql 'postgres://a:it%27s@h/db'");
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 20 }), (s) => {
       expect(psqlCommand(s).slice(6, -1)).not.toContain("'");
     }),

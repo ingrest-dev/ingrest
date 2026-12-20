@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { Site, Spec } from "@/api/gen";
 import { hasRawRoot } from "@/components/sites/routes";
@@ -86,8 +86,8 @@ test("normalize of an empty form equals an untouched spec", () => {
   expect(countChanges(normalize(empty), normalize({ ...empty, spec: {} }))).toBe(0);
 });
 
-test("normalize is idempotent", () => {
-  fc.assert(
+test("normalize is idempotent", async () => {
+  await fc.assert(
     fc.property(json, (spec) => {
       const draft = { type: "proxy", enabled: true, spec: { x: spec } } as unknown as SiteDraft;
       const once = normalize(draft);
@@ -108,8 +108,8 @@ test("countChanges ignores key order", () => {
   expect(countChanges({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(0);
 });
 
-test("countChanges is zero on equal values and symmetric", () => {
-  fc.assert(
+test("countChanges is zero on equal values and symmetric", async () => {
+  await fc.assert(
     fc.property(json, json, (a, b) => {
       expect(countChanges(a, structuredClone(a))).toBe(0);
       expect(countChanges(a, b)).toBe(countChanges(b, a));
@@ -192,8 +192,8 @@ test("retype does not mutate its input", () => {
   expect(spec).toEqual(proxySpec());
 });
 
-test("any sequence of type changes leaves one type block and a valid upstream", () => {
-  fc.assert(
+test("any sequence of type changes leaves one type block and a valid upstream", async () => {
+  await fc.assert(
     fc.property(fc.array(fc.constantFrom(...types), { minLength: 1, maxLength: 8 }), (path) => {
       let spec = proxySpec();
       for (const to of path) {

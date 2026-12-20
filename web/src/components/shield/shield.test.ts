@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test, vi } from "vite-plus/test";
 import { ruleSpec, type CondDraft, type ShieldRuleForm } from "./shield";
 
@@ -81,9 +81,9 @@ test("conditions drop the row key and any stray header", () => {
   ]);
 });
 
-test("switching action in any order leaves only that action's fields", () => {
+test("switching action in any order leaves only that action's fields", async () => {
   const actions = ["block", "challenge", "limit", "allow"] as const;
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom(...actions), { minLength: 1, maxLength: 6 }),
       fc.boolean(),

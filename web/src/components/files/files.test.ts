@@ -1,5 +1,5 @@
 import { Archive, File, FileCode, FileCog, FileKey, Folder, FolderLock, Link } from "lucide-react";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
 import { i18n } from "@/i18n";
 import {
@@ -81,8 +81,8 @@ test("path helpers handle the root", () => {
   expect(baseName("/a/b.txt")).toBe("b.txt");
 });
 
-test("joinPath inverts through parentPath and baseName", () => {
-  fc.assert(
+test("joinPath inverts through parentPath and baseName", async () => {
+  await fc.assert(
     fc.property(path, segment, (dir, name) => {
       const full = joinPath(dir, name);
       expect(parentPath(full)).toBe(dir);
@@ -107,9 +107,9 @@ test("modeBits splits octal digits", () => {
   expect(modeBits("bad")).toEqual({ special: 0, owner: 0, group: 0, other: 0 });
 });
 
-test("permissions survive modeBits and permFrom", () => {
+test("permissions survive modeBits and permFrom", async () => {
   const d = fc.integer({ min: 0, max: 7 });
-  fc.assert(
+  await fc.assert(
     fc.property(fc.tuple(d, d, d, d), ([s, o, g, a]) => {
       const perm = `${s}${o}${g}${a}`;
       expect(permFrom(modeBits(perm))).toBe(perm);

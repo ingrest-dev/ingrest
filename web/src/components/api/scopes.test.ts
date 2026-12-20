@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import {
   areasOf,
@@ -65,12 +65,12 @@ test("scopesFrom with nothing selected grants nothing", () => {
   expect(scopesFrom({}, [], false, false)).toEqual([]);
 });
 
-test("levels survive scopesFrom and levelsFrom", () => {
+test("levels survive scopesFrom and levelsFrom", async () => {
   const areaList = fc.uniqueArray(
     fc.record({ key: fc.stringMatching(/^[a-z]{1,5}$/), write: fc.boolean() }),
     { selector: (a) => a.key, minLength: 1, maxLength: 5 },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       areaList.chain((list) =>
         fc.tuple(

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test, vi } from "vite-plus/test";
 import { nextQueued, planUploads, type UploadItem } from "./uploads";
 
@@ -23,9 +23,9 @@ test("few files go one by one, many small files go in bundles", () => {
   expect(bundles[0]!.bundle!.some((e) => e.name === "d/f0")).toBe(true);
 });
 
-test("the queue never runs more than four uploads", () => {
+test("the queue never runs more than four uploads", async () => {
   const states = ["queued", "uploading", "done", "error", "canceled"] as const;
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.constantFrom(...states), { maxLength: 20 }), (list) => {
       const items = list.map((state, id) => ({ id, state }) as UploadItem);
       const running = items.filter((i) => i.state === "uploading").length;

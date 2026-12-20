@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import { lineMarks } from "./linediff";
 
@@ -47,8 +47,8 @@ test("a huge rewrite falls back to changed lines", () => {
 
 const lines = fc.array(fc.constantFrom("a", "b", "c", "d", ""), { minLength: 1, maxLength: 12 });
 
-test("marks point at existing lines and only unmarked lines come from the base", () => {
-  fc.assert(
+test("marks point at existing lines and only unmarked lines come from the base", async () => {
+  await fc.assert(
     fc.property(lines, lines, (a, b) => {
       const marks = lineMarks(a.join("\n"), b.join("\n"));
       if (a.join("\n") === b.join("\n")) expect(marks.size).toBe(0);
@@ -69,8 +69,8 @@ test("marks point at existing lines and only unmarked lines come from the base",
   );
 });
 
-test("an append marks exactly the new lines", () => {
-  fc.assert(
+test("an append marks exactly the new lines", async () => {
+  await fc.assert(
     fc.property(
       lines,
       fc.array(fc.constantFrom("x", "y"), { minLength: 1, maxLength: 4 }),

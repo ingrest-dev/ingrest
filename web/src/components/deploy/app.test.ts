@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test, vi } from "vite-plus/test";
 import {
   envInput,
@@ -69,8 +69,8 @@ test("parseEnv takes the last value and the first position of a repeated key", (
   ]);
 });
 
-test("env text keeps single-line values through parseEnv", () => {
-  fc.assert(
+test("env text keeps single-line values through parseEnv", async () => {
+  await fc.assert(
     fc.property(items, (x) => {
       expect(parseEnv(envLines(x.map((e) => ({ ...e, secret: false }))))).toEqual(x);
     }),
@@ -197,8 +197,8 @@ test("merging an empty paste changes nothing", () => {
   expect(mergeRows(rows, [])).toEqual(rows);
 });
 
-test("mergeRows keeps one row per key across repeated pastes", () => {
-  fc.assert(
+test("mergeRows keeps one row per key across repeated pastes", async () => {
+  await fc.assert(
     fc.property(fc.array(items, { maxLength: 4 }), (pastes) => {
       let rows: EnvRow[] = [];
       for (const p of pastes) {
@@ -217,10 +217,10 @@ test("repoLabel strips transport, credentials and suffix", () => {
   expect(repoLabel("ssh://git@host/x/y.git")).toBe("host/x/y");
 });
 
-test("nameFromUrl yields a valid app name or nothing", () => {
+test("nameFromUrl yields a valid app name or nothing", async () => {
   expect(nameFromUrl(" git@github.com:org/My_Repo.git ")).toBe("my-repo");
   expect(nameFromUrl(`https://x/${"a".repeat(39)}-b`)).toBe("a".repeat(39));
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 60 }), (s) => {
       expect(nameFromUrl(`https://x/${s}`)).toMatch(/^$|^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
     }),

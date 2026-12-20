@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { Upstream } from "@/api/gen";
 import { blankWizard, wizardDomains, wizardSpec, type WizardForm } from "./wizard";
@@ -161,9 +161,9 @@ test("UDP has no health checks and other balancers stay", () => {
   expect(up.balance).toBe("least_conn");
 });
 
-test("switching type through the steps leaves only that type's block", () => {
+test("switching type through the steps leaves only that type's block", async () => {
   const types = ["proxy", "static", "redirect", "stream"] as const;
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom(...types), { minLength: 1, maxLength: 8 }),
       fc.boolean(),
