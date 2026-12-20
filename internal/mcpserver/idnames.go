@@ -24,6 +24,14 @@ var nameLists = map[string]nameList{
 	"apps_list":               {resolve: true},
 	"nodes_list":              {resolve: true},
 	"postgres_list_instances": {resolve: true},
+	"stacks_list":             {resolve: true},
+	"cron_list":               {resolve: true},
+	"certs_list":              {resolve: true, also: []string{"spec", "domains"}},
+	"processes_list":          {resolve: true},
+	"library_list_installs":   {resolve: true},
+	"registries_list":         {resolve: true},
+	"dns_list_credentials":    {resolve: true},
+	"terminal_list_users":     {resolve: true},
 	"containers_list":         {},
 }
 

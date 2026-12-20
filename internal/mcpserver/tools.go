@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -125,6 +124,12 @@ var idSources = map[string]string{
 	"/alerts/rules":     "alerts_get",
 	"/alerts/incidents": "alerts_get",
 	"/alerts/channels":  "alerts_get",
+	"/backups/sets":     "backups_get",
+	"/backups/storages": "backups_get",
+	"/shield/rules":     "shield_get",
+	"/shield/sites":     "sites_list",
+	"/shield/waf/sites": "sites_list",
+	"/ai/connections":   "ai_get",
 }
 
 func listFor(path, name string, lists map[string]string) (string, string) {
@@ -132,7 +137,16 @@ func listFor(path, name string, lists map[string]string) (string, string) {
 	if i < 0 {
 		return "", ""
 	}
-	return path[:i], cmp.Or(lists[path[:i]], idSources[path[:i]])
+	if ln := lists[path[:i]]; ln != "" {
+		return path[:i], ln
+	}
+	src := idSources[path[:i]]
+	for p, ln := range lists {
+		if ln == src {
+			return p, ln
+		}
+	}
+	return path[:i], src
 }
 
 func describeParam(prop any, hint string) {

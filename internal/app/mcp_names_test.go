@@ -102,6 +102,64 @@ func TestMCPPostgresInstanceByName(t *testing.T) {
 	}
 }
 
+func TestMCPIDSourcesAndNames(t *testing.T) {
+	a, srv := newTestApp(t)
+	raw, _, err := a.Auth.CreateToken(t.Context(), auth.TokenSpec{Name: "src", Scopes: []string{"*", "sudo", auth.ScopeMCPDestructive}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{t: t, base: srv.URL, http: srv.Client(), bear: raw}
+	code, created := c.do("POST", "/api/v1/sites", map[string]any{"name": "docs", "type": "proxy", "spec": map[string]any{
+		"domains":   []string{"docs.example.com"},
+		"upstreams": []any{map[string]any{"name": "web", "servers": []any{map[string]any{"address": "127.0.0.1:8080"}}}},
+		"proxy":     map[string]any{"upstream": "web"},
+	}})
+	if code != 201 {
+		t.Fatalf("site: %d %v", code, created)
+	}
+	code, job := c.do("POST", "/api/v1/cron", map[string]any{"name": "nightly", "enabled": false, "spec": map[string]any{"kind": "http", "schedule": "@daily", "url": "http://127.0.0.1:9/"}})
+	if code != 201 {
+		t.Fatalf("cron: %d %v", code, job)
+	}
+	jobID, _ := job["id"].(string)
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	for tool, want := range map[string]string{
+		"backups_run_set":          "From backups_get",
+		"backups_delete_set":       "From backups_get",
+		"shield_update_rule":       "From shield_get",
+		"ai_update_connection":     "From ai_get",
+		"shield_set_site_mode":     "Id or name. From sites_list",
+		"shield_set_site_waf":      "Id or name. From sites_list",
+		"stacks_get":               "Id or name. From stacks_list",
+		"cron_get":                 "Id or name. From cron_list",
+		"certs_get":                "Id or name. From certs_list",
+		"processes_get":            "Id or name. From processes_list",
+		"library_get_install":      "Id or name. From library_list_installs",
+		"registries_get":           "Id or name. From registries_list",
+		"dns_update_credential":    "Id or name. From dns_list_credentials",
+		"terminal_disconnect_user": "Id or name. From terminal_list_users",
+	} {
+		detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": tool})
+		if args, _ := detail["args"].(string); !strings.Contains(args, want) {
+			t.Fatalf("%s: want %q in %v", tool, want, detail)
+		}
+	}
+	for _, v := range []string{"nightly", jobID, "nightly"} {
+		if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "cron_get", "arguments": map[string]any{"id": v}}); isErr || out["id"] != jobID {
+			t.Fatalf("cron_get %q: %v", v, out)
+		}
+	}
+	if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "cron_get", "arguments": map[string]any{"id": "nightyl"}}); !isErr || !strings.Contains(out["text"].(string), "names: nightly") {
+		t.Fatalf("unknown cron name: %v", out)
+	}
+	for _, v := range []string{"docs", "docs.example.com"} {
+		out, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "shield_set_site_mode", "arguments": map[string]any{"id": v, "mode": "log"}})
+		if plan, _ := out["plan_id"].(string); isErr || plan == "" {
+			t.Fatalf("shield site mode by %q: %v", v, out)
+		}
+	}
+}
+
 func anyStrings(v any) []string {
 	list, _ := v.([]any)
 	out := make([]string, 0, len(list))
