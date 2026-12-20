@@ -3,8 +3,14 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/postgres"
+	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func TestMCPNamesAsIDs(t *testing.T) {
@@ -53,6 +59,46 @@ func TestMCPNamesAsIDs(t *testing.T) {
 	detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": "containers_control"})
 	if args, _ := detail["args"].(string); !strings.Contains(args, "Id or name") {
 		t.Fatalf("containers take names: %v", detail)
+	}
+}
+
+func TestMCPPostgresInstanceByName(t *testing.T) {
+	a, srv := newTestApp(t)
+	ctx := t.Context()
+	raw, _, err := a.Auth.CreateToken(ctx, auth.TokenSpec{Name: "pg", Scopes: []string{"*"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, inst := range []struct{ key, name string }{{"main", "main"}, {"replica", "replica"}} {
+		id := uuid.Must(uuid.NewV7()).String()
+		ids[inst.key] = id
+		now := time.Now()
+		if err := a.Store.Q.InsertPgInstance(ctx, db.InsertPgInstanceParams{
+			ID: id, NodeID: store.LocalNode, Name: inst.name, Kind: postgres.KindManaged, Host: "127.0.0.1", Port: 1,
+			Username: "u", Password: []byte("x"), Sslmode: "disable", Dbname: "postgres", CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	get := func(v string) (map[string]any, bool) {
+		return callTool(t, s, "ingrest_read", map[string]any{"tool": "postgres_get_instance", "arguments": map[string]any{"id": v}})
+	}
+	for _, v := range []string{"main", ids["main"], "main"} {
+		if out, isErr := get(v); isErr || out["id"] != ids["main"] {
+			t.Fatalf("postgres_get_instance %q: %v", v, out)
+		}
+	}
+	if out, isErr := get("mian"); !isErr || !strings.Contains(out["text"].(string), `"mian" is no id or name; names: `) {
+		t.Fatalf("unknown name: %v", out)
+	}
+	if out, isErr := get("replica"); isErr || out["id"] != ids["replica"] {
+		t.Fatalf("second instance: %v", out)
+	}
+	detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": "postgres_list_databases"})
+	if args, _ := detail["args"].(string); !strings.Contains(args, "Id or name") {
+		t.Fatalf("postgres_list_databases takes a name: %v", detail)
 	}
 }
 

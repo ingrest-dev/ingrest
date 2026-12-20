@@ -20,10 +20,11 @@ type nameList struct {
 }
 
 var nameLists = map[string]nameList{
-	"sites_list":      {resolve: true, also: []string{"spec", "domains"}},
-	"apps_list":       {resolve: true},
-	"nodes_list":      {resolve: true},
-	"containers_list": {},
+	"sites_list":              {resolve: true, also: []string{"spec", "domains"}},
+	"apps_list":               {resolve: true},
+	"nodes_list":              {resolve: true},
+	"postgres_list_instances": {resolve: true},
+	"containers_list":         {},
 }
 
 const (

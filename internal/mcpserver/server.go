@@ -212,7 +212,7 @@ func nodesSentence(names []string) string {
 }
 
 func instructions(set MCPSettings, c Conn, g guide) string {
-	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>). Sites, apps, containers and nodes also take their name (a site also its domain) in place of the id."}
+	parts := []string{"Ingrest is a server panel. Tools are named <domain>_<verb>, for example sites_list or postgres_rotate_password. Ids come from the matching list tool such as sites_list or containers_list; search lines name it as id* (from <tool>). Sites, apps, containers, nodes and PostgreSQL instances also take their name (a site also its domain) in place of the id."}
 	if c.compact() {
 		parts = append(parts,
 			"This connection serves ingrest_search and the call tools ingrest_read, ingrest_write and ingrest_destroy that this caller can use. Find a tool with ingrest_search (words, queries for several steps at once, a domain, or tool=<name> for its argument types, tool=a,b,c for several at once), then run it with ingrest_read, ingrest_write or ingrest_destroy according to its kind, passing tool=<name> and its own arguments inside arguments.",
