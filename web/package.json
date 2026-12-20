@@ -54,9 +54,9 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@babel/core": "8.1.8",
+    "@babel/core": "8.1.9",
     "@hey-api/openapi-ts": "0.99.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
@@ -67,17 +67,17 @@
     "@vitest/browser-playwright": "5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
     "fast-check": "4.11.0",
-    "jscpd": "5.4.3",
-    "knip": "6.56.2",
-    "playwright": "1.66.0",
-    "rolldown": "1.5.0",
+    "jscpd": "5.4.4",
+    "knip": "6.57.0",
+    "playwright": "1.66.1",
+    "rolldown": "1.5.1",
     "shadcn": "4.24.1",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
-    "typescript": "7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000",
+    "typescript": "7.1.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plugin-compression2": "2.5.4",
-    "vite-plus": "1.11.0"
+    "vite-plus": "1.11.1"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
@@ -85,6 +85,6 @@
     "minimatch": "11.0.13",
     "semver@7": "7.8.6",
     "undici": "7.30.5",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
   }
 }
