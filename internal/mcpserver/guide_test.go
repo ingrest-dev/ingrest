@@ -72,6 +72,9 @@ func TestInstructionsGuide(t *testing.T) {
 		if step.nodes == generic && strings.Contains(text, "edge2") {
 			t.Fatalf("%s: node names without nodes:read: %s", step.name, text)
 		}
+		if got := strings.Contains(text, "tool=a,b,c for several at once"); got != step.c.compact() {
+			t.Fatalf("%s: several tools sentence %v: %s", step.name, got, text)
+		}
 		if got := strings.Contains(text, "report_get shows how a server is doing"); got != step.report {
 			t.Fatalf("%s: report sentence %v: %s", step.name, got, text)
 		}
