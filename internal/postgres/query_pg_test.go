@@ -373,3 +373,22 @@ func TestConsoleLostConnection(t *testing.T) {
 	}
 	l.query(t, "SELECT 1")
 }
+
+func TestSQLErrorsNameTheirPlace(t *testing.T) {
+	l := live(t)
+	for _, c := range []struct{ sql, want string }{
+		{"select now()::date day", `syntax error at or near "day" (line 1, column 20)`},
+		{"select 'ё',\n  now()::date day", `syntax error at or near "day" (line 2, column 15)`},
+		{"select 1 from", `syntax error at end of input (line 1, column 14)`},
+	} {
+		if _, err := l.svc.Query(t.Context(), l.id, l.db, PgQueryInput{SQL: c.sql}); err == nil || err.Error() != c.want {
+			t.Fatalf("query %q: %v, want %q", c.sql, err, c.want)
+		}
+		if _, err := l.svc.Execute(t.Context(), l.id, l.db, PgExecInput{SQL: c.sql}); err == nil || err.Error() != c.want {
+			t.Fatalf("execute %q: %v, want %q", c.sql, err, c.want)
+		}
+	}
+	if _, err := l.svc.Query(t.Context(), l.id, l.db, PgQueryInput{SQL: "select now()::date AS day"}); err != nil {
+		t.Fatalf("fixed query: %v", err)
+	}
+}

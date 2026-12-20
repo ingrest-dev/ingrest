@@ -144,3 +144,45 @@ func TestConsolePathKeepsTheCatalogFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLErrorPosition(t *testing.T) {
+	syntax := func(pos int32) *pgconn.PgError {
+		return &pgconn.PgError{Code: "42601", Message: `syntax error at or near "day"`, Position: pos}
+	}
+	sql := "select d::date day,\n  (select count(*) from users) reg"
+	for _, c := range []struct {
+		name string
+		err  *pgconn.PgError
+		sql  string
+		want string
+	}{
+		{"first line", syntax(16), sql, ` (line 1, column 16)`},
+		{"second line", syntax(23), sql, ` (line 2, column 3)`},
+		{"end of input", syntax(int32(utf8.RuneCountInString(sql)) + 1), sql, ` (line 2, column 35)`},
+		{"first character", syntax(1), sql, ` (line 1, column 1)`},
+		{"characters, not bytes", syntax(9), "select 'ё' day", ` (line 1, column 9)`},
+		{"no position", syntax(0), sql, ``},
+		{"past the end", syntax(500), sql, ``},
+		{"internal query", syntax(16), "", ``},
+		{"first line again", syntax(16), sql, ` (line 1, column 16)`},
+	} {
+		if got := errorAt(c.err, c.sql); got != c.want {
+			t.Fatalf("%s: %q, want %q", c.name, got, c.want)
+		}
+		want := c.err.Message + c.want
+		if got := querySQLErr(c.err, c.sql).Error(); got != want {
+			t.Fatalf("%s: query error %q, want %q", c.name, got, want)
+		}
+		if got := execErr(c.err, &PgExecResult{}, 30, c.sql).Error(); got != want {
+			t.Fatalf("%s: exec error %q, want %q", c.name, got, want)
+		}
+	}
+	denied := &pgconn.PgError{Code: "42501", Message: "permission denied for table secrets", Position: 15}
+	if got := querySQLErr(denied, "select * from secrets").Error(); strings.Contains(got, "line") || !strings.Contains(got, "read role") {
+		t.Fatalf("permission error: %q", got)
+	}
+	ran := &PgExecResult{Results: []PgResult{{Tag: "INSERT 0 1"}}}
+	if got := execErr(syntax(16), ran, 30, sql).Error(); !strings.Contains(got, "(line 1, column 16); finished before it: INSERT 0 1") {
+		t.Fatalf("exec error after a statement: %q", got)
+	}
+}

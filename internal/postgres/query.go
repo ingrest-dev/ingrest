@@ -437,7 +437,7 @@ func (s *Service) Query(ctx context.Context, id, database string, in PgQueryInpu
 	}
 	rows, err := tx.Query(ctx, in.SQL, pgx.QueryResultFormats{pgx.TextFormatCode})
 	if err != nil {
-		return nil, fail(err, querySQLErr(err))
+		return nil, fail(err, querySQLErr(err, in.SQL))
 	}
 	defer rows.Close()
 	limit := rowLimit(in.MaxRows)
@@ -450,7 +450,7 @@ func (s *Service) Query(ctx context.Context, id, database string, in PgQueryInpu
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fail(err, querySQLErr(err))
+		return nil, fail(err, querySQLErr(err, in.SQL))
 	}
 	finished = true
 	out.Tag = rows.CommandTag().String()
@@ -465,13 +465,13 @@ func serverAnswered(err error) bool {
 	return errors.As(err, &pe)
 }
 
-func querySQLErr(err error) error {
+func querySQLErr(err error, sql string) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		if pe.Code == "42501" {
 			return &SQLError{Msg: pe.Message + "; the read role sees what the instance administrator can grant, system catalogs with credentials stay closed"}
 		}
-		return sqlErr(err)
+		return &SQLError{Msg: sqlErr(err).Error() + errorAt(pe, sql), Code: pe.Code}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &SQLError{Msg: fmt.Sprintf("the query did not finish within %s", queryTimeout)}
@@ -513,9 +513,9 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	limit := rowLimit(in.MaxRows)
 	budget := maxQueryBytes
 	out := &PgExecResult{Results: []PgResult{}}
-	fail := func(err error) error {
+	fail := func(err error, sql string) error {
 		finished = serverAnswered(err)
-		shown := execErr(err, out, seconds)
+		shown := execErr(err, out, seconds, sql)
 		if lostOn(ctx, conn, err) {
 			return s.connLost(parent, r, shown)
 		}
@@ -523,10 +523,10 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	}
 	var def string
 	if err := conn.QueryRow(ctx, "SELECT reset_val FROM pg_catalog.pg_settings WHERE name = 'search_path'", pgx.QueryExecModeSimpleProtocol).Scan(&def); err != nil {
-		return nil, fail(err)
+		return nil, fail(err, "")
 	}
 	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, false)", pgx.QueryExecModeSimpleProtocol, consolePath(def)); err != nil {
-		return nil, fail(err)
+		return nil, fail(err, "")
 	}
 	res := conn.PgConn().Exec(ctx, in.SQL)
 	defer func() { _ = res.Close() }()
@@ -538,13 +538,13 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 		}
 		tag, err := rr.Close()
 		if err != nil {
-			return nil, fail(err)
+			return nil, fail(err, in.SQL)
 		}
 		cur.Tag = tag.String()
 		out.Results = append(out.Results, cur)
 	}
 	if err := res.Close(); err != nil {
-		return nil, fail(err)
+		return nil, fail(err, in.SQL)
 	}
 	finished = true
 	return out, nil
@@ -636,8 +636,30 @@ func plainIdent(s string, i int) (string, int, bool) {
 	}, s[start:i]), i, i > start
 }
 
-func execErr(err error, out *PgExecResult, seconds int) error {
+func errorAt(pe *pgconn.PgError, sql string) string {
+	n := int(pe.Position) - 1
+	if n < 0 || n > utf8.RuneCountInString(sql) || sql == "" {
+		return ""
+	}
+	line, col := 1, 1
+	for _, r := range sql {
+		if n == 0 {
+			break
+		}
+		n--
+		col++
+		if r == '\n' {
+			line, col = line+1, 1
+		}
+	}
+	return fmt.Sprintf(" (line %d, column %d)", line, col)
+}
+
+func execErr(err error, out *PgExecResult, seconds int, sql string) error {
 	msg := sqlErr(err).Error()
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
+		msg += errorAt(pe, sql)
+	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		msg = fmt.Sprintf("the statement did not finish within %d s; it was canceled", seconds)
