@@ -112,6 +112,7 @@ func TestSearchDetailsSeveralTools(t *testing.T) {
 		{"all unknown is an error", map[string]any{"tool": "nope,nada"}, true, "", nil, 0},
 		{"type needs one tool", map[string]any{"tool": "getThing,listThings", "type": "X"}, true, "", nil, 0},
 		{"too many tools", map[string]any{"tool": "a,b,c,d,e,f"}, true, "", nil, 0},
+		{"only commas", map[string]any{"tool": " , ,"}, true, "", nil, 0},
 		{"two tools again", map[string]any{"tool": "getThing,makeThing"}, false, "", []string{"getThing", "makeThing"}, 0},
 	} {
 		text, isErr := callTool(t, sess, searchTool, step.args)
@@ -136,6 +137,9 @@ func TestSearchDetailsSeveralTools(t *testing.T) {
 		if step.unknown > 0 && !strings.Contains(r.Unknown[0], `unknown tool "nope"`) {
 			t.Fatalf("%s: %s", step.name, text)
 		}
+	}
+	if text, _ := callTool(t, sess, searchTool, map[string]any{"tool": " , ,"}); !strings.Contains(text, "tool needs a name") {
+		t.Fatalf("only commas: %s", text)
 	}
 	scoped := session(t, s, destroyer(), Conn{Profile: ProfileCompact, Toolsets: []string{"mcp"}})
 	text, isErr := callTool(t, scoped, searchTool, map[string]any{"tool": "mcp_whoami,getThing"})

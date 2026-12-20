@@ -233,6 +233,9 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 	types, _ := args["type"].(string)
 	if raw, _ := args["tool"].(string); strings.TrimSpace(raw) != "" {
 		names := splitToolNames(raw)
+		if len(names) == 0 {
+			return nil, errors.New("tool needs a name, or several separated by commas")
+		}
 		if len(names) > 1 {
 			if types != "" {
 				return nil, errors.New("type works with one tool: pass tool=<name> type=Name1,Name2")
