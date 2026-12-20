@@ -188,7 +188,7 @@ func (s *Server) nodeNames(ctx context.Context) []string {
 	}
 	var out []string
 	for _, r := range rows {
-		if r.ID == store.LocalNode {
+		if r.ID == store.LocalNode || r.Fingerprint == "" {
 			continue
 		}
 		name := r.Name

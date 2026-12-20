@@ -26,8 +26,12 @@ func addStartTools(s *Server) {
 func TestInstructionsGuide(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	addStartTools(s)
-	for _, name := range []string{"edge2", "odd name", "box"} {
-		if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "id-" + strings.ReplaceAll(name, " ", "-"), Name: name, CreatedAt: time.Now()}); err != nil {
+	for _, name := range []string{"edge2", "odd name", "box", "never-enrolled"} {
+		fp := "fp-" + name
+		if name == "never-enrolled" {
+			fp = ""
+		}
+		if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "id-" + strings.ReplaceAll(name, " ", "-"), Name: name, Fingerprint: fp, CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
