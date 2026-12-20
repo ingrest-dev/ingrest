@@ -3044,6 +3044,7 @@ export default {
       clients: {
         code: "Claude Code",
         codex: "Codex",
+        opencode: "OpenCode",
         desktop: "Claude · OAuth",
         chatgpt: "ChatGPT · OAuth",
         cursor: "Cursor",
@@ -3057,6 +3058,8 @@ export default {
         cursor: "A read-only token is enough for diagnostics.",
         codex:
           "Codex CLI and app: set INGREST_TOKEN to a token from the Tokens tab. A token never needs a new sign-in, even with several Codex sessions open. Limit where it works from in the token settings.",
+        opencode:
+          "OpenCode: set INGREST_TOKEN to a token from the Tokens tab; the quotes keep {env:INGREST_TOKEN} as a reference in the config. Add --global for every project.",
         chatgpt:
           "Add a custom MCP connector with this URL; sign-in opens in the browser and renews itself. The URL contains the secret entry path, so give it only to trusted apps.",
         ssh: "No token needed: ingrest mcp on the server has full rights over the local socket. --profile and --toolsets work as in the URL.",

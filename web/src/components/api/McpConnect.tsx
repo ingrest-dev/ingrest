@@ -12,7 +12,7 @@ import { usePublicOrigin } from "@/composables/publicOrigin";
 import { queries } from "@/queries";
 import { writeText } from "@/composables/feedback";
 
-type Client = "code" | "codex" | "desktop" | "chatgpt" | "cursor" | "ssh" | "curl";
+type Client = "code" | "codex" | "opencode" | "desktop" | "chatgpt" | "cursor" | "ssh" | "curl";
 type Props = Record<string, never>;
 export default function McpConnect(_props: Props) {
   const { t } = useTranslation();
@@ -54,7 +54,7 @@ export default function McpConnect(_props: Props) {
     },
   ].filter((x) => x.value);
   const clients = (
-    ["code", "codex", "desktop", "chatgpt", "cursor", "ssh", "curl"] as Client[]
+    ["code", "codex", "opencode", "desktop", "chatgpt", "cursor", "ssh", "curl"] as Client[]
   ).map((v) => ({
     value: v,
     label: t(`apiPage.mcp.clients.${v}`),
@@ -76,6 +76,14 @@ export default function McpConnect(_props: Props) {
           "",
           "# OAuth sign-in instead of a token: codex mcp login ingrest",
           `# url = "${oauthUrl || url}"`,
+        ];
+      case "opencode":
+        return [
+          `opencode mcp add ingrest --url ${url} \\`,
+          `  --header 'Authorization=Bearer {env:INGREST_TOKEN}'`,
+          "",
+          "# OAuth sign-in instead of a token: opencode mcp auth ingrest",
+          `# opencode mcp add ingrest --url ${oauthUrl || url}`,
         ];
       case "chatgpt":
         return [`# ChatGPT: Settings → Connectors → Create (custom MCP, OAuth)`, oauthUrl || url];
