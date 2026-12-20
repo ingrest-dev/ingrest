@@ -1132,6 +1132,9 @@ func (a *App) housekeeping(ctx context.Context, _ bool) error {
 	if err := a.Logs.PruneSSHStats(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("prune ssh stats: %w", err))
 	}
+	if err := a.MCP.PruneCalls(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("prune mcp calls: %w", err))
+	}
 	return errors.Join(errs...)
 }
 

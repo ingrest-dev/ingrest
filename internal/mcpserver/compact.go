@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -420,16 +421,22 @@ func (v *compactView) idLists(from, page []*tool) []string {
 
 func (v *compactView) dispatch(kind string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		start := time.Now()
+		refuse := func(tool, msg string) (*mcp.CallToolResult, error) {
+			res := errorResult(msg)
+			v.s.recordCall(ctx, v.p, callRecord{tool: cmp.Or(tool, metaPrefix+kind), reqBytes: len(req.Params.Arguments), res: res, start: start})
+			return res, nil
+		}
 		name, raw, msg := metaArgs(req.Params.Arguments)
 		if msg != "" {
-			return errorResult(msg), nil
+			return refuse("", msg)
 		}
 		t, msg := v.lookup(name)
 		if t == nil {
-			return errorResult(msg), nil
+			return refuse(name, msg)
 		}
 		if msg := kindRefusal(t, kind, raw); msg != "" {
-			return errorResult(msg), nil
+			return refuse(name, msg)
 		}
 		inner := &mcp.CallToolRequest{Session: req.Session, Params: &mcp.CallToolParamsRaw{Name: t.def.Name, Arguments: raw, Meta: req.Params.Meta}}
 		return v.s.handler(t, v.p)(ctx, inner)

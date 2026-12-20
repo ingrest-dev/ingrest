@@ -6185,6 +6185,38 @@ export type McpApproval = {
     tool: string;
 };
 
+export type McpCall = {
+    actor: string;
+    created_at: string;
+    duration_ms: number;
+    /**
+     * The agent got an error reply
+     */
+    failed: boolean;
+    id: string;
+    /**
+     * Node the call went to; empty for this server
+     */
+    node?: string;
+    node_name?: string;
+    /**
+     * Size of the tool arguments
+     */
+    request_bytes: number;
+    /**
+     * Size of the reply the agent got
+     */
+    response_bytes: number;
+    /**
+     * HTTP status of the operation; absent when no operation ran
+     */
+    status?: number;
+    /**
+     * Tool the agent ran; ingrest_search for searches
+     */
+    tool: string;
+};
+
 export type McpSettings = {
     /**
      * Record every MCP call, reads included, with its arguments in the audit log
@@ -6216,6 +6248,10 @@ export type MaintSettings = {
 
 export type McpApprovalsOutBody = {
     items: Array<McpApproval>;
+};
+
+export type McpCallsOutBody = {
+    items: Array<McpCall>;
 };
 
 export type McpToolItem = {
@@ -22185,6 +22221,39 @@ export type RejectMcpApprovalResponses = {
 };
 
 export type RejectMcpApprovalResponse = RejectMcpApprovalResponses[keyof RejectMcpApprovalResponses];
+
+export type ListMcpCallsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Return calls older than this id
+         */
+        before?: string;
+        limit?: number;
+        actor?: string;
+        tool?: string;
+    };
+    url: '/mcp/calls';
+};
+
+export type ListMcpCallsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListMcpCallsError = ListMcpCallsErrors[keyof ListMcpCallsErrors];
+
+export type ListMcpCallsResponses = {
+    /**
+     * OK
+     */
+    200: McpCallsOutBody;
+};
+
+export type ListMcpCallsResponse = ListMcpCallsResponses[keyof ListMcpCallsResponses];
 
 export type GetMcpSettingsData = {
     body?: never;

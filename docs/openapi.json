@@ -14887,6 +14887,66 @@
         ],
         "type": "object"
       },
+      "MCPCall": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "The agent got an error reply",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "node": {
+            "description": "Node the call went to; empty for this server",
+            "type": "string"
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "request_bytes": {
+            "description": "Size of the tool arguments",
+            "format": "int64",
+            "type": "integer"
+          },
+          "response_bytes": {
+            "description": "Size of the reply the agent got",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "HTTP status of the operation; absent when no operation ran",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tool": {
+            "description": "Tool the agent ran; ingrest_search for searches",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor",
+          "tool",
+          "failed",
+          "request_bytes",
+          "response_bytes",
+          "duration_ms"
+        ],
+        "type": "object"
+      },
       "MCPSettings": {
         "additionalProperties": false,
         "properties": {
@@ -14949,6 +15009,21 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/MCPApproval"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "McpCallsOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MCPCall"
             },
             "type": "array"
           }
@@ -50410,6 +50485,93 @@
         "x-ingrest-external": false,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/mcp/calls": {
+      "get": {
+        "description": "Every tool call over MCP with the sizes of its arguments and of the reply the agent got. Kept for 30 days, at most 50000 calls.",
+        "operationId": "listMCPCalls",
+        "parameters": [
+          {
+            "description": "Return calls older than this id",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "Return calls older than this id",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "tool",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpCallsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List MCP tool calls, newest first",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
         "x-ingrest-scope": "",
         "x-ingrest-session": true,
         "x-ingrest-sudo": false

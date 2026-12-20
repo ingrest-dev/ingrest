@@ -307,6 +307,11 @@ func argNode(args map[string]any) string {
 
 func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (res *mcp.CallToolResult, err error) {
+		var args map[string]any
+		var status int
+		defer func(start time.Time) {
+			s.recordCall(ctx, p, callRecord{tool: t.def.Name, node: argNode(args), status: status, reqBytes: len(req.Params.Arguments), res: res, start: start})
+		}(time.Now())
 		defer func() {
 			if r := recover(); r != nil {
 				logPanic(t, r)
@@ -395,7 +400,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			return errorResult(berr.Error()), nil
 		}
 		key, _ := args[keyArg].(string)
-		status, out, xerr := s.exec.Execute(ctx, &caller, api.Call{Method: t.op.Method, Target: target, Body: body, Node: argNode(args), Key: key})
+		var out []byte
+		var xerr error
+		status, out, xerr = s.exec.Execute(ctx, &caller, api.Call{Method: t.op.Method, Target: target, Body: body, Node: argNode(args), Key: key})
 		var notRun *api.NotRunError
 		if errors.As(xerr, &notRun) {
 			if pl != nil {

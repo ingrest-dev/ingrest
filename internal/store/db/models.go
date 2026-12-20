@@ -641,6 +641,19 @@ type LibraryInstall struct {
 	PgPooled     int64
 }
 
+type McpCall struct {
+	ID            string
+	CreatedAt     time.Time
+	Actor         string
+	Tool          string
+	Node          string
+	Status        int64
+	Failed        int64
+	RequestBytes  int64
+	ResponseBytes int64
+	DurationMs    int64
+}
+
 type McpPlan struct {
 	ID        string
 	Tool      string
