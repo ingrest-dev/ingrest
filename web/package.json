@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vp build --watch",
-    "build": "tsc --noEmit && vp build && touch dist/.gitkeep",
-    "lint": "vp check && tsc --noEmit && node scripts/ui-lint.mjs",
+    "build": "bun check && vp build && touch dist/.gitkeep",
+    "lint": "vp check && node scripts/ui-lint.mjs",
     "test": "vp test run",
     "e2e": "playwright test",
     "e2e:browser": "playwright install chromium-headless-shell",
