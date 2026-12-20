@@ -3202,6 +3202,10 @@ export default {
       operation: "Операция",
       actor: "Кто",
       status: "Статус",
+      request: "Запрос, КБ",
+      response: "Ответ, КБ",
+      ok: "ок",
+      failed: "ошибка",
     },
     tabs: {
       tokens: "Токены",

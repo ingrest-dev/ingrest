@@ -3124,6 +3124,10 @@ export default {
       operation: "Operation",
       actor: "Who",
       status: "Status",
+      request: "Request, KB",
+      response: "Reply, KB",
+      ok: "ok",
+      failed: "error",
     },
     tabs: {
       tokens: "Tokens",
