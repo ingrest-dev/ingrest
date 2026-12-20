@@ -9603,7 +9603,7 @@ export type ReportAlerts = {
      */
     rules?: Array<ReportRuleCount>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9640,7 +9640,7 @@ export type ReportBackups = {
     scheduled?: number;
     sets?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9683,7 +9683,7 @@ export type ReportCertificates = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9715,7 +9715,7 @@ export type ReportContainers = {
     problems?: Array<ReportContainer>;
     running?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9756,7 +9756,7 @@ export type ReportCrashes = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9789,7 +9789,7 @@ export type ReportCron = {
      */
     paused?: Array<string>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9843,7 +9843,7 @@ export type ReportDatabases = {
      */
     replicas?: Array<ReportPgReplica>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9872,7 +9872,7 @@ export type ReportDisk = {
      */
     scan?: ReportDiskScan;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9904,7 +9904,7 @@ export type ReportDrift = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9973,7 +9973,7 @@ export type ReportFirewall = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -10009,7 +10009,7 @@ export type ReportHost = {
         [key: string]: ReportStat;
     };
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -10046,7 +10046,7 @@ export type ReportJobs = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -10081,7 +10081,7 @@ export type ReportLogs = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10124,7 +10124,7 @@ export type ReportNodes = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10165,7 +10165,7 @@ export type ReportOutbound = {
     queries?: number;
     servfail?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10262,7 +10262,7 @@ export type ReportRuntime = {
      */
     rules?: Array<ReportRuleCount>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10303,7 +10303,7 @@ export type ReportSsh = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10364,7 +10364,7 @@ export type ReportShield = {
      */
     rules?: Array<ReportShieldRule>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10430,7 +10430,7 @@ export type ReportSignIns = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -10475,7 +10475,7 @@ export type ReportSites = {
         [key: string]: number;
     };
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -10540,7 +10540,7 @@ export type ReportUpdates = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -10550,6 +10550,10 @@ export type ReportVulns = {
      * The section is the current state at this time, not a window
      */
     as_of?: string;
+    /**
+     * The scanner is turned off: the counts come from its last scan
+     */
+    disabled?: boolean;
     error?: string;
     /**
      * Open critical advisories with a fixed version for every finding
@@ -10572,7 +10576,7 @@ export type ReportVulns = {
      */
     responses?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };

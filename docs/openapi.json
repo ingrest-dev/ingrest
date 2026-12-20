@@ -22832,7 +22832,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22905,7 +22905,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22981,7 +22981,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23058,7 +23058,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23135,7 +23135,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23191,7 +23191,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23285,7 +23285,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23331,7 +23331,7 @@
             "description": "Missing until the first scan ran"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23386,7 +23386,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23538,7 +23538,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23605,7 +23605,7 @@
             "type": "object"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23679,7 +23679,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23747,7 +23747,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23836,7 +23836,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23921,7 +23921,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24117,7 +24117,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24185,7 +24185,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24314,7 +24314,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24444,7 +24444,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24530,7 +24530,7 @@
             "type": "object"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24653,7 +24653,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -24670,6 +24670,10 @@
             "description": "The section is the current state at this time, not a window",
             "format": "date-time",
             "type": "string"
+          },
+          "disabled": {
+            "description": "The scanner is turned off: the counts come from its last scan",
+            "type": "boolean"
           },
           "error": {
             "type": "string"
@@ -24708,7 +24712,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
