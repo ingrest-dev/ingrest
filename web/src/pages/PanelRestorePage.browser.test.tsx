@@ -401,6 +401,11 @@ beforeEach(() => {
       const inv = withApps ? appsInventory : inventory;
       return respond(shown.stage === "stage-m" ? inv : { ...inv, stage: shown.stage });
     }
+    if (path === "/backups/migrate/import" && (body as { stage?: string }).stage !== shown.stage)
+      return respond(
+        { status: 409, code: "stage_changed", detail: "the prepared restore changed" },
+        409,
+      );
     if (path === "/backups/migrate/import" && moveChanged) {
       shown = { ...moveReport, stage: "stage-n", snapshot: "1111aaaa".repeat(8) };
       return respond(
@@ -1694,6 +1699,25 @@ it("asks for the keys again when it finds a prepared move without them", async (
   expect(calls.some((c) => c.method === "DELETE" && c.path === "/backups/panel-restore")).toBe(
     true,
   );
+});
+
+it("does not move a stage prepared again before its list was read", async () => {
+  staged = true;
+  shown = moveReport;
+  await using screen = await open();
+  await expect.element(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await userEvent.fill(screen.getByLabelText("Recovery keys").element(), KEYS);
+  shown = { ...moveReport, stage: "stage-n", snapshot: "1111aaaa".repeat(8) };
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("checkbox", { name: "demo" })).toBeVisible();
+  await expect.element(screen.getByText(/Snapshot 2222bbbb of set panel/)).toBeVisible();
+  await screen.getByRole("button", { name: "Move here (2)" }).click();
+  await screen.getByRole("alertdialog").getByRole("button", { name: "Move here (2)" }).click();
+  await expect.element(screen.getByText(/prepared again meanwhile/)).toBeVisible();
+  await expect.element(screen.getByText(/Snapshot 1111aaaa of set panel/)).toBeVisible();
+  const sent = calls.filter((c) => c.path === "/backups/migrate/import");
+  expect(sent.map((c) => (c.body as { stage: string }).stage)).toEqual(["stage-m"]);
+  expect(calls.some((c) => c.path === "/jobs/move1")).toBe(false);
 });
 
 it("reads the new stage when the move was prepared again before the import", async () => {

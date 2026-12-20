@@ -8,7 +8,6 @@ import {
   importMigration,
   type MigrateApp,
   type MigrateDatabase,
-  type MigrateInventory,
   type MigrateSite,
   type PanelRestoreReport,
 } from "@/api/gen";
@@ -129,14 +128,14 @@ export default function MigrateView({
   function pickDb(d: MigrateDatabase, p: Partial<Pick>) {
     setDbPicks((all) => ({ ...all, [d.key]: { ...dbPickOf(d), ...p } }));
   }
-  async function start(inventory: MigrateInventory) {
+  async function start() {
     setConfirm((c) => ({ ...c, busy: true, error: "" }));
     try {
       const { data } = await importMigration({
         body: {
           keys: keys.text,
           access: access.text || undefined,
-          stage: inventory.stage,
+          stage: report.stage,
           sites: chosen.map((s) => ({ id: s.id, data: dataPick(s.data[Number(pickOf(s).data)]) })),
           ...(chosenApps.length > 0 && {
             apps: chosenApps.map((a) => {
@@ -419,7 +418,7 @@ export default function MigrateView({
         icon={History}
         busy={confirm.busy}
         error={confirm.error}
-        onConfirm={() => void start(data)}
+        onConfirm={() => void start()}
       />
     </div>
   );
