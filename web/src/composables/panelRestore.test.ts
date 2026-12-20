@@ -1,10 +1,20 @@
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
   backupPanelUrl,
   clearPanelRestore,
   markPanelRestore,
   panelRestoreMark,
 } from "./panelRestore";
+
+const stored = new Map<string, string>();
+
+vi.hoisted(() => {
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => stored.set(k, v),
+    removeItem: (k: string) => stored.delete(k),
+  });
+});
 
 const here = new URL("https://panel.example.com:22797/currententry/backups");
 
