@@ -218,12 +218,47 @@ type BackupKeep struct {
 	Yearly  int `json:"yearly" required:"false" minimum:"0" maximum:"100"`
 }
 
+func (k BackupKeep) fill(in *BackupKeep, omitted []string) {
+	for _, f := range omitted {
+		switch f {
+		case "hourly":
+			in.Hourly = k.Hourly
+		case "daily":
+			in.Daily = k.Daily
+		case "weekly":
+			in.Weekly = k.Weekly
+		case "monthly":
+			in.Monthly = k.Monthly
+		case "yearly":
+			in.Yearly = k.Yearly
+		}
+	}
+}
+
+func omittedKeep(raw []byte) []string {
+	var body struct {
+		Spec struct {
+			Keep map[string]json.RawMessage `json:"keep"`
+		} `json:"spec"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range []string{"hourly", "daily", "weekly", "monthly", "yearly"} {
+		if _, ok := body.Spec.Keep[f]; !ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 type BackupSetSpec struct {
 	Format      string         `json:"format,omitempty" enum:"restic,archive" doc:"restic (default): deduplicated, encrypted restic repositories. archive: a full copy per run as plain files, tar.zst per folder or volume and .sql.zst per database, readable without restic; local, S3 and SFTP storages. Set at creation"`
 	Sources     []BackupSource `json:"sources" maxItems:"100"`
 	Storages    []string       `json:"storages" maxItems:"8" doc:"Storage ids; each gets its own restic repository or archive folder"`
 	Schedule    string         `json:"schedule" maxLength:"128" doc:"Five cron fields or @hourly/@daily/@weekly in the server time zone"`
-	Keep        BackupKeep     `json:"keep"`
+	Keep        BackupKeep     `json:"keep" doc:"Omitted periods are 0 on create and keep their stored values on update"`
 	Excludes    []string       `json:"excludes,omitempty" maxItems:"64" doc:"Exclude patterns: a pattern without / matches a file or folder name at any depth, one with / matches the whole path; * and ? as in shell globs"`
 	PreCommand  string         `json:"pre_command,omitempty" maxLength:"4096" doc:"Shell command run before the snapshot; a failure aborts the run"`
 	PostCommand string         `json:"post_command,omitempty" maxLength:"4096" doc:"Shell command run after the snapshot, also after failures"`
@@ -236,6 +271,7 @@ type BackupSetInput struct {
 	Name    string        `json:"name" minLength:"1" maxLength:"64"`
 	Enabled *bool         `json:"enabled,omitempty"`
 	Spec    BackupSetSpec `json:"spec"`
+	keepOld []string
 }
 
 type BackupRepo struct {

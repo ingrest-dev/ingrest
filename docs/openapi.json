@@ -3995,7 +3995,8 @@
             "type": "string"
           },
           "keep": {
-            "$ref": "#/components/schemas/BackupKeep"
+            "$ref": "#/components/schemas/BackupKeep",
+            "description": "Omitted periods are 0 on create and keep their stored values on update"
           },
           "notify": {
             "description": "Alert on failures (alerts step)",

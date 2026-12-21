@@ -1690,6 +1690,9 @@ export type BackupSetSpec = {
      * restic (default): deduplicated, encrypted restic repositories. archive: a full copy per run as plain files, tar.zst per folder or volume and .sql.zst per database, readable without restic; local, S3 and SFTP storages. Set at creation
      */
     format?: 'restic' | 'archive';
+    /**
+     * Omitted periods are 0 on create and keep their stored values on update
+     */
     keep: BackupKeep;
     /**
      * Alert on failures (alerts step)

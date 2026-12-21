@@ -49,8 +49,9 @@ type backupSetIn struct {
 }
 
 type backupSetUpdateIn struct {
-	ID   string `path:"id" format:"uuid"`
-	Body BackupSetInput
+	ID      string `path:"id" format:"uuid"`
+	Body    BackupSetInput
+	RawBody []byte
 }
 
 type backupSetOut struct {
@@ -422,6 +423,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		ID: "updateBackupSet", Method: http.MethodPut, Path: "/backups/sets/{id}", Tag: tag, Scope: "backups:write", Sudo: true, Destructive: true,
 		Summary: "Update a backup set",
 	}, func(ctx context.Context, in *backupSetUpdateIn) (*backupSetOut, error) {
+		in.Body.keepOld = omittedKeep(in.RawBody)
 		set, err := svc.UpdateSet(ctx, in.ID, in.Body)
 		if err != nil {
 			return nil, apiErr(err)

@@ -970,13 +970,16 @@ func (s *Service) UpdateSet(ctx context.Context, id string, in BackupSetInput) (
 	if err != nil {
 		return nil, err
 	}
+	old, oerr := setSpec(r)
+	if oerr == nil {
+		old.Keep.fill(&in.Spec.Keep, in.keepOld)
+	}
 	if err := normalizeSet(&in); err != nil {
 		return nil, err
 	}
 	if err := s.checkRefs(ctx, in.Spec); err != nil {
 		return nil, err
 	}
-	old, oerr := setSpec(r)
 	if oerr == nil && old.Format != in.Spec.Format {
 		return nil, invalid("spec.format", "the format is set at creation; create a new set for the other format")
 	}
