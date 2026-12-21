@@ -288,3 +288,40 @@ func TestMCPMissesPointToOtherServers(t *testing.T) {
 		t.Errorf("node lookups need no node hint: %s", got)
 	}
 }
+
+func TestMCPInstanceNamePatternBeforePlan(t *testing.T) {
+	a, srv := newTestApp(t)
+	ctx := t.Context()
+	raw, _, err := a.Auth.CreateToken(ctx, auth.TokenSpec{Name: "pat", Scopes: []string{"*", "sudo", auth.ScopeMCPDestructive}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.MCP.SetSettings(ctx, mcpserver.MCPSettings{Enabled: true, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	mainID := uuid.Must(uuid.NewV7()).String()
+	now := time.Now()
+	if err := a.Store.Q.InsertPgInstance(ctx, db.InsertPgInstanceParams{
+		ID: mainID, NodeID: store.LocalNode, Name: "main", Kind: postgres.KindManaged, Host: "127.0.0.1", Port: 1,
+		Username: "u", Password: []byte("x"), Sslmode: "disable", Dbname: "postgres", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	for _, tool := range []string{"postgres_restore_pitr", "postgres_create_instance", "postgres_add_replica"} {
+		detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": tool})
+		if args, _ := detail["args"].(string); !strings.Contains(args, "string /^[a-z][a-z0-9-]*$/") {
+			t.Errorf("%s shows the name pattern: %s", tool, args)
+		}
+	}
+	bad, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "postgres_restore_pitr", "arguments": map[string]any{"id": "main", "mode": "new", "name": "main_restore"}})
+	if text := fmt.Sprint(bad); !isErr || !strings.Contains(text, "no plan was made") || !strings.Contains(text, "lowercase letters, digits and dashes") {
+		t.Fatalf("main_restore: %v", bad)
+	}
+	if items, _ := a.MCP.Approvals(ctx, mcpserver.StatusPend, 10); len(items) != 0 {
+		t.Fatalf("a refused name made a plan: %d", len(items))
+	}
+	if out, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "postgres_restore_pitr", "arguments": map[string]any{"id": "main", "mode": "new", "name": "main-restore"}}); isErr || out["plan_id"] == nil {
+		t.Fatalf("main-restore: %v", out)
+	}
+}

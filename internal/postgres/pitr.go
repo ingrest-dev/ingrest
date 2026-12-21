@@ -131,7 +131,7 @@ type PgPitr struct {
 type PgPitrRestoreInput struct {
 	Mode      string     `json:"mode" enum:"new,inplace" doc:"new: restore into a new managed instance; inplace: replace the data of this instance"`
 	Time      *time.Time `json:"time,omitempty" doc:"Point in time; omit to restore everything archived"`
-	Name      string     `json:"name,omitempty" maxLength:"31" doc:"mode new: name of the new instance"`
+	Name      string     `json:"name,omitempty" maxLength:"31" pattern:"^[a-z][a-z0-9-]*$" patternDescription:"lowercase letters, digits and dashes, starting with a letter" doc:"mode new: name of the new instance"`
 	Port      int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"mode new: port on 127.0.0.1; 0 picks a free one"`
 	AcceptGap bool       `json:"accept_gap,omitempty" doc:"inplace without time: go on when the current WAL cannot be archived first; the newest transactions then stay only in the replaced data"`
 	At        *time.Time `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions); without time everything archived by then is replayed"`

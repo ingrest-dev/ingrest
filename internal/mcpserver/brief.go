@@ -321,6 +321,9 @@ func (w *brief) typeOf(p map[string]any) string {
 		if f, _ := p["format"].(string); f != "" && f != "int64" {
 			return f
 		}
+		if pat, _ := p["pattern"].(string); pat != "" && len(pat) <= maxBriefPattern {
+			return "string /" + pat + "/"
+		}
 		return "string"
 	case "integer":
 		return "int" + bounds(p)
@@ -354,6 +357,8 @@ func (w *brief) typeOf(p map[string]any) string {
 	}
 	return "any"
 }
+
+const maxBriefPattern = 64
 
 func bounds(p map[string]any) string {
 	lo, hasLo := p["minimum"]

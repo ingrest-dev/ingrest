@@ -67,7 +67,7 @@ type ReplAddInput struct {
 	PrimaryNode     string   `json:"primary_node" minLength:"1" doc:"Node id of the primary from listNodes, local for this server"`
 	PrimaryInstance string   `json:"primary_instance" format:"uuid" doc:"Instance id from listPgInstances on the primary node"`
 	ReplicaNode     string   `json:"replica_node" minLength:"1" doc:"Node id from listNodes that gets the standby"`
-	Name            string   `json:"name" minLength:"1" maxLength:"31" doc:"Name of the standby instance on the replica node"`
+	Name            string   `json:"name" minLength:"1" maxLength:"31" pattern:"^[a-z][a-z0-9-]*$" patternDescription:"lowercase letters, digits and dashes, starting with a letter" doc:"Name of the standby instance on the replica node"`
 	ExtraSources    []string `json:"extra_sources,omitempty" maxItems:"7" doc:"More addresses the replica node connects from, for NAT"`
 }
 

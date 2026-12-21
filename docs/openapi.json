@@ -19049,6 +19049,8 @@
           "name": {
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "password": {
@@ -19116,6 +19118,8 @@
             "description": "Lowercase letters, digits and dashes; the container is ingrest-pg-\u003cname\u003e",
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "port": {
@@ -20252,6 +20256,8 @@
           "name": {
             "description": "mode new: name of the new instance",
             "maxLength": 31,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "port": {
@@ -22670,6 +22676,8 @@
             "description": "Name of the standby instance on the replica node",
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "primary_instance": {
