@@ -1102,6 +1102,11 @@ func TestJobRepliesNameTheirNode(t *testing.T) {
 			t.Fatalf("step %d: %s", i, text)
 		}
 	}
+	narrow := &auth.Principal{Source: auth.SourceToken, Actor: "token:narrow", TokenID: "t2", Scopes: []string{"things:read", "things:write"}}
+	exec.reply = `{"job_id":"j6"}`
+	if text, isErr := call(t, s, narrow, "makeThing", map[string]any{"node": "n1"}); isErr || node(text) != "n1" {
+		t.Fatalf("no nodes:read keeps the id: %s", text)
+	}
 	exec.reply = `[{"job_id":"j5"}]`
 	if text, _ := call(t, s, p, "listThings", map[string]any{"node": "n1"}); strings.Contains(text, `"node"`) {
 		t.Fatalf("list changed: %s", text)

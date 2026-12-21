@@ -305,7 +305,7 @@ func argNode(args map[string]any) string {
 	return node
 }
 
-func (s *Server) withNode(ctx context.Context, out []byte, node string) []byte {
+func (s *Server) withNode(ctx context.Context, p *auth.Principal, out []byte, node string) []byte {
 	if node == "" {
 		return out
 	}
@@ -314,7 +314,10 @@ func (s *Server) withNode(ctx context.Context, out []byte, node string) []byte {
 	if !ok || !isObj || obj[nodeArg] != nil || obj["job_id"] == nil && obj["run_id"] == nil {
 		return out
 	}
-	obj[nodeArg] = s.nodeName(ctx, node)
+	obj[nodeArg] = node
+	if p.Allows(nodesScope) {
+		obj[nodeArg] = s.nodeName(ctx, node)
+	}
 	raw, err := marshal(obj)
 	if err != nil {
 		return out
@@ -477,7 +480,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			if pl != nil {
 				out = s.appliedReply(pl, out)
 			}
-			out = s.withNode(ctx, out, argNode(args))
+			out = s.withNode(ctx, &caller, out, argNode(args))
 			if t.op.Destructive && dry && pl == nil {
 				out = mustJSON(t.previewView(out, args))
 			}
