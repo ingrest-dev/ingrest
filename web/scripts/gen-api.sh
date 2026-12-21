@@ -17,6 +17,12 @@ cat > "$dir/package.json" <<JSON
   }
 }
 JSON
+cat > "$dir/bunfig.toml" <<TOML
+telemetry = false
+
+[install]
+minimumReleaseAge = 259200
+TOML
 sed -e "s#\"../docs/openapi.json\"#\"$web/../docs/openapi.json\"#" -e "s#\"src/api/gen\"#\"$web/src/api/gen\"#" openapi-ts.config.ts > "$dir/openapi-ts.config.ts"
 cd "$dir"
 DO_NOT_TRACK=1 bun install --silent
