@@ -4354,6 +4354,10 @@ export type Exposure = {
      * Where the port listens: each bound address with its families and interfaces
      */
     listeners: Array<ExposureListen>;
+    /**
+     * Lowest process id holding the socket
+     */
+    pid?: number;
     port: number;
     process?: string;
     protocol: 'tcp' | 'udp';
@@ -4365,6 +4369,10 @@ export type Exposure = {
      * Container port the host port forwards to
      */
     target?: string;
+    /**
+     * systemd unit of that process, from its cgroup
+     */
+    unit?: string;
     /**
      * What decided the status: disabled, rule id, essential, replication, policy or bind
      */

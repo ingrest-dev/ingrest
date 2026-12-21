@@ -10261,6 +10261,11 @@
             },
             "type": "array"
           },
+          "pid": {
+            "description": "Lowest process id holding the socket",
+            "format": "int64",
+            "type": "integer"
+          },
           "port": {
             "format": "int64",
             "type": "integer"
@@ -10287,6 +10292,10 @@
           },
           "target": {
             "description": "Container port the host port forwards to",
+            "type": "string"
+          },
+          "unit": {
+            "description": "systemd unit of that process, from its cgroup",
             "type": "string"
           },
           "via": {

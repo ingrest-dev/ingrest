@@ -28,6 +28,8 @@ type Exposure struct {
 	Addresses []string         `json:"addresses" doc:"Bound addresses"`
 	Listeners []ExposureListen `json:"listeners" doc:"Where the port listens: each bound address with its families and interfaces"`
 	Process   string           `json:"process,omitempty"`
+	PID       int              `json:"pid,omitempty" doc:"Lowest process id holding the socket"`
+	Unit      string           `json:"unit,omitempty" doc:"systemd unit of that process, from its cgroup"`
 	Container string           `json:"container,omitempty"`
 	Target    string           `json:"target,omitempty" doc:"Container port the host port forwards to"`
 	Status    string           `json:"status" enum:"public,restricted,blocked,local" doc:"Reachability from an arbitrary outside address under the active rules, the most open of families"`
@@ -109,15 +111,29 @@ func decodeAddr(h string) (netip.Addr, bool) {
 	return a.Unmap(), ok
 }
 
-func socketOwners(proc string) map[string]string {
-	owners := map[string]string{}
-	pids, _ := filepath.Glob(filepath.Join(proc, "[0-9]*"))
-	for _, dir := range pids {
+type sockOwner struct {
+	comm string
+	pid  int
+	unit string
+}
+
+func socketOwners(proc string) map[string]sockOwner {
+	owners := map[string]sockOwner{}
+	dirs, _ := filepath.Glob(filepath.Join(proc, "[0-9]*"))
+	pids := make([]int, 0, len(dirs))
+	for _, d := range dirs {
+		if n, err := strconv.Atoi(filepath.Base(d)); err == nil {
+			pids = append(pids, n)
+		}
+	}
+	slices.Sort(pids)
+	for _, pid := range pids {
+		dir := filepath.Join(proc, strconv.Itoa(pid))
 		fds, err := os.ReadDir(filepath.Join(dir, "fd"))
 		if err != nil {
 			continue
 		}
-		var comm string
+		var own *sockOwner
 		for _, fd := range fds {
 			link, err := os.Readlink(filepath.Join(dir, "fd", fd.Name()))
 			if err != nil || !strings.HasPrefix(link, "socket:[") {
@@ -127,14 +143,34 @@ func socketOwners(proc string) map[string]string {
 			if _, seen := owners[inode]; seen {
 				continue
 			}
-			if comm == "" {
+			if own == nil {
 				b, _ := os.ReadFile(filepath.Join(dir, "comm"))
-				comm = strings.TrimSpace(string(b))
+				own = &sockOwner{comm: strings.TrimSpace(string(b)), pid: pid, unit: cgroupUnit(filepath.Join(dir, "cgroup"))}
 			}
-			owners[inode] = comm
+			owners[inode] = *own
 		}
 	}
 	return owners
+}
+
+func cgroupUnit(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var unit string
+	for line := range strings.Lines(string(b)) {
+		_, cg, ok := strings.Cut(strings.TrimSpace(line), "::")
+		if !ok {
+			continue
+		}
+		for part := range strings.SplitSeq(cg, "/") {
+			if strings.HasSuffix(part, ".service") || strings.HasSuffix(part, ".scope") && !strings.HasSuffix(unit, ".service") {
+				unit = part
+			}
+		}
+	}
+	return unit
 }
 
 func hostSockets() ([]socket, error) { return listeners("/proc") }
@@ -273,7 +309,7 @@ func (b *bound) add(loopback bool) {
 	}
 }
 
-func buildExposure(cfg Config, ess []Port, socks []socket, owners map[string]string, diag map[string]sockDiag, v6default bool, published []publishedPort, ifaces func(netip.Addr, uint32) []string) []Exposure {
+func buildExposure(cfg Config, ess []Port, socks []socket, owners map[string]sockOwner, diag map[string]sockDiag, v6default bool, published []publishedPort, ifaces func(netip.Addr, uint32) []string) []Exposure {
 	type key struct {
 		proto string
 		port  int
@@ -315,8 +351,8 @@ func buildExposure(cfg Config, ess []Port, socks []socket, owners map[string]str
 	}
 	for _, sk := range socks {
 		en := get(key{sk.proto, sk.port})
-		if name := owners[sk.inode]; name != "" && en.e.Process == "" {
-			en.e.Process = name
+		if o := owners[sk.inode]; o.comm != "" && (en.e.Process == "" || o.pid < en.e.PID) {
+			en.e.Process, en.e.PID, en.e.Unit = o.comm, o.pid, o.unit
 		}
 		d := diag[sk.inode]
 		if sk.addr.Is4() {
