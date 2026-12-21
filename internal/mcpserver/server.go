@@ -305,6 +305,23 @@ func argNode(args map[string]any) string {
 	return node
 }
 
+func withNode(out []byte, node string) []byte {
+	if node == "" {
+		return out
+	}
+	v, ok := decodeJSON(out)
+	obj, isObj := v.(map[string]any)
+	if !ok || !isObj || obj[nodeArg] != nil || obj["job_id"] == nil && obj["run_id"] == nil {
+		return out
+	}
+	obj[nodeArg] = node
+	raw, err := marshal(obj)
+	if err != nil {
+		return out
+	}
+	return raw
+}
+
 func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (res *mcp.CallToolResult, err error) {
 		var args map[string]any
@@ -433,6 +450,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			if pl != nil {
 				out = s.appliedReply(pl, out)
 			}
+			out = withNode(out, argNode(args))
 			if t.op.Destructive && dry && pl == nil {
 				out = mustJSON(t.previewView(out, args))
 			}
