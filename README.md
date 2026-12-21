@@ -5,6 +5,11 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="README.md">English</a> |
+  <a href="README.ru.md">Русский</a>
+</p>
+
 A self-hosted server panel for Debian and Ubuntu that keeps the server patched. It scans what actually runs for
 vulnerabilities, updates the OS, nginx, PostgreSQL, containers and itself by your rules with health checks and
 rollback, and runs sites, Docker apps, PostgreSQL, backups and the firewall. One Go binary with a web UI.
