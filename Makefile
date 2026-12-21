@@ -18,7 +18,7 @@ SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor edge-floor-check rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck readme-check lint quality check-gen generate release edge-floor edge-floor-check rclone-catalog tool-sums notices
 
 all: web build
 
@@ -106,7 +106,10 @@ APICHECK_BASE := v0.2.0
 apicheck:
 	sh scripts/apicheck.sh $(APICHECK_BASE)
 
-lint: check-gen apicheck
+readme-check:
+	sh scripts/readme-check.sh
+
+lint: check-gen apicheck readme-check
 	golangci-lint run $(PKGS)
 	golangci-lint run --build-tags vm,dast,agent ./test/...
 	cd web && bun run lint
