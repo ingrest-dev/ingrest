@@ -245,3 +245,46 @@ func TestMCPBodyFieldsTakeNames(t *testing.T) {
 		t.Fatalf("instance name without its node: %v", out)
 	}
 }
+
+func TestMCPMissesPointToOtherServers(t *testing.T) {
+	a, srv := newTestApp(t)
+	ctx := t.Context()
+	raw, _, err := a.Auth.CreateToken(ctx, auth.TokenSpec{Name: "far", Scopes: []string{"*", "sudo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	read := func(tool string, args map[string]any) string {
+		out, _ := callTool(t, s, "ingrest_read", map[string]any{"tool": tool, "arguments": args})
+		return fmt.Sprint(out)
+	}
+	jobID := uuid.Must(uuid.NewV7()).String()
+	if got := read("postgres_list_databases", map[string]any{"id": "main"}); strings.Contains(got, "another server") {
+		t.Fatalf("no remotes, no hint: %s", got)
+	}
+	if err := a.Store.Q.InsertNode(ctx, db.InsertNodeParams{ID: "01a16e00-0000-7000-8000-0000000000f2", Name: "box", Address: "192.0.2.12", Fingerprint: strings.Repeat("ab", 32), CreatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Controller.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s = mcpSessionAt(t, srv, raw, "/mcp")
+	steps := []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"postgres_list_databases", map[string]any{"id": "main"}, `"main" is no id or name; names: none; postgres_list_instances shows them; this looked on this server only; another server needs node: box`},
+		{"stacks_get", map[string]any{"id": "feedback"}, "another server needs node: box"},
+		{"jobs_get", map[string]any{"id": jobID}, "not found: this looked on this server only; another server needs node: box"},
+		{"jobs_wait", map[string]any{"id": jobID, "timeout_s": 1}, "another server needs node: box"},
+	}
+	for _, st := range steps {
+		if got := read(st.tool, st.args); !strings.Contains(got, st.want) {
+			t.Errorf("%s %v: %s", st.tool, st.args, got)
+		}
+	}
+	if got := read("nodes_get", map[string]any{"id": "bxo"}); strings.Contains(got, "another server") {
+		t.Errorf("node lookups need no node hint: %s", got)
+	}
+}

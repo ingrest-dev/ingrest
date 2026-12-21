@@ -1081,7 +1081,7 @@ func TestJobRepliesNameTheirNode(t *testing.T) {
 	id := planID(t, text)
 	exec.reply = `{"job_id":"j1","status":"queued"}`
 	text, isErr := call(t, s, p, "wipeThing", map[string]any{"plan_id": id})
-	if isErr || node(text) != "n1" || !strings.Contains(text, `"job_id":"j1"`) {
+	if isErr || node(text) != "box" || !strings.Contains(text, `"job_id":"j1"`) {
 		t.Fatalf("apply by plan_id on a node: %s", text)
 	}
 	steps := []struct {
@@ -1089,8 +1089,8 @@ func TestJobRepliesNameTheirNode(t *testing.T) {
 		reply string
 		want  any
 	}{
-		{map[string]any{"node": "n1"}, `{"run_id":"r1"}`, "n1"},
-		{map[string]any{"node": "box"}, `{"job_id":"j2"}`, "n1"},
+		{map[string]any{"node": "n1"}, `{"run_id":"r1"}`, "box"},
+		{map[string]any{"node": "box"}, `{"job_id":"j2"}`, "box"},
 		{map[string]any{}, `{"job_id":"j3"}`, nil},
 		{map[string]any{"node": "n1"}, `{"job_id":"j4","node":"n9"}`, "n9"},
 		{map[string]any{"node": "n1"}, `{"id":"t1"}`, nil},

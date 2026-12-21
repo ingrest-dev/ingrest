@@ -305,7 +305,7 @@ func argNode(args map[string]any) string {
 	return node
 }
 
-func withNode(out []byte, node string) []byte {
+func (s *Server) withNode(ctx context.Context, out []byte, node string) []byte {
 	if node == "" {
 		return out
 	}
@@ -314,12 +314,39 @@ func withNode(out []byte, node string) []byte {
 	if !ok || !isObj || obj[nodeArg] != nil || obj["job_id"] == nil && obj["run_id"] == nil {
 		return out
 	}
-	obj[nodeArg] = node
+	obj[nodeArg] = s.nodeName(ctx, node)
 	raw, err := marshal(obj)
 	if err != nil {
 		return out
 	}
 	return raw
+}
+
+func (s *Server) nodeName(ctx context.Context, id string) string {
+	if s.deps.Store == nil {
+		return id
+	}
+	rows, err := s.deps.Store.Q.ListNodes(ctx)
+	if err != nil {
+		return id
+	}
+	for _, r := range rows {
+		if r.ID == id && r.Name != "" {
+			return r.Name
+		}
+	}
+	return id
+}
+
+func (s *Server) elsewhere(ctx context.Context, t *tool, p *auth.Principal, args map[string]any) string {
+	if argNode(args) != "" || t.nodeDef == nil || s.deps.Remotes == nil || !s.deps.Remotes(ctx) || !p.Allows(nodesScope) {
+		return ""
+	}
+	names := s.nodeNames(ctx)
+	if len(names) == 0 {
+		return ""
+	}
+	return "this looked on this server only; another server needs node: " + strings.Join(names[:min(len(names), guideNodesMax)], ", ")
 }
 
 func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
@@ -450,7 +477,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			if pl != nil {
 				out = s.appliedReply(pl, out)
 			}
-			out = withNode(out, argNode(args))
+			out = s.withNode(ctx, out, argNode(args))
 			if t.op.Destructive && dry && pl == nil {
 				out = mustJSON(t.previewView(out, args))
 			}

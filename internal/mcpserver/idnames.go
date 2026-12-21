@@ -158,6 +158,9 @@ func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, a
 		}
 		id, msg := pickByName(out, v, ref.list)
 		if msg != "" {
+			if far := s.elsewhere(ctx, t, p, args); far != "" && ref.node == "" && !ref.nodes() {
+				msg += "; " + far
+			}
 			return fmt.Errorf("%s %s", arg, msg)
 		}
 		if id != "" {
@@ -268,6 +271,10 @@ func (s *Server) notFoundHint(ctx context.Context, t *tool, p *auth.Principal, a
 			doc["hint"] = fmt.Sprintf("%s %q is not there; %s; %s shows them", arg, v, hint, ref.list)
 			return mustJSON(doc)
 		}
+	}
+	if far := s.elsewhere(ctx, t, p, args); far != "" {
+		doc["hint"] = "not found: " + far
+		return mustJSON(doc)
 	}
 	return out
 }
