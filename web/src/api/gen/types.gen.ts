@@ -4355,7 +4355,7 @@ export type Exposure = {
      */
     listeners: Array<ExposureListen>;
     /**
-     * Lowest process id holding the socket
+     * Lowest process id holding the socket; systemd (1) only when no other process does
      */
     pid?: number;
     port: number;

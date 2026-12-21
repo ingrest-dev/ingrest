@@ -10262,7 +10262,7 @@
             "type": "array"
           },
           "pid": {
-            "description": "Lowest process id holding the socket",
+            "description": "Lowest process id holding the socket; systemd (1) only when no other process does",
             "format": "int64",
             "type": "integer"
           },

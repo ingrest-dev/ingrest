@@ -28,7 +28,7 @@ type Exposure struct {
 	Addresses []string         `json:"addresses" doc:"Bound addresses"`
 	Listeners []ExposureListen `json:"listeners" doc:"Where the port listens: each bound address with its families and interfaces"`
 	Process   string           `json:"process,omitempty"`
-	PID       int              `json:"pid,omitempty" doc:"Lowest process id holding the socket"`
+	PID       int              `json:"pid,omitempty" doc:"Lowest process id holding the socket; systemd (1) only when no other process does"`
 	Unit      string           `json:"unit,omitempty" doc:"systemd unit of that process, from its cgroup"`
 	Container string           `json:"container,omitempty"`
 	Target    string           `json:"target,omitempty" doc:"Container port the host port forwards to"`
@@ -126,7 +126,7 @@ func socketOwners(proc string) map[string]sockOwner {
 			pids = append(pids, n)
 		}
 	}
-	slices.Sort(pids)
+	slices.SortFunc(pids, func(a, b int) int { return cmpOwner(a, b) })
 	for _, pid := range pids {
 		dir := filepath.Join(proc, strconv.Itoa(pid))
 		fds, err := os.ReadDir(filepath.Join(dir, "fd"))
@@ -151,6 +151,18 @@ func socketOwners(proc string) map[string]sockOwner {
 		}
 	}
 	return owners
+}
+
+func cmpOwner(a, b int) int {
+	switch {
+	case a == b:
+		return 0
+	case a == 1:
+		return 1
+	case b == 1:
+		return -1
+	}
+	return a - b
 }
 
 func cgroupUnit(path string) string {
@@ -351,7 +363,7 @@ func buildExposure(cfg Config, ess []Port, socks []socket, owners map[string]soc
 	}
 	for _, sk := range socks {
 		en := get(key{sk.proto, sk.port})
-		if o := owners[sk.inode]; o.comm != "" && (en.e.Process == "" || o.pid < en.e.PID) {
+		if o := owners[sk.inode]; o.comm != "" && (en.e.Process == "" || cmpOwner(o.pid, en.e.PID) < 0) {
 			en.e.Process, en.e.PID, en.e.Unit = o.comm, o.pid, o.unit
 		}
 		d := diag[sk.inode]
