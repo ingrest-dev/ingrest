@@ -797,7 +797,7 @@ func (s *Service) Status(ctx context.Context) (*VulnStatus, error) {
 		}
 	}
 	out.Targets = targets
-	out.State, out.Note = src.coverage(st.LastScan)
+	out.State, out.Note = src.coverage(st)
 	return out, nil
 }
 
