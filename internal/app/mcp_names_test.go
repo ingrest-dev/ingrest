@@ -325,3 +325,92 @@ func TestMCPInstanceNamePatternBeforePlan(t *testing.T) {
 		t.Fatalf("main-restore: %v", out)
 	}
 }
+
+func TestMCPBackupNames(t *testing.T) {
+	a, srv := newTestApp(t)
+	ctx := t.Context()
+	raw, _, err := a.Auth.CreateToken(ctx, auth.TokenSpec{Name: "bk", Scopes: []string{"*", "sudo", auth.ScopeMCPDestructive}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{t: t, base: srv.URL, http: srv.Client(), bear: raw}
+	code, st := c.do("POST", "/api/v1/backups/storages", map[string]any{"name": "local", "kind": "local", "path": t.TempDir()})
+	if code != 201 {
+		t.Fatalf("storage: %d %v", code, st)
+	}
+	storageID, _ := st["id"].(string)
+	src := t.TempDir()
+	code, set := c.do("POST", "/api/v1/backups/sets", map[string]any{"name": "daily", "spec": map[string]any{
+		"schedule": "0 3 * * *", "storages": []string{storageID}, "keep": map[string]any{"daily": 7}, "check": false, "notify": false, "test_restore": false,
+		"sources": []any{map[string]any{"kind": "path", "path": src}},
+	}})
+	if code != 201 {
+		t.Fatalf("set: %d %v", code, set)
+	}
+	setID, _ := set["id"].(string)
+	mainID := uuid.Must(uuid.NewV7()).String()
+	now := time.Now()
+	if err := a.Store.Q.InsertPgInstance(ctx, db.InsertPgInstanceParams{
+		ID: mainID, NodeID: store.LocalNode, Name: "main", Kind: postgres.KindManaged, Host: "127.0.0.1", Port: 1,
+		Username: "u", Password: []byte("x"), Sslmode: "disable", Dbname: "postgres", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.MCP.SetSettings(ctx, mcpserver.MCPSettings{Enabled: true, Confirm: true, AuditArgs: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	for _, v := range []string{"daily", setID} {
+		if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "backups_get_set", "arguments": map[string]any{"id": v}}); isErr || out["id"] != setID {
+			t.Fatalf("backups_get_set %q: %v", v, out)
+		}
+	}
+	if out, isErr := callTool(t, s, "ingrest_read", map[string]any{"tool": "backups_get_set", "arguments": map[string]any{"id": "dialy"}}); !isErr || !strings.Contains(fmt.Sprint(out), `"dialy" is no id or name; names: daily; backups_get shows them`) {
+		t.Fatalf("typo set: %v", out)
+	}
+	if detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": "backups_list_snapshots"}); !strings.Contains(fmt.Sprint(detail["args"]), "storage*: string - Id or name. From backups_get") {
+		t.Fatalf("snapshots storage takes a name: %v", detail["args"])
+	}
+	if detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": "backups_create_set"}); !strings.Contains(fmt.Sprint(detail["description"]), "Names work in place of ids in spec.sources[].instance, spec.storages[]") {
+		t.Fatalf("create set names its name fields: %v", detail["description"])
+	}
+	snaps, _ := callTool(t, s, "ingrest_read", map[string]any{"tool": "backups_list_snapshots", "arguments": map[string]any{"id": "daily", "storage": "local"}})
+	if text := fmt.Sprint(snaps); strings.Contains(text, "RFC 4122") || strings.Contains(text, "no id or name") {
+		t.Fatalf("snapshots by names: %s", text)
+	}
+	spec := map[string]any{
+		"schedule": "0 4 * * *", "storages": []any{"local", storageID}, "keep": map[string]any{"daily": 7}, "check": false, "notify": false, "test_restore": false,
+		"sources": []any{map[string]any{"kind": "pg", "instance": "main", "database": "shopdb"}, map[string]any{"kind": "path", "path": src}},
+	}
+	steps := []struct {
+		name string
+		spec map[string]any
+		want string
+	}{
+		{"typo-storage", map[string]any{"schedule": "@daily", "storages": []any{"locl"}, "keep": map[string]any{"daily": 1}, "check": false, "notify": false, "test_restore": false, "sources": []any{map[string]any{"kind": "path", "path": src}}}, `spec.storages[] "locl" is no id or name; names: local`},
+		{"typo-instance", map[string]any{"schedule": "@daily", "storages": []any{"local"}, "keep": map[string]any{"daily": 1}, "check": false, "notify": false, "test_restore": false, "sources": []any{map[string]any{"kind": "pg", "instance": "mian", "database": "x"}}}, `spec.sources[].instance "mian" is no id or name; names: main`},
+	}
+	for _, st := range steps {
+		out, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "backups_create_set", "arguments": map[string]any{"name": st.name, "spec": st.spec}})
+		if !isErr || !strings.Contains(fmt.Sprint(out), st.want) {
+			t.Fatalf("%s: %v", st.name, out)
+		}
+	}
+	if out, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "backups_create_set", "arguments": map[string]any{"name": "dbs", "spec": spec}}); isErr || out["plan_id"] == nil {
+		t.Fatalf("plan by names: %v", out)
+	}
+	items, err := a.MCP.Approvals(ctx, mcpserver.StatusPend, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("approvals %v %v", items, err)
+	}
+	var stored struct {
+		Spec struct {
+			Storages []string         `json:"storages"`
+			Sources  []map[string]any `json:"sources"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(items[0].Arguments, &stored); err != nil || len(stored.Spec.Storages) != 2 || stored.Spec.Storages[0] != storageID || stored.Spec.Storages[1] != storageID ||
+		stored.Spec.Sources[0]["instance"] != mainID || stored.Spec.Sources[1]["path"] != src {
+		t.Fatalf("plan holds ids: %s", items[0].Arguments)
+	}
+}

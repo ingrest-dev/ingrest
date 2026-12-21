@@ -34,29 +34,30 @@ type param struct {
 }
 
 type tool struct {
-	op         *api.Op
-	def        *mcp.Tool
-	schema     map[string]any
-	props      map[string]any
-	domain     string
-	params     []param
-	body       bool
-	fields     map[string]bool
-	resource   bool
-	known      map[string]bool
-	dryRun     bool
-	parent     string
-	getTool    string
-	paged      bool
-	keyed      bool
-	list       bool
-	item       string
-	nodeDef    *mcp.Tool
-	times      map[string]bool
-	names      map[string]nameRef
-	bodySchema *huma.Schema
-	schemas    huma.Registry
-	native     func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
+	op          *api.Op
+	def         *mcp.Tool
+	schema      map[string]any
+	props       map[string]any
+	domain      string
+	params      []param
+	body        bool
+	fields      map[string]bool
+	resource    bool
+	known       map[string]bool
+	dryRun      bool
+	parent      string
+	getTool     string
+	paged       bool
+	keyed       bool
+	list        bool
+	item        string
+	nodeDef     *mcp.Tool
+	times       map[string]bool
+	names       map[string]nameRef
+	nestedNames []string
+	bodySchema  *huma.Schema
+	schemas     huma.Registry
+	native      func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
 
 func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
@@ -255,7 +256,15 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 					}
 				}
 				describeParam(props[p.Name], hint)
+				sl, shared := sharedLists[op.Path[:strings.Index(op.Path, "/{"+p.Name+"}")]]
+				if shared {
+					lp = sl.path
+				}
 				t.nameArg(p.Name, ln, lp)
+				if ref, ok := t.names[p.Name]; ok && shared {
+					ref.items = sl.items
+					t.names[p.Name] = ref
+				}
 			}
 		}
 		if p.In == "query" && markTime(props[p.Name]) {
@@ -283,7 +292,6 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 				}
 				required = append(required, fields.Required...)
 				t.known[bodyArg] = true
-				t.bodyNames(props, lists)
 			} else {
 				props[bodyArg] = schemaJSON(mt.Schema, hop.RequestBody.Description, refs)
 				if hop.RequestBody.Required {
@@ -292,9 +300,13 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 			}
 		}
 	}
+	t.argNames(props, lists)
 	desc := op.Summary
 	if op.Description != "" {
 		desc += "\n\n" + op.Description
+	}
+	if len(t.nestedNames) > 0 {
+		desc += "\n\nNames work in place of ids in " + strings.Join(t.nestedNames, ", ") + "."
 	}
 	result := responseProps(oapi, hop)
 	if _, ok := result["job_id"]; ok && op.Method != http.MethodGet {
