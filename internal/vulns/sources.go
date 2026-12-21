@@ -58,7 +58,7 @@ const (
 		"it is turned on in the vulnerability sources settings (PUT /vulns/sources, disabled false)"
 	noScanNote = "no scan has finished on this server yet, so zero counts do not mean it is clean"
 	staleNote  = "the sources changed after the last full scan: findings of dropped sources are gone and the new ones come with the next full scan"
-	failedNote = "the last scan failed, so counts are from the last good scan or empty: "
+	failedNote = "the last scan did not finish: "
 )
 
 func (src VulnSources) coverage(st scanState) (state, note string) {
@@ -67,14 +67,18 @@ func (src VulnSources) coverage(st scanState) (state, note string) {
 		return "unset", noEngineNote
 	case src.Disabled:
 		return "disabled", disabledNote
-	case st.LastError != "":
-		return "ready", failedNote + textx.Clip(st.LastError, 160)
-	case st.LastScan == nil:
-		return "ready", noScanNote
-	case st.StaleSince != nil:
-		return "ready", staleNote
 	}
-	return "ready", ""
+	var parts []string
+	switch {
+	case st.LastScan == nil:
+		parts = append(parts, noScanNote)
+	case st.StaleSince != nil:
+		parts = append(parts, staleNote)
+	}
+	if st.LastError != "" {
+		parts = append(parts, failedNote+textx.Clip(st.LastError, 160))
+	}
+	return "ready", strings.Join(parts, "; ")
 }
 
 func (s *Service) Coverage(ctx context.Context) (state, note string, err error) {

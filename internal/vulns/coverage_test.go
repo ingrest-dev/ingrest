@@ -67,27 +67,31 @@ func TestCoverageSaysWhatWasScanned(t *testing.T) {
 		}
 	}
 
-	check("fresh", "unset", noEngineNote, http.StatusConflict, "no_engine")
-	setSources(func(v *VulnSources) { v.Engine = EngineOSV })
-	check("engine chosen", "ready", noScanNote, 0, "")
-	if err := s.editState(ctx, func(st *scanState) { at := time.Now().UTC(); st.LastScan, st.StaleSince = &at, nil }); err != nil {
-		t.Fatal(err)
-	}
-	check("scanned", "ready", "", 0, "")
-	setSources(func(v *VulnSources) { v.Engine = EngineTrivy })
-	check("engine switched", "ready", staleNote, 0, "")
 	edit := func(f func(*scanState)) {
 		t.Helper()
 		if err := s.editState(ctx, f); err != nil {
 			t.Fatal(err)
 		}
 	}
+
+	check("fresh", "unset", noEngineNote, http.StatusConflict, "no_engine")
+	setSources(func(v *VulnSources) { v.Engine = EngineOSV })
+	check("engine chosen", "ready", noScanNote, 0, "")
+	edit(func(st *scanState) { st.LastError = "osv timed out" })
+	check("first scan failed", "ready", noScanNote+"; "+failedNote+"osv timed out", 0, "")
+	edit(func(st *scanState) { st.LastError = "" })
+	edit(func(st *scanState) { at := time.Now().UTC(); st.LastScan, st.StaleSince = &at, nil })
+	check("scanned", "ready", "", 0, "")
+	setSources(func(v *VulnSources) { v.Engine = EngineTrivy })
+	check("engine switched", "ready", staleNote, 0, "")
 	edit(func(st *scanState) { st.LastError = "database download failed" })
-	check("failed while stale", "ready", failedNote+"database download failed", 0, "")
+	check("failed while stale", "ready", staleNote+"; "+failedNote+"database download failed", 0, "")
 	edit(func(st *scanState) { at := time.Now().UTC(); st.LastScan, st.LastError, st.StaleSince = &at, "", nil })
 	check("full scan after the switch", "ready", "", 0, "")
 	edit(func(st *scanState) { st.LastError = "trivy exited 1" })
 	check("failed scan", "ready", failedNote+"trivy exited 1", 0, "")
+	edit(func(st *scanState) { st.LastError = "context canceled" })
+	check("cancelled scan", "ready", failedNote+"context canceled", 0, "")
 	edit(func(st *scanState) { st.LastError = "" })
 	setSources(func(v *VulnSources) { v.Disabled = true })
 	check("turned off", "disabled", disabledNote, http.StatusConflict, "disabled")
