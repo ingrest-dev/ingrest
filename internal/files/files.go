@@ -579,7 +579,7 @@ func (s *Service) MkdirParents(path string, sudo bool) error {
 	if err != nil {
 		return err
 	}
-	real := location(p)
+	real := ancestorReal(p)
 	if real == "/" {
 		return invalid("path", "top-level directories cannot be changed")
 	}
