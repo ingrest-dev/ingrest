@@ -73,7 +73,7 @@ It is built so that the panel cannot take the server down with it:
 | Risk | What limits it | What you do |
 | --- | --- | --- |
 | One maintainer, a young public history | The panel is not in the data path and nothing is locked in (above). No account, licence check or telemetry; it does not need ingrest.com to run. | Read the way out below. |
-| No external audit yet | 135 VM scenario tests before each release, an authorization contract test over every API operation, an internal security review ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
+| No external audit yet | 135 VM scenario tests before each release, an authorization contract test over every API operation, internal security reviews of the whole code by several AI reviewers ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
 | A bad update | Nothing updates without your rule; the panel, nginx, PostgreSQL and containers update with health checks and rollback. OS packages have no rollback. | Keep updates on notify until you have seen a few. |
 | Runs as root | After install the panel listens on two random ports, the UI behind a random path. The firewall, other servers, runtime security and vulnerability scans stay off until you turn them on. nginx runs in its own container under AppArmor. | Turn on only what you use. |
 
@@ -141,8 +141,8 @@ The installer runs the same check with `openssl`, so `minisign` is not needed on
   is signed with minisign, and a panel update is verified before it is installed.
 - An authorization contract test runs every API operation with wrong, narrow and exact rights; mutation testing
   of auth, server, firewall and multi-node code. Details and coverage numbers: [docs/testing.md](docs/testing.md).
-- A security review of seven areas by threat model before the public release, each fix with a test that replays
-  the attack. It is internal, done with AI agents, not an independent audit:
+- Several AI reviewers (Claude, CodeRabbit, DeepSeek) went through the whole code, area by area; the latest full
+  passes found no high or critical issues. These reviews are internal, not an independent audit:
   [docs/security-review.md](docs/security-review.md). CodeQL on every change, dependency scans every 6 hours.
 - Dynamic scans of a live panel and its sites (release 0.2.1, December 2026): OWASP ZAP over every API operation with four kinds of
   credentials and through the UI, nuclei and a leak probe against Laravel, WordPress and SPA sites with Shield off and
