@@ -4599,6 +4599,10 @@ export type FileListing = {
 };
 
 export type FileMkdirInBody = {
+    /**
+     * Also create missing parent directories, like mkdir -p; an existing directory is then no error
+     */
+    parents?: boolean;
     path: string;
 };
 

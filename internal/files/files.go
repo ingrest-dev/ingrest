@@ -574,6 +574,40 @@ func (s *Service) Mkdir(path string, sudo bool) error {
 	return mkdirAt(r, name, 0o755)
 }
 
+func (s *Service) MkdirParents(path string, sudo bool) error {
+	p, err := clean("path", path)
+	if err != nil {
+		return err
+	}
+	real := location(p)
+	if real == "/" {
+		return invalid("path", "top-level directories cannot be changed")
+	}
+	for d := real; d != "/"; d = filepath.Dir(d) {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		}
+		if err := validName("path", filepath.Base(d)); err != nil {
+			return err
+		}
+		if err := s.checkWrite(d, sudo); err != nil {
+			return err
+		}
+	}
+	r, err := openDirs(filepath.Dir(real), true, 0o755)
+	if err != nil {
+		return err
+	}
+	defer closeRoot(r)
+	err = mkdirAt(r, filepath.Base(real), 0o755)
+	if errors.Is(err, ErrExists) {
+		if st, serr := r.Lstat(filepath.Base(real)); serr == nil && st.IsDir() {
+			return nil
+		}
+	}
+	return err
+}
+
 func (s *Service) entryOp(field, path string, sudo bool) (string, error) {
 	p, err := clean(field, path)
 	if err != nil {

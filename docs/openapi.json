@@ -10925,6 +10925,10 @@
       "FileMkdirInBody": {
         "additionalProperties": false,
         "properties": {
+          "parents": {
+            "description": "Also create missing parent directories, like mkdir -p; an existing directory is then no error",
+            "type": "boolean"
+          },
           "path": {
             "maxLength": 4096,
             "type": "string"
