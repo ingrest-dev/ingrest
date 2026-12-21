@@ -21,7 +21,7 @@ Options: `SECS` (measured run, 30), `WARM` (warmup, 5), `RUNS` (closed-loop runs
 overrides the matrix below), `BASE` (mode the "vs" column and the open-loop rate refer to, `tuned`), `TEMPLATE` (`starlight` or
 `blog`), `OUT` (results directory). `QUICK=1`: modes `tuned perf shield`, cases `s1k page-br proxy post`, one run each, about 15 minutes.
 
-Each case takes about 2 min 15 s (warmup, three closed-loop runs, one open-loop run); the default matrix has 47 cases, about 1 h 45 min:
+Each case takes about 2 min 15 s (warmup, three closed-loop runs, one open-loop run); the default matrix has 50 cases, about 1 h 50 min:
 
 | Mode | Cases | Why |
 |---|---|---|

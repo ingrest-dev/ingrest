@@ -73,7 +73,7 @@ It is built so that the panel cannot take the server down with it:
 | Risk | What limits it | What you do |
 | --- | --- | --- |
 | One maintainer, a young public history | The panel is not in the data path and nothing is locked in (above). No account, licence check or telemetry; it does not need ingrest.com to run. | Read the way out below. |
-| No external audit yet | 120 VM scenario tests before each release, an authorization contract test over every API operation, an internal security review ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
+| No external audit yet | 135 VM scenario tests before each release, an authorization contract test over every API operation, an internal security review ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
 | A bad update | Nothing updates without your rule; the panel, nginx, PostgreSQL and containers update with health checks and rollback. OS packages have no rollback. | Keep updates on notify until you have seen a few. |
 | Runs as root | After install the panel listens on two random ports, the UI behind a random path. The firewall, other servers, runtime security and vulnerability scans stay off until you turn them on. nginx runs in its own container under AppArmor. | Turn on only what you use. |
 
@@ -110,8 +110,8 @@ to watch: use a VM or a dedicated server for the full model.
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 What leaves the server: no telemetry, no account, no licence check. On its own the panel only fetches: the signed
-release channels from GitHub every hour, the GeoIP database, and the latest Docker version. Requests carry the
-User-Agent `ingrest/<version>` and nothing about your server. Vulnerability scanning, the WAF rule set and
+release channels from GitHub every hour, the GeoIP database, and the latest Docker version. Release channel requests carry the
+User-Agent `ingrest/<version>`; none of them carries anything about your server. Vulnerability scanning, the WAF rule set and
 certificates fetch more once you turn them on: [Security model](https://ingrest.com/docs/about/security-model/).
 
 ## Verify a release
@@ -130,9 +130,9 @@ The installer runs the same check with `openssl`, so `minisign` is not needed on
 
 ## How it is tested
 
-- 2,900 Go tests run with the race detector on every change, plus 22 fuzz targets and property tests; about 900 web
+- About 3,300 Go tests run with the race detector on every change, plus 22 fuzz targets and property tests; about 900 web
   unit and browser test cases. Fixes replay edit sequences from the UI and check invariants after each step.
-- 120 scenario tests on disposable VMs ([`test/vm`](test/vm), `make vmtest`) before each release: install, upgrade, panel
+- 135 scenario tests on disposable VMs ([`test/vm`](test/vm), `make vmtest`) before each release: install, upgrade, panel
   self-update and the rollback of a release that never starts, reboot, chaos (panel killed, Docker down, disk full,
   a crash during deploy or backup), backup restore on a fresh VM, multi-node, replicas, the WAF, the web server under
   AppArmor, browser flows on a real panel.
@@ -200,7 +200,7 @@ go test ./internal/firewall -run TestFirewallRandomEdits
 
 ## Build
 
-Go 1.27 and bun 1.4.
+Go 1.27 and bun 1.5.
 
 ```sh
 make web build    # bin/ingrest with the UI embedded

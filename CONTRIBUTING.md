@@ -8,14 +8,14 @@ Security issues go through a private report, never a public issue: see [SECURITY
 
 ## Build and test
 
-A Linux host with Go 1.27, bun 1.4 and a C compiler (tests run with the race detector). `make lint` also needs
-golangci-lint 2.15 and sqlc 1.31. Browser tests need Chromium for Playwright:
+A Linux host with Go 1.27, bun 1.5 and a C compiler (tests run with the race detector). `make lint` also needs
+golangci-lint 2.15, sqlc 1.31 and oasdiff 1.42. Browser tests need Chromium for Playwright:
 `cd web && bunx playwright install chromium`.
 
 ```sh
 make web build    # bin/ingrest with the UI embedded
 make test         # Go and web unit tests; do not run `go test ./...`, it walks web/node_modules
-make lint         # generated files, golangci-lint, web lint
+make lint         # generated files, API compatibility, README translations, golangci-lint, web lint
 ```
 
 After API or SQL query changes run `make generate` and commit the generated files.
@@ -34,7 +34,7 @@ Scenario tests (`test/vm`) need disposable VMs; maintainers run them before a re
 - Title in English, format `type(scope): subject`, for example `fix(backups): keep the last snapshot`; subject under
   50 characters.
   Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`.
-- CI runs the tests and linters on every pull request.
+- CI runs the tests and linters on every pull request to `next`.
 
 ## Translations
 
