@@ -2,4 +2,5 @@ telemetry = false
 
 [install]
 exact = true
+ignoreScripts = true
 minimumReleaseAge = 259200
