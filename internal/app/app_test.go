@@ -1114,6 +1114,60 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = mem.Close() }()
+	var all []string
+	for _, tl := range fullList.Tools {
+		all = append(all, tl.Name)
+	}
+	seen := map[string]int{}
+	ask, rounds := strings.Join(all, ","), 0
+	for ask != "" {
+		if rounds++; rounds > 20 {
+			t.Fatal("tool=a,b,c never ends")
+		}
+		res, err := mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": ask}})
+		if err != nil || res.IsError {
+			t.Fatalf("tool= with %d names: %v %v", strings.Count(ask, ",")+1, err, res)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		var page struct {
+			Tools   []map[string]any `json:"tools"`
+			LeftOut string           `json:"left_out"`
+		}
+		if json.Unmarshal([]byte(text), &page) != nil || len(page.Tools) == 0 || len(text) > 48<<10 || strings.Contains(text, "[truncated") {
+			t.Fatalf("round %d: %d bytes, %.300s", rounds, len(text), text)
+		}
+		for _, d := range page.Tools {
+			seen[d["name"].(string)]++
+		}
+		ask = ""
+		if page.LeftOut != "" {
+			_, ask, _ = strings.Cut(page.LeftOut, "tool=")
+		}
+	}
+	for _, n := range all {
+		if seen[n] != 1 {
+			t.Errorf("%s shown %d times over %d rounds", n, seen[n], rounds)
+		}
+	}
+	if rounds < 2 {
+		t.Errorf("all %d tools fit in one reply: the size budget is not tested", len(all))
+	}
+	t.Logf("tool= with all %d tools: %d rounds", len(all), rounds)
+	queries := make([]any, 0, 40)
+	for _, q := range []string{"site", "postgres", "backup", "firewall", "container", "stack", "cron", "cert", "node", "app"} {
+		for _, w := range []string{"list", "create", "delete", "update"} {
+			queries = append(queries, q+" "+w)
+		}
+	}
+	many, isErr := callTool(t, mem, "ingrest_search", map[string]any{"queries": queries})
+	if groups, _ := many["results"].([]any); isErr || len(groups) < 6 {
+		t.Fatalf("40 queries: %v", many)
+	}
+	if lo, _ := many["left_out"].(map[string]any); lo != nil {
+		if rest, _ := lo["queries"].([]any); len(rest)+len(many["results"].([]any)) != len(queries) {
+			t.Fatalf("left_out queries do not add up: %v", lo)
+		}
+	}
 	domains := map[string]int{}
 	largest, largestName, deploy := 0, "", ""
 	for _, tl := range fullList.Tools {

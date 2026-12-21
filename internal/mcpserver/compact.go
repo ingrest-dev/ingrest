@@ -240,9 +240,6 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 			if types != "" {
 				return nil, errors.New("type works with one tool: pass tool=<name> type=Name1,Name2")
 			}
-			if len(names) > searchGroupsMax {
-				return nil, fmt.Errorf("at most %d tools in one call", searchGroupsMax)
-			}
 			return v.details(names)
 		}
 		t, msg := v.lookup(names[0])
@@ -319,16 +316,23 @@ func splitToolNames(raw string) []string {
 
 func (v *compactView) details(names []string) (any, error) {
 	var tools []map[string]any
-	var unknown []string
-	for _, n := range names {
+	var unknown, left []string
+	used := 0
+	for i, n := range names {
 		t, msg := v.lookup(n)
 		if t == nil {
 			unknown = append(unknown, msg)
+			used += len(msg)
 			continue
 		}
 		d, err := v.detail(t, "")
 		if err != nil {
 			return nil, err
+		}
+		rest := len(strings.Join(names[i+1:], ","))
+		if used += len(mustJSON(d)); used+rest > replyBudget && len(tools) > 0 {
+			left = names[i:]
+			break
 		}
 		tools = append(tools, d)
 	}
@@ -338,6 +342,9 @@ func (v *compactView) details(names []string) (any, error) {
 	out := map[string]any{"tools": tools}
 	if len(unknown) > 0 {
 		out["unknown"] = unknown
+	}
+	if len(left) > 0 {
+		out["left_out"] = fmt.Sprintf("%d tools did not fit in this reply: %s tool=%s", len(left), searchTool, strings.Join(left, ","))
 	}
 	return out, nil
 }
@@ -363,9 +370,6 @@ func searchQueries(query string, raw any) ([]string, error) {
 			out = append(out, s)
 		}
 	}
-	if len(out) > searchGroupsMax {
-		return nil, fmt.Errorf("at most %d queries in one call", searchGroupsMax)
-	}
 	return out, nil
 }
 
@@ -374,7 +378,9 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 	missed := false
 	var from, shown []*tool
 	groups := make([]map[string]any, 0, len(queries))
-	for _, q := range queries {
+	var left []string
+	used := 0
+	for i, q := range queries {
 		g, page := v.searchMatches(q, domain, limit, 0)
 		if _, ok := g["domains"]; ok {
 			missed = true
@@ -393,11 +399,18 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 			}
 			g["matches"] = items
 		}
+		if used += len(mustJSON(g)); used+len(mustJSON(queries[i+1:])) > replyBudget && len(groups) > 0 {
+			left = queries[i:]
+			break
+		}
 		from = append(from, page[:min(len(page), idListsFrom)]...)
 		shown = append(shown, page...)
 		groups = append(groups, g)
 	}
 	out := map[string]any{"results": groups}
+	if len(left) > 0 {
+		out["left_out"] = map[string]any{"note": fmt.Sprintf("%d queries did not fit in this reply: search them in another call", len(left)), "queries": left}
+	}
 	if lists := v.idLists(from, shown); len(lists) > 0 {
 		out["ids_from"] = lists
 	}
@@ -544,12 +557,12 @@ type metaTool struct {
 func (v *compactView) metaTools() []metaTool {
 	f, tr := false, true
 	search := nativeTool(searchTool, "Find Ingrest tools",
-		"Searches every operation of this connection by words, a domain, or an exact tool name. With no arguments it lists the domains and where to start; with words or a domain it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of up to "+strconv.Itoa(searchGroupsMax)+" comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
+		"Searches every operation of this connection by words, a domain, or an exact tool name. With no arguments it lists the domains and where to start; with words or a domain it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of several comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
-			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": searchGroupsMax, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
+			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
-			"tool":    map[string]any{"type": "string", "description": "Exact tool name, or up to " + strconv.Itoa(searchGroupsMax) + " names separated by commas: returns their descriptions and argument types"},
+			"tool":    map[string]any{"type": "string", "description": "Exact tool name, or several names separated by commas: returns their descriptions and argument types"},
 			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
 			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, " + strconv.Itoa(searchLimit) + " by default"},

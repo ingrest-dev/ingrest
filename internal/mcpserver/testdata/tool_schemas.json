@@ -176,7 +176,6 @@
         "items": {
           "type": "string"
         },
-        "maxItems": 5,
         "type": "array"
       },
       "query": {
@@ -184,7 +183,7 @@
         "type": "string"
       },
       "tool": {
-        "description": "Exact tool name, or up to 5 names separated by commas: returns their descriptions and argument types",
+        "description": "Exact tool name, or several names separated by commas: returns their descriptions and argument types",
         "type": "string"
       },
       "type": {

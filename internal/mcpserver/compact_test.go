@@ -286,8 +286,8 @@ func TestSearch(t *testing.T) {
 	if v, text, _ = search(map[string]any{"queries": []string{"wipe thing"}}); v["matches"] == nil || v["results"] != nil {
 		t.Fatalf("one query in queries is a plain search: %s", text)
 	}
-	if _, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); !isErr || !strings.Contains(text, "at most 5") {
-		t.Fatalf("too many queries: %s", text)
+	if v, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); isErr || len(v["results"].([]any)) != 6 || v["left_out"] != nil {
+		t.Fatalf("six queries: %s", text)
 	}
 	if _, text, isErr := search(map[string]any{"queries": "wipe thing"}); !isErr || !strings.Contains(text, "list of strings") {
 		t.Fatalf("queries as a string: %s", text)
