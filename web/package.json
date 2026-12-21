@@ -10,7 +10,7 @@
     "e2e": "playwright test",
     "e2e:browser": "playwright install chromium-headless-shell",
     "bench:browsers": "node scripts/browser-bench.mjs",
-    "gen:api": "sh scripts/gen-api.sh",
+    "gen:api": "sh scripts/gen-api.sh install && sh scripts/gen-api.sh",
     "ui:update": "bash scripts/ui-update.sh"
   },
   "dependencies": {

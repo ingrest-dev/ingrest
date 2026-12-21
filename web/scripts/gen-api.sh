@@ -21,9 +21,14 @@ cat > "$dir/bunfig.toml" <<TOML
 telemetry = false
 
 [install]
+ignoreScripts = true
 minimumReleaseAge = 259200
 TOML
 sed -e "s#\"../docs/openapi.json\"#\"$web/../docs/openapi.json\"#" -e "s#\"src/api/gen\"#\"$web/src/api/gen\"#" openapi-ts.config.ts > "$dir/openapi-ts.config.ts"
 cd "$dir"
-DO_NOT_TRACK=1 bun install --silent
+if [ "${1:-}" = install ]; then
+	DO_NOT_TRACK=1 bun install --silent
+	exit 0
+fi
+[ -x node_modules/.bin/openapi-ts ] || { echo "gen-api: run sh scripts/gen-api.sh install first" >&2 && exit 1; }
 ./node_modules/.bin/openapi-ts

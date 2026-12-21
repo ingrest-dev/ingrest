@@ -29,8 +29,9 @@ fi
 web_tools=""
 if [ -x web/node_modules/.bin/jscpd ] && [ -x web/node_modules/.bin/knip ]; then
   web_tools=1
-  DO_NOT_TRACK=1 web/node_modules/.bin/jscpd --config .jscpd.json --output "$tmp/jscpd" >/dev/null 2>"$tmp/jscpd.err" || true
-  (cd web && DO_NOT_TRACK=1 node_modules/.bin/knip --reporter json --no-exit-code --no-progress >"$tmp/knip.json" 2>"$tmp/knip.err") || true
+  scripts/web.sh --ro cmd --ro .jscpd.json --rw "$tmp" -C "$root" \
+    web/node_modules/.bin/jscpd --config .jscpd.json --output "$tmp/jscpd" >/dev/null 2>"$tmp/jscpd.err" || true
+  scripts/web.sh node_modules/.bin/knip --reporter json --no-exit-code --no-progress >"$tmp/knip.json" 2>"$tmp/knip.err" || true
   for f in "$tmp/jscpd/jscpd-report.json" "$tmp/knip.json"; do
     if ! jq -e . "$f" >/dev/null 2>&1; then
       cat "$tmp/jscpd.err" "$tmp/knip.err" >&2

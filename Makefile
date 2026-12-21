@@ -6,6 +6,7 @@ BUILT ?= $(shell git log -1 --format=%ct 2>/dev/null)
 LDFLAGS := -s -w -X github.com/ingrest-dev/ingrest/internal/version.Version=$(VERSION) -X github.com/ingrest-dev/ingrest/internal/version.UpdateKey=$(UPDATE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.EdgeKey=$(EDGE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.Built=$(BUILT)
 NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 CHANNEL ?= stable
+WEBRUN := sh scripts/web.sh
 -include Makefile.local
 need = $(if $(strip $($(1))),,$(error set $(1): a command that rolls the VM back to a clean snapshot, for example in Makefile.local))
 inroot = $(if $(strip $(1)),cd "$(CURDIR)" && $(1))
@@ -23,7 +24,8 @@ export CGO_ENABLED := 0
 all: web build
 
 web:
-	cd web && bun install --frozen-lockfile && bun run build
+	$(WEBRUN) --net bun install --frozen-lockfile
+	$(WEBRUN) bun run build
 	go run ./cmd/notices web web/dist/.vite/licenses.json web/node_modules web/notices/web.json
 
 DNSBIN := internal/egress/dnsbin/dist/ingrest-dns.gz
@@ -34,7 +36,7 @@ build:
 	go build $(GOFLAGS) $(if $(COVER),-cover -coverpkg=$(MODULE)/...) -ldflags '$(LDFLAGS)' -o bin/ingrest ./cmd/ingrest
 
 test: test-go
-	cd web && bun run test
+	$(WEBRUN) bun run test
 
 test-go: test-race test-seq
 
@@ -112,7 +114,7 @@ readme-check:
 lint: check-gen apicheck readme-check
 	golangci-lint run $(PKGS)
 	golangci-lint run --build-tags vm,dast,agent ./test/...
-	cd web && bun run lint
+	$(WEBRUN) bun run lint
 
 quality:
 	scripts/quality.sh
@@ -120,7 +122,8 @@ quality:
 generate: notices
 	go run ./cmd/ingrest openapi > docs/openapi.json
 	sqlc generate
-	cd web && bun run gen:api
+	$(WEBRUN) --net sh scripts/gen-api.sh install
+	$(WEBRUN) sh scripts/gen-api.sh
 
 rclone-catalog:
 	sh scripts/backups/rclone-catalog.sh
