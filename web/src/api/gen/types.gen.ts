@@ -1405,11 +1405,11 @@ export type BackupItem = {
 };
 
 export type BackupKeep = {
-    daily: number;
-    hourly: number;
-    monthly: number;
-    weekly: number;
-    yearly: number;
+    daily?: number;
+    hourly?: number;
+    monthly?: number;
+    weekly?: number;
+    yearly?: number;
 };
 
 export type BackupOverviewOutBody = {

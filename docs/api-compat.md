@@ -96,6 +96,16 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - PUT /alerts/rules/{id} removed the enum value `dev_settings` of the request property `kind`
 - POST /sites the `spec/raw` request property's maxLength was decreased to `16384`
 - PUT /sites/{id} the `spec/raw` request property's maxLength was decreased to `16384`
+- POST /backups/sets the request property `spec/keep/daily` became required
+- POST /backups/sets the request property `spec/keep/hourly` became required
+- POST /backups/sets the request property `spec/keep/monthly` became required
+- POST /backups/sets the request property `spec/keep/weekly` became required
+- POST /backups/sets the request property `spec/keep/yearly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/daily` became required
+- PUT /backups/sets/{id} the request property `spec/keep/hourly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/monthly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/weekly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/yearly` became required
 
 ## Ignored by older nodes
 

@@ -3272,13 +3272,6 @@
             "type": "integer"
           }
         },
-        "required": [
-          "hourly",
-          "daily",
-          "weekly",
-          "monthly",
-          "yearly"
-        ],
         "type": "object"
       },
       "BackupOverviewOutBody": {

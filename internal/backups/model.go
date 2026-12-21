@@ -211,11 +211,11 @@ type BackupSource struct {
 }
 
 type BackupKeep struct {
-	Hourly  int `json:"hourly" minimum:"0" maximum:"1000"`
-	Daily   int `json:"daily" minimum:"0" maximum:"1000"`
-	Weekly  int `json:"weekly" minimum:"0" maximum:"1000"`
-	Monthly int `json:"monthly" minimum:"0" maximum:"1000"`
-	Yearly  int `json:"yearly" minimum:"0" maximum:"100"`
+	Hourly  int `json:"hourly" required:"false" minimum:"0" maximum:"1000"`
+	Daily   int `json:"daily" required:"false" minimum:"0" maximum:"1000"`
+	Weekly  int `json:"weekly" required:"false" minimum:"0" maximum:"1000"`
+	Monthly int `json:"monthly" required:"false" minimum:"0" maximum:"1000"`
+	Yearly  int `json:"yearly" required:"false" minimum:"0" maximum:"100"`
 }
 
 type BackupSetSpec struct {
