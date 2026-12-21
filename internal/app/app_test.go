@@ -1160,13 +1160,41 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		}
 	}
 	many, isErr := callTool(t, mem, "ingrest_search", map[string]any{"queries": queries})
-	if groups, _ := many["results"].([]any); isErr || len(groups) < 6 {
+	if groups, _ := many["results"].([]any); isErr || len(groups) != len(queries) || many["left_out"] != nil {
 		t.Fatalf("40 queries: %v", many)
 	}
-	if lo, _ := many["left_out"].(map[string]any); lo != nil {
-		if rest, _ := lo["queries"].([]any); len(rest)+len(many["results"].([]any)) != len(queries) {
-			t.Fatalf("left_out queries do not add up: %v", lo)
-		}
+	for i := range 3000 {
+		queries = append(queries, fmt.Sprintf("restart thing %d", i))
+	}
+	res, err := mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"queries": queries}})
+	if err != nil || res.IsError {
+		t.Fatalf("3040 queries: %v %v", err, res)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	var paged struct {
+		Results []any `json:"results"`
+		LeftOut struct {
+			From  string `json:"from"`
+			Count int    `json:"count"`
+		} `json:"left_out"`
+	}
+	if json.Unmarshal([]byte(text), &paged) != nil || len(text) > 48<<10 || len(paged.Results)+paged.LeftOut.Count != len(queries) || paged.LeftOut.From != queries[len(paged.Results)] {
+		t.Fatalf("3040 queries: %d bytes, %d groups, left_out %+v", len(text), len(paged.Results), paged.LeftOut)
+	}
+	typos := make([]string, 0, len(all))
+	for _, n := range all {
+		typos = append(typos, n+"x")
+	}
+	res, err = mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": strings.Join(typos, ",")}})
+	if err != nil || !res.IsError {
+		t.Fatalf("misspelled names: %v %v", err, res)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; len(text) > 48<<10 || !strings.Contains(text, "did not fit in this reply") {
+		t.Fatalf("misspelled names: %d bytes, %.300s", len(text), text)
+	}
+	res, err = mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": strings.Join(append(typos, "onemore"), ",")}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "ask for fewer") {
+		t.Fatalf("more names than tools: %v %v", err, res)
 	}
 	domains := map[string]int{}
 	largest, largestName, deploy := 0, "", ""

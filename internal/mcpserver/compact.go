@@ -306,8 +306,10 @@ func (v *compactView) overview() map[string]any {
 
 func splitToolNames(raw string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for n := range strings.SplitSeq(raw, ",") {
-		if n = strings.TrimSpace(n); n != "" && !slices.Contains(out, n) {
+		if n = strings.TrimSpace(n); n != "" && !seen[n] {
+			seen[n] = true
 			out = append(out, n)
 		}
 	}
@@ -315,36 +317,48 @@ func splitToolNames(raw string) []string {
 }
 
 func (v *compactView) details(names []string) (any, error) {
+	if len(names) > len(v.tools) {
+		return nil, fmt.Errorf("%d names, but this connection has %d tools: ask for fewer", len(names), len(v.tools))
+	}
 	var tools []map[string]any
 	var unknown, left []string
-	used := 0
+	used, rest := 0, len(strings.Join(names, ","))
 	for i, n := range names {
+		rest = max(rest-len(n)-1, 0)
 		t, msg := v.lookup(n)
-		if t == nil {
-			unknown = append(unknown, msg)
-			used += len(msg)
-			continue
+		var d map[string]any
+		size := len(msg)
+		if t != nil {
+			var err error
+			if d, err = v.detail(t, ""); err != nil {
+				return nil, err
+			}
+			size = len(mustJSON(d))
 		}
-		d, err := v.detail(t, "")
-		if err != nil {
-			return nil, err
-		}
-		rest := len(strings.Join(names[i+1:], ","))
-		if used += len(mustJSON(d)); used+rest > replyBudget && len(tools) > 0 {
+		if used+size+rest > replyBudget && len(tools)+len(unknown) > 0 {
 			left = names[i:]
 			break
 		}
+		used += size
+		if t == nil {
+			unknown = append(unknown, msg)
+			continue
+		}
 		tools = append(tools, d)
 	}
+	more := ""
+	if len(left) > 0 {
+		more = fmt.Sprintf("%d tools did not fit in this reply: %s tool=%s", len(left), searchTool, strings.Join(left, ","))
+	}
 	if len(tools) == 0 {
-		return nil, errors.New(strings.Join(unknown, "; "))
+		return nil, errors.New(strings.Join(append(unknown, more), "; "))
 	}
 	out := map[string]any{"tools": tools}
 	if len(unknown) > 0 {
 		out["unknown"] = unknown
 	}
-	if len(left) > 0 {
-		out["left_out"] = fmt.Sprintf("%d tools did not fit in this reply: %s tool=%s", len(left), searchTool, strings.Join(left, ","))
+	if more != "" {
+		out["left_out"] = more
 	}
 	return out, nil
 }
@@ -361,12 +375,17 @@ func searchQueries(query string, raw any) ([]string, error) {
 	if !ok {
 		return nil, errors.New("queries is a list of strings, one search per step")
 	}
+	seen := map[string]bool{}
+	for _, q := range out {
+		seen[q] = true
+	}
 	for _, q := range list {
 		s, ok := q.(string)
 		if !ok {
 			return nil, errors.New("queries is a list of strings, one search per step")
 		}
-		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+		if s = strings.TrimSpace(s); s != "" && !seen[s] {
+			seen[s] = true
 			out = append(out, s)
 		}
 	}
@@ -399,7 +418,7 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 			}
 			g["matches"] = items
 		}
-		if used += len(mustJSON(g)); used+len(mustJSON(queries[i+1:])) > replyBudget && len(groups) > 0 {
+		if used += len(mustJSON(g)); used > replyBudget && len(groups) > 0 {
 			left = queries[i:]
 			break
 		}
@@ -409,7 +428,7 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 	}
 	out := map[string]any{"results": groups}
 	if len(left) > 0 {
-		out["left_out"] = map[string]any{"note": fmt.Sprintf("%d queries did not fit in this reply: search them in another call", len(left)), "queries": left}
+		out["left_out"] = map[string]any{"note": fmt.Sprintf("%d queries did not fit in this reply: send them again from this one on", len(left)), "from": left[0], "count": len(left)}
 	}
 	if lists := v.idLists(from, shown); len(lists) > 0 {
 		out["ids_from"] = lists
