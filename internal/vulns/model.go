@@ -136,6 +136,8 @@ type VulnSummary struct {
 	KEV        int                `json:"kev" doc:"Advisories in the CISA Known Exploited Vulnerabilities catalog"`
 	Targets    []VulnTargetCounts `json:"targets" doc:"Open advisories per target, most severe first"`
 	Packages   []VulnPackageCount `json:"packages" doc:"Top 10 packages by open advisories"`
+	State      string             `json:"state" required:"false" enum:"unset,disabled,ready" doc:"unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run"`
+	Note       string             `json:"note,omitempty" doc:"Why the counts may not mean the server is clean"`
 }
 
 type VulnTargetCounts struct {
@@ -167,6 +169,8 @@ type VulnStatus struct {
 	Open         VulnCounts   `json:"open" doc:"Open advisories by severity"`
 	OpenRuntime  VulnCounts   `json:"open_runtime" doc:"Open advisories with a runtime, non-dev finding"`
 	KEV          int          `json:"kev" doc:"Open advisories listed in KEV"`
+	State        string       `json:"state" required:"false" enum:"unset,disabled,ready" doc:"unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run"`
+	Note         string       `json:"note,omitempty" doc:"Why the counts may not mean the server is clean"`
 }
 
 type scanState struct {

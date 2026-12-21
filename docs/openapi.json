@@ -33430,6 +33430,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "note": {
+            "description": "Why the counts may not mean the server is clean",
+            "type": "string"
+          },
           "open": {
             "$ref": "#/components/schemas/VulnCounts",
             "description": "Open advisories by severity"
@@ -33440,6 +33444,15 @@
           },
           "running": {
             "type": "boolean"
+          },
+          "state": {
+            "description": "unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run",
+            "enum": [
+              "unset",
+              "disabled",
+              "ready"
+            ],
+            "type": "string"
           },
           "targets": {
             "items": {
@@ -33479,6 +33492,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "note": {
+            "description": "Why the counts may not mean the server is clean",
+            "type": "string"
+          },
           "open": {
             "$ref": "#/components/schemas/VulnCounts",
             "description": "Open advisories by severity"
@@ -33494,6 +33511,15 @@
             "description": "Advisories with a runtime, non-dev finding of a running container or a site",
             "format": "int64",
             "type": "integer"
+          },
+          "state": {
+            "description": "unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run",
+            "enum": [
+              "unset",
+              "disabled",
+              "ready"
+            ],
+            "type": "string"
           },
           "targets": {
             "description": "Open advisories per target, most severe first",
@@ -67846,7 +67872,7 @@
     },
     "/vulns/scan": {
       "post": {
-        "description": "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job.",
+        "description": "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job. Without a chosen engine it answers 409 no_engine: the engine is the owner's choice (disk use or package names sent to OSV).",
         "operationId": "scanVulns",
         "responses": {
           "202": {

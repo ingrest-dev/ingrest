@@ -16,7 +16,6 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -360,8 +359,7 @@ func TestScannerEditSequence(t *testing.T) {
 			if err := s.Task().Run(ctx, false); err != nil {
 				t.Fatalf("background task while off: %v", err)
 			}
-			var fe *fielderr.Error
-			if _, err := s.StartScan(ctx, "admin"); !errors.As(err, &fe) || fe.Field != "disabled" {
+			if _, err := s.StartScan(ctx, "admin"); !errors.Is(err, ErrDisabled) {
 				t.Fatalf("manual scan while off: %v", err)
 			}
 		}, want: lifeSnap{Engine: "trivy", Disabled: true, Trivy: 3, Targets: 2, DB: true, Live: "quarantine:active:shop", Maint: true}},

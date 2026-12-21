@@ -9152,7 +9152,7 @@ export const controlVulnResponse = <ThrowOnError extends boolean = true>(options
 /**
  * Scan dependencies now
  *
- * Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job.
+ * Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job. Without a chosen engine it answers 409 no_engine: the engine is the owner's choice (disk use or package names sent to OSV).
  */
 export const scanVulns = <ThrowOnError extends boolean = true>(options?: Options<ScanVulnsData, ThrowOnError>): RequestResult<ScanVulnsResponses, ScanVulnsErrors, ThrowOnError> => (options?.client ?? client).post<ScanVulnsResponses, ScanVulnsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

@@ -14167,6 +14167,10 @@ export type VulnStatus = {
     last_error?: string;
     last_scan?: string;
     /**
+     * Why the counts may not mean the server is clean
+     */
+    note?: string;
+    /**
      * Open advisories by severity
      */
     open: VulnCounts;
@@ -14175,6 +14179,10 @@ export type VulnStatus = {
      */
     open_runtime: VulnCounts;
     running: boolean;
+    /**
+     * unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run
+     */
+    state?: 'unset' | 'disabled' | 'ready';
     targets: Array<VulnTarget>;
     trivy_version: string;
 };
@@ -14193,6 +14201,10 @@ export type VulnSummary = {
      */
     kev: number;
     /**
+     * Why the counts may not mean the server is clean
+     */
+    note?: string;
+    /**
      * Open advisories by severity
      */
     open: VulnCounts;
@@ -14204,6 +14216,10 @@ export type VulnSummary = {
      * Advisories with a runtime, non-dev finding of a running container or a site
      */
     runtime: number;
+    /**
+     * unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run
+     */
+    state?: 'unset' | 'disabled' | 'ready';
     /**
      * Open advisories per target, most severe first
      */

@@ -148,6 +148,10 @@ func apiErr(err error) error {
 		return api.Conflict("state", err.Error())
 	case errors.Is(err, ErrBusy):
 		return api.Conflict("busy", err.Error())
+	case errors.Is(err, ErrNoEngine):
+		return api.Conflict("no_engine", noEngineNote)
+	case errors.Is(err, ErrDisabled):
+		return api.Conflict("disabled", disabledNote)
 	case errors.Is(err, ErrAdvisorOff), errors.Is(err, ErrNoAdvice):
 		return api.Conflict("advice", err.Error())
 	}
@@ -170,7 +174,7 @@ func Register(r *api.Registry, svc *Service) {
 
 	api.Register(r, api.Op{
 		ID: "scanVulns", Method: http.MethodPost, Path: "/vulns/scan", Tag: tag, Scope: "vulns:write", Status: http.StatusAccepted, External: true,
-		Summary: "Scan dependencies now", Description: "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job.",
+		Summary: "Scan dependencies now", Description: "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job. Without a chosen engine it answers 409 no_engine: the engine is the owner's choice (disk use or package names sent to OSV).",
 	}, func(ctx context.Context, _ *struct{}) (*vulnScanOut, error) {
 		id, err := svc.StartScan(ctx, auth.ActorOf(ctx))
 		if err != nil {
@@ -203,7 +207,11 @@ func Register(r *api.Registry, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		return &vulnSummaryOut{Body: Summarize(items)}, nil
+		out := Summarize(items)
+		if out.State, out.Note, err = svc.Coverage(ctx); err != nil {
+			return nil, err
+		}
+		return &vulnSummaryOut{Body: out}, nil
 	})
 
 	api.Register(r, api.Op{
