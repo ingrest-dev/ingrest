@@ -65,13 +65,13 @@ fi
 case "$channel" in stable | beta) ;; *) usage ;; esac
 tag="v$version"
 
-published=""
+resume=""
 if [ -z "$DRY" ] && gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
 	if [ "$step" != sign ]; then
 		echo "$tag is already published; tag a new version" >&2
 		exit 1
 	fi
-	published=1
+	resume=1
 fi
 
 if [ "$step" != sign ]; then
@@ -127,12 +127,15 @@ if [ -n "$pre" ]; then
 	printf '%s\n' "$published" | grep -qx stable.json && latest="--prerelease --latest=false"
 fi
 files="$(find dist -maxdepth 1 -type f \( -name 'ingrest_linux_*' -o -name '*.deb' -o -name '*.rpm' -o -name checksums.txt -o -name checksums.txt.minisig -o -name THIRD_PARTY_NOTICES.txt -o -name install.sh \) | sort)"
-if [ -n "$published" ]; then
-	gh release download "$tag" -R "$REPO" -p checksums.txt -O "$work/checksums.txt"
-	cmp -s "$work/checksums.txt" dist/checksums.txt || { echo "$tag is already published with other files; tag a new version" >&2; exit 1; }
-	gh release view "$tag" -R "$REPO" --json assets -q '.assets[].name' | grep -qx checksums.txt.minisig ||
-		gh release upload "$tag" -R "$REPO" dist/checksums.txt.minisig
-	echo "$tag was already published with these files: updating the channel manifests"
+if [ -n "$resume" ]; then
+	if gh release download "$tag" -R "$REPO" -p checksums.txt -O "$work/checksums.txt" 2>/dev/null; then
+		cmp -s "$work/checksums.txt" dist/checksums.txt || { echo "$tag is already published with other files; tag a new version" >&2; exit 1; }
+	fi
+	echo "$tag exists: uploading the same files again and the channel manifests"
+	# shellcheck disable=SC2086
+	gh release upload "$tag" -R "$REPO" --clobber $files
+	# shellcheck disable=SC2086
+	gh release edit "$tag" -R "$REPO" --draft=false $latest
 else
 	# shellcheck disable=SC2086
 	gh release create "$tag" -R "$REPO" --target main --title "$tag" --notes-file "$notes" $latest $files
