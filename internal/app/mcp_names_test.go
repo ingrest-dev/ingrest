@@ -1,6 +1,8 @@
 package app
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/mcpserver"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
@@ -173,4 +176,72 @@ func anyStrings(v any) []string {
 		}
 	}
 	return out
+}
+
+func TestMCPBodyFieldsTakeNames(t *testing.T) {
+	a, srv := newTestApp(t)
+	ctx := t.Context()
+	raw, _, err := a.Auth.CreateToken(ctx, auth.TokenSpec{Name: "repl", Scopes: []string{"*", "sudo", auth.ScopeMCPDestructive}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.MCP.SetSettings(ctx, mcpserver.MCPSettings{Enabled: true, Confirm: true, AuditArgs: true}); err != nil {
+		t.Fatal(err)
+	}
+	const helID = "01a16e00-0000-7000-8000-0000000000f1"
+	if err := a.Store.Q.InsertNode(ctx, db.InsertNodeParams{ID: helID, Name: "hel", Address: "192.0.2.11", Fingerprint: strings.Repeat("ef", 32), CreatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	mainID := uuid.Must(uuid.NewV7()).String()
+	now := time.Now()
+	if err := a.Store.Q.InsertPgInstance(ctx, db.InsertPgInstanceParams{
+		ID: mainID, NodeID: store.LocalNode, Name: "main", Kind: postgres.KindManaged, Host: "127.0.0.1", Port: 1,
+		Username: "u", Password: []byte("x"), Sslmode: "disable", Dbname: "postgres", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := mcpSessionAt(t, srv, raw, "/mcp")
+	detail, _ := callTool(t, s, "ingrest_search", map[string]any{"tool": "postgres_add_replica"})
+	args, _ := detail["args"].(string)
+	for _, f := range []string{"primary_instance", "primary_node", "replica_node"} {
+		if !strings.Contains(args, f+"*: string - ") || !strings.Contains(args, "Id or name. From ") {
+			t.Fatalf("%s takes a name: %s", f, args)
+		}
+	}
+	add := func(body map[string]any) (map[string]any, bool) {
+		return callTool(t, s, "ingrest_destroy", map[string]any{"tool": "postgres_add_replica", "arguments": body})
+	}
+	steps := []struct {
+		body map[string]any
+		want string
+	}{
+		{map[string]any{"name": "main-hel", "primary_instance": "mian", "primary_node": "local", "replica_node": "hel"}, `"mian" is no id or name; names: main`},
+		{map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hle"}, `"hle" is no id or name`},
+		{map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hel", "extra_sources": "192.0.2.1"}, "no plan was made"},
+		{map[string]any{"primary_instance": "main", "primary_node": "local", "replica_node": "hel"}, "no plan was made"},
+	}
+	for i, st := range steps {
+		out, isErr := add(st.body)
+		if !isErr || !strings.Contains(fmt.Sprint(out), st.want) {
+			t.Fatalf("step %d: %v", i, out)
+		}
+	}
+	if items, _ := a.MCP.Approvals(ctx, mcpserver.StatusPend, 10); len(items) != 0 {
+		t.Fatalf("refused calls made plans: %d", len(items))
+	}
+	if out, isErr := add(map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hel"}); isErr || out["plan_id"] == nil {
+		t.Fatalf("plan by names: %v", out)
+	}
+	items, err := a.MCP.Approvals(ctx, mcpserver.StatusPend, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("approvals %v %v", items, err)
+	}
+	var stored map[string]any
+	if err := json.Unmarshal(items[0].Arguments, &stored); err != nil || stored["primary_instance"] != mainID || stored["replica_node"] != helID || stored["primary_node"] != "local" {
+		t.Fatalf("plan holds ids: %s", items[0].Arguments)
+	}
+	out, isErr := callTool(t, s, "ingrest_destroy", map[string]any{"tool": "postgres_remove_replica", "arguments": map[string]any{"replica_instance": "main-hel"}})
+	if text, _ := out["text"].(string); !isErr || !strings.Contains(text, "needs replica_node too") {
+		t.Fatalf("instance name without its node: %v", out)
+	}
 }

@@ -174,6 +174,12 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 		return errorResult(err.Error())
 	}
 	var preview []byte
+	if !t.dryRun {
+		_, body, _ := buildRequest(t, args)
+		if out := t.invalidBody(body); out != nil {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(out)}}}
+		}
+	}
 	if t.dryRun {
 		dry := maps.Clone(args)
 		dry[dryRunArg] = true

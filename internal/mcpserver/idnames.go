@@ -44,7 +44,35 @@ const (
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type nameRef struct {
-	list, path string
+	list, path, node string
+}
+
+type bodyName struct {
+	list, node string
+}
+
+var bodyNameFields = map[string]map[string]bodyName{
+	"addPgReplication": {
+		"primary_node": {list: "nodes_list"}, "replica_node": {list: "nodes_list"},
+		"primary_instance": {list: "postgres_list_instances", node: "primary_node"},
+	},
+	"removePgReplication": {
+		"primary_node": {list: "nodes_list"}, "replica_node": {list: "nodes_list"},
+		"primary_instance": {list: "postgres_list_instances", node: "primary_node"},
+		"replica_instance": {list: "postgres_list_instances", node: "replica_node"},
+	},
+	"resyncPgReplication": {
+		"primary_node": {list: "nodes_list"}, "replica_node": {list: "nodes_list"},
+		"primary_instance": {list: "postgres_list_instances", node: "primary_node"},
+		"replica_instance": {list: "postgres_list_instances", node: "replica_node"},
+	},
+	"promotePgReplication": {
+		"replica_node":     {list: "nodes_list"},
+		"replica_instance": {list: "postgres_list_instances", node: "replica_node"},
+	},
+	"installLibraryApp":  {"postgres": {list: "postgres_list_instances"}},
+	"planLibraryInstall": {"postgres": {list: "postgres_list_instances"}},
+	"updatePanelAccess":  {"certificate": {list: "certs_list"}},
 }
 
 func (t *tool) nameArg(arg, list, path string) {
@@ -57,28 +85,69 @@ func (t *tool) nameArg(arg, list, path string) {
 	t.names[arg] = nameRef{list: list, path: path}
 }
 
-func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, args map[string]any) error {
-	keys := slices.Sorted(maps.Keys(t.names))
-	if i := slices.Index(keys, nodeArg); i > 0 {
-		keys = append([]string{nodeArg}, slices.Delete(keys, i, i+1)...)
-	}
-	for _, arg := range keys {
-		v, ok := args[arg].(string)
-		if !ok || v == "" || uuidRe.MatchString(v) || arg == nodeArg && v == "local" {
+func (t *tool) bodyNames(props map[string]any, lists map[string]string) {
+	for field, bn := range bodyNameFields[t.op.ID] {
+		if !t.fields[field] {
 			continue
 		}
+		path := "/nodes"
+		if bn.list != "nodes_list" {
+			path = ""
+			for p, ln := range lists {
+				if ln == bn.list {
+					path = p
+				}
+			}
+			if path == "" {
+				continue
+			}
+		}
+		t.nameArg(field, bn.list, path)
+		ref := t.names[field]
+		ref.node = bn.node
+		t.names[field] = ref
+		if m, ok := props[field].(map[string]any); ok {
+			delete(m, "format")
+		}
+		describeParam(props[field], nameHint+". From "+bn.list)
+	}
+}
+
+func (r nameRef) nodes() bool { return r.list == "nodes_list" }
+
+func (s *Server) resolveNames(ctx context.Context, t *tool, p *auth.Principal, args map[string]any) error {
+	keys := slices.SortedFunc(maps.Keys(t.names), func(a, b string) int {
+		if na, nb := t.names[a].nodes(), t.names[b].nodes(); na != nb {
+			if na {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	for _, arg := range keys {
 		ref := t.names[arg]
+		v, ok := args[arg].(string)
+		if !ok || v == "" || uuidRe.MatchString(v) || ref.nodes() && v == "local" {
+			continue
+		}
 		if !nameLists[ref.list].resolve {
 			continue
 		}
 		var out []byte
-		if arg == nodeArg {
+		if ref.nodes() {
 			if !p.Allows(nodesScope) {
 				continue
 			}
 			out = s.nodeItems(ctx)
 		} else {
-			status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: argNode(args)})
+			node := argNode(args)
+			if ref.node != "" {
+				if node, _ = args[ref.node].(string); node == "" {
+					return fmt.Errorf("%s %q: a name needs %s too, else pass the id", arg, v, ref.node)
+				}
+			}
+			status, raw, err := s.exec.Execute(ctx, p, api.Call{Method: http.MethodGet, Target: ref.path, Node: node})
 			switch {
 			case status == http.StatusForbidden:
 				return fmt.Errorf("%s %q: names come from %s, which this caller cannot read; pass the id", arg, v, ref.list)
