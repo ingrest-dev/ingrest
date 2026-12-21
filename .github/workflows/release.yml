@@ -100,7 +100,8 @@ jobs:
           KEY: ${{ secrets.RELEASE_KEY }}
         run: |
           git fetch --force --no-tags --depth 1 origin "refs/tags/$REF:refs/tags/$REF"
-          git for-each-ref --format='%(contents:body)' "refs/tags/$REF" >"$RUNNER_TEMP/notes.txt"
+          git for-each-ref --format='%(contents)' "refs/tags/$REF" | sed '/^-----BEGIN /,$d' |
+            grep -iE '^[[:space:]]*(new|fix|sec)[[:space:]]*:' >"$RUNNER_TEMP/notes.txt" || true
           key="$RUNNER_TEMP/release.key"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$KEY" >"$key")
