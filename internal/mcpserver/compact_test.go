@@ -286,8 +286,8 @@ func TestSearch(t *testing.T) {
 	if v, text, _ = search(map[string]any{"queries": []string{"wipe thing"}}); v["matches"] == nil || v["results"] != nil {
 		t.Fatalf("one query in queries is a plain search: %s", text)
 	}
-	if _, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); !isErr || !strings.Contains(text, "at most 5") {
-		t.Fatalf("too many queries: %s", text)
+	if v, text, isErr := search(map[string]any{"queries": []string{"a", "b", "c", "d", "e", "f"}}); isErr || len(v["results"].([]any)) != 6 || v["left_out"] != nil {
+		t.Fatalf("six queries: %s", text)
 	}
 	if _, text, isErr := search(map[string]any{"queries": "wipe thing"}); !isErr || !strings.Contains(text, "list of strings") {
 		t.Fatalf("queries as a string: %s", text)
@@ -555,7 +555,7 @@ func TestSearchTokensMatchSingularAndPlural(t *testing.T) {
 func TestInstructionsPerProfile(t *testing.T) {
 	for _, set := range []MCPSettings{{Enabled: true}, {Enabled: true, Confirm: true}, {Enabled: true, ReadOnly: true, Confirm: true}} {
 		for _, c := range []Conn{compact, full} {
-			text := instructions(set, false, c, true)
+			text := instructions(set, c, guide{destructive: true})
 			approves := strings.Contains(text, "A person approves each destructive plan")
 			if approves != (set.Confirm && !set.ReadOnly) {
 				t.Errorf("%+v %s: approval line %v: %s", set, c.Profile, approves, text)

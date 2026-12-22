@@ -142,14 +142,14 @@ type PgComponents struct {
 }
 
 type PgCreateInput struct {
-	Name    string `json:"name" minLength:"1" maxLength:"31" doc:"Lowercase letters, digits and dashes; the container is ingrest-pg-<name>"`
+	Name    string `json:"name" minLength:"1" maxLength:"31" pattern:"^[a-z][a-z0-9-]*$" patternDescription:"lowercase letters, digits and dashes, starting with a letter" doc:"Lowercase letters, digits and dashes; the container is ingrest-pg-<name>"`
 	Major   int    `json:"major,omitempty" doc:"Major version; default is the newest supported one"`
 	Port    int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Port published on 127.0.0.1; 0 picks a free one from 5432"`
 	Runtime string `json:"runtime,omitempty" enum:"docker," doc:"Default: Docker when available"`
 }
 
 type PgConnectInput struct {
-	Name     string  `json:"name" minLength:"1" maxLength:"31"`
+	Name     string  `json:"name" minLength:"1" maxLength:"31" pattern:"^[a-z][a-z0-9-]*$" patternDescription:"lowercase letters, digits and dashes, starting with a letter"`
 	Host     string  `json:"host" minLength:"1" maxLength:"253"`
 	Port     int     `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Default 5432"`
 	User     string  `json:"user" minLength:"1" maxLength:"63"`
@@ -281,6 +281,8 @@ func validIdent(field, name string) error {
 	}
 	return nil
 }
+
+func ValidDatabaseName(name string) error { return validDBName("database", name) }
 
 func validDBName(field, name string) error {
 	if err := validIdent(field, name); err != nil {

@@ -15,10 +15,17 @@ type Props = {
   jobId?: string;
   maxHeight?: string;
   onFinished?: (status: string) => void;
+  serverTime?: boolean;
   className?: string;
 };
 
-export default function JobLog({ jobId, maxHeight = "40vh", onFinished, className }: Props) {
+export default function JobLog({
+  jobId,
+  maxHeight = "40vh",
+  onFinished,
+  serverTime,
+  className,
+}: Props) {
   const { t } = useTranslation();
   const { job, lines, error } = useJobLog(jobId);
   const running = !!job && !finishedStatuses.has(job.status);
@@ -57,7 +64,7 @@ export default function JobLog({ jobId, maxHeight = "40vh", onFinished, classNam
       ) : (
         error && <p className="text-destructive-fg text-sm">{error}</p>
       )}
-      <LogView lines={lines} maxHeight={maxHeight} />
+      <LogView lines={lines} maxHeight={maxHeight} serverTime={serverTime} />
     </div>
   );
 }

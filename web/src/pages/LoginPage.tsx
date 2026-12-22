@@ -2,7 +2,7 @@ import { TextButton } from "@/components/kit/text-button";
 import { useTranslation } from "react-i18next";
 import { useRoute, useRouter } from "@/lib/nav";
 import { useState } from "react";
-import { CircleAlert, Fingerprint } from "lucide-react";
+import { CircleAlert, Fingerprint, History } from "lucide-react";
 import {
   beginPasskeyLogin,
   finishPasskeyLogin,
@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/kit/spinner";
 import { describeError } from "@/composables/feedback";
 import { loginTarget } from "@/composables/navigation";
+import { clearPanelRestore, panelRestoreMark } from "@/composables/panelRestore";
 import { passkeyAssertion } from "@/composables/passkey";
 import { signedIn, useSession } from "@/session";
 
@@ -35,6 +36,7 @@ export default function LoginPage() {
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "password" | "passkey">("");
+  const [restored] = useState(() => panelRestoreMark());
   const title = (() => {
     if (forgot) return t("auth.forgotTitle");
     if (!step) return t("auth.signInTitle");
@@ -48,7 +50,9 @@ export default function LoginPage() {
     return t("auth.totpHint");
   })();
   function done() {
-    void router.replace(loginTarget(route.query.next));
+    clearPanelRestore();
+    const target = loginTarget(route.query.next);
+    void router.replace(restored && target === "/" ? "/backups" : target);
   }
   async function submit() {
     setBusy("password");
@@ -149,6 +153,16 @@ export default function LoginPage() {
         <SecondFactor step={step} onDone={done} onRestart={restart} />
       ) : (
         <>
+          {restored && (
+            <Alert>
+              <History />
+              <AlertDescription>
+                {restored.account
+                  ? t("backups.panelRestore.login", { account: restored.account })
+                  : t("backups.panelRestore.loginNoAccount")}
+              </AlertDescription>
+            </Alert>
+          )}
           {session.passkeysEnabled && (
             <>
               <Button

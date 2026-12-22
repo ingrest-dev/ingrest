@@ -215,6 +215,9 @@ func (s *Service) view(ctx context.Context, r db.App) (*App, error) {
 		a.Kind = "static"
 	case sp.Compose():
 		a.Kind = "compose"
+		if s.deps.AppsRoot != "" {
+			a.Dir = s.appFiles(r.Name)
+		}
 	}
 	for _, e := range env {
 		it := AppEnvItem{Key: e.Key, Scope: e.Scope, Secret: e.Secret, Preview: e.inPreview()}

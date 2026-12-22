@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { ContainerForm } from "@/api/gen";
 import {
@@ -162,8 +162,8 @@ test("joinCommand quotes only what needs it", () => {
   expect(joinCommand(["it's"])).toBe(`'it'"'"'s'`);
 });
 
-test("arguments survive joinCommand and splitCommand", () => {
-  fc.assert(
+test("arguments survive joinCommand and splitCommand", async () => {
+  await fc.assert(
     fc.property(fc.array(arg, { maxLength: 6 }), (args) => {
       expect(splitCommand(joinCommand(args))).toEqual(args);
     }),
@@ -299,8 +299,8 @@ test("fill brackets an IPv6 bind and defaults the rest", () => {
   expect(out.restart).toBe("unless-stopped");
 });
 
-test("a canonical form survives toBody and fill", () => {
-  fc.assert(
+test("a canonical form survives toBody and fill", async () => {
+  await fc.assert(
     fc.property(canonical, (c) => {
       const next = ids();
       const start = {
@@ -315,8 +315,8 @@ test("a canonical form survives toBody and fill", () => {
   );
 });
 
-test("a form the user left messy settles after one save and reopen", () => {
-  fc.assert(
+test("a form the user left messy settles after one save and reopen", async () => {
+  await fc.assert(
     fc.property(messy, (x) => {
       const body = toBody(x);
       const reopened = fill(body, ids());
@@ -327,7 +327,7 @@ test("a form the user left messy settles after one save and reopen", () => {
   );
 });
 
-test("reopening after a sequence of row edits never loses a kept row", () => {
+test("reopening after a sequence of row edits never loses a kept row", async () => {
   type Edit =
     | { op: "addPort"; ctr: string }
     | { op: "addEnv"; k: string }
@@ -347,7 +347,7 @@ test("reopening after a sequence of row edits never loses a kept row", () => {
       { op: "toggleSecret" },
     ),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(edit, { maxLength: 12 }), (edits) => {
       const next = ids();
       let state = form();

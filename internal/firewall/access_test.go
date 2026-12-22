@@ -23,6 +23,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/store/storetest"
 )
 
 func TestBlockedBy(t *testing.T) {
@@ -1219,5 +1220,89 @@ func TestListsRefetchANewURL(t *testing.T) {
 	}
 	if !slices.Equal(paths, []string{"/a", "/b"}) {
 		t.Fatalf("fetched %v", paths)
+	}
+}
+
+func TestLockoutsInAnotherDatabase(t *testing.T) {
+	s := newService(t, &fakeNFT{})
+	other := NewService(storetest.Open(t), nil, s.env)
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Rules = []Rule{{Action: "drop", Protocol: "tcp", Ports: "24817", Sources: []string{"198.51.100.0/24"}}}
+	if err := normalize(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.save(t.Context(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.WithPrincipal(t.Context(), &auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s", IP: netip.MustParseAddr("198.51.100.20")})
+	fields := func(allow []string, ports ...int) []string {
+		t.Helper()
+		locks, err := s.LockoutsIn(ctx, other.st, allow, ports, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, l := range locks {
+			out = append(out, l.Field)
+		}
+		return out
+	}
+	if got := fields(nil); !slices.Equal(got, []string{"rules[0]"}) {
+		t.Fatalf("lockouts %v", got)
+	}
+	if got := fields([]string{"192.0.2.0/24"}); !slices.Equal(got, []string{"rules[0]", "allow_ips"}) {
+		t.Fatalf("lockouts with allow_ips %v", got)
+	}
+	if got := fields([]string{"198.51.100.0/24"}); !slices.Equal(got, []string{"rules[0]"}) {
+		t.Fatalf("lockouts with my allow_ips %v", got)
+	}
+	if got := fields(nil, []int{}...); len(got) != 0 {
+		t.Fatalf("lockouts on this panel's port for a backup without one %v", got)
+	}
+	if got := fields(nil, 8443); len(got) != 0 {
+		t.Fatalf("lockouts on another panel port %v", got)
+	}
+	if got := fields([]string{"192.0.2.0/24"}, 8443, 24817); !slices.Equal(got, []string{"rules[0]", "allow_ips"}) {
+		t.Fatalf("lockouts on the backup ports %v", got)
+	}
+	if got, _, _ := s.load(t.Context()); got.Enabled {
+		t.Fatal("the check changed this panel's firewall")
+	}
+}
+
+func TestLockoutsInUseTheBackupListeners(t *testing.T) {
+	s := newService(t, &fakeNFT{})
+	other := NewService(storetest.Open(t), nil, s.env)
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Policy = "drop"
+	if err := normalize(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.save(t.Context(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.WithPrincipal(t.Context(), &auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s", IP: netip.MustParseAddr("198.51.100.20")})
+	fields := func(listen *PanelListen) []string {
+		t.Helper()
+		locks, err := s.LockoutsIn(ctx, other.st, nil, []int{8443}, false, listen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, l := range locks {
+			out = append(out, l.Field)
+		}
+		return out
+	}
+	if got := fields(nil); len(got) == 0 {
+		t.Fatal("the backup port is not open under this panel's listeners, expected a lockout")
+	}
+	if got := fields(&PanelListen{Port: 8443}); len(got) != 0 {
+		t.Fatalf("the backup panel port is open in the backup firewall %v", got)
+	}
+	if got := fields(&PanelListen{Port: 8443, Closed: true}); len(got) == 0 {
+		t.Fatal("a closed backup panel keeps its port shut")
 	}
 }

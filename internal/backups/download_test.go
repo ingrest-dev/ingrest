@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,7 +108,7 @@ func TestDownloadItems(t *testing.T) {
 	}
 	download := func(snap, key string) (*Download, []byte) {
 		t.Helper()
-		d, err := s.PrepareDownload(ctx, set.ID, st.ID, snap, key, time.Time{})
+		d, err := s.PrepareDownload(ctx, set.ID, st.ID, snap, key, "", time.Time{})
 		if err != nil {
 			t.Fatalf("%s: %v", key, err)
 		}
@@ -173,16 +174,42 @@ func TestDownloadItems(t *testing.T) {
 	if d.File || got["Ingrest/ingrest.db"] == "" || got["Ingrest/config.yaml"] == "" || hasSuffixKey(got, "/ingrest.db/ingrest.db") {
 		t.Fatalf("panel download %+v %v", d, keys(got))
 	}
-	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, second, "path:/nope", time.Time{}); fieldOf(err) != "item" {
+	sub := func(key, p string) (*Download, []byte) {
+		t.Helper()
+		d, err := s.PrepareDownload(ctx, set.ID, st.ID, second, key, p, time.Time{})
+		if err != nil {
+			t.Fatalf("%s %s: %v", key, p, err)
+		}
+		var b bytes.Buffer
+		if err := d.Write(ctx, &b); err != nil {
+			t.Fatalf("%s %s: %v", key, p, err)
+		}
+		return d, b.Bytes()
+	}
+	if d, data := sub("path:"+dir, "a.txt"); !d.File || string(data) != "v2 longer" || d.Name != "a-"+second[:8]+".txt" {
+		t.Fatalf("one file of a folder %+v %q", d, data)
+	}
+	if d, data := sub("path:"+dir, "sub"); d.File || d.Name != "sub-"+second[:8]+".tar.gz" || !maps.Equal(untar(t, data), map[string]string{"sub/b.txt": "nested"}) {
+		t.Fatalf("subfolder %+v %v", d, untar(t, data))
+	}
+	for p, field := range map[string]string{"nope": "", "../x": "path", "/etc": "path"} {
+		if _, err := s.PrepareDownload(ctx, set.ID, st.ID, second, "path:"+dir, p, time.Time{}); err == nil || field != "" && fieldOf(err) != field {
+			t.Fatalf("path %q: %v", p, err)
+		}
+	}
+	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, second, SourcePanel, "x", time.Time{}); fieldOf(err) != "item" {
+		t.Fatalf("a path inside the panel item: %v", err)
+	}
+	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, second, "path:/nope", "", time.Time{}); fieldOf(err) != "item" {
 		t.Fatalf("unknown item: %v", err)
 	}
-	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, "../x", "path:"+dir, time.Time{}); fieldOf(err) != "snapshot" {
+	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, "../x", "path:"+dir, "", time.Time{}); fieldOf(err) != "snapshot" {
 		t.Fatalf("bad snapshot id: %v", err)
 	}
-	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, "deadbeef", "path:"+dir, time.Time{}); fieldOf(err) != "snapshot" {
+	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, "deadbeef", "path:"+dir, "", time.Time{}); fieldOf(err) != "snapshot" {
 		t.Fatalf("unknown snapshot: %v", err)
 	}
-	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, strings.Repeat("ab", 32), "path:"+dir, time.Time{}); fieldOf(err) != "snapshot" {
+	if _, err := s.PrepareDownload(ctx, set.ID, st.ID, strings.Repeat("ab", 32), "path:"+dir, "", time.Time{}); fieldOf(err) != "snapshot" {
 		t.Fatalf("unknown full snapshot id: %v", err)
 	}
 	if os.Geteuid() == 0 {
@@ -192,7 +219,7 @@ func TestDownloadItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(repoDir, 0o700) })
-	_, err = s.PrepareDownload(ctx, set.ID, st.ID, second, "path:"+dir, time.Time{})
+	_, err = s.PrepareDownload(ctx, set.ID, st.ID, second, "path:"+dir, "", time.Time{})
 	if se := (*StorageError)(nil); !errors.As(err, &se) {
 		t.Fatalf("unreadable repository: %v", err)
 	}

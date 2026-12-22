@@ -132,6 +132,11 @@ func TestPanelFlow(t *testing.T) {
 	if code != 200 || st["setup_required"] != true {
 		t.Fatalf("status: %d %v", code, st)
 	}
+	if id, _ := st["instance"].(string); len(id) < 16 {
+		t.Fatalf("status without the panel instance: %v", st)
+	} else if _, again := c.do("GET", "/api/v1/auth/status", nil); again["instance"] != id {
+		t.Fatalf("instance changed within one run: %v %v", id, again["instance"])
+	}
 
 	tok, err := a.Auth.IssueSetupToken(ctx)
 	if err != nil {
@@ -1109,6 +1114,88 @@ func TestMCPCompactRealRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = mem.Close() }()
+	var all []string
+	for _, tl := range fullList.Tools {
+		all = append(all, tl.Name)
+	}
+	seen := map[string]int{}
+	ask, rounds := strings.Join(all, ","), 0
+	for ask != "" {
+		if rounds++; rounds > 20 {
+			t.Fatal("tool=a,b,c never ends")
+		}
+		res, err := mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": ask}})
+		if err != nil || res.IsError {
+			t.Fatalf("tool= with %d names: %v %v", strings.Count(ask, ",")+1, err, res)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		var page struct {
+			Tools   []map[string]any `json:"tools"`
+			LeftOut string           `json:"left_out"`
+		}
+		if json.Unmarshal([]byte(text), &page) != nil || len(page.Tools) == 0 || len(text) > 48<<10 || strings.Contains(text, "[truncated") {
+			t.Fatalf("round %d: %d bytes, %.300s", rounds, len(text), text)
+		}
+		for _, d := range page.Tools {
+			seen[d["name"].(string)]++
+		}
+		ask = ""
+		if page.LeftOut != "" {
+			_, ask, _ = strings.Cut(page.LeftOut, "tool=")
+		}
+	}
+	for _, n := range all {
+		if seen[n] != 1 {
+			t.Errorf("%s shown %d times over %d rounds", n, seen[n], rounds)
+		}
+	}
+	if rounds < 2 {
+		t.Errorf("all %d tools fit in one reply: the size budget is not tested", len(all))
+	}
+	t.Logf("tool= with all %d tools: %d rounds", len(all), rounds)
+	queries := make([]any, 0, 40)
+	for _, q := range []string{"site", "postgres", "backup", "firewall", "container", "stack", "cron", "cert", "node", "app"} {
+		for _, w := range []string{"list", "create", "delete", "update"} {
+			queries = append(queries, q+" "+w)
+		}
+	}
+	many, isErr := callTool(t, mem, "ingrest_search", map[string]any{"queries": queries})
+	if groups, _ := many["results"].([]any); isErr || len(groups) != len(queries) || many["left_out"] != nil {
+		t.Fatalf("40 queries: %v", many)
+	}
+	for i := range 3000 {
+		queries = append(queries, fmt.Sprintf("restart thing %d", i))
+	}
+	res, err := mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"queries": queries}})
+	if err != nil || res.IsError {
+		t.Fatalf("3040 queries: %v %v", err, res)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	var paged struct {
+		Results []any `json:"results"`
+		LeftOut struct {
+			From  string `json:"from"`
+			Count int    `json:"count"`
+		} `json:"left_out"`
+	}
+	if json.Unmarshal([]byte(text), &paged) != nil || len(text) > 48<<10 || len(paged.Results)+paged.LeftOut.Count != len(queries) || paged.LeftOut.From != queries[len(paged.Results)] {
+		t.Fatalf("3040 queries: %d bytes, %d groups, left_out %+v", len(text), len(paged.Results), paged.LeftOut)
+	}
+	typos := make([]string, 0, len(all))
+	for _, n := range all {
+		typos = append(typos, n+"x")
+	}
+	res, err = mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": strings.Join(typos, ",")}})
+	if err != nil || !res.IsError {
+		t.Fatalf("misspelled names: %v %v", err, res)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; len(text) > 48<<10 || !strings.Contains(text, "did not fit in this reply") {
+		t.Fatalf("misspelled names: %d bytes, %.300s", len(text), text)
+	}
+	res, err = mem.CallTool(ctx, &mcp.CallToolParams{Name: "ingrest_search", Arguments: map[string]any{"tool": strings.Join(append(typos, "onemore"), ",")}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "ask for fewer") {
+		t.Fatalf("more names than tools: %v %v", err, res)
+	}
 	domains := map[string]int{}
 	largest, largestName, deploy := 0, "", ""
 	for _, tl := range fullList.Tools {

@@ -2,7 +2,6 @@ package backups
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -303,7 +302,7 @@ func TestArchiveSequence(t *testing.T) {
 	}
 
 	r.restore("database copy", BackupRestoreInput{Snapshot: second, Mode: "copy", Items: []string{"pg:i1/app"}})
-	if last := r.pg.restores[len(r.pg.restores)-1]; last.Database != "app_restored" || last.Mode != "new" {
+	if last := r.pg.restores[len(r.pg.restores)-1]; last.Database != "app_restored_"+strings.ToLower(second) || last.Mode != "new" || last.Owner != "app" {
 		t.Fatalf("database copy %+v", last)
 	}
 
@@ -318,14 +317,14 @@ func TestArchiveSequence(t *testing.T) {
 		if _, err := r.s.Contents(t.Context(), r.set, storage, second, time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("contents from a storage outside the set: %v", err)
 		}
-		if _, err := r.s.PrepareDownload(t.Context(), r.set, storage, second, "volume:docker/data", time.Time{}); fieldOf(err) != "storage" {
+		if _, err := r.s.PrepareDownload(t.Context(), r.set, storage, second, "volume:docker/data", "", time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("download from a storage outside the set: %v", err)
 		}
 	}
 	if snaps, err := r.s.Snapshots(t.Context(), r.set, r.st, time.Time{}); err != nil || !slices.ContainsFunc(snaps, func(s BackupSnapshot) bool { return s.ShortID == second || s.ID == second }) {
 		t.Fatalf("snapshots after refused reads: %v %+v", err, snaps)
 	}
-	dl, err := r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", time.Time{})
+	dl, err := r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +337,22 @@ func TestArchiveSequence(t *testing.T) {
 	vi := slices.IndexFunc(items, func(it BackupItem) bool { return it.Kind == SourceVolume })
 	if !dl.File || dl.Name != "data-"+second+".tar.zst" || hex.EncodeToString(sum[:]) != items[vi].SHA256 || dl.Size != int64(buf.Len()) {
 		t.Fatalf("download %s %v %d", dl.Name, dl.File, buf.Len())
+	}
+
+	dl, err = r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "db", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	if err := dl.Write(t.Context(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if got := untar(t, buf.Bytes()); dl.File || dl.Name != "db-"+second+".tar.gz" || got["db/file"] == "" || len(got) != 2 {
+		t.Fatalf("part of a volume %s %v", dl.Name, got)
+	}
+	dl, _ = r.s.PrepareDownload(t.Context(), r.set, r.st, second, "volume:docker/data", "nope", time.Time{})
+	if err := dl.Write(t.Context(), io.Discard); !errors.Is(err, errNotInSnapshot) {
+		t.Fatalf("a missing path streamed: %v", err)
 	}
 
 	if run, err := r.run("check", nil); err != nil || run.Status != "succeeded" {
@@ -524,8 +539,37 @@ func TestRestorePanelArchive(t *testing.T) {
 	snap := r.backup("backup")
 	target := t.TempDir()
 	dbPath := filepath.Join(target, r.s.deps.Data, "ingrest.db")
+	journalAt(t, filepath.Join(target, r.s.deps.Data), swapSwapped)
+	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); !errors.Is(err, errSwapUnfinished) {
+		t.Fatalf("restored over an unfinished swap: %v", err)
+	}
+	if exists(dbPath) {
+		t.Fatal("a refused restore wrote the database")
+	}
+	journalAt(t, filepath.Join(target, r.s.deps.Data), swapConfirmed)
+	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); !errors.Is(err, ErrSwapUndoable) {
+		t.Fatalf("restored over a swap that can be undone: %v", err)
+	}
+	if exists(dbPath) {
+		t.Fatal("a refused restore wrote the database")
+	}
+	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", true, nil); err == nil {
+		t.Fatal("the set folder was taken for a snapshot")
+	}
+	if st := journalState(t, filepath.Join(target, r.s.deps.Data)); st != swapConfirmed {
+		t.Fatalf("a restore that failed before changing files dropped the undo: %s", st)
+	}
+	sw := newSwapper(filepath.Join(target, r.s.deps.Data))
+	j, _ := sw.load()
+	live := filepath.Join(t.TempDir(), "kept")
+	j.Dirs = []SwapDir{{Path: live}}
+	if err := sw.save(j); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, filepath.Dir(live), map[string]string{"kept.pre-restore/a": "host"})
+	writeTree(t, filepath.Join(target, filepath.Dir(live)), map[string]string{"kept.pre-restore/a": "a"})
 	for i, want := range []bool{false, true} {
-		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil)
+		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", i == 0, nil)
 		if err != nil {
 			t.Fatalf("restore %d: %v", i, err)
 		}
@@ -537,7 +581,11 @@ func TestRestorePanelArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs, err := st.Q.ListBackupRuns(t.Context(), db.ListBackupRunsParams{SetID: r.set, Limit: 10})
+		hold, herr := st.Q.GetSetting(t.Context(), restoreHoldSetting)
 		_ = st.Close()
+		if herr != nil || !strings.Contains(hold, r.set) || !strings.Contains(hold, snap) {
+			t.Fatalf("restore %d: hold %q %v", i, hold, herr)
+		}
 		if err != nil || len(runs) == 0 {
 			t.Fatalf("restore %d: runs %v %v", i, runs, err)
 		}
@@ -545,18 +593,24 @@ func TestRestorePanelArchive(t *testing.T) {
 			t.Fatalf("restore %d: pre-restore copy %v", i, err)
 		}
 	}
+	if st := journalState(t, filepath.Join(target, r.s.deps.Data)); st != swapEnded {
+		t.Fatalf("the restore left the swap journal %s", st)
+	}
+	if exists(filepath.Join(target, live+".pre-restore")) || !exists(live+".pre-restore/a") {
+		t.Fatal("dropped the wrong copies")
+	}
 	vol := filepath.Join(r.repo, snap, "panel.tar.zst")
 	raw, _ := os.ReadFile(vol)
 	raw[len(raw)/2] ^= 0xff
 	_ = os.WriteFile(vol, raw, 0o600)
 	before, _ := os.ReadFile(dbPath)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); err == nil {
 		t.Fatal("a damaged archive was restored")
 	}
 	if after, _ := os.ReadFile(dbPath); !bytes.Equal(before, after) {
 		t.Fatal("a damaged archive changed the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", false, nil); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
 	}
 }
@@ -567,6 +621,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 	}{
 		{"before the squash", "PRAGMA user_version = 0", "of a chain from before the November 2026 squash"},
 		{"newer panel", "INSERT INTO goose_db_version (version_id, is_applied) VALUES (999999, 1)", fmt.Sprintf("this panel knows migrations up to %d; run a newer panel", store.NewestMigration())},
+		{"hold not written", noHoldTrigger, "nothing was changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newArchiveRig(t, BackupKeep{Daily: 2})
@@ -587,7 +642,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 			if err := os.WriteFile(dbPath, []byte("current"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("a foreign database was restored: %v", err)
 			}
 			var files []string
@@ -765,22 +820,6 @@ func TestExtractGuards(t *testing.T) {
 		if fi, err := os.Lstat(filepath.Join(nested, n)); err != nil || fi.ModTime().Equal(old) {
 			t.Fatalf("%s got the time of a replaced folder: %v", n, err)
 		}
-	}
-	for _, tc := range []struct {
-		entries []tar.Header
-		root    string
-		want    bool
-	}{
-		{[]tar.Header{{Name: "srv/a/", Typeflag: tar.TypeDir, Mode: 0o755}}, "srv/a", true},
-		{[]tar.Header{{Name: "./", Typeflag: tar.TypeDir, Mode: 0o755}}, "", true},
-		{[]tar.Header{{Name: "srv/a", Typeflag: tar.TypeReg, Mode: 0o644}}, "srv/a", false},
-		{[]tar.Header{{Name: "srv/b/", Typeflag: tar.TypeDir, Mode: 0o755}}, "srv/a", false},
-	} {
-		zr, _ := zstd.NewReader(bytes.NewReader(tarZst(t, tc.entries, map[string]string{"srv/a": "x"})))
-		if got, err := startsWithDir(bufio.NewReader(zr), tc.root); err != nil || got != tc.want {
-			t.Errorf("startsWithDir(%v, %q) = %v, %v", tc.entries[0].Name, tc.root, got, err)
-		}
-		zr.Close()
 	}
 	if os.Geteuid() != 0 {
 		dir := t.TempDir()

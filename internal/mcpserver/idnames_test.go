@@ -3,8 +3,10 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +121,51 @@ func TestNotFoundNameHint(t *testing.T) {
 		out, isErr := call(t, s, p, "getThing", map[string]any{"id": c.id})
 		if !isErr || !strings.Contains(out, c.want) {
 			t.Fatalf("%s: %s", c.id, out)
+		}
+	}
+}
+
+type refusingExec struct {
+	status int
+	err    error
+	calls  *[]string
+}
+
+func (e refusingExec) Execute(_ context.Context, _ *auth.Principal, c api.Call) (int, []byte, error) {
+	*e.calls = append(*e.calls, c.Method+" "+c.Target)
+	if c.Target == "/things" {
+		if e.status == http.StatusOK {
+			return http.StatusOK, []byte(`{"items":[{"id":"` + idDocs + `","name":"docs"}]}`), nil
+		}
+		return e.status, []byte(`{"status":` + strconv.Itoa(e.status) + `}`), e.err
+	}
+	return http.StatusOK, []byte(`{"id":"` + strings.TrimPrefix(c.Target, "/things/") + `"}`), nil
+}
+
+func TestNameListRefused(t *testing.T) {
+	nameLists["listThings"] = nameList{resolve: true}
+	t.Cleanup(func() { delete(nameLists, "listThings") })
+	s, _, _ := newTestServer(t)
+	p := destroyer()
+	for _, c := range []struct {
+		name   string
+		status int
+		err    error
+		id     string
+		want   string
+		calls  []string
+	}{
+		{"list forbidden", http.StatusForbidden, nil, "docs", `id "docs": names come from listThings, which this caller cannot read; pass the id`, []string{"GET /things"}},
+		{"list broken", http.StatusInternalServerError, nil, "docs", `id "docs": names come from listThings, which failed (status 500); pass the id`, []string{"GET /things"}},
+		{"node down", 0, errors.New("node edge2 is offline"), "docs", `id "docs": names come from listThings, which failed (node edge2 is offline); pass the id`, []string{"GET /things"}},
+		{"forbidden list, uuid id", http.StatusForbidden, nil, idDocs, `"id":"` + idDocs + `"`, []string{"GET /things/" + idDocs}},
+		{"list readable again", http.StatusOK, nil, "docs", `"id":"` + idDocs + `"`, []string{"GET /things", "GET /things/" + idDocs}},
+	} {
+		var calls []string
+		s.exec = refusingExec{status: c.status, err: c.err, calls: &calls}
+		out, isErr := call(t, s, p, "getThing", map[string]any{"id": c.id})
+		if isErr != strings.Contains(c.want, "pass the id") || !strings.Contains(out, c.want) || !slices.Equal(calls, c.calls) {
+			t.Fatalf("%s: %v %s %v", c.name, isErr, out, calls)
 		}
 	}
 }

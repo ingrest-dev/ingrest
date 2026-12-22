@@ -148,10 +148,10 @@ func (s *Service) StartScan(ctx context.Context, actor string) (string, error) {
 		return "", err
 	}
 	if src.Engine == "" {
-		return "", invalid("engine", ErrNoEngine.Error())
+		return "", ErrNoEngine
 	}
 	if src.Disabled {
-		return "", invalid("disabled", ErrDisabled.Error())
+		return "", ErrDisabled
 	}
 	s.mu.Lock()
 	busy := s.running || s.jobID != ""
@@ -797,6 +797,7 @@ func (s *Service) Status(ctx context.Context) (*VulnStatus, error) {
 		}
 	}
 	out.Targets = targets
+	out.State, out.Note = src.coverage(st)
 	return out, nil
 }
 

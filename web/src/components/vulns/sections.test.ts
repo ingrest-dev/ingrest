@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import { mergeServer, sectionDirty } from "./sections";
 
@@ -25,8 +25,8 @@ test("server updates keep edited sections and refresh untouched ones", () => {
   expect(sectionDirty(form, second, ["a"])).toBe(false);
 });
 
-test("a merged form never shares objects with the server", () => {
-  fc.assert(
+test("a merged form never shares objects with the server", async () => {
+  await fc.assert(
     fc.property(fc.array(fc.string()), fc.integer(), fc.boolean(), (a, b, on) => {
       const server: Form = { a, b, c: { on } };
       const form = mergeServer(blank(), server, undefined);

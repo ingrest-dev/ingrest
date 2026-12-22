@@ -4,26 +4,26 @@ UPDATE_KEY := $(shell tail -n 1 $(RELEASE_PUB) 2>/dev/null)
 EDGE_KEY := $(shell tail -n 1 packaging/edge.pub)
 BUILT ?= $(shell git log -1 --format=%ct 2>/dev/null)
 LDFLAGS := -s -w -X github.com/ingrest-dev/ingrest/internal/version.Version=$(VERSION) -X github.com/ingrest-dev/ingrest/internal/version.UpdateKey=$(UPDATE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.EdgeKey=$(EDGE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.Built=$(BUILT)
-NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 CHANNEL ?= stable
+WEBRUN := sh scripts/web.sh
 -include Makefile.local
 need = $(if $(strip $($(1))),,$(error set $(1): a command that rolls the VM back to a clean snapshot, for example in Makefile.local))
 inroot = $(if $(strip $(1)),cd "$(CURDIR)" && $(1))
 RUN ?= .
 ARCHES := amd64 arm64
-PACKAGES ?= deb rpm
 GOFLAGS := -trimpath
 PKGS := ./cmd/... ./internal/... ./web
 SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits|TestHiddenEncodedSameAsPlain)$$
 MODULE := github.com/ingrest-dev/ingrest
 export CGO_ENABLED := 0
 
-.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck lint quality check-gen generate release edge-floor edge-floor-check rclone-catalog tool-sums notices
+.PHONY: agenteval dast all web build test test-go test-race test-seq fuzz race-soak cover cover-report vm-env vm-snapshot-env vmtest vmtest-par vmready apicheck readme-check lint quality check-gen generate release release-build edge-floor edge-floor-check rclone-catalog tool-sums notices
 
 all: web build
 
 web:
-	cd web && bun install --frozen-lockfile && bun run build
+	$(WEBRUN) --net bun install --frozen-lockfile
+	$(WEBRUN) bun run build
 	go run ./cmd/notices web web/dist/.vite/licenses.json web/node_modules web/notices/web.json
 
 DNSBIN := internal/egress/dnsbin/dist/ingrest-dns.gz
@@ -34,7 +34,7 @@ build:
 	go build $(GOFLAGS) $(if $(COVER),-cover -coverpkg=$(MODULE)/...) -ldflags '$(LDFLAGS)' -o bin/ingrest ./cmd/ingrest
 
 test: test-go
-	cd web && bun run test
+	$(WEBRUN) bun run test
 
 test-go: test-race test-seq
 
@@ -106,10 +106,13 @@ APICHECK_BASE := v0.2.0
 apicheck:
 	sh scripts/apicheck.sh $(APICHECK_BASE)
 
-lint: check-gen apicheck
+readme-check:
+	sh scripts/readme-check.sh
+
+lint: check-gen apicheck readme-check
 	golangci-lint run $(PKGS)
 	golangci-lint run --build-tags vm,dast,agent ./test/...
-	cd web && bun run lint
+	$(WEBRUN) bun run lint
 
 quality:
 	scripts/quality.sh
@@ -117,7 +120,8 @@ quality:
 generate: notices
 	go run ./cmd/ingrest openapi > docs/openapi.json
 	sqlc generate
-	cd web && bun run gen:api
+	$(WEBRUN) --net sh scripts/gen-api.sh install
+	$(WEBRUN) sh scripts/gen-api.sh
 
 rclone-catalog:
 	sh scripts/backups/rclone-catalog.sh
@@ -134,23 +138,21 @@ edge-floor:
 edge-floor-check:
 	sh scripts/edge/floor.sh --check
 
-release: edge-floor-check web
-	@test -n "$(UPDATE_KEY)" || (echo "missing $(RELEASE_PUB): create it with go run ./cmd/release keygen" && exit 1)
+release: release-build
 	@test -n "$(RELEASE_KEY)" || (echo "set RELEASE_KEY to the minisign secret key" && exit 1)
+	go run ./cmd/release manifest -version $(VERSION) -channel $(CHANNEL) -dist dist -key $(RELEASE_KEY) $(if $(NOTES),-notes $(NOTES)) $(if $(SECURITY),-security) $(if $(PREVIOUS),-previous $(PREVIOUS))
+
+release-build: edge-floor-check web
+	@test -n "$(UPDATE_KEY)" || (echo "missing $(RELEASE_PUB): create it with go run ./cmd/release keygen" && exit 1)
 	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$$' && ! echo "$(VERSION)" | grep -Eq '(^|[-.])(dev|dirty)([.]|$$)' || (echo "$(VERSION) is not a release: tag the commit (git tag vX.Y.Z) on a clean tree" && exit 1)
 	go test -count=1 ./cmd/notices
 	rm -rf dist
 	mkdir -p dist
 	cp scripts/install.sh dist/install.sh
 	go run $(GOFLAGS) -ldflags '$(LDFLAGS)' ./cmd/ingrest notices > dist/THIRD_PARTY_NOTICES.txt
-	GOBIN=$(CURDIR)/bin go install $(NFPM)
 	for arch in $(ARCHES); do \
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags '-s -w' -o dist/ingrest-dns_linux_$$arch ./cmd/ingrest-dns || exit 1; \
 		gzip -9 -n -c dist/ingrest-dns_linux_$$arch > $(DNSBIN) || exit 1; \
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o dist/ingrest_linux_$$arch ./cmd/ingrest || exit 1; \
 		rm -f dist/ingrest-dns_linux_$$arch $(DNSBIN); \
-		for fmt in $(PACKAGES); do \
-			NFPM_ARCH=$$arch PKG_VERSION=$(VERSION) bin/nfpm package -f packaging/nfpm.yaml -p $$fmt -t dist/ || exit 1; \
-		done; \
 	done
-	go run ./cmd/release manifest -version $(VERSION) -channel $(CHANNEL) -dist dist -key $(RELEASE_KEY) $(if $(NOTES),-notes $(NOTES)) $(if $(SECURITY),-security) $(if $(PREVIOUS),-previous $(PREVIOUS))

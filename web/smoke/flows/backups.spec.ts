@@ -103,28 +103,45 @@ test("backups: storage, test, set, run, restore", async ({ page }) => {
   });
   expect(onHost(`ls ${repo}`)).not.toBe("");
 
-  onHost(`echo damaged > ${data}/a.txt`);
+  onHost(`echo damaged > ${data}/a.txt\necho extra > ${data}/b.txt`);
   await panel.getByRole("button", { name: "Restore" }).first().click();
-  await panel.getByText("Over the current data").click();
+  const view = modal(page, { name: "Restore" });
+  await expect(view.getByRole("checkbox", { name: new RegExp(data) })).toBeChecked();
+  await view.getByRole("tab", { name: "Over the current" }).click();
+  const plan = view.getByRole("list", { name: "What happens" });
+  await expect(plan.getByText(`Replaces ${data}; a snapshot of it is taken first`)).toBeVisible();
+  await view.getByRole("button", { name: "Restore", exact: true }).click();
+  const ask = page.getByRole("alertdialog", { name: "Replace current data?" });
+  await expect(ask.getByText(`${data} (a snapshot of it is kept)`)).toBeVisible();
   await failNext(page, "POST", new RegExp(`/api/v1/backups/sets/${id}/restore$`));
-  await panel.getByRole("button", { name: "Restore" }).last().click();
-  await expect(panel.getByText("injected failure")).toBeVisible();
+  await ask.getByRole("button", { name: "Replace" }).click();
+  await expect(ask.getByText("injected failure")).toBeVisible();
   const restore = await settled(page, /\/restore$/, () =>
-    panel.getByRole("button", { name: "Restore" }).last().click(),
+    ask.getByRole("button", { name: "Replace" }).click(),
   );
+  await expect(ask).toBeHidden();
   const setID = new URL(restore.url()).pathname.split("/").at(-2);
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/v1/backups/sets/${setID}/runs`);
-        const body = (await res.json()) as { items: { kind: string; status: string }[] };
-        return body.items.find((r) => r.kind === "restore")?.status;
-      },
-      { timeout: 60_000 },
-    )
-    .toBe("succeeded");
-  expect(onHost(`cat ${data}/a.txt`)).toBe("original");
+  await expect(view.getByText("Restored", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(view.getByText(`Replaced ${data}`)).toBeVisible();
+  await expect(view.getByRole("link", { name: "Open copies" })).toHaveAttribute(
+    "href",
+    "/backups#safety",
+  );
+  expect(onHost(`cat ${data}/a.txt; ls ${data}`)).toBe("original\na.txt");
+  const runs = await page.request.get(`/api/v1/backups/sets/${setID}/runs`);
+  const last = ((await runs.json()) as { items: { kind: string; status: string }[] }).items.find(
+    (r) => r.kind === "restore",
+  );
+  expect(last?.status).toBe("succeeded");
 
+  await view.getByRole("button", { name: "Back" }).click();
+  panel = modal(page, { name: set });
+  await panel.getByRole("button", { name: "Restore" }).first().click();
+  await expect(view.getByRole("tab", { name: "As a copy" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await view.getByRole("button", { name: "Back" }).click();
   await panel.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   allow(page, new RegExp(`^404 GET /api/v1/backups/sets/${id}/snapshots$`));

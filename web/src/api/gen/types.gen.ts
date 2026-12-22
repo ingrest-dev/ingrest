@@ -577,6 +577,10 @@ export type App = {
      * Public key to add to the repository as a read-only deploy key
      */
     deploy_key?: string;
+    /**
+     * Folder of a compose app on the host: releases/ and shared/ live in it
+     */
+    dir?: string;
     env: Array<AppEnvItem>;
     has_token: boolean;
     /**
@@ -1247,6 +1251,137 @@ export type BackupEnabledInBody = {
     enabled: boolean;
 };
 
+export type BackupExport = {
+    /**
+     * false when some part could not be read; such a text cannot be marked as saved
+     */
+    complete: boolean;
+    generated_at: string;
+    text: string;
+    /**
+     * Pass it to the saved call once the text is stored
+     */
+    version: string;
+};
+
+export type BackupExportSavedInBody = {
+    /**
+     * version of the text that was saved
+     */
+    version: string;
+};
+
+export type BackupFileEntry = {
+    mtime: string;
+    name: string;
+    size: number;
+    type: 'dir' | 'file' | 'symlink' | 'other';
+};
+
+export type BackupFileList = {
+    /**
+     * Folders first, then by name
+     */
+    entries: Array<BackupFileEntry>;
+    /**
+     * Entries whose names are not valid UTF-8: restore the whole folder to get them
+     */
+    skipped?: number;
+    /**
+     * The folder holds more entries than one listing returns
+     */
+    truncated: boolean;
+};
+
+export type BackupForeignFilesInput = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Key of a folder or volume item
+     */
+    item: string;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * Folder inside the item, relative to it; empty for its top
+     */
+    path?: string;
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+};
+
+export type BackupForeignRestoreInput = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Database items (by key): id of the PostgreSQL instance on this server that gets the database
+     */
+    instances?: {
+        [key: string]: string;
+    };
+    /**
+     * Item keys from getForeignBackupContents
+     */
+    items: Array<string>;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * As for restoreBackup; in place, folders go back only inside the sites, apps and stacks folders of this server
+     */
+    mode: 'original' | 'copy' | 'directory';
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+    /**
+     * As for restoreBackup
+     */
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
+     * directory mode: absolute path; default <data>/backups/restores/<job>
+     */
+    target?: string;
+};
+
+export type BackupForeignSource = {
+    /**
+     * Its storage access text, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Text of the recovery keys file of the other server
+     */
+    keys: string;
+    /**
+     * Snapshot id from inspectPanelRestore
+     */
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
+};
+
 export type BackupItem = {
     /**
      * Archive sets: file of the item in the snapshot folder
@@ -1270,11 +1405,11 @@ export type BackupItem = {
 };
 
 export type BackupKeep = {
-    daily: number;
-    hourly: number;
-    monthly: number;
-    weekly: number;
-    yearly: number;
+    daily?: number;
+    hourly?: number;
+    monthly?: number;
+    weekly?: number;
+    yearly?: number;
 };
 
 export type BackupOverviewOutBody = {
@@ -1284,6 +1419,14 @@ export type BackupOverviewOutBody = {
      * Pinned restic version
      */
     restic: string;
+    /**
+     * A panel restore that was put back because the restored panel did not run cleanly
+     */
+    restore_failed?: RestoreFailure;
+    /**
+     * Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on
+     */
+    restore_hold?: RestoreHold;
     sets: Array<BackupSet>;
     storages: Array<BackupStorage>;
     timezone: string;
@@ -1322,6 +1465,56 @@ export type BackupRepo = {
     verified_snapshot?: string;
 };
 
+export type BackupRestoreCopies = {
+    /**
+     * Newest first
+     */
+    copies: Array<BackupRestoreCopy>;
+    /**
+     * Copies kept after each restore into this folder; older ones are deleted
+     */
+    keep: number;
+    path: string;
+};
+
+export type BackupRestoreCopy = {
+    created: string;
+    /**
+     * Restored from another server's set (set_name is that set)
+     */
+    foreign?: boolean;
+    /**
+     * Folder name: id of the restore run or job that wrote it
+     */
+    id: string;
+    /**
+     * What was restored into it
+     */
+    items: Array<string>;
+    path: string;
+    /**
+     * A restore still writes into it
+     */
+    running: boolean;
+    set_id?: string;
+    set_name?: string;
+    size: number;
+    snapshot?: string;
+};
+
+export type BackupRestoreDetails = {
+    items: Array<string>;
+    mode: 'original' | 'copy' | 'directory';
+    results: Array<BackupRestoreResult>;
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
+     * Folder of copy and directory modes
+     */
+    target?: string;
+};
+
 export type BackupRestoreInput = {
     /**
      * Read the storage as it was at this time (protected S3 storages keep earlier versions)
@@ -1332,7 +1525,7 @@ export type BackupRestoreInput = {
      */
     items: Array<string>;
     /**
-     * original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new <name>_restored databases, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target
+     * original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new <name>_restored_<snapshot> databases owned like the source, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target
      */
     mode: 'original' | 'copy' | 'directory';
     snapshot: string;
@@ -1341,9 +1534,81 @@ export type BackupRestoreInput = {
      */
     storage: string;
     /**
+     * Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is
+     */
+    subpaths?: {
+        [key: string]: Array<string>;
+    };
+    /**
      * directory mode: absolute path; default <data>/backups/restores/<run>
      */
     target?: string;
+};
+
+export type BackupRestorePlan = {
+    /**
+     * Reasons the restore cannot start; items carry their own blocker too
+     */
+    blockers: Array<string>;
+    /**
+     * Folder the files go to in copy and directory modes; the default gets a new folder per restore below it
+     */
+    dir?: string;
+    items: Array<BackupRestorePlanItem>;
+};
+
+export type BackupRestorePlanItem = {
+    /**
+     * new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder
+     */
+    action: 'new' | 'replace' | 'files';
+    blocker?: string;
+    /**
+     * Databases: PostgreSQL instance id
+     */
+    instance?: string;
+    /**
+     * Copy of the current data taken before it is replaced
+     */
+    keeps: 'safety_snapshot' | 'safety_dump' | 'none';
+    key: string;
+    kind: 'pg' | 'volume' | 'path' | 'panel';
+    label: string;
+    notes: Array<string>;
+    /**
+     * Databases: owner role of the result
+     */
+    owner?: string;
+    /**
+     * Only these paths inside the item are restored
+     */
+    paths?: Array<string>;
+    /**
+     * Volumes: containers stopped during the restore
+     */
+    stops?: Array<string>;
+    /**
+     * Database, volume or path written; files: the path in the snapshot, written below dir with its layout
+     */
+    target: string;
+};
+
+export type BackupRestoreResult = {
+    action: 'new' | 'replace' | 'files';
+    error?: string;
+    /**
+     * Databases: PostgreSQL instance id
+     */
+    instance?: string;
+    key: string;
+    kind: 'pg' | 'volume' | 'path' | 'panel';
+    label: string;
+    owner?: string;
+    /**
+     * Safety snapshot id or safety dump id kept before the replace
+     */
+    safety?: string;
+    target: string;
 };
 
 export type BackupRun = {
@@ -1362,6 +1627,10 @@ export type BackupRun = {
     id: string;
     job_id?: string;
     kind: 'backup' | 'check' | 'test' | 'restore';
+    /**
+     * Restore runs: what was asked and what each item became
+     */
+    restore?: BackupRestoreDetails;
     set_id: string;
     snapshot?: string;
     started_at: string;
@@ -1392,6 +1661,9 @@ export type BackupSet = {
     id: string;
     last_run?: BackupRun;
     name: string;
+    /**
+     * Empty while backups are paused after a panel restore
+     */
     next_run?: string;
     repos: Array<BackupRepo>;
     running?: BackupRun;
@@ -1418,6 +1690,9 @@ export type BackupSetSpec = {
      * restic (default): deduplicated, encrypted restic repositories. archive: a full copy per run as plain files, tar.zst per folder or volume and .sql.zst per database, readable without restic; local, S3 and SFTP storages. Set at creation
      */
     format?: 'restic' | 'archive';
+    /**
+     * Omitted periods are 0 on create and keep their stored values on update
+     */
     keep: BackupKeep;
     /**
      * Alert on failures (alerts step)
@@ -4082,6 +4357,10 @@ export type Exposure = {
      * Where the port listens: each bound address with its families and interfaces
      */
     listeners: Array<ExposureListen>;
+    /**
+     * Lowest process id holding the socket; systemd (1) only when no other process does
+     */
+    pid?: number;
     port: number;
     process?: string;
     protocol: 'tcp' | 'udp';
@@ -4093,6 +4372,10 @@ export type Exposure = {
      * Container port the host port forwards to
      */
     target?: string;
+    /**
+     * systemd unit of that process, from its cgroup
+     */
+    unit?: string;
     /**
      * What decided the status: disabled, rule id, essential, replication, policy or bind
      */
@@ -4319,6 +4602,10 @@ export type FileListing = {
 };
 
 export type FileMkdirInBody = {
+    /**
+     * Also create missing parent directories, like mkdir -p; an existing directory is then no error
+     */
+    parents?: boolean;
     path: string;
 };
 
@@ -5169,6 +5456,17 @@ export type Key = {
     type: string;
 };
 
+export type KeysInBody = {
+    /**
+     * Same storage access text as for inspectPanelRestore
+     */
+    access?: string;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+};
+
 export type KeysState = {
     exported_at?: string;
     /**
@@ -5902,6 +6200,38 @@ export type McpApproval = {
     tool: string;
 };
 
+export type McpCall = {
+    actor: string;
+    created_at: string;
+    duration_ms: number;
+    /**
+     * The agent got an error reply
+     */
+    failed: boolean;
+    id: string;
+    /**
+     * Node the call went to; empty for this server
+     */
+    node?: string;
+    node_name?: string;
+    /**
+     * Size of the tool arguments
+     */
+    request_bytes: number;
+    /**
+     * Size of the reply the agent got
+     */
+    response_bytes: number;
+    /**
+     * HTTP status of the operation; absent when no operation ran
+     */
+    status?: number;
+    /**
+     * Tool the agent ran; ingrest_search for searches
+     */
+    tool: string;
+};
+
 export type McpSettings = {
     /**
      * Record every MCP call, reads included, with its arguments in the audit log
@@ -5933,6 +6263,10 @@ export type MaintSettings = {
 
 export type McpApprovalsOutBody = {
     items: Array<McpApproval>;
+};
+
+export type McpCallsOutBody = {
+    items: Array<McpCall>;
 };
 
 export type McpToolItem = {
@@ -6105,6 +6439,238 @@ export type MetricsSite = {
      * Requests in equal buckets across the range, oldest first
      */
     spark: Array<number>;
+};
+
+export type MigrateApp = {
+    /**
+     * Why the app cannot move here; nothing is renamed on its own
+     */
+    blocker?: string;
+    builder: string;
+    /**
+     * Name of the certificate that moves with it
+     */
+    certificate?: string;
+    /**
+     * Snapshots in the keys that hold its items, newest first
+     */
+    data: Array<MigrateData>;
+    domain?: string;
+    id: string;
+    /**
+     * The app was moved here already
+     */
+    imported?: boolean;
+    /**
+     * Volumes and folders that hold its data
+     */
+    items: Array<string>;
+    name: string;
+    notes: Array<string>;
+    paused?: boolean;
+    /**
+     * Repository or image
+     */
+    source?: string;
+};
+
+export type MigrateAppChoice = {
+    /**
+     * One snapshot per item of the app; items left out start empty
+     */
+    data?: Array<MigratePick>;
+    /**
+     * Build and start the first release after the move
+     */
+    deploy?: boolean;
+    /**
+     * App id from getMigrationInventory
+     */
+    id: string;
+};
+
+export type MigrateCertificate = {
+    /**
+     * Name of its DNS credential in the backup
+     */
+    dns_credential?: string;
+    id: string;
+    name: string;
+    not_after?: string;
+    notes: Array<string>;
+    /**
+     * Sites of the backup that use it
+     */
+    sites: Array<string>;
+    source: string;
+    subjects: Array<string>;
+};
+
+export type MigrateData = {
+    /**
+     * Folder item of the snapshot that holds the site folder
+     */
+    item: string;
+    set: string;
+    snapshot: string;
+    /**
+     * Source id from inspectPanelRestore
+     */
+    source: string;
+    storage: string;
+    /**
+     * The site folder inside the item, when the item is a parent folder
+     */
+    subpath?: string;
+    time: string;
+};
+
+export type MigrateDatabase = {
+    blocker?: string;
+    /**
+     * No instance with this name here: the move creates a managed one
+     */
+    create?: boolean;
+    /**
+     * Sets in the keys whose newest snapshot holds the database, newest first
+     */
+    data: Array<MigrateData>;
+    /**
+     * A database with this name is on the instance here: only replace moves it, after a safety dump
+     */
+    exists?: boolean;
+    /**
+     * The database was moved here already
+     */
+    imported?: boolean;
+    /**
+     * PostgreSQL instance name, the same on both servers
+     */
+    instance: string;
+    /**
+     * Database item of the backup
+     */
+    key: string;
+    /**
+     * PostgreSQL major version on the other server
+     */
+    major: number;
+    name: string;
+    notes: Array<string>;
+    /**
+     * Role named like the database whose password the other panel keeps: it gets the same password here
+     */
+    role?: string;
+};
+
+export type MigrateDatabaseChoice = {
+    /**
+     * Snapshot whose dump is restored; item is the database key
+     */
+    data: MigratePick;
+    /**
+     * Database key from getMigrationInventory
+     */
+    key: string;
+    /**
+     * Replace a database of the same name here; a safety dump is taken first
+     */
+    replace?: boolean;
+};
+
+export type MigrateImportInput = {
+    access?: string;
+    /**
+     * Apps from getMigrationInventory; they move after the databases and sites
+     */
+    apps?: Array<MigrateAppChoice>;
+    /**
+     * Databases from getMigrationInventory; they move before the sites
+     */
+    databases?: Array<MigrateDatabaseChoice>;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+    sites: Array<MigrateSiteChoice>;
+    stage: string;
+};
+
+export type MigrateInventory = {
+    /**
+     * Git and compose apps; previews, releases and library apps do not move
+     */
+    apps: Array<MigrateApp>;
+    certificates: Array<MigrateCertificate>;
+    /**
+     * Databases of managed PostgreSQL instances found in the newest snapshots of the keys
+     */
+    databases: Array<MigrateDatabase>;
+    notes: Array<string>;
+    /**
+     * Sites that belong to apps or library apps; they move with their app
+     */
+    owned: Array<MigrateOwned>;
+    set: string;
+    sites: Array<MigrateSite>;
+    snapshot: string;
+    /**
+     * Pass it to importMigration: a stage prepared again meanwhile is refused
+     */
+    stage: string;
+    taken: string;
+};
+
+export type MigrateOwned = {
+    name: string;
+    reason: string;
+};
+
+export type MigratePick = {
+    item: string;
+    snapshot: string;
+    source: string;
+    subpath?: string;
+};
+
+export type MigrateSite = {
+    /**
+     * Why the site cannot move here; nothing is renamed on its own
+     */
+    blocker?: string;
+    /**
+     * Name of the site's certificate in the backup
+     */
+    certificate?: string;
+    /**
+     * Sets in the keys whose newest snapshot holds the site folder, newest first
+     */
+    data: Array<MigrateData>;
+    domains: Array<string>;
+    enabled: boolean;
+    /**
+     * Site folder on the other server
+     */
+    folder: string;
+    id: string;
+    /**
+     * The site was moved here already
+     */
+    imported?: boolean;
+    name: string;
+    notes: Array<string>;
+    type: string;
+};
+
+export type MigrateSiteChoice = {
+    /**
+     * Where its files come from; none moves only the settings
+     */
+    data?: MigratePick;
+    /**
+     * Site id from getMigrationInventory
+     */
+    id: string;
 };
 
 export type NamesOutBody = {
@@ -6948,6 +7514,160 @@ export type PanelPublic = {
      * Also serve the domain through the web server on ports 80 and 443, proxied over a local socket; public_url then has no port. Omitted keeps the current choice; a new domain starts without it
      */
     web_server?: boolean;
+};
+
+export type PanelRestoreAccount = {
+    passkeys: number;
+    two_factor: boolean;
+    username: string;
+};
+
+export type PanelRestoreApplyInBody = {
+    /**
+     * Restore even though the report lists lockouts for the chosen address
+     */
+    confirm_lockouts?: boolean;
+    /**
+     * Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup
+     */
+    keep_address?: boolean;
+    /**
+     * stage of the report you checked (getPanelRestore)
+     */
+    stage: string;
+};
+
+export type PanelRestoreCounts = {
+    apps: number;
+    /**
+     * Other servers this panel controls
+     */
+    nodes: number;
+    sets: number;
+    sites: number;
+};
+
+export type PanelRestoreInspectOutBody = {
+    sources: Array<PanelRestoreSource>;
+};
+
+export type PanelRestoreKeys = {
+    /**
+     * Text of the storage access file, needed for S3, SFTP, REST and rclone storages
+     */
+    access?: string;
+    /**
+     * Text of the recovery keys file (Backups → Recovery keys)
+     */
+    keys: string;
+};
+
+export type PanelRestoreLockout = {
+    address: string;
+    field: string;
+    message: string;
+    port?: number;
+};
+
+export type PanelRestoreReport = {
+    /**
+     * Sign in with this account once the restored panel runs
+     */
+    account: PanelRestoreAccount;
+    backup: PanelRestoreCounts;
+    current: PanelRestoreCounts;
+    /**
+     * Entry path of the panel in the backup
+     */
+    entry_path: string;
+    /**
+     * Other items of the snapshot, restored on their own from the set afterwards
+     */
+    items: Array<RestoreHoldItem>;
+    /**
+     * Address and port of the panel in the backup
+     */
+    listen: string;
+    /**
+     * Keeping this server's address
+     */
+    lockouts: Array<PanelRestoreLockout>;
+    /**
+     * Taking the address from the backup
+     */
+    lockouts_backup_address: Array<PanelRestoreLockout>;
+    /**
+     * Differences between the backup and this server that a move works around
+     */
+    notes?: Array<string>;
+    /**
+     * Copies kept by an earlier panel restore or undo; this restore removes them
+     */
+    old_copies: Array<string>;
+    prepared_at: string;
+    /**
+     * import: prepared to move sites here; applyPanelRestore refuses it
+     */
+    purpose?: 'import';
+    /**
+     * Storages to connect again after the restore: their sign-in changes on every use
+     */
+    reconnect: Array<string>;
+    set: string;
+    set_id: string;
+    snapshot: string;
+    /**
+     * Pass it to applyPanelRestore: a stage prepared again meanwhile is refused
+     */
+    stage: string;
+    taken: string;
+};
+
+export type PanelRestoreSnapshot = {
+    id: string;
+    /**
+     * The snapshot holds the panel at this server's paths
+     */
+    panel: boolean;
+    short_id: string;
+    time: string;
+};
+
+export type PanelRestoreSource = {
+    /**
+     * Pass it to the stage call with the same keys and access
+     */
+    id: string;
+    kind: string;
+    /**
+     * The storage access text is needed to open it
+     */
+    needs_access?: boolean;
+    problem?: string;
+    set: string;
+    set_id: string;
+    snapshots: Array<PanelRestoreSnapshot>;
+    storage: string;
+};
+
+export type PanelRestoreStageInBody = {
+    /**
+     * Same storage access text as for inspectPanelRestore
+     */
+    access?: string;
+    /**
+     * Same keys text as for inspectPanelRestore
+     */
+    keys: string;
+    /**
+     * import prepares a move of sites here (Backups → Move sites); applyPanelRestore refuses it. Default replace
+     */
+    purpose?: 'replace' | 'import';
+    snapshot: string;
+    /**
+     * id of a source from inspectPanelRestore
+     */
+    source: string;
 };
 
 export type PanelSystem = {
@@ -8934,7 +9654,7 @@ export type ReportAlerts = {
      */
     rules?: Array<ReportRuleCount>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -8971,7 +9691,7 @@ export type ReportBackups = {
     scheduled?: number;
     sets?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9014,7 +9734,7 @@ export type ReportCertificates = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9046,7 +9766,7 @@ export type ReportContainers = {
     problems?: Array<ReportContainer>;
     running?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9087,7 +9807,7 @@ export type ReportCrashes = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9120,7 +9840,7 @@ export type ReportCron = {
      */
     paused?: Array<string>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9174,7 +9894,7 @@ export type ReportDatabases = {
      */
     replicas?: Array<ReportPgReplica>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9203,7 +9923,7 @@ export type ReportDisk = {
      */
     scan?: ReportDiskScan;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9235,7 +9955,7 @@ export type ReportDrift = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     total?: number;
@@ -9304,7 +10024,7 @@ export type ReportFirewall = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9340,7 +10060,7 @@ export type ReportHost = {
         [key: string]: ReportStat;
     };
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9377,7 +10097,7 @@ export type ReportJobs = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9412,7 +10132,7 @@ export type ReportLogs = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9455,7 +10175,7 @@ export type ReportNodes = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9496,7 +10216,7 @@ export type ReportOutbound = {
     queries?: number;
     servfail?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9593,7 +10313,7 @@ export type ReportRuntime = {
      */
     rules?: Array<ReportRuleCount>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9634,7 +10354,7 @@ export type ReportSsh = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9695,7 +10415,7 @@ export type ReportShield = {
      */
     rules?: Array<ReportShieldRule>;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9761,7 +10481,7 @@ export type ReportSignIns = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9806,7 +10526,7 @@ export type ReportSites = {
         [key: string]: number;
     };
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
     /**
@@ -9871,7 +10591,7 @@ export type ReportUpdates = {
      */
     partial?: boolean;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9881,6 +10601,10 @@ export type ReportVulns = {
      * The section is the current state at this time, not a window
      */
     as_of?: string;
+    /**
+     * The scanner is turned off: the counts come from its last scan
+     */
+    disabled?: boolean;
     error?: string;
     /**
      * Open critical advisories with a fixed version for every finding
@@ -9903,7 +10627,7 @@ export type ReportVulns = {
      */
     responses?: number;
     /**
-     * scope: the caller lacks the scope of this section; off: not available on this server
+     * scope: the caller lacks the scope of this section; off: not available or not set up on this server
      */
     skipped?: 'scope' | 'off';
 };
@@ -9966,6 +10690,43 @@ export type ResolverTotals = {
     queries: number;
     refused: number;
     stale: number;
+};
+
+export type RestoreFailure = {
+    actor?: string;
+    at: string;
+    /**
+     * Why the restored panel was put back
+     */
+    error: string;
+    set?: string;
+    set_id?: string;
+    snapshot?: string;
+};
+
+export type RestoreHold = {
+    actor?: string;
+    /**
+     * When the panel was restored
+     */
+    at: string;
+    /**
+     * Other items of the snapshot, restored on their own from the set
+     */
+    items: Array<RestoreHoldItem>;
+    set: string;
+    set_id: string;
+    snapshot: string;
+    /**
+     * When the snapshot was taken
+     */
+    taken: string;
+};
+
+export type RestoreHoldItem = {
+    key: string;
+    kind: string;
+    label: string;
 };
 
 export type RestoreInput = {
@@ -10433,22 +11194,30 @@ export type SafetyOverview = {
 
 export type SafetyRestoreInput = {
     /**
-     * new: into a new volume; original: over the existing volume, its containers are stopped meanwhile
+     * Item of the snapshot: volume:<runtime>/<name> or path:<absolute path>; wins over volume
+     */
+    item?: string;
+    /**
+     * new: into a new volume, a folder into <data>/backups/restores/<job>; original: over the existing volume (its containers are stopped meanwhile) or folder
      */
     mode: 'new' | 'original';
     /**
-     * new mode: volume name; default <name>-restored-<snapshot>
+     * new mode of a volume: volume name; default <name>-restored-<snapshot>
      */
     name?: string;
     /**
      * runtime/name of a volume in the snapshot
      */
-    volume: string;
+    volume?: string;
 };
 
 export type SafetySnapshot = {
     added: number;
     id: string;
+    /**
+     * Folders and files a snapshot taken before a restore holds
+     */
+    paths?: Array<string>;
     /**
      * What the snapshot was taken for, e.g. update:nginx or stack:crm
      */
@@ -10583,6 +11352,21 @@ export type SessionTimeouts = {
 
 export type SessionsOutBody = {
     items: Array<SessionItem>;
+};
+
+export type SetPanelRestoreInBody = {
+    /**
+     * Read the storage as it was at this time, as for restoreBackup
+     */
+    at?: string;
+    /**
+     * Full snapshot id
+     */
+    snapshot: string;
+    /**
+     * Storage id holding the snapshot
+     */
+    storage: string;
 };
 
 export type Settings = {
@@ -11983,6 +12767,10 @@ export type StatusOutBody = {
      */
     insecure_skip_2fa?: boolean;
     /**
+     * Random id of the running panel process: it changes on every start
+     */
+    instance?: string;
+    /**
      * Passkeys work only when the panel is opened at this domain
      */
     passkey_domain?: string;
@@ -13379,6 +14167,10 @@ export type VulnStatus = {
     last_error?: string;
     last_scan?: string;
     /**
+     * Why the counts may not mean the server is clean
+     */
+    note?: string;
+    /**
      * Open advisories by severity
      */
     open: VulnCounts;
@@ -13387,6 +14179,10 @@ export type VulnStatus = {
      */
     open_runtime: VulnCounts;
     running: boolean;
+    /**
+     * unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run
+     */
+    state?: 'unset' | 'disabled' | 'ready';
     targets: Array<VulnTarget>;
     trivy_version: string;
 };
@@ -13405,6 +14201,10 @@ export type VulnSummary = {
      */
     kev: number;
     /**
+     * Why the counts may not mean the server is clean
+     */
+    note?: string;
+    /**
      * Open advisories by severity
      */
     open: VulnCounts;
@@ -13416,6 +14216,10 @@ export type VulnSummary = {
      * Advisories with a runtime, non-dev finding of a running container or a site
      */
     runtime: number;
+    /**
+     * unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run
+     */
+    state?: 'unset' | 'disabled' | 'ready';
     /**
      * Open advisories per target, most severe first
      */
@@ -16134,6 +16938,160 @@ export type GetBackupsResponses = {
 
 export type GetBackupsResponse = GetBackupsResponses[keyof GetBackupsResponses];
 
+export type GetBackupExportData = {
+    body?: never;
+    path: {
+        kind: 'keys' | 'storage-access';
+    };
+    query?: never;
+    url: '/backups/exports/{kind}';
+};
+
+export type GetBackupExportErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetBackupExportError = GetBackupExportErrors[keyof GetBackupExportErrors];
+
+export type GetBackupExportResponses = {
+    /**
+     * OK
+     */
+    200: BackupExport;
+};
+
+export type GetBackupExportResponse = GetBackupExportResponses[keyof GetBackupExportResponses];
+
+export type MarkBackupExportSavedData = {
+    body: BackupExportSavedInBody;
+    path: {
+        kind: 'keys' | 'storage-access';
+    };
+    query?: never;
+    url: '/backups/exports/{kind}/saved';
+};
+
+export type MarkBackupExportSavedErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type MarkBackupExportSavedError = MarkBackupExportSavedErrors[keyof MarkBackupExportSavedErrors];
+
+export type MarkBackupExportSavedResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkBackupExportSavedResponse = MarkBackupExportSavedResponses[keyof MarkBackupExportSavedResponses];
+
+export type GetForeignBackupContentsData = {
+    body: BackupForeignSource;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/contents';
+};
+
+export type GetForeignBackupContentsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetForeignBackupContentsError = GetForeignBackupContentsErrors[keyof GetForeignBackupContentsErrors];
+
+export type GetForeignBackupContentsResponses = {
+    /**
+     * OK
+     */
+    200: BackupContentsOutBody;
+};
+
+export type GetForeignBackupContentsResponse = GetForeignBackupContentsResponses[keyof GetForeignBackupContentsResponses];
+
+export type ListForeignBackupFilesData = {
+    body: BackupForeignFilesInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/files';
+};
+
+export type ListForeignBackupFilesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListForeignBackupFilesError = ListForeignBackupFilesErrors[keyof ListForeignBackupFilesErrors];
+
+export type ListForeignBackupFilesResponses = {
+    /**
+     * OK
+     */
+    200: BackupFileList;
+};
+
+export type ListForeignBackupFilesResponse = ListForeignBackupFilesResponses[keyof ListForeignBackupFilesResponses];
+
+export type PlanForeignBackupRestoreData = {
+    body: BackupForeignRestoreInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/plan';
+};
+
+export type PlanForeignBackupRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PlanForeignBackupRestoreError = PlanForeignBackupRestoreErrors[keyof PlanForeignBackupRestoreErrors];
+
+export type PlanForeignBackupRestoreResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestorePlan;
+};
+
+export type PlanForeignBackupRestoreResponse = PlanForeignBackupRestoreResponses[keyof PlanForeignBackupRestoreResponses];
+
+export type RestoreForeignBackupData = {
+    body: BackupForeignRestoreInput;
+    path?: never;
+    query?: never;
+    url: '/backups/foreign/restore';
+};
+
+export type RestoreForeignBackupErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RestoreForeignBackupError = RestoreForeignBackupErrors[keyof RestoreForeignBackupErrors];
+
+export type RestoreForeignBackupResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type RestoreForeignBackupResponse = RestoreForeignBackupResponses[keyof RestoreForeignBackupResponses];
+
 export type ExportBackupKeysData = {
     body?: never;
     path?: never;
@@ -16159,6 +17117,181 @@ export type ExportBackupKeysResponses = {
 
 export type ExportBackupKeysResponse = ExportBackupKeysResponses[keyof ExportBackupKeysResponses];
 
+export type ImportMigrationData = {
+    body: MigrateImportInput;
+    path?: never;
+    query?: never;
+    url: '/backups/migrate/import';
+};
+
+export type ImportMigrationErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ImportMigrationError = ImportMigrationErrors[keyof ImportMigrationErrors];
+
+export type ImportMigrationResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type ImportMigrationResponse = ImportMigrationResponses[keyof ImportMigrationResponses];
+
+export type GetMigrationInventoryData = {
+    body: KeysInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/migrate/inventory';
+};
+
+export type GetMigrationInventoryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetMigrationInventoryError = GetMigrationInventoryErrors[keyof GetMigrationInventoryErrors];
+
+export type GetMigrationInventoryResponses = {
+    /**
+     * OK
+     */
+    200: MigrateInventory;
+};
+
+export type GetMigrationInventoryResponse = GetMigrationInventoryResponses[keyof GetMigrationInventoryResponses];
+
+export type DropPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore';
+};
+
+export type DropPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DropPanelRestoreError = DropPanelRestoreErrors[keyof DropPanelRestoreErrors];
+
+export type DropPanelRestoreResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DropPanelRestoreResponse = DropPanelRestoreResponses[keyof DropPanelRestoreResponses];
+
+export type GetPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore';
+};
+
+export type GetPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetPanelRestoreError = GetPanelRestoreErrors[keyof GetPanelRestoreErrors];
+
+export type GetPanelRestoreResponses = {
+    /**
+     * OK
+     */
+    200: PanelRestoreReport;
+};
+
+export type GetPanelRestoreResponse = GetPanelRestoreResponses[keyof GetPanelRestoreResponses];
+
+export type ApplyPanelRestoreData = {
+    body: PanelRestoreApplyInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/apply';
+};
+
+export type ApplyPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ApplyPanelRestoreError = ApplyPanelRestoreErrors[keyof ApplyPanelRestoreErrors];
+
+export type ApplyPanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type ApplyPanelRestoreResponse = ApplyPanelRestoreResponses[keyof ApplyPanelRestoreResponses];
+
+export type InspectPanelRestoreData = {
+    body: PanelRestoreKeys;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/inspect';
+};
+
+export type InspectPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type InspectPanelRestoreError = InspectPanelRestoreErrors[keyof InspectPanelRestoreErrors];
+
+export type InspectPanelRestoreResponses = {
+    /**
+     * OK
+     */
+    200: PanelRestoreInspectOutBody;
+};
+
+export type InspectPanelRestoreResponse = InspectPanelRestoreResponses[keyof InspectPanelRestoreResponses];
+
+export type StagePanelRestoreData = {
+    body: PanelRestoreStageInBody;
+    path?: never;
+    query?: never;
+    url: '/backups/panel-restore/stage';
+};
+
+export type StagePanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type StagePanelRestoreError = StagePanelRestoreErrors[keyof StagePanelRestoreErrors];
+
+export type StagePanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type StagePanelRestoreResponse = StagePanelRestoreResponses[keyof StagePanelRestoreResponses];
+
 export type ListBackupProvidersData = {
     body?: never;
     path?: never;
@@ -16183,6 +17316,108 @@ export type ListBackupProvidersResponses = {
 };
 
 export type ListBackupProvidersResponse = ListBackupProvidersResponses[keyof ListBackupProvidersResponses];
+
+export type ListBackupRestoreCopiesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-copies';
+};
+
+export type ListBackupRestoreCopiesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupRestoreCopiesError = ListBackupRestoreCopiesErrors[keyof ListBackupRestoreCopiesErrors];
+
+export type ListBackupRestoreCopiesResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestoreCopies;
+};
+
+export type ListBackupRestoreCopiesResponse = ListBackupRestoreCopiesResponses[keyof ListBackupRestoreCopiesResponses];
+
+export type DeleteBackupRestoreCopyData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/restore-copies/{id}';
+};
+
+export type DeleteBackupRestoreCopyErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupRestoreCopyError = DeleteBackupRestoreCopyErrors[keyof DeleteBackupRestoreCopyErrors];
+
+export type DeleteBackupRestoreCopyResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupRestoreCopyResponse = DeleteBackupRestoreCopyResponses[keyof DeleteBackupRestoreCopyResponses];
+
+export type DismissFailedPanelRestoreData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-failed';
+};
+
+export type DismissFailedPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DismissFailedPanelRestoreError = DismissFailedPanelRestoreErrors[keyof DismissFailedPanelRestoreErrors];
+
+export type DismissFailedPanelRestoreResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DismissFailedPanelRestoreResponse = DismissFailedPanelRestoreResponses[keyof DismissFailedPanelRestoreResponses];
+
+export type ResumeBackupSchedulesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/restore-hold';
+};
+
+export type ResumeBackupSchedulesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ResumeBackupSchedulesError = ResumeBackupSchedulesErrors[keyof ResumeBackupSchedulesErrors];
+
+export type ResumeBackupSchedulesResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResumeBackupSchedulesResponse = ResumeBackupSchedulesResponses[keyof ResumeBackupSchedulesResponses];
 
 export type GetSafetySnapshotsData = {
     body?: never;
@@ -16396,6 +17631,33 @@ export type SetBackupSetEnabledResponses = {
 
 export type SetBackupSetEnabledResponse = SetBackupSetEnabledResponses[keyof SetBackupSetEnabledResponses];
 
+export type StageSetPanelRestoreData = {
+    body: SetPanelRestoreInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/sets/{id}/panel-restore';
+};
+
+export type StageSetPanelRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type StageSetPanelRestoreError = StageSetPanelRestoreErrors[keyof StageSetPanelRestoreErrors];
+
+export type StageSetPanelRestoreResponses = {
+    /**
+     * Accepted
+     */
+    202: AcceptedBody;
+};
+
+export type StageSetPanelRestoreResponse = StageSetPanelRestoreResponses[keyof StageSetPanelRestoreResponses];
+
 export type RestoreBackupData = {
     body: BackupRestoreInput;
     path: {
@@ -16422,6 +17684,33 @@ export type RestoreBackupResponses = {
 };
 
 export type RestoreBackupResponse = RestoreBackupResponses[keyof RestoreBackupResponses];
+
+export type PlanBackupRestoreData = {
+    body: BackupRestoreInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/sets/{id}/restore/plan';
+};
+
+export type PlanBackupRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PlanBackupRestoreError = PlanBackupRestoreErrors[keyof PlanBackupRestoreErrors];
+
+export type PlanBackupRestoreResponses = {
+    /**
+     * OK
+     */
+    200: BackupRestorePlan;
+};
+
+export type PlanBackupRestoreResponse = PlanBackupRestoreResponses[keyof PlanBackupRestoreResponses];
 
 export type RunBackupSetData = {
     body: BackupRunInBody;
@@ -16559,6 +17848,10 @@ export type DownloadBackupItemData = {
          */
         item: string;
         /**
+         * Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)
+         */
+        path?: string;
+        /**
          * Read the storage as it was at this time (protected S3 storages keep earlier versions)
          */
         at?: string;
@@ -16583,6 +17876,48 @@ export type DownloadBackupItemResponses = {
 };
 
 export type DownloadBackupItemResponse = DownloadBackupItemResponses[keyof DownloadBackupItemResponses];
+
+export type ListBackupSnapshotFilesData = {
+    body?: never;
+    path: {
+        id: string;
+        snapshot: string;
+    };
+    query: {
+        storage: string;
+        /**
+         * Key of a folder or volume item
+         */
+        item: string;
+        /**
+         * Folder inside the item, relative to it; empty for its top
+         */
+        path?: string;
+        /**
+         * Read the storage as it was at this time (protected S3 storages keep earlier versions)
+         */
+        at?: string;
+    };
+    url: '/backups/sets/{id}/snapshots/{snapshot}/files';
+};
+
+export type ListBackupSnapshotFilesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupSnapshotFilesError = ListBackupSnapshotFilesErrors[keyof ListBackupSnapshotFilesErrors];
+
+export type ListBackupSnapshotFilesResponses = {
+    /**
+     * OK
+     */
+    200: BackupFileList;
+};
+
+export type ListBackupSnapshotFilesResponse = ListBackupSnapshotFilesResponses[keyof ListBackupSnapshotFilesResponses];
 
 export type ExportBackupStorageAccessData = {
     body?: never;
@@ -20917,6 +22252,39 @@ export type RejectMcpApprovalResponses = {
 };
 
 export type RejectMcpApprovalResponse = RejectMcpApprovalResponses[keyof RejectMcpApprovalResponses];
+
+export type ListMcpCallsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Return calls older than this id
+         */
+        before?: string;
+        limit?: number;
+        actor?: string;
+        tool?: string;
+    };
+    url: '/mcp/calls';
+};
+
+export type ListMcpCallsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListMcpCallsError = ListMcpCallsErrors[keyof ListMcpCallsErrors];
+
+export type ListMcpCallsResponses = {
+    /**
+     * OK
+     */
+    200: McpCallsOutBody;
+};
+
+export type ListMcpCallsResponse = ListMcpCallsResponses[keyof ListMcpCallsResponses];
 
 export type GetMcpSettingsData = {
     body?: never;

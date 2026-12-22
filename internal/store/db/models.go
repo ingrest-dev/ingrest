@@ -225,6 +225,7 @@ type BackupRun struct {
 	StartedAt  time.Time
 	FinishedAt sql.NullTime
 	DurationMs int64
+	Details    string
 }
 
 type BackupSet struct {
@@ -638,6 +639,19 @@ type LibraryInstall struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	PgPooled     int64
+}
+
+type McpCall struct {
+	ID            string
+	CreatedAt     time.Time
+	Actor         string
+	Tool          string
+	Node          string
+	Status        int64
+	Failed        int64
+	RequestBytes  int64
+	ResponseBytes int64
+	DurationMs    int64
 }
 
 type McpPlan struct {

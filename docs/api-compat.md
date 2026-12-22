@@ -61,6 +61,27 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - PATCH /sites/{id} API removed without deprecation
 - GET /shield/edge-bans API path removed without deprecation
 - POST /alerts/rules/channels API path removed without deprecation
+- GET /backups/exports/{kind} API path removed without deprecation
+- PUT /backups/exports/{kind}/saved API path removed without deprecation
+- DELETE /backups/restore-hold API path removed without deprecation
+- DELETE /backups/restore-failed API path removed without deprecation
+- DELETE /backups/panel-restore API path removed without deprecation
+- GET /backups/panel-restore API path removed without deprecation
+- POST /backups/panel-restore/apply API path removed without deprecation
+- POST /backups/panel-restore/inspect API path removed without deprecation
+- POST /backups/panel-restore/stage API path removed without deprecation
+- POST /backups/sets/{id}/restore/plan API path removed without deprecation
+- GET /backups/sets/{id}/snapshots/{snapshot}/files API path removed without deprecation
+- GET /backups/restore-copies API path removed without deprecation
+- DELETE /backups/restore-copies/{id} API path removed without deprecation
+- POST /backups/sets/{id}/panel-restore API path removed without deprecation
+- POST /backups/foreign/contents API path removed without deprecation
+- POST /backups/foreign/files API path removed without deprecation
+- POST /backups/foreign/plan API path removed without deprecation
+- POST /backups/foreign/restore API path removed without deprecation
+- POST /backups/migrate/import API path removed without deprecation
+- POST /backups/migrate/inventory API path removed without deprecation
+- POST /backups/safety/{snapshot}/restore the request property `volume` became required
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
 - POST /alerts/rules removed the enum value `controller_outdated` of the request property `kind`
 - PUT /alerts/rules/{id} removed the enum value `controller_outdated` of the request property `kind`
@@ -75,6 +96,16 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - PUT /alerts/rules/{id} removed the enum value `dev_settings` of the request property `kind`
 - POST /sites the `spec/raw` request property's maxLength was decreased to `16384`
 - PUT /sites/{id} the `spec/raw` request property's maxLength was decreased to `16384`
+- POST /backups/sets the request property `spec/keep/daily` became required
+- POST /backups/sets the request property `spec/keep/hourly` became required
+- POST /backups/sets the request property `spec/keep/monthly` became required
+- POST /backups/sets the request property `spec/keep/weekly` became required
+- POST /backups/sets the request property `spec/keep/yearly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/daily` became required
+- PUT /backups/sets/{id} the request property `spec/keep/hourly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/monthly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/weekly` became required
+- PUT /backups/sets/{id} the request property `spec/keep/yearly` became required
 
 ## Ignored by older nodes
 
@@ -84,10 +115,11 @@ An operation without a body there skips the request body: the call works as befo
 
 ## Not forwarded
 
-`/agent`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
+`/agent`, `/mcp`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
 
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
+- GET /mcp/calls API path removed without deprecation
 - GET /oauth/grants removed the required property `items/items/blocked_sources` from the response with the `200` status
 - GET /oauth/grants removed the required property `items/items/sources` from the response with the `200` status
 - PUT /oauth/grants/{id} API removed without deprecation

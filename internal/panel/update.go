@@ -49,6 +49,7 @@ var (
 	ErrUpToDate      = errors.New("the panel is up to date")
 	ErrNoPrevious    = errors.New("there is no previous version to roll back to")
 	ErrUpdating      = errors.New("a panel update is running; wait for it to finish")
+	ErrRestoring     = errors.New("a panel restore from a backup is not finished yet; update once the restored panel runs")
 	errBadRelease    = errors.New("the release is broken")
 	ErrKeepDBNewer   = errors.New("the current database has migrations the previous release does not know; roll back without --keep-db")
 	ErrDBChoice      = errors.New("choose --keep-db or --snapshot, not both")
@@ -333,7 +334,25 @@ func (s *Service) recordCheck(ctx context.Context, channel string, r *Release, f
 	return refused, s.saveJSON(ctx, updateStateKey, st)
 }
 
+func restoring(data string) bool {
+	raw, err := os.ReadFile(filepath.Join(data, "restore", "swap.json"))
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	var j struct {
+		State string    `json:"state"`
+		At    time.Time `json:"at"`
+	}
+	if json.Unmarshal(raw, &j) != nil {
+		return true
+	}
+	return j.State == "swapping" || j.State == "swapped" || j.State == "undoing" || j.State == "prepared" && time.Since(j.At) < 10*time.Minute
+}
+
 func (s *Service) SubmitUpdate(ctx context.Context, actor, want string) (string, error) {
+	if restoring(s.d.Config.Paths.Data) {
+		return "", ErrRestoring
+	}
 	if _, err := s.publicKey(); err != nil {
 		return "", err
 	}
@@ -442,6 +461,9 @@ func (s *Service) applyUpdate(ctx context.Context, run *jobs.Run) (err error) {
 	if err := s.waitOthers(ctx, run); err != nil {
 		return err
 	}
+	if restoring(s.d.Config.Paths.Data) {
+		return ErrRestoring
+	}
 	r, err := s.approvedRelease(ctx, run, params.Version)
 	if err != nil {
 		return err
@@ -468,6 +490,9 @@ func (s *Service) applyUpdate(ctx context.Context, run *jobs.Run) (err error) {
 		return err
 	}
 	defer unlock()
+	if restoring(s.d.Config.Paths.Data) {
+		return ErrRestoring
+	}
 	if old, _ := filepath.Glob(filepath.Join(dir, "ingrest-*.download")); len(old) > 0 {
 		for _, f := range old {
 			_ = os.Remove(f)
@@ -681,6 +706,9 @@ func (s *Service) Rollback(ctx context.Context, actor string) error {
 	}
 	if s.previous() == nil {
 		return ErrNoPrevious
+	}
+	if restoring(s.d.Config.Paths.Data) {
+		return ErrRestoring
 	}
 	if !underSystemd() {
 		return errors.New("the panel does not run under systemd; run ingrest rollback on the server")
@@ -1083,6 +1111,9 @@ func rollbackFiles(ctx context.Context, bin, data, database string, choice DBCho
 		return err
 	}
 	defer unlock()
+	if restoring(data) {
+		return ErrRestoring
+	}
 	prev := PreviousPath(data)
 	p, err := readPrevious(prev)
 	if guard && errors.Is(err, ErrNoPrevious) {

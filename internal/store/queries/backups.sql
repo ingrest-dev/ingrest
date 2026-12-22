@@ -73,6 +73,9 @@ UPDATE backup_runs SET job_id = ? WHERE id = ?;
 -- name: FinishBackupRun :exec
 UPDATE backup_runs SET status = ?, snapshot = ?, added = ?, total = ?, files = ?, warnings = ?, error = ?, finished_at = ?, duration_ms = ? WHERE id = ?;
 
+-- name: SetBackupRunDetails :exec
+UPDATE backup_runs SET details = ? WHERE id = ?;
+
 -- name: GetBackupRun :one
 SELECT * FROM backup_runs WHERE id = ?;
 

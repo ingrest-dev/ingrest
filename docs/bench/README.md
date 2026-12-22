@@ -56,5 +56,5 @@ and `tuned_end` drifted 1–4%, so read its throughput as ±4%. Raw data: [2026-
 
 ## Run it yourself
 
-Scripts, configs and the host setup: [`scripts/bench`](../../scripts/bench/README.md). A full run takes about 1 h 45 min
+Scripts, configs and the host setup: [`scripts/bench`](../../scripts/bench/README.md). A full run takes about 1 h 50 min
 on three hosts (target, load generator, proxy backend).

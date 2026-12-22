@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/app"
+	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/crash"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
@@ -30,6 +31,9 @@ func runServe(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 	if hostres.TuneSmallServer() {
 		slog.Info("small server: garbage collection tuned for low memory")
+	}
+	if err := backups.RecoverSwap(ctx, dataDir(*cfgPath)); err != nil {
+		return err
 	}
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {

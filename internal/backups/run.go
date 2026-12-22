@@ -1,8 +1,8 @@
 package backups
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,6 +61,9 @@ func (s *Service) Start(ctx context.Context, setID, kind, trigger, actor string,
 	if err := s.deps.Store.Q.InsertBackupRun(ctx, db.InsertBackupRunParams{ID: id, SetID: setID, Kind: kind, Trigger: trigger, Actor: actor, Status: "running", StartedAt: now}); err != nil {
 		return nil, "", err
 	}
+	if restore != nil {
+		s.setDetails(ctx, id, &BackupRestoreDetails{Mode: restore.Mode, Items: restore.Items, Subpaths: restore.Subpaths, Target: restore.Target, Results: []BackupRestoreResult{}})
+	}
 	j, err := s.deps.Runner.Submit(ctx, jobs.Spec{Kind: jobKinds[kind], Target: r.Name, LockKey: "backup:" + setID, Params: RunParams{Run: id, Set: setID, Restore: restore, NewRepo: newRepo}, Actor: actor})
 	if err != nil {
 		s.finish(ctx, id, now, result{status: "failed", err: err.Error()})
@@ -89,6 +93,28 @@ type result struct {
 	warnings []string
 	err      string
 	soft     bool
+	details  *BackupRestoreDetails
+}
+
+func (s *Service) setDetails(ctx context.Context, runID string, d *BackupRestoreDetails) {
+	raw, err := json.Marshal(d)
+	if err == nil {
+		err = s.deps.Store.Q.SetBackupRunDetails(ctx, db.SetBackupRunDetailsParams{Details: string(raw), ID: runID})
+	}
+	if err != nil {
+		slog.Error("backup run details", "run", runID, "err", err)
+	}
+}
+
+func (s *Service) restoreDetails(ctx context.Context, p RunParams) *BackupRestoreDetails {
+	if p.Restore == nil {
+		return nil
+	}
+	r, err := s.deps.Store.Q.GetBackupRun(ctx, p.Run)
+	if err != nil {
+		return nil
+	}
+	return runView(r).Restore
 }
 
 func (s *Service) finish(ctx context.Context, runID string, started time.Time, res result) {
@@ -106,6 +132,9 @@ func (s *Service) finish(ctx context.Context, runID string, started time.Time, r
 	if err != nil {
 		slog.Error("finish backup run", "err", err)
 	}
+	if res.details != nil {
+		s.setDetails(ctx, runID, res.details)
+	}
 	if r, err := s.deps.Store.Q.GetBackupRun(ctx, runID); err == nil {
 		store.LogErr("prune old runs", s.deps.Store.Q.PruneBackupRuns(ctx, db.PruneBackupRunsParams{SetID: r.SetID, Keep: keepRuns}))
 		if set, err := s.deps.Store.Q.GetBackupSet(ctx, r.SetID); err == nil {
@@ -115,11 +144,12 @@ func (s *Service) finish(ctx context.Context, runID string, started time.Time, r
 }
 
 type target struct {
-	view storageView
-	repo *repo
-	obj  objStore
-	set  string
-	err  error
+	view    storageView
+	repo    *repo
+	obj     objStore
+	set     string
+	err     error
+	foreign bool
 }
 
 func (t target) close() {
@@ -381,7 +411,7 @@ func (s *Service) stagePanel(ctx context.Context, log Logger, dir string) ([]str
 	if err := os.MkdirAll(filepath.Dir(dbFile), 0o700); err != nil {
 		return nil, err
 	}
-	if err := s.deps.Store.Backup(ctx, dbFile); err != nil {
+	if err := s.dbCopy(ctx, dbFile); err != nil {
 		return nil, err
 	}
 	paths := []string{}
@@ -396,6 +426,7 @@ func (s *Service) stagePanel(ctx context.Context, log Logger, dir string) ([]str
 type volumeInfo struct {
 	mountpoint string
 	running    []string
+	names      []string
 	system     bool
 }
 
@@ -413,6 +444,7 @@ func (s *Service) volumes(ctx context.Context) (map[string]volumeInfo, error) {
 		for _, c := range v.Containers {
 			if c.State == "running" {
 				info.running = append(info.running, c.ID)
+				info.names = append(info.names, cmp.Or(c.Name, short(c.ID)))
 			}
 		}
 		out[v.Runtime+"/"+v.Name] = info
@@ -951,6 +983,19 @@ func (s *Service) openSetStorage(ctx context.Context, setID, storageID string, a
 	return ctx, openSet{set: set, sp: sp, t: t, release: release}, nil
 }
 
+func (s *Service) openSnapshot(ctx context.Context, setID, storageID, snapshot string, at time.Time) (context.Context, openSet, *manifest, error) {
+	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	if err != nil {
+		return ctx, o, nil, err
+	}
+	m, err := s.manifest(ctx, o.t, setID, snapshot)
+	if err != nil {
+		o.close()
+		return ctx, openSet{}, nil, storageErr(o.t.view, err)
+	}
+	return ctx, o, m, nil
+}
+
 func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at time.Time) ([]BackupSnapshot, error) {
 	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
 	if err != nil {
@@ -990,15 +1035,11 @@ func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at tim
 }
 
 func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, error) {
-	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+	_, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
 		return nil, err
 	}
-	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
+	o.close()
 	return m.Items, nil
 }
 
@@ -1041,8 +1082,12 @@ func (s *Service) snapshotGone(ctx context.Context, r *repo, setID, snapshot str
 	if setID == safetySet {
 		tag = safetyTag
 	}
+	return s.snapshotAbsent(ctx, r, snapshot, "--tag", tag)
+}
+
+func (s *Service) snapshotAbsent(ctx context.Context, r *repo, snapshot string, filter ...string) bool {
 	var snaps []resticSnapshot
-	if err := s.resticJSON(ctx, r, &snaps, "snapshots", "--no-lock", "--tag", tag); err != nil {
+	if err := s.resticJSON(ctx, r, &snaps, append([]string{"snapshots", "--no-lock"}, filter...)...); err != nil {
 		return false
 	}
 	if snapshot == "latest" {
@@ -1069,17 +1114,18 @@ func (s *Service) PrepareRestore(ctx context.Context, setID string, in *BackupRe
 	if err := s.checkAt(ctx, in.Storage, in.asOf()); err != nil {
 		return err
 	}
+	return s.prepareItems(in)
+}
+
+func (s *Service) prepareItems(in *BackupRestoreInput) error {
 	switch in.Mode {
 	case "directory":
 		if in.Target != "" {
 			if err := validAbs("target", in.Target); err != nil {
 				return err
 			}
-			if in.Target == "/" {
-				return invalid("target", "choose an empty directory")
-			}
-			if ents, err := os.ReadDir(in.Target); err == nil && len(ents) > 0 {
-				return invalid("target", "the directory is not empty")
+			if why := s.targetProblem(in.Target); why != "" {
+				return invalid("target", "%s", why)
 			}
 		}
 	case "copy":
@@ -1093,10 +1139,22 @@ func (s *Service) PrepareRestore(ctx context.Context, setID string, in *BackupRe
 	}
 	slices.Sort(in.Items)
 	in.Items = slices.Compact(in.Items)
+	subs, err := normalizeSubpaths(in.Items, in.Subpaths)
+	if err != nil {
+		return err
+	}
+	in.Subpaths = subs
 	return nil
 }
 
 func (s *Service) restore(ctx context.Context, log Logger, set db.BackupSet, sp BackupSetSpec, run db.BackupRun, in BackupRestoreInput) result {
+	d := &BackupRestoreDetails{Mode: in.Mode, Items: in.Items, Subpaths: in.Subpaths, Target: in.Target, Results: []BackupRestoreResult{}}
+	res := s.restoreRun(ctx, log, set, sp, run, in, d)
+	res.details = d
+	return res
+}
+
+func (s *Service) restoreRun(ctx context.Context, log Logger, set db.BackupSet, sp BackupSetSpec, run db.BackupRun, in BackupRestoreInput, d *BackupRestoreDetails) result {
 	t, err := s.targetOf(ctx, set, sp, in.Storage, in.asOf())
 	defer t.close()
 	if err != nil {
@@ -1110,80 +1168,126 @@ func (s *Service) restore(ctx context.Context, log Logger, set db.BackupSet, sp 
 	if err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
-	var items []BackupItem
-	for _, key := range in.Items {
-		i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
-		if i < 0 {
-			return result{status: "failed", err: "item " + key + " is not in the snapshot"}
+	return s.restoreItems(ctx, log, t, m, in, run.ID, run.Actor, d)
+}
+
+func (s *Service) restoreItems(ctx context.Context, log Logger, t target, m *manifest, in BackupRestoreInput, runID, actor string, d *BackupRestoreDetails) result {
+	items, err := pickItems(m, in.Items)
+	if err != nil {
+		return result{status: "failed", err: err.Error()}
+	}
+	plan := s.planRestore(ctx, t, m, items, in, true)
+	if len(plan.Blockers) > 0 {
+		for _, b := range plan.Blockers {
+			log.Logf("error: %s", b)
 		}
-		items = append(items, m.Items[i])
-	}
-	res := result{snapshot: short8(in.Snapshot)}
-	if t.obj != nil {
-		res.snapshot = in.Snapshot
-	}
-	if in.Mode == "copy" {
-		var files []BackupItem
-		var errs []string
 		for _, it := range items {
-			if it.Kind == SourceVolume {
-				log.Logf("== %s", it.Label)
-				if err := s.restoreNewVolume(ctx, log, t, in.Snapshot, it, m, restoredVolume(it.Label, in.Snapshot)); err != nil {
-					log.Logf("error: %v", err)
-					errs = append(errs, it.Label+": "+err.Error())
-				}
-				continue
-			}
-			if it.Kind != SourcePG {
-				files = append(files, it)
-				continue
-			}
-			log.Logf("== %s", it.Label)
-			if err := s.restorePG(ctx, log, t, in.Snapshot, it, m, run.Actor, true); err != nil {
-				log.Logf("error: %v", err)
-				errs = append(errs, it.Label+": "+err.Error())
-			}
+			pi := planFor(plan, it.Key)
+			d.Results = append(d.Results, resultOf(pi, "", cmp.Or(pi.Blocker, "not started")))
 		}
-		if len(files) > 0 {
-			sub := s.restoreDir(ctx, log, t, in.Snapshot, files, "", run.ID)
-			res.warnings = sub.warnings
-			if sub.status == "failed" {
-				errs = append(errs, sub.err)
-			}
-		}
-		out := outcome(len(items)-len(files)+min(len(files), 1), errs)
-		out.snapshot, out.warnings = res.snapshot, res.warnings
-		return out
+		return result{status: "failed", err: "nothing was restored: " + strings.Join(plan.Blockers, "; ")}
 	}
-	if in.Mode == "directory" {
-		out := s.restoreDir(ctx, log, t, in.Snapshot, items, in.Target, run.ID)
-		out.snapshot = res.snapshot
-		return out
+	snap := short8(in.Snapshot)
+	if t.obj != nil {
+		snap = in.Snapshot
 	}
+	dir := ""
+	if in.Mode != "original" {
+		dir = cmp.Or(in.Target, s.copiesDir(runID))
+	}
+	var files []BackupItem
 	var errs, warnings []string
-	for _, it := range items {
-		log.Logf("== %s", it.Label)
-		var err error
-		switch it.Kind {
-		case SourcePG:
-			err = s.restorePG(ctx, log, t, in.Snapshot, it, m, run.Actor, false)
-		case SourceVolume:
-			var warns []string
-			warns, err = s.restoreHeld(ctx, log, it.Key, func() ([]string, error) { return s.restoreVolume(ctx, log, t, in.Snapshot, it, m) })
-			warnings = append(warnings, warns...)
-		case SourcePath:
-			_, err = s.restoreHeld(ctx, log, it.Key, func() ([]string, error) { return nil, s.restorePath(ctx, log, t, in.Snapshot, it) })
-		default:
-			err = errors.New("cannot be restored in place")
+	stopped := ""
+	for _, it := range databasesFirst(items) {
+		pi := planFor(plan, it.Key)
+		if pi.Action == "files" {
+			files = append(files, it)
+			continue
 		}
+		if stopped != "" {
+			msg := "not started: " + stopped + " failed first"
+			errs = append(errs, it.Label+": "+msg)
+			d.Results = append(d.Results, resultOf(pi, "", msg))
+			continue
+		}
+		log.Logf("== %s", it.Label)
+		safety, final, warns, err := s.restoreItem(ctx, log, t, in, it, m, actor, pi)
+		warnings = append(warnings, warns...)
+		r := resultOf(final, safety, "")
 		if err != nil {
 			log.Logf("error: %v", err)
 			errs = append(errs, it.Label+": "+err.Error())
+			r.Error = err.Error()
+			if in.Mode == "original" && it.Kind == SourcePG {
+				stopped = it.Label
+				log.Logf("The folders and volumes stay as they are")
+			}
+		}
+		d.Results = append(d.Results, r)
+	}
+	if len(files) > 0 {
+		d.Target = dir
+		sub := s.restoreDir(ctx, log, t, in.Snapshot, files, in.Subpaths, dir)
+		if in.Target == "" {
+			s.rotateCopies(ctx, log, runID)
+		}
+		warnings = append(warnings, sub.warnings...)
+		if sub.status == "failed" {
+			errs = append(errs, sub.err)
+		}
+		for _, it := range files {
+			r := resultOf(planFor(plan, it.Key), "", "")
+			r.Target = filesTarget(t.obj != nil, dir, it)
+			if sub.status == "failed" {
+				r.Error = sub.err
+			}
+			d.Results = append(d.Results, r)
 		}
 	}
-	out := outcome(len(items), errs)
-	out.snapshot, out.warnings = res.snapshot, warnings
+	out := outcome(len(items)-len(files)+min(len(files), 1), errs)
+	out.snapshot, out.warnings = snap, warnings
 	return out
+}
+
+func databasesFirst(items []BackupItem) []BackupItem {
+	out := make([]BackupItem, 0, len(items))
+	for _, db := range []bool{true, false} {
+		for _, it := range items {
+			if (it.Kind == SourcePG) == db {
+				out = append(out, it)
+			}
+		}
+	}
+	return out
+}
+
+func resultOf(pi BackupRestorePlanItem, safety, errText string) BackupRestoreResult {
+	return BackupRestoreResult{Key: pi.Key, Label: pi.Label, Kind: pi.Kind, Action: pi.Action, Target: pi.Target, Owner: pi.Owner, Instance: pi.Instance, Safety: safety, Error: errText}
+}
+
+func (s *Service) restoreItem(ctx context.Context, log Logger, t target, in BackupRestoreInput, it BackupItem, m *manifest, actor string, pi BackupRestorePlanItem) (safety string, final BackupRestorePlanItem, warnings []string, err error) {
+	final = pi
+	if it.Kind == SourcePG {
+		return s.restorePG(ctx, log, t, in, it, m, actor, pi)
+	}
+	if in.Mode == "original" {
+		release, err := s.holdRestore(ctx, log, it)
+		if err != nil {
+			return "", final, nil, err
+		}
+		defer release()
+	}
+	switch {
+	case it.Kind == SourceVolume && pi.Action == "new":
+		err = s.restoreNewVolume(ctx, log, t, in.Snapshot, it, m, pi.Target)
+	case it.Kind == SourceVolume:
+		warnings, safety, err = s.restoreVolume(ctx, log, t, in.Snapshot, it, m, in.Subpaths[it.Key])
+	case it.Kind == SourcePath:
+		safety, err = s.restorePath(ctx, log, t, in.Snapshot, it, in.Subpaths[it.Key])
+	default:
+		err = errors.New("cannot be restored in place")
+	}
+	return safety, final, warnings, err
 }
 
 func foreignLinkIn(dir string) error {
@@ -1203,11 +1307,115 @@ func foreignLinkIn(dir string) error {
 		if fi.Mode()&os.ModeSymlink == 0 {
 			continue
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Uid != 0 {
+		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || !rootOwned(st.Uid) {
 			return fmt.Errorf("%s is a symlink owned by another user; restore into a directory instead", cur)
 		}
 	}
 	return nil
+}
+
+func (s *Service) itemHolds(ctx context.Context, it BackupItem) ([]string, error) {
+	keys := []string{it.Key}
+	if it.Kind != SourcePath || len(it.Paths) == 0 {
+		return keys, nil
+	}
+	rows, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		sp, err := setSpec(r)
+		if err != nil {
+			continue
+		}
+		for _, src := range sp.Sources {
+			if src.Kind == SourcePath && pathsOverlap(src.Path, it.Paths[0]) {
+				keys = append(keys, sourceKey(src))
+			}
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys), nil
+}
+
+type pathRestores struct {
+	mu    sync.Mutex
+	paths map[string]struct{}
+	wake  chan struct{}
+}
+
+func (s *Service) holdRestore(ctx context.Context, log Logger, it BackupItem) (func(), error) {
+	keys, err := s.itemHolds(ctx, it)
+	if err != nil {
+		return nil, err
+	}
+	if it.Kind != SourcePath || len(it.Paths) == 0 {
+		return s.holdItems(ctx, log, keys...)
+	}
+	releasePath, err := s.holdPath(ctx, log, it.Paths[0])
+	if err != nil {
+		return nil, err
+	}
+	releaseKeys, err := s.holdItems(ctx, log, keys...)
+	if err != nil {
+		releasePath()
+		return nil, err
+	}
+	return func() {
+		releaseKeys()
+		releasePath()
+	}, nil
+}
+
+func (s *Service) holdPath(ctx context.Context, log Logger, p string) (func(), error) {
+	p = filepath.Clean(p)
+	r := &s.restoring
+	waited := false
+	for {
+		r.mu.Lock()
+		busy := ""
+		for q := range r.paths {
+			if pathsOverlap(p, q) {
+				busy = q
+				break
+			}
+		}
+		if busy == "" {
+			if r.paths == nil {
+				r.paths = map[string]struct{}{}
+			}
+			r.paths[p] = struct{}{}
+			r.mu.Unlock()
+			return func() {
+				r.mu.Lock()
+				delete(r.paths, p)
+				if r.wake != nil {
+					close(r.wake)
+					r.wake = nil
+				}
+				r.mu.Unlock()
+			}, nil
+		}
+		if r.wake == nil {
+			r.wake = make(chan struct{})
+		}
+		wake := r.wake
+		r.mu.Unlock()
+		if !waited {
+			log.Logf("Waiting for another restore of %s", busy)
+			waited = true
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wake:
+		}
+	}
+}
+
+func pathsOverlap(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	return a == b || a == "/" || b == "/" || inside(a, b) || inside(b, a)
 }
 
 func (s *Service) holdItems(ctx context.Context, log Logger, keys ...string) (func(), error) {
@@ -1237,87 +1445,83 @@ func (s *Service) holdItems(ctx context.Context, log Logger, keys ...string) (fu
 	return release, nil
 }
 
-func (s *Service) restoreHeld(ctx context.Context, log Logger, key string, fn func() ([]string, error)) ([]string, error) {
-	release, err := s.holdItems(ctx, log, key)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	return fn()
-}
-
 func restoredVolume(name, snapshot string) string {
-	if archiveSnapRe.MatchString(snapshot) {
-		return name + "-restored-" + strings.ToLower(snapshot)
-	}
-	return name + "-restored-" + short8(snapshot)
+	return name + "-restored-" + snapTag(snapshot)
 }
 
-func (s *Service) restoreDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, dir, runID string) result {
-	if dir == "" {
-		dir = s.backupsDir("restores", runID)
-	} else if err := foreignLinkIn(dir); err != nil {
+func (s *Service) restoreDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, subs map[string][]string, dir string) result {
+	if err := foreignLinkIn(dir); err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
 	log.Logf("Restoring %d item(s) into %s", len(items), dir)
-	if err := s.restoreIntoDir(ctx, log, t, snapshot, items, dir); err != nil {
+	if err := s.restoreIntoDir(ctx, log, t, snapshot, items, subs, dir); err != nil {
 		return result{status: "failed", err: err.Error()}
 	}
 	log.Logf("Restored into %s", dir)
 	return result{status: "succeeded", warnings: []string{"restored into " + dir}}
 }
 
-func (s *Service) restoreIntoDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, dir string) error {
-	pin, err := pinDir(dir)
+func (s *Service) restoreIntoDir(ctx context.Context, log Logger, t target, snapshot string, items []BackupItem, subs map[string][]string, dir string) error {
+	pin, root, err := pinRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = pin.Close() }()
-	root, err := os.OpenRoot(pin.path())
-	if err != nil {
-		return pin.named(err)
-	}
 	defer func() { _ = root.Close() }()
 	if t.obj != nil {
-		return pin.named(s.archiveIntoDir(ctx, log, t, t.set, snapshot, items, root))
+		return pin.named(s.archiveIntoDir(ctx, log, t, t.set, snapshot, items, subs, root))
 	}
+	var missing []string
 	for _, it := range items {
-		for _, p := range it.Paths {
-			err := s.resticInto(ctx, log, t, snapshot, p, root, stripRoot(p))
-			if errors.Is(err, errNotInSnapshot) {
-				log.Logf("warning: %s is not in the snapshot", p)
-				continue
+		paths, list := it.Paths, subs[it.Key]
+		if len(list) > 0 {
+			paths = make([]string, 0, len(list))
+			for _, sub := range list {
+				paths = append(paths, itemSpot(it, "").sub(sub).snap)
 			}
-			if err != nil {
+		}
+		var lost []string
+		for i, p := range paths {
+			err := s.resticInto(ctx, log, t, snapshot, p, root, stripRoot(p))
+			switch {
+			case errors.Is(err, errNotInSnapshot) && len(list) > 0:
+				lost = append(lost, list[i])
+			case errors.Is(err, errNotInSnapshot):
+				log.Logf("warning: %s is not in the snapshot", p)
+			case err != nil:
 				return pin.named(err)
 			}
 		}
+		if len(lost) > 0 {
+			missing = append(missing, it.Label+": "+strings.Join(lost, ", "))
+		}
 	}
-	return nil
+	return notInSnapshot(missing)
 }
 
-func (s *Service) restorePG(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, m *manifest, actor string, copyDB bool) error {
-	src, ok := findSource(m.Sources, it.Key)
+func (s *Service) restorePG(ctx context.Context, log Logger, t target, in BackupRestoreInput, it BackupItem, m *manifest, actor string, pi BackupRestorePlanItem) (string, BackupRestorePlanItem, []string, error) {
+	src, ok := in.sourceOf(m, it.Key)
 	if !ok {
-		return errNoSource
+		return "", pi, nil, errNoSource
 	}
+	snapshot := in.Snapshot
 	tmp := s.backupsDir("tmp", "restore-"+uuid.Must(uuid.NewV7()).String()+".dump")
 	if err := os.MkdirAll(filepath.Dir(tmp), 0o700); err != nil {
-		return err
+		return "", pi, nil, err
 	}
 	defer os.Remove(tmp)
 	if t.obj != nil {
 		log.Logf("Extracting %s", it.File)
 		if err := s.itemToFile(ctx, t, t.set, snapshot, it, tmp); err != nil {
-			return err
+			return "", pi, nil, err
 		}
 	} else {
 		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
-			return err
+			return "", pi, nil, err
 		}
 		log.Logf("Extracting %s", filepath.Base(it.Paths[0]))
 		err = s.restic(ctx, t.repo, f, log, "dump", snapshot, it.Paths[0])
@@ -1325,58 +1529,63 @@ func (s *Service) restorePG(ctx context.Context, log Logger, t target, snapshot 
 			err = cerr
 		}
 		if err != nil {
-			return err
+			return "", pi, nil, err
 		}
 	}
 	release, err := s.deps.PG.Hold(ctx, log, src.Instance)
 	if err != nil {
-		return err
+		return "", pi, nil, err
 	}
 	defer release()
-	if copyDB {
-		name := src.Database + "_restored"
-		if len(name) > 63 {
-			name = strings.ToValidUTF8(src.Database[:54], "") + "_restored"
-		}
-		log.Logf("Restoring into the new database %s", name)
-		p, _, err := s.deps.PG.PrepareRestore(ctx, src.Instance, postgres.RestoreInput{Path: tmp, Database: name, Mode: "new"}, actor)
-		if err != nil {
-			return err
-		}
-		return s.deps.PG.RunRestore(ctx, log, *p)
+	pi = newPlanItem(it)
+	if err := s.planDatabase(ctx, &pi, src, in); err != nil {
+		return "", pi, nil, err
 	}
-	p, _, err := s.deps.PG.PrepareRestore(ctx, src.Instance, postgres.RestoreInput{Path: tmp, Database: src.Database, Mode: "clean"}, actor)
+	if pi.Blocker != "" {
+		return "", pi, nil, errors.New(pi.Blocker)
+	}
+	for _, n := range pi.Notes {
+		log.Logf("note: %s", n)
+	}
+	mode, owner := "new", pi.Owner
+	if pi.Action == "replace" {
+		mode, owner = "clean", ""
+	} else {
+		log.Logf("Restoring into the new database %s owned by %s", pi.Target, cmp.Or(owner, "the instance user"))
+	}
+	p, _, err := s.deps.PG.PrepareRestore(ctx, src.Instance, postgres.RestoreInput{Path: tmp, Database: pi.Target, Mode: mode, Owner: owner}, actor)
+	var fe *fielderr.Error
+	if err != nil && mode == "clean" && errors.As(err, &fe) && fe.Field == "database" {
+		log.Logf("Database %s is gone: restoring it as a new database", pi.Target)
+		p, _, err = s.deps.PG.PrepareRestore(ctx, src.Instance, postgres.RestoreInput{Path: tmp, Database: pi.Target, Mode: "new", Owner: pi.Owner}, actor)
+	}
 	if err != nil {
-		var fe *fielderr.Error
-		if !errors.As(err, &fe) || fe.Field != "database" {
-			return err
-		}
-		p, _, err = s.deps.PG.PrepareRestore(ctx, src.Instance, postgres.RestoreInput{Path: tmp, Database: src.Database, Mode: "new"}, actor)
-		if err != nil {
-			return err
-		}
+		return "", pi, nil, err
 	}
-	return s.deps.PG.RunRestore(ctx, log, *p)
+	if err := s.deps.PG.RunRestore(ctx, log, *p); err != nil {
+		return "", pi, nil, err
+	}
+	return p.SafetyID, pi, nil, nil
 }
 
-func (s *Service) restoreVolume(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, m *manifest) (warnings []string, err error) {
+func (s *Service) restoreVolume(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, m *manifest, subs []string) (warnings []string, saved string, err error) {
 	src, ok := findSource(m.Sources, it.Key)
 	if !ok {
-		return nil, errNoSource
+		return nil, "", errNoSource
 	}
 	vols, err := s.volumes(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	v, ok := vols[src.Runtime+"/"+src.Volume]
 	if !ok || v.mountpoint == "" {
-		return nil, fmt.Errorf("volume %s does not exist; create it or restore into a directory", src.Volume)
+		return nil, "", fmt.Errorf("volume %s does not exist; create it or restore into a directory", src.Volume)
 	}
 	if err := foreignLinkIn(v.mountpoint); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if v.system && len(v.running) > 0 {
-		return nil, fmt.Errorf("volume %s is used by a running system container; restore it into a new volume", src.Volume)
+		return nil, "", fmt.Errorf("volume %s is used by a running system container; restore it into a new volume", src.Volume)
 	}
 	var stopped []string
 	keepStopped := false
@@ -1401,7 +1610,7 @@ func (s *Service) restoreVolume(ctx context.Context, log Logger, t target, snaps
 	}()
 	for _, id := range v.running {
 		if _, err := s.deps.Containers.Action(ctx, id, "stop"); err != nil {
-			return nil, fmt.Errorf("stop %s: %w", short(id), err)
+			return nil, "", fmt.Errorf("stop %s: %w", short(id), err)
 		}
 		stopped = append(stopped, id)
 	}
@@ -1410,85 +1619,143 @@ func (s *Service) restoreVolume(ctx context.Context, log Logger, t target, snaps
 	}
 	job := safetyJob{reason: "restore:" + src.Volume, pinned: true}
 	job.add(src, src.Volume, v.mountpoint)
-	saved, err := s.safetyBackup(ctx, log, job)
+	saved, err = s.safetyBackup(ctx, log, job)
 	if err != nil {
-		return nil, fmt.Errorf("nothing was restored: %w", err)
+		return nil, "", fmt.Errorf("nothing was restored: %w", err)
 	}
-	if err := s.replaceTree(ctx, log, t, snapshot, it, v.mountpoint, ""); err != nil {
+	if err := s.restoreSpots(ctx, log, t, snapshot, it, itemSpots(it, v.mountpoint, subs)); err != nil {
 		if errors.Is(err, errUnchanged) {
-			return nil, err
+			return nil, saved, err
 		}
 		keepStopped = true
 		log.Logf("The containers stay stopped: the volume may be half restored")
-		return nil, fmt.Errorf("%w; the containers stay stopped, the state before the restore is in safety snapshot %s", err, saved)
+		return nil, saved, fmt.Errorf("%w; the containers stay stopped, the state before the restore is in safety snapshot %s", err, saved)
 	}
-	return nil, nil
+	return nil, saved, nil
 }
 
-func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapshot string, it BackupItem) error {
-	path := it.Paths[0]
-	if err := foreignLinkIn(path); err != nil {
-		return err
+func (s *Service) restorePath(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, subs []string) (string, error) {
+	spots := itemSpots(it, it.Paths[0], subs)
+	if t.foreign {
+		if err := foreignEscape(s.deps.ForeignRoots, spots); err != nil {
+			return "", err
+		}
 	}
-	fi, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s.restoreLeaf(ctx, log, t, snapshot, it)
+	job := safetyJob{reason: "restore:" + it.Paths[0], pinned: true}
+	for _, sp := range spots {
+		if err := foreignLinkIn(sp.live); err != nil {
+			return "", err
+		}
+		if _, err := os.Lstat(sp.live); err == nil {
+			job.add(BackupSource{Kind: SourcePath, Path: sp.live}, sp.live, sp.live)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
 	}
-	if err != nil {
-		return err
+	saved := ""
+	if len(job.paths) > 0 {
+		var err error
+		if saved, err = s.safetyBackup(ctx, log, job); err != nil {
+			return "", fmt.Errorf("nothing was restored: %w", err)
+		}
 	}
-	job := safetyJob{reason: "restore:" + path, pinned: true}
-	job.add(BackupSource{Kind: SourcePath, Path: path}, path, path)
-	saved, err := s.safetyBackup(ctx, log, job)
-	if err != nil {
-		return fmt.Errorf("nothing was restored: %w", err)
+	if err := s.restoreSpots(ctx, log, t, snapshot, it, spots); err != nil {
+		if saved == "" {
+			return "", err
+		}
+		return saved, fmt.Errorf("%w; the state before the restore is in safety snapshot %s", err, saved)
 	}
-	var rerr error
-	switch {
-	case t.obj != nil && fi.IsDir():
-		rerr = s.replaceTree(ctx, log, t, snapshot, it, path, stripRoot(path))
-	case fi.IsDir():
-		rerr = s.replaceTree(ctx, log, t, snapshot, it, path, "")
-	default:
-		rerr = s.restoreLeaf(ctx, log, t, snapshot, it)
-	}
-	if err := rerr; err != nil {
-		return fmt.Errorf("%w; the state before the restore is in safety snapshot %s", err, saved)
-	}
-	return nil
+	return saved, nil
 }
 
-func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, dir, strip string) error {
-	if err := foreignLinkIn(dir); err != nil {
+func (s *Service) restoreSpots(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, spots []spot) error {
+	if t.obj != nil && len(spots) > 1 {
+		if fi, err := os.Lstat(spots[0].root); err == nil && fi.IsDir() {
+			return s.archiveSpots(ctx, log, t, snapshot, it, spots)
+		}
+	}
+	var errs []error
+	changed := false
+	for _, sp := range spots {
+		if len(spots) > 1 {
+			log.Logf("Restoring %s", sp.live)
+		}
+		err := s.restoreSpot(ctx, log, t, snapshot, it, sp)
+		if err != nil {
+			if len(spots) > 1 {
+				err = fmt.Errorf("%s: %w", sp.live, err)
+			}
+			errs = append(errs, err)
+		}
+		if err == nil || !errors.Is(err, errUnchanged) {
+			changed = true
+		}
+	}
+	if len(errs) == 0 || !changed {
+		return errors.Join(errs...)
+	}
+	msgs := make([]string, 0, len(errs))
+	for _, err := range errs {
+		msgs = append(msgs, err.Error())
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+func (s *Service) restoreSpot(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, sp spot) error {
+	if err := sp.linkOnTheWay(); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
-	pin, err := pinDir(dir)
+	if s.holdsKey(sp.live) {
+		return fmt.Errorf("%s: %w; %w", sp.live, errKeptKey, errUnchanged)
+	}
+	fi, err := os.Lstat(sp.live)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return s.restoreLeaf(ctx, log, t, snapshot, it, sp)
+	case err != nil:
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	case fi.IsDir():
+		return s.replaceTree(ctx, log, t, snapshot, it, sp)
+	}
+	return s.restoreLeaf(ctx, log, t, snapshot, it, sp)
+}
+
+func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, sp spot) error {
+	if err := foreignLinkIn(sp.live); err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	pin, err := pinDir(sp.live)
 	if err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = pin.Close() }()
+	if err := s.fenced(t, it, pin); err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
 	if err := pin.noMounts(); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	target, keep := pin.path(), keyChain(s.deps.MasterKey)
 	if t.obj == nil {
-		return s.restoreInto(ctx, log, t, snapshot, it.Paths[0], pin, true, keep)
+		return s.restoreInto(ctx, log, t, snapshot, sp.snap, pin, true, keep)
 	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer r.Close()
-	br := bufio.NewReaderSize(r, 1<<16)
-	if ok, err := startsWithDir(br, strip); err != nil {
+	cleared := false
+	err = extractWith(ctx, r, target, extractOpts{strip: sp.tar, keep: keep, log: log, before: func() error {
+		cleared = true
+		return clearDir(target, keep)
+	}})
+	switch {
+	case !cleared && err != nil:
 		return fmt.Errorf("read %s: %w; %w", it.Label, err, errUnchanged)
-	} else if !ok {
-		return fmt.Errorf("%s is not a folder in the archive; %w", it.Label, errUnchanged)
+	case !cleared:
+		return fmt.Errorf("%s is not in the archive; %w", sp.live, errUnchanged)
 	}
-	if err := clearDir(target, keep); err != nil {
-		return pin.named(err)
-	}
-	return pin.named(extractKeeping(ctx, br, target, strip, nil, keep, log))
+	return pin.named(err)
 }
 
 func (s *Service) FailStale(ctx context.Context) error {
@@ -1570,6 +1837,8 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) tick(ctx context.Context) {
 	s.reconcile(ctx)
+	s.ReportSwap(ctx)
+	s.sweepStage(ctx)
 	rows, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -1577,6 +1846,7 @@ func (s *Service) tick(ctx context.Context) {
 		}
 		return
 	}
+	held := s.RestoreHold(ctx) != nil
 	act, _ := s.deps.Store.Q.ActiveBackupRuns(ctx)
 	busy := map[string]bool{}
 	for _, a := range act {
@@ -1592,7 +1862,7 @@ func (s *Service) tick(ctx context.Context) {
 			continue
 		}
 		kind := ""
-		if sp.Schedule != "" {
+		if sp.Schedule != "" && !held {
 			if next, err := s.nextRun(ctx, r, sp); err == nil && !next.After(now) {
 				kind = "backup"
 			}

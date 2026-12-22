@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test, vi } from "vite-plus/test";
 import { envRowsOut, nameFromImage } from "./app";
 import {
@@ -139,9 +139,9 @@ test("preview block appears when enabled or when a domain is kept", () => {
   });
 });
 
-test("no builder leaks fields of another", () => {
+test("no builder leaks fields of another", async () => {
   const text = fc.constantFrom("", " ", "x");
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom<AppForm["builder"]>("railpack", "dockerfile", "static"),
       fc.record({ dockerfile: text, target: text, install: text, command: text, start: text }),

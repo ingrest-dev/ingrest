@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -701,6 +702,15 @@ func TestWhoami(t *testing.T) {
 	if isErr || !strings.Contains(text, `"actor":"token:bot"`) || !strings.Contains(text, `"sudo":false`) {
 		t.Fatalf("whoami: %s", text)
 	}
+	for _, confirm := range []bool{false, true} {
+		if _, err := s.SetSettings(t.Context(), MCPSettings{Enabled: true, Confirm: confirm}); err != nil {
+			t.Fatal(err)
+		}
+		text, isErr := call(t, s, p, "mcp_whoami", nil)
+		if isErr || !strings.Contains(text, fmt.Sprintf(`"approval_required":%t`, confirm)) {
+			t.Fatalf("whoami with confirm %t: %s", confirm, text)
+		}
+	}
 }
 
 func TestNodeArgument(t *testing.T) {
@@ -1060,5 +1070,55 @@ func TestDetailStaysOutOfPlans(t *testing.T) {
 	}
 	if text, isErr := call(t, s, p, "mcp_whoami", map[string]any{"detail": "full"}); isErr {
 		t.Fatalf("native tools take detail too: %s", text)
+	}
+}
+
+func TestJobRepliesNameTheirNode(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	p := &auth.Principal{Source: auth.SourceToken, Actor: "token:bot", TokenID: "t1", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	if err := s.deps.Store.Q.InsertNode(t.Context(), db.InsertNodeParams{ID: "n1", Name: "box", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	node := func(text string) any {
+		t.Helper()
+		var m map[string]any
+		if json.Unmarshal([]byte(text), &m) != nil {
+			t.Fatalf("not an object: %s", text)
+		}
+		return m["node"]
+	}
+	text, _ := call(t, s, p, "wipeThing", map[string]any{"id": "x", "node": "n1", "body": map[string]any{"password": "p"}})
+	id := planID(t, text)
+	exec.reply = `{"job_id":"j1","status":"queued"}`
+	text, isErr := call(t, s, p, "wipeThing", map[string]any{"plan_id": id})
+	if isErr || node(text) != "box" || !strings.Contains(text, `"job_id":"j1"`) {
+		t.Fatalf("apply by plan_id on a node: %s", text)
+	}
+	steps := []struct {
+		args  map[string]any
+		reply string
+		want  any
+	}{
+		{map[string]any{"node": "n1"}, `{"run_id":"r1"}`, "box"},
+		{map[string]any{"node": "box"}, `{"job_id":"j2"}`, "box"},
+		{map[string]any{}, `{"job_id":"j3"}`, nil},
+		{map[string]any{"node": "n1"}, `{"job_id":"j4","node":"n9"}`, "n9"},
+		{map[string]any{"node": "n1"}, `{"id":"t1"}`, nil},
+	}
+	for i, st := range steps {
+		exec.reply = st.reply
+		text, isErr := call(t, s, p, "makeThing", st.args)
+		if isErr || node(text) != st.want {
+			t.Fatalf("step %d: %s", i, text)
+		}
+	}
+	narrow := &auth.Principal{Source: auth.SourceToken, Actor: "token:narrow", TokenID: "t2", Scopes: []string{"things:read", "things:write"}}
+	exec.reply = `{"job_id":"j6"}`
+	if text, isErr := call(t, s, narrow, "makeThing", map[string]any{"node": "n1"}); isErr || node(text) != "n1" {
+		t.Fatalf("no nodes:read keeps the id: %s", text)
+	}
+	exec.reply = `[{"job_id":"j5"}]`
+	if text, _ := call(t, s, p, "listThings", map[string]any{"node": "n1"}); strings.Contains(text, `"node"`) {
+		t.Fatalf("list changed: %s", text)
 	}
 }

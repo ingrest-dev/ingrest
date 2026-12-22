@@ -29,6 +29,7 @@ type Exec interface {
 type Backups interface {
 	SetName(ctx context.Context, id string) (string, error)
 	RunAndWait(ctx context.Context, setID, actor string, out io.Writer) error
+	ScheduleHeld(ctx context.Context) string
 }
 
 type Deps struct {
@@ -457,6 +458,11 @@ func (s *Service) start(ctx context.Context, r db.CronJob, trigger, actor string
 	if scheduled != nil {
 		sched = sql.NullTime{Time: scheduled.UTC(), Valid: true}
 	}
+	if why := s.held(ctx, sp, trigger); why != "" {
+		err := s.deps.Store.Q.InsertFinishedCronRun(ctx, db.InsertFinishedCronRunParams{ID: runID, JobID: r.ID, Trigger: trigger, Actor: actor, Status: "skipped", ScheduledAt: sched, StartedAt: now, FinishedAt: sql.NullTime{Time: now, Valid: true}, Error: why})
+		s.changed("skipCronRun", r.Name)
+		return runID, err
+	}
 	s.mu.Lock()
 	busy := false
 	for _, a := range s.runs {
@@ -488,6 +494,13 @@ func (s *Service) start(ctx context.Context, r db.CronJob, trigger, actor string
 	s.changed("startCronRun", r.Name)
 	go s.execute(runID, r, sp, env, a)
 	return runID, nil
+}
+
+func (s *Service) held(ctx context.Context, sp CronSpec, trigger string) string {
+	if sp.Kind != "backup" || trigger == "manual" || s.deps.Backups == nil {
+		return ""
+	}
+	return s.deps.Backups.ScheduleHeld(ctx)
 }
 
 func (s *Service) execute(runID string, r db.CronJob, sp CronSpec, env []envvars.Entry, a *active) {

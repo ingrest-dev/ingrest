@@ -211,11 +211,46 @@ type BackupSource struct {
 }
 
 type BackupKeep struct {
-	Hourly  int `json:"hourly" minimum:"0" maximum:"1000"`
-	Daily   int `json:"daily" minimum:"0" maximum:"1000"`
-	Weekly  int `json:"weekly" minimum:"0" maximum:"1000"`
-	Monthly int `json:"monthly" minimum:"0" maximum:"1000"`
-	Yearly  int `json:"yearly" minimum:"0" maximum:"100"`
+	Hourly  int `json:"hourly" required:"false" minimum:"0" maximum:"1000"`
+	Daily   int `json:"daily" required:"false" minimum:"0" maximum:"1000"`
+	Weekly  int `json:"weekly" required:"false" minimum:"0" maximum:"1000"`
+	Monthly int `json:"monthly" required:"false" minimum:"0" maximum:"1000"`
+	Yearly  int `json:"yearly" required:"false" minimum:"0" maximum:"100"`
+}
+
+func (k BackupKeep) fill(in *BackupKeep, omitted []string) {
+	for _, f := range omitted {
+		switch f {
+		case "hourly":
+			in.Hourly = k.Hourly
+		case "daily":
+			in.Daily = k.Daily
+		case "weekly":
+			in.Weekly = k.Weekly
+		case "monthly":
+			in.Monthly = k.Monthly
+		case "yearly":
+			in.Yearly = k.Yearly
+		}
+	}
+}
+
+func omittedKeep(raw []byte) []string {
+	var body struct {
+		Spec struct {
+			Keep map[string]json.RawMessage `json:"keep"`
+		} `json:"spec"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range []string{"hourly", "daily", "weekly", "monthly", "yearly"} {
+		if _, ok := body.Spec.Keep[f]; !ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 type BackupSetSpec struct {
@@ -223,7 +258,7 @@ type BackupSetSpec struct {
 	Sources     []BackupSource `json:"sources" maxItems:"100"`
 	Storages    []string       `json:"storages" maxItems:"8" doc:"Storage ids; each gets its own restic repository or archive folder"`
 	Schedule    string         `json:"schedule" maxLength:"128" doc:"Five cron fields or @hourly/@daily/@weekly in the server time zone"`
-	Keep        BackupKeep     `json:"keep"`
+	Keep        BackupKeep     `json:"keep" doc:"Omitted periods are 0 on create and keep their stored values on update"`
 	Excludes    []string       `json:"excludes,omitempty" maxItems:"64" doc:"Exclude patterns: a pattern without / matches a file or folder name at any depth, one with / matches the whole path; * and ? as in shell globs"`
 	PreCommand  string         `json:"pre_command,omitempty" maxLength:"4096" doc:"Shell command run before the snapshot; a failure aborts the run"`
 	PostCommand string         `json:"post_command,omitempty" maxLength:"4096" doc:"Shell command run after the snapshot, also after failures"`
@@ -236,6 +271,7 @@ type BackupSetInput struct {
 	Name    string        `json:"name" minLength:"1" maxLength:"64"`
 	Enabled *bool         `json:"enabled,omitempty"`
 	Spec    BackupSetSpec `json:"spec"`
+	keepOld []string
 }
 
 type BackupRepo struct {
@@ -257,7 +293,7 @@ type BackupSet struct {
 	Name      string        `json:"name"`
 	Enabled   bool          `json:"enabled"`
 	Spec      BackupSetSpec `json:"spec"`
-	NextRun   *time.Time    `json:"next_run,omitempty"`
+	NextRun   *time.Time    `json:"next_run,omitempty" doc:"Empty while backups are paused after a panel restore"`
 	LastRun   *BackupRun    `json:"last_run,omitempty"`
 	Running   *BackupRun    `json:"running,omitempty"`
 	Repos     []BackupRepo  `json:"repos"`
@@ -266,22 +302,23 @@ type BackupSet struct {
 }
 
 type BackupRun struct {
-	ID         string     `json:"id"`
-	SetID      string     `json:"set_id"`
-	Kind       string     `json:"kind" enum:"backup,check,test,restore"`
-	Trigger    string     `json:"trigger" enum:"schedule,manual"`
-	Actor      string     `json:"actor,omitempty"`
-	Status     string     `json:"status" enum:"running,succeeded,partial,failed"`
-	JobID      string     `json:"job_id,omitempty"`
-	Snapshot   string     `json:"snapshot,omitempty"`
-	Added      int64      `json:"added" doc:"Bytes added to the repository"`
-	Total      int64      `json:"total" doc:"Bytes processed"`
-	Files      int64      `json:"files"`
-	Warnings   []string   `json:"warnings"`
-	Error      string     `json:"error,omitempty"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	Duration   float64    `json:"duration" doc:"Seconds"`
+	ID         string                `json:"id"`
+	SetID      string                `json:"set_id"`
+	Kind       string                `json:"kind" enum:"backup,check,test,restore"`
+	Trigger    string                `json:"trigger" enum:"schedule,manual"`
+	Actor      string                `json:"actor,omitempty"`
+	Status     string                `json:"status" enum:"running,succeeded,partial,failed"`
+	JobID      string                `json:"job_id,omitempty"`
+	Snapshot   string                `json:"snapshot,omitempty"`
+	Added      int64                 `json:"added" doc:"Bytes added to the repository"`
+	Total      int64                 `json:"total" doc:"Bytes processed"`
+	Files      int64                 `json:"files"`
+	Warnings   []string              `json:"warnings"`
+	Error      string                `json:"error,omitempty"`
+	StartedAt  time.Time             `json:"started_at"`
+	FinishedAt *time.Time            `json:"finished_at,omitempty"`
+	Duration   float64               `json:"duration" doc:"Seconds"`
+	Restore    *BackupRestoreDetails `json:"restore,omitempty" doc:"Restore runs: what was asked and what each item became"`
 }
 
 type BackupSnapshot struct {
@@ -364,12 +401,64 @@ func findSource(sources []BackupSource, key string) (BackupSource, bool) {
 }
 
 type BackupRestoreInput struct {
-	Storage  string     `json:"storage" doc:"Storage id holding the snapshot"`
-	Snapshot string     `json:"snapshot" minLength:"8" maxLength:"64"`
-	Items    []string   `json:"items" minItems:"1" maxItems:"100" doc:"Item keys from the snapshot contents"`
-	Mode     string     `json:"mode" enum:"original,copy,directory" doc:"original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new <name>_restored databases, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target"`
-	Target   string     `json:"target,omitempty" maxLength:"1024" doc:"directory mode: absolute path; default <data>/backups/restores/<run>"`
-	At       *time.Time `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+	Storage  string              `json:"storage" doc:"Storage id holding the snapshot"`
+	Snapshot string              `json:"snapshot" minLength:"8" maxLength:"64"`
+	Items    []string            `json:"items" minItems:"1" maxItems:"100" doc:"Item keys from the snapshot contents"`
+	Mode     string              `json:"mode" enum:"original,copy,directory" doc:"original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new <name>_restored_<snapshot> databases owned like the source, volumes into new <name>-restored-<snapshot> volumes, other items like directory; directory: files under target"`
+	Target   string              `json:"target,omitempty" maxLength:"1024" doc:"directory mode: absolute path; default <data>/backups/restores/<run>"`
+	At       *time.Time          `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
+	Subpaths map[string][]string `json:"subpaths,omitempty" maxProperties:"100" doc:"Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is"`
+
+	foreign *foreignTarget
+}
+
+type BackupRestorePlan struct {
+	Dir      string                  `json:"dir,omitempty" doc:"Folder the files go to in copy and directory modes; the default gets a new folder per restore below it"`
+	Items    []BackupRestorePlanItem `json:"items"`
+	Blockers []string                `json:"blockers" doc:"Reasons the restore cannot start; items carry their own blocker too"`
+}
+
+type BackupRestorePlanItem struct {
+	Key      string   `json:"key"`
+	Label    string   `json:"label"`
+	Kind     string   `json:"kind" enum:"pg,volume,path,panel"`
+	Action   string   `json:"action" enum:"new,replace,files" doc:"new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder"`
+	Target   string   `json:"target" doc:"Database, volume or path written; files: the path in the snapshot, written below dir with its layout"`
+	Owner    string   `json:"owner,omitempty" doc:"Databases: owner role of the result"`
+	Instance string   `json:"instance,omitempty" doc:"Databases: PostgreSQL instance id"`
+	Paths    []string `json:"paths,omitempty" doc:"Only these paths inside the item are restored"`
+	Keeps    string   `json:"keeps" enum:"safety_snapshot,safety_dump,none" doc:"Copy of the current data taken before it is replaced"`
+	Stops    []string `json:"stops,omitempty" doc:"Volumes: containers stopped during the restore"`
+	Notes    []string `json:"notes"`
+	Blocker  string   `json:"blocker,omitempty"`
+}
+
+type BackupRestoreResult struct {
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	Kind     string `json:"kind" enum:"pg,volume,path,panel"`
+	Action   string `json:"action" enum:"new,replace,files"`
+	Target   string `json:"target"`
+	Owner    string `json:"owner,omitempty"`
+	Instance string `json:"instance,omitempty" doc:"Databases: PostgreSQL instance id"`
+	Safety   string `json:"safety,omitempty" doc:"Safety snapshot id or safety dump id kept before the replace"`
+	Error    string `json:"error,omitempty"`
+}
+
+type BackupRestoreDetails struct {
+	Mode     string                `json:"mode" enum:"original,copy,directory"`
+	Items    []string              `json:"items"`
+	Subpaths map[string][]string   `json:"subpaths,omitempty"`
+	Target   string                `json:"target,omitempty" doc:"Folder of copy and directory modes"`
+	Results  []BackupRestoreResult `json:"results"`
+}
+
+func (in BackupRestoreInput) sourceOf(m *manifest, key string) (BackupSource, bool) {
+	src, ok := findSource(m.Sources, key)
+	if ok && in.foreign != nil && src.Kind == SourcePG {
+		src.Instance = in.foreign.instances[key]
+	}
+	return src, ok
 }
 
 func (in BackupRestoreInput) asOf() time.Time {

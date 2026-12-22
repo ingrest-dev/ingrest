@@ -20,14 +20,16 @@ import (
 )
 
 type PanelRestore struct {
-	Restic   string
-	Repo     string
-	Snapshot string
-	Target   string
-	Env      []string
-	Rclone   string
-	Options  []string
-	Out      io.Writer
+	Actor      string
+	ForgetUndo bool
+	Restic     string
+	Repo       string
+	Snapshot   string
+	Target     string
+	Env        []string
+	Rclone     string
+	Options    []string
+	Out        io.Writer
 }
 
 type PanelRestored struct {
@@ -130,15 +132,18 @@ func RestorePanel(ctx context.Context, o PanelRestore) (*PanelRestored, error) {
 		if idx < 0 {
 			continue
 		}
-		return o.restore(ctx, snap, m.Set, stage, m.Items[idx])
+		return o.restore(ctx, snap, m.Set, stage, m.Items[idx], m.Items)
 	}
 	return nil, errors.New("no snapshot with the panel was found in the repository")
 }
 
-func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, stage string, it BackupItem) (*PanelRestored, error) {
+func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, stage string, it BackupItem, items []BackupItem) (*PanelRestored, error) {
 	dbFile := filepath.Join(stage, "panel", "ingrest.db")
 	data, err := stageData(stage)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkSwapEnd(filepath.Join(o.Target, data), o.ForgetUndo); err != nil {
 		return nil, err
 	}
 	if err := o.run(ctx, o.Out, "restore", snap.ID, "--target", o.Target, "--include", dbFile); err != nil {
@@ -150,6 +155,19 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 		o.dropStage(stage, data)
 		return nil, fmt.Errorf("the panel database in the backup: %w", err)
 	}
+	setID := filepath.Base(stage)
+	hold := RestoreHold{SetID: setID, Set: set, Snapshot: short8(snap.ID), Taken: snap.Time.UTC(), Actor: o.Actor, Items: holdItems(items)}
+	if err := markRestored(ctx, src, hold); err != nil {
+		o.dropStage(stage, data)
+		return nil, fmt.Errorf("update the panel database from the backup, nothing was changed: %w", err)
+	}
+	reopen := func() {}
+	if o.ForgetUndo {
+		if reopen, err = endSwap(ctx, o.Target, data); err != nil {
+			o.dropStage(stage, data)
+			return nil, err
+		}
+	}
 	paths := slices.DeleteFunc(slices.Clone(it.Paths), func(p string) bool { return p == dbFile })
 	if len(paths) > 0 {
 		args := []string{"restore", snap.ID, "--target", o.Target}
@@ -157,6 +175,7 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 			args = append(args, "--include", p)
 		}
 		if err := o.run(ctx, o.Out, args...); err != nil {
+			reopen()
 			o.dropStage(stage, data)
 			return nil, err
 		}
@@ -167,19 +186,18 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 		o.dropStage(stage, data)
 		return nil, err
 	}
-	if err := os.Rename(src, dst); err != nil {
-		undo()
+	if err := moveDB(src, dst); err != nil {
+		discardRestored(dst, undo)
 		o.dropStage(stage, data)
 		return nil, err
 	}
 	if kept > 0 {
-		_, _ = fmt.Fprintf(o.Out, "The replaced database is kept as %s\n", dst+preRestore)
+		_, _ = fmt.Fprintf(o.Out, "The replaced database is kept as %s until the next panel restore\n", dst+preRestore)
+	}
+	if o.ForgetUndo {
+		dropSwapCopies(o.Target, data)
 	}
 	o.dropStage(stage, data)
-	setID := filepath.Base(stage)
-	if err := markRestored(ctx, dst, setID, short8(snap.ID), snap.Time); err != nil {
-		return nil, fmt.Errorf("update the restored database: %w", err)
-	}
 	other := slices.DeleteFunc(slices.Clone(snap.Paths), func(p string) bool { return p == stage || slices.Contains(it.Paths, p) })
 	return &PanelRestored{Snapshot: snap.ShortID, SetID: setID, Set: set, Paths: paths, Database: dst, Other: other}, nil
 }
@@ -223,44 +241,82 @@ func setAside(db string) (undo func(), kept int, err error) {
 	return undo, len(names), nil
 }
 
-func markRestored(ctx context.Context, path, setID, snapshot string, at time.Time) error {
+func moveDB(src, dst string) error {
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		err := os.Rename(src+suffix, dst+suffix)
+		if errors.Is(err, os.ErrNotExist) && suffix != "" {
+			err = os.Remove(dst + suffix)
+			if errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func discardRestored(db string, putBack func()) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(db + suffix)
+	}
+	putBack()
+}
+
+func markRestored(ctx context.Context, path string, hold RestoreHold) error {
 	st, err := store.Open(ctx, path)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	now := store.Now()
-	if err := st.Q.CancelOpenJobs(ctx, db.CancelOpenJobsParams{Error: "interrupted by a panel restore", FinishedAt: store.NullTime(now)}); err != nil {
-		return err
-	}
-	if err := markRotatingRestored(ctx, st.Q); err != nil {
-		return err
-	}
-	return st.Q.MarkRestoredBackupRuns(ctx, db.MarkRestoredBackupRunsParams{Snapshot: snapshot, FinishedAt: sql.NullTime{Time: at.UTC(), Valid: true}, SetID: setID})
+	hold.At = now
+	return st.Tx(ctx, func(q *db.Queries) error {
+		if err := q.CancelOpenJobs(ctx, db.CancelOpenJobsParams{Error: "interrupted by a panel restore", FinishedAt: store.NullTime(now)}); err != nil {
+			return err
+		}
+		if err := markRotatingRestored(ctx, q); err != nil {
+			return err
+		}
+		if err := q.MarkRestoredBackupRuns(ctx, db.MarkRestoredBackupRunsParams{Snapshot: hold.Snapshot, FinishedAt: sql.NullTime{Time: hold.Taken, Valid: true}, SetID: hold.SetID}); err != nil {
+			return err
+		}
+		if err := q.DeleteSetting(ctx, restoreFailedSetting); err != nil {
+			return err
+		}
+		return setRestoreHold(ctx, q, hold)
+	})
 }
 
-func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it BackupItem, near string, allow []string) error {
+func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it BackupItem, near string, allow []string) (string, func(), error) {
 	if err := os.MkdirAll(near, 0o700); err != nil {
-		return err
+		return "", nil, err
 	}
 	tmp, err := os.MkdirTemp(near, ".restore-check-")
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
+	drop := func() { _ = os.RemoveAll(tmp) }
 	r, err := openItem(ctx, st, folder, snap, it)
 	if err != nil {
-		return err
+		drop()
+		return "", nil, err
 	}
 	err = extractTar(ctx, r, tmp, "", allow, asLogger(io.Discard))
 	_ = r.Close()
-	if err != nil {
-		return err
+	path := filepath.Join(tmp, allow[0])
+	if err == nil {
+		err = store.CheckChain(ctx, path)
 	}
-	return store.CheckChain(ctx, filepath.Join(tmp, allow[0]))
+	if err != nil {
+		drop()
+		return "", nil, err
+	}
+	return path, drop, nil
 }
 
-func RestorePanelArchive(ctx context.Context, dir, target string, out io.Writer) (*PanelRestored, error) {
+func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetUndo bool, out io.Writer) (*PanelRestored, error) {
 	if out == nil {
 		out = io.Discard
 	}
@@ -287,6 +343,9 @@ func RestorePanelArchive(ctx context.Context, dir, target string, out io.Writer)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSwapEnd(filepath.Join(target, data), forgetUndo); err != nil {
+		return nil, err
+	}
 	allow := []string{stripRoot(filepath.Join(data, "ingrest.db"))}
 	for _, p := range it.Paths[1:] {
 		allow = append(allow, stripRoot(p))
@@ -297,37 +356,46 @@ func RestorePanelArchive(ctx context.Context, dir, target string, out io.Writer)
 		return nil, err
 	}
 	dst := filepath.Join(target, data, "ingrest.db")
-	if err := checkArchiveDB(ctx, st, folder, snap, it, filepath.Dir(dst), allow); err != nil {
+	checked, drop, err := checkArchiveDB(ctx, st, folder, snap, it, filepath.Dir(dst), allow)
+	if err != nil {
 		return nil, fmt.Errorf("the panel database in the backup: %w", err)
 	}
-	putBack, kept, err := setAside(dst)
-	if err != nil {
-		return nil, err
-	}
-	undo := func() {
-		_ = os.Remove(dst)
-		putBack()
+	defer drop()
+	at, _ := time.Parse(archiveLayout, snap)
+	hold := RestoreHold{SetID: setID, Set: m.Set, Snapshot: snap, Taken: at.UTC(), Actor: actor, Items: holdItems(m.Items)}
+	if err := markRestored(ctx, checked, hold); err != nil {
+		return nil, fmt.Errorf("update the panel database from the backup, nothing was changed: %w", err)
 	}
 	r, err := openItem(ctx, st, folder, snap, it)
 	if err != nil {
-		undo()
 		return nil, err
 	}
+	if forgetUndo {
+		if _, err := endSwap(ctx, target, data); err != nil {
+			_ = r.Close()
+			return nil, err
+		}
+	}
+	putBack, kept, err := setAside(dst)
+	if err != nil {
+		_ = r.Close()
+		return nil, err
+	}
+	undo := func() { discardRestored(dst, putBack) }
 	err = extractTar(ctx, r, target, "", allow, asLogger(out))
 	_ = r.Close()
 	if err == nil {
-		_, err = os.Stat(dst)
+		err = moveDB(checked, dst)
 	}
 	if err != nil {
 		undo()
 		return nil, err
 	}
 	if kept > 0 {
-		_, _ = fmt.Fprintf(out, "The replaced database is kept as %s\n", dst+preRestore)
+		_, _ = fmt.Fprintf(out, "The replaced database is kept as %s until the next panel restore\n", dst+preRestore)
 	}
-	at, _ := time.Parse(archiveLayout, snap)
-	if err := markRestored(ctx, dst, setID, snap, at); err != nil {
-		return nil, fmt.Errorf("update the restored database: %w", err)
+	if forgetUndo {
+		dropSwapCopies(target, data)
 	}
 	var other []string
 	for _, x := range m.Items {

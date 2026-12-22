@@ -2,7 +2,7 @@
 
 ## On every change (CI)
 
-- About 2,900 Go tests with the race detector; `golangci-lint`, also over the VM tests.
+- About 3,300 Go tests with the race detector; `golangci-lint`, also over the VM tests.
 - About 900 web unit and browser test cases, web lint.
 - CodeQL, dependency scans every 6 hours.
 
@@ -23,7 +23,7 @@ Kinds of tests worth knowing about:
 
 ## Before each release (VM suite)
 
-120 scenario tests on three disposable VMs, about 1.5 hours in parallel ([`test/vm`](../test/vm),
+135 scenario tests on three disposable VMs, about 1.5 hours in parallel ([`test/vm`](../test/vm),
 `make vmtest-par`). The release checklist requires every lane to pass. They cover:
 
 - install, upgrade from the previous release, panel self-update and the rollback of a release that never starts;

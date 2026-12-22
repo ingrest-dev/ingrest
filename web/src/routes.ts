@@ -125,6 +125,12 @@ export const pages: PageRoute[] = [
     load: () => [queries.postgres()],
   },
   { path: "/backups", page: "BackupsPage", title: "nav.backups", load: () => [queries.backups()] },
+  {
+    path: "/backups/restore",
+    page: "PanelRestorePage",
+    title: "backups.restore.title",
+    parent: { title: "nav.backups", to: "/backups" },
+  },
   { path: "/metrics", page: "MetricsPage", title: "nav.metrics" },
   { path: "/logs", page: "LogsPage", title: "nav.logs", bleed: true },
   { path: "/disk", page: "DiskPage", title: "nav.disk", load: () => [queries.disk()] },

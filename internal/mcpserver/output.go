@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	maxOutput = 48 << 10
-	roomLeft  = 512
+	maxOutput   = 48 << 10
+	roomLeft    = 512
+	replyBudget = maxOutput - 4<<10
 )
 
 func decodeJSON(raw []byte) (any, bool) {

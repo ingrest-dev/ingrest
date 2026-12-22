@@ -62,6 +62,7 @@ type world struct {
 	totals    []analytics.SiteTotal
 	cronFail  []cron.Health
 	advs      []vulns.VulnAdvisory
+	vstatus   *vulns.VulnStatus
 	crashes   []crash.CrashEntry
 	updates   []updlog.UpdateEntry
 	ssh       logs.SSHSummary
@@ -111,9 +112,11 @@ func (w *world) sources() Sources {
 		Incidents: func(context.Context, int) ([]alerts.AlertIncident, []alerts.AlertIncident, error) {
 			return w.firing, nil, nil
 		},
-		Drift:          func() []drift.Item { return w.drift },
-		GuardState:     func(context.Context) string { return "off" },
-		VulnStatus:     func(context.Context) (*vulns.VulnStatus, error) { return &vulns.VulnStatus{}, nil },
+		Drift:      func() []drift.Item { return w.drift },
+		GuardState: func(context.Context) string { return "off" },
+		VulnStatus: func(context.Context) (*vulns.VulnStatus, error) {
+			return cmp.Or(w.vstatus, &vulns.VulnStatus{Engine: vulns.EngineTrivy}), nil
+		},
 		VulnAdvisories: func(context.Context, bool) ([]vulns.VulnAdvisory, error) { return w.advs, nil },
 		VulnResponses:  func(context.Context, bool) ([]vulns.VulnResponse, error) { return nil, nil },
 		Outbound: func(context.Context, string) (*egress.OutboundSummary, error) {
@@ -1000,6 +1003,47 @@ func TestYearAlertsCountKeptDays(t *testing.T) {
 		}
 		if _, err := st.DB.ExecContext(ctx, `DELETE FROM alert_incidents WHERE id != 'old'`); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestVulnScannerStatesSequence(t *testing.T) {
+	scanned := now.Add(-2 * time.Hour)
+	w := &world{q: storetest.Open(t).Q}
+	fixable := []vulns.VulnAdvisory{{Severity: "critical", Fixable: true}}
+	open := vulns.VulnCounts{Critical: 1}
+	for _, step := range []struct {
+		name      string
+		status    vulns.VulnStatus
+		advs      []vulns.VulnAdvisory
+		skipped   string
+		disabled  bool
+		lastScan  bool
+		highlight bool
+	}{
+		{"never set up", vulns.VulnStatus{}, nil, "off", false, false, false},
+		{"engine chosen, no scan yet", vulns.VulnStatus{Engine: vulns.EngineTrivy}, nil, "", false, false, false},
+		{"first scan finds a fixable critical", vulns.VulnStatus{Engine: vulns.EngineTrivy, LastScan: &scanned, Open: open}, fixable, "", false, true, true},
+		{"scanner turned off", vulns.VulnStatus{Engine: vulns.EngineTrivy, Disabled: true, LastScan: &scanned, Open: open}, fixable, "", true, true, true},
+		{"scanner on again", vulns.VulnStatus{Engine: vulns.EngineOSV, LastScan: &scanned, Open: open}, fixable, "", false, true, true},
+		{"advisory fixed", vulns.VulnStatus{Engine: vulns.EngineOSV, LastScan: &scanned}, nil, "", false, true, false},
+	} {
+		w.vstatus, w.advs = &step.status, step.advs
+		rep := build(t, as("*:read"), w.sources(), "1d")
+		checkInvariants(t, rep)
+		v := rep.Sections.Vulns
+		if v.Skipped != step.skipped || v.Disabled != step.disabled || (v.LastScan != nil) != step.lastScan {
+			t.Fatalf("%s: vulns %+v", step.name, v)
+		}
+		if step.skipped != "" && (v.AsOf != nil || v.Open != (vulns.VulnCounts{})) {
+			t.Fatalf("%s: skipped section carries data: %+v", step.name, v)
+		}
+		got := false
+		for _, h := range rep.Highlights {
+			got = got || h.Section == "vulns"
+		}
+		if got != step.highlight {
+			t.Fatalf("%s: vulns highlight %v: %+v", step.name, got, rep.Highlights)
 		}
 	}
 }

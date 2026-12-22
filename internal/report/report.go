@@ -61,7 +61,7 @@ type ReportFrame struct {
 	From       *time.Time        `json:"from,omitempty" doc:"Start of the data in this section: later than the report start when the data is kept for less time, earlier when it is counted in hourly or coarser buckets"`
 	AsOf       *time.Time        `json:"as_of,omitempty" doc:"The section is the current state at this time, not a window"`
 	Partial    bool              `json:"partial,omitempty" doc:"The data is kept for less time than the requested window"`
-	Skipped    string            `json:"skipped,omitempty" enum:"scope,off" doc:"scope: the caller lacks the scope of this section; off: not available on this server"`
+	Skipped    string            `json:"skipped,omitempty" enum:"scope,off" doc:"scope: the caller lacks the scope of this section; off: not available or not set up on this server"`
 	Error      string            `json:"error,omitempty"`
 	highlights []ReportHighlight `json:"-"`
 }

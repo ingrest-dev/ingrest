@@ -17,7 +17,7 @@ concurrency:
 env:
   GOTELEMETRY: "off"
   DO_NOT_TRACK: "1"
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' }}
 
 jobs:
@@ -51,6 +51,14 @@ jobs:
           printf '%s\n' "$files" | grep -qE '^docs/api-compat\.md$' && go=true
           echo "go=$go" >>"$GITHUB_OUTPUT"
           echo "web=$web" >>"$GITHUB_OUTPUT"
+
+  readme:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sh scripts/readme-check.sh
 
   lint:
     needs: changes

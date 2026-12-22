@@ -18,6 +18,13 @@ func (s *Service) SetName(ctx context.Context, id string) (string, error) {
 	return r.Name, nil
 }
 
+func (s *Service) ScheduleHeld(ctx context.Context) string {
+	if s.RestoreHold(ctx) != nil {
+		return ErrRestoreHeld.Error()
+	}
+	return ""
+}
+
 func (s *Service) RunAndWait(ctx context.Context, setID, actor string, out io.Writer) error {
 	run, name, err := s.Start(ctx, setID, "backup", "schedule", actor, nil, false)
 	if err != nil {

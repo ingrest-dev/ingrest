@@ -14,6 +14,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/lazyre"
 	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
@@ -48,6 +49,49 @@ type VulnSources struct {
 	EPSS           bool     `json:"epss" doc:"Send the CVE ids found here to api.first.org for EPSS scores"`
 	DBRepositories []string `json:"db_repositories" minItems:"1" maxItems:"5" doc:"OCI repositories of the Trivy database in order of priority, host/path:tag; credentials come from saved registries"`
 	Disabled       bool     `json:"disabled,omitempty" doc:"The scanner is off: no scans, downloads or image checks, notifications and pending actions close, quarantines and stops stay in force. Findings of the last scan stay readable"`
+}
+
+const (
+	noEngineNote = "no vulnerability engine is chosen on this server, so nothing has been scanned and zero counts do not mean it is clean; " +
+		"the owner picks trivy or osv as engine in the vulnerability sources settings (PUT /vulns/sources)"
+	disabledNote = "the vulnerability scanner is turned off on this server: nothing new is scanned, counts are from its last scan; " +
+		"it is turned on in the vulnerability sources settings (PUT /vulns/sources, disabled false)"
+	noScanNote = "no scan has finished on this server yet, so zero counts do not mean it is clean"
+	staleNote  = "the sources changed after the last full scan: findings of dropped sources are gone and the new ones come with the next full scan"
+	failedNote = "the last scan did not finish: "
+)
+
+func (src VulnSources) coverage(st scanState) (state, note string) {
+	switch {
+	case src.Engine == "":
+		return "unset", noEngineNote
+	case src.Disabled:
+		return "disabled", disabledNote
+	}
+	var parts []string
+	switch {
+	case st.LastScan == nil:
+		parts = append(parts, noScanNote)
+	case st.StaleSince != nil:
+		parts = append(parts, staleNote)
+	}
+	if st.LastError != "" {
+		parts = append(parts, failedNote+textx.Clip(st.LastError, 160))
+	}
+	return "ready", strings.Join(parts, "; ")
+}
+
+func (s *Service) Coverage(ctx context.Context) (state, note string, err error) {
+	src, err := s.Sources(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	st, err := s.state(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	state, note = src.coverage(st)
+	return state, note, nil
 }
 
 func (src VulnSources) active() bool {

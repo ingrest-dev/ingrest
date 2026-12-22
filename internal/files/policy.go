@@ -168,6 +168,17 @@ func location(p string) string {
 	return filepath.Join(dir, filepath.Base(p))
 }
 
+func ancestorReal(p string) string {
+	dir, tail := filepath.Dir(p), filepath.Base(p)
+	for dir != "/" {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(r, tail)
+		}
+		dir, tail = filepath.Dir(dir), filepath.Join(filepath.Base(dir), tail)
+	}
+	return p
+}
+
 func resolved(p string) string {
 	r, err := filepath.EvalSymlinks(p)
 	if err != nil {

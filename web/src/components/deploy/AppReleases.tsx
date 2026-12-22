@@ -7,7 +7,7 @@ import { CircleCheck, CircleSlash, CircleX, ScrollText } from "lucide-react";
 import type { App, AppRelease } from "@/api/gen";
 import EmptyRow from "@/components/EmptyRow";
 import ListCard from "@/components/ListCard";
-import { activeRelease, releaseDuration } from "@/components/deploy/app";
+import { activeRelease, composeDir, releaseDuration } from "@/components/deploy/app";
 import { Badge } from "@/components/kit/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -58,7 +58,7 @@ export default function AppReleases({
     app.kind === "static"
       ? `/srv/sites/${app.name}/releases`
       : app.kind === "compose"
-        ? `/srv/apps/${app.name}/releases`
+        ? `${composeDir(app)}/releases`
         : `ingrest-app/${app.name}`;
   return (
     <div className="flex flex-col gap-2">

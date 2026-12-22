@@ -169,6 +169,95 @@ func (q *Queries) GetMCPPlan(ctx context.Context, id string) (McpPlan, error) {
 	return i, err
 }
 
+const insertMCPCall = `-- name: InsertMCPCall :exec
+INSERT INTO mcp_calls (id, created_at, actor, tool, node, status, failed, request_bytes, response_bytes, duration_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertMCPCallParams struct {
+	ID            string
+	CreatedAt     time.Time
+	Actor         string
+	Tool          string
+	Node          string
+	Status        int64
+	Failed        int64
+	RequestBytes  int64
+	ResponseBytes int64
+	DurationMs    int64
+}
+
+func (q *Queries) InsertMCPCall(ctx context.Context, arg InsertMCPCallParams) error {
+	_, err := q.db.ExecContext(ctx, insertMCPCall,
+		arg.ID,
+		arg.CreatedAt,
+		arg.Actor,
+		arg.Tool,
+		arg.Node,
+		arg.Status,
+		arg.Failed,
+		arg.RequestBytes,
+		arg.ResponseBytes,
+		arg.DurationMs,
+	)
+	return err
+}
+
+const listMCPCalls = `-- name: ListMCPCalls :many
+SELECT id, created_at, actor, tool, node, status, failed, request_bytes, response_bytes, duration_ms FROM mcp_calls
+WHERE id < ?1
+  AND (CAST(?2 AS TEXT) = '' OR actor = ?2)
+  AND (CAST(?3 AS TEXT) = '' OR tool = ?3)
+ORDER BY id DESC
+LIMIT ?4
+`
+
+type ListMCPCallsParams struct {
+	Before  string
+	Actor   string
+	Tool    string
+	MaxRows int64
+}
+
+func (q *Queries) ListMCPCalls(ctx context.Context, arg ListMCPCallsParams) ([]McpCall, error) {
+	rows, err := q.db.QueryContext(ctx, listMCPCalls,
+		arg.Before,
+		arg.Actor,
+		arg.Tool,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []McpCall{}
+	for rows.Next() {
+		var i McpCall
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.Actor,
+			&i.Tool,
+			&i.Node,
+			&i.Status,
+			&i.Failed,
+			&i.RequestBytes,
+			&i.ResponseBytes,
+			&i.DurationMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPPlans = `-- name: ListMCPPlans :many
 SELECT id, tool, summary, owner, actor, method, path, args, args_hash, status, created_at, expires_at, decided_at, decided_by, result, target, preview FROM mcp_plans
 WHERE status != 'planned' AND (CAST(?1 AS TEXT) = '' OR status = ?1)
@@ -220,6 +309,41 @@ func (q *Queries) ListMCPPlans(ctx context.Context, arg ListMCPPlansParams) ([]M
 		return nil, err
 	}
 	return items, nil
+}
+
+const mCPCallAtRank = `-- name: MCPCallAtRank :one
+SELECT id FROM mcp_calls ORDER BY id DESC LIMIT 1 OFFSET ?
+`
+
+func (q *Queries) MCPCallAtRank(ctx context.Context, offset int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, mCPCallAtRank, offset)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const pruneMCPCalls = `-- name: PruneMCPCalls :execrows
+DELETE FROM mcp_calls WHERE created_at < ?
+`
+
+func (q *Queries) PruneMCPCalls(ctx context.Context, createdAt time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneMCPCalls, createdAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneMCPCallsBefore = `-- name: PruneMCPCallsBefore :execrows
+DELETE FROM mcp_calls WHERE id < ?
+`
+
+func (q *Queries) PruneMCPCallsBefore(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneMCPCallsBefore, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneMCPPlans = `-- name: PruneMCPPlans :exec

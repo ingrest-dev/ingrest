@@ -96,6 +96,14 @@ describe("MCP connect card", () => {
     await vi.waitFor(() => expect(text()).toContain('bearer_token_env_var = "INGREST_TOKEN"'));
     expect(text()).toContain('url = "https://hooks.example.com/mcp"');
     expect(text()).toContain("codex mcp login ingrest");
+    await userEvent.click(screen.getByRole("tab", { name: "OpenCode" }));
+    await vi.waitFor(() =>
+      expect(text()).toContain("opencode mcp add ingrest --url https://hooks.example.com/mcp"),
+    );
+    expect(text()).toContain("'Authorization=Bearer {env:INGREST_TOKEN}'");
+    expect(text()).toContain("opencode mcp auth ingrest");
+    expect(text()).toContain("--url https://hooks.example.com/PublicPath_123/mcp");
+    expect(text()).not.toContain("bearer_token_env_var");
     await userEvent.click(screen.getByRole("tab", { name: "ChatGPT · OAuth" }));
     await vi.waitFor(() => expect(text()).toContain("ChatGPT: Settings"));
     expect(text()).toContain("https://hooks.example.com/PublicPath_123/mcp");

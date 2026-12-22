@@ -192,6 +192,7 @@ type App struct {
 	ParentID       string       `json:"parent_id,omitempty" doc:"Set on previews: the app whose pull request this is"`
 	Preview        *PreviewInfo `json:"preview,omitempty"`
 	SiteID         string       `json:"site_id,omitempty"`
+	Dir            string       `json:"dir,omitempty" doc:"Folder of a compose app on the host: releases/ and shared/ live in it"`
 	Status         string       `json:"status" enum:"new,building,live,failed,stopped"`
 	ContainerState string       `json:"container_state,omitempty" enum:"stopped,missing" doc:"Set when the live container was stopped or removed outside the panel"`
 	Current        *AppRelease  `json:"current,omitempty"`

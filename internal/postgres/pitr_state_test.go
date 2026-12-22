@@ -796,3 +796,47 @@ func TestScheduledBackupSkipsWhenTakenMeanwhile(t *testing.T) {
 		t.Fatalf("due scheduled backup: %v, %d storage calls", err, calls)
 	}
 }
+
+func TestScheduledBaseBackupsWaitForTheRestoreHold(t *testing.T) {
+	r := newSwapRig(t, 17)
+	pitrRow(t, r, 1, 1)
+	clock := time.Now().Add(48 * time.Hour)
+	r.svc.now = func() time.Time { return clock }
+	runner := jobs.NewRunner(r.st, events.NewBroker(), 1)
+	r.svc.runner = runner
+	runner.Register(jobs.Kind{Name: JobPitrBackup, Handler: func(context.Context, *jobs.Run) (any, error) { return nil, nil }})
+	reached := false
+	r.svc.walgOf = func(context.Context, db.PgInstance, db.PgPitr, Logger) (*walg, *WalgStorage, error) {
+		reached = true
+		return nil, nil, errors.New("storage down")
+	}
+	held := true
+	r.svc.SetBackupHold(func(context.Context) bool { return held })
+	submitted := func() int {
+		rows, err := r.st.Q.ListJobsByStatus(t.Context(), string(jobs.StatusQueued))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	rows, err := r.st.Q.ListPgPitr(t.Context(), store.LocalNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc.schedulePitr(t.Context(), rows)
+	if submitted() != 0 {
+		t.Fatalf("scheduled under the hold: %d", submitted())
+	}
+	if err := r.svc.RunPitrBackup(t.Context(), nopLog{}, PitrBackupParams{ID: "pg1", Scheduled: true}); err != nil || reached {
+		t.Fatalf("queued scheduled base backup under the hold: %v, reached storage %v", err, reached)
+	}
+	if err := r.svc.RunPitrBackup(t.Context(), nopLog{}, PitrBackupParams{ID: "pg1"}); err == nil || !reached {
+		t.Fatalf("manual base backup under the hold: %v, reached storage %v", err, reached)
+	}
+	held = false
+	clock = clock.Add(pitrRetry + time.Second)
+	r.svc.schedulePitr(t.Context(), rows)
+	if submitted() != 1 {
+		t.Fatalf("not scheduled after resume: %d", submitted())
+	}
+}

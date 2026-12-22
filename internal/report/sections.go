@@ -708,6 +708,7 @@ func (s *Sources) runtime(ctx context.Context, w Window, r *ReportRuntime) error
 
 type ReportVulns struct {
 	ReportFrame
+	Disabled        bool             `json:"disabled,omitempty" doc:"The scanner is turned off: the counts come from its last scan"`
 	LastScan        *time.Time       `json:"last_scan,omitempty"`
 	LastError       string           `json:"last_error,omitempty"`
 	Open            vulns.VulnCounts `json:"open,omitzero"`
@@ -717,12 +718,16 @@ type ReportVulns struct {
 }
 
 func (s *Sources) vulns(ctx context.Context, w Window, r *ReportVulns) error {
-	r.asOf(w.To)
 	st, err := s.VulnStatus(ctx)
 	if err != nil {
 		return err
 	}
-	r.LastScan, r.LastError, r.Open, r.KEV = st.LastScan, clipErr(st.LastError), st.Open, st.KEV
+	if st.Engine == "" {
+		r.Skipped = "off"
+		return nil
+	}
+	r.asOf(w.To)
+	r.Disabled, r.LastScan, r.LastError, r.Open, r.KEV = st.Disabled, st.LastScan, clipErr(st.LastError), st.Open, st.KEV
 	adv, err := s.VulnAdvisories(ctx, false)
 	if err != nil {
 		return err

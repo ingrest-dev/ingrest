@@ -23,6 +23,7 @@ let putReply: (b: Body) => Response;
 let checks: { host_key?: string; source: App["spec"]["source"] }[];
 let checkReply: (b: { host_key?: string }) => object;
 let actions: string[];
+let backupSets: object[];
 
 function respond(body: unknown, status = 200, type = "application/json") {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
@@ -67,6 +68,7 @@ beforeEach(() => {
   puts = [];
   checks = [];
   actions = [];
+  backupSets = [];
   checkReply = () => ({ ok: true, branches: ["master", "dev"], tags: [], default: "master" });
   putReply = (b) => {
     current = { ...current, spec: b.spec, updated_at: "2026-11-01T11:00:00Z" };
@@ -95,6 +97,7 @@ beforeEach(() => {
     }
     if (path === "/apps") return respond({ items: [listed ?? current, ...others] });
     if (path === `/apps/${ID}/releases`) return respond({ items: [] });
+    if (path === "/backups") return respond({ sets: backupSets, storages: [] });
     if (path.startsWith("/nodes/"))
       return respond({ runtimes: [{ name: "docker", kind: "docker" }] });
     return respond({ items: [] });
@@ -245,6 +248,61 @@ describe("deploy app page", () => {
     const items = [...document.querySelectorAll("nav button")].map((b) => b.textContent);
     expect(items).toEqual(["Overview", "Releases", "Build log"]);
     expect(bar()).toBe("");
+  });
+
+  it("shows the backups of an app's data only when it has data", async () => {
+    const set = (id: string, name: string, sources: object[]) => ({
+      id,
+      name,
+      enabled: true,
+      spec: { format: "restic", sources, storages: ["s1"] },
+      repos: [{ storage_id: "s1", storage_name: "local", snapshots: 2 }],
+    });
+    backupSets = [
+      set("b1", "volumes", [
+        { kind: "volume", runtime: "docker", volume: "ingrest-app-shop-data" },
+      ]),
+      set("b2", "apps", [{ kind: "path", path: "/srv/apps" }]),
+      set("b3", "other", [{ kind: "volume", runtime: "docker", volume: "ingrest-app-shop2-data" }]),
+    ];
+    const runVolumes = { port: 3000, runtime: "docker", keep: 5 };
+    for (const [spec, sets] of [
+      [{ run: runVolumes }, null],
+      [{ run: { ...runVolumes, volumes: [{ name: "data", path: "/data" }] } }, ["volumes"]],
+      [{ build: { builder: "compose", compose_file: "compose.yaml" }, run: runVolumes }, ["apps"]],
+    ] as const) {
+      current = app();
+      current = {
+        ...current,
+        kind: spec.build?.builder === "compose" ? "compose" : current.kind,
+        spec: { ...current.spec, ...spec },
+      } as App;
+      await using _ = await open("overview");
+      if (!sets) {
+        expect(navButton("Backups")).toBeUndefined();
+        continue;
+      }
+      navButton("Backups").click();
+      await expect.poll(() => navButton("Backups").getAttribute("aria-current")).toBe("page");
+      const names = () =>
+        [...document.querySelectorAll("main li a")].map((a) => a.textContent).filter(Boolean);
+      await vi.waitFor(() => expect(names()).toEqual(sets));
+      expect(marks()).toEqual({});
+      expect(bar()).toBe("");
+      if (current.kind !== "compose") continue;
+      navButton("Source").click();
+      await expect.poll(() => navButton("Source").getAttribute("aria-current")).toBe("page");
+      const image = [...document.querySelectorAll<HTMLButtonElement>("main button")].find(
+        (b) => b.textContent === "Registry image",
+      )!;
+      if (!image.disabled) {
+        image.click();
+        await vi.waitFor(() => expect(bar()).not.toBe(""));
+      }
+      navButton("Backups").click();
+      await expect.poll(() => navButton("Backups").getAttribute("aria-current")).toBe("page");
+      await vi.waitFor(() => expect(names()).toEqual(sets));
+    }
   });
 
   it("opens every section of an image app with no changes", async () => {

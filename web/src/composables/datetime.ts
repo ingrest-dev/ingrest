@@ -182,6 +182,24 @@ export function wallClock(d: Date): Date {
   );
 }
 
+export function serverZoneMark(value: When): string {
+  const d = new Date(value);
+  const diff = Math.round((wallClock(d).getTime() - d.getTime()) / 60_000);
+  if (!diff) return "";
+  const offset = diff - d.getTimezoneOffset();
+  if (!offset) return "UTC";
+  const abs = Math.abs(offset);
+  const minutes = abs % 60 ? `:${String(abs % 60).padStart(2, "0")}` : "";
+  return `UTC${offset < 0 ? "−" : "+"}${Math.floor(abs / 60)}${minutes}`;
+}
+
+export function formatServerTime(value?: string | null): string {
+  if (!value) return t("common.never");
+  const mark = serverZoneMark(value);
+  const text = formatDateTime(wallClock(new Date(value)));
+  return mark ? `${text} ${mark}` : text;
+}
+
 export function toLocalInput(iso: string) {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");

@@ -1,13 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { useRoute, useRouter } from "@/lib/nav";
-import { useEffect, useState } from "react";
+import { RouterLink, useRoute, useRouter } from "@/lib/nav";
+import { useState } from "react";
 import { useImmer } from "use-immer";
 import { cn } from "@/lib/utils";
 import { Dynamic } from "@/lib/dynamic";
 import {
   ArrowRight,
   Archive,
-  Download,
+  History,
   KeyRound,
   Lock,
   ShieldCheck,
@@ -24,17 +24,25 @@ import {
   checkBackupStorage,
   deleteBackupSet,
   deleteBackupStorage,
+  dismissFailedPanelRestore,
+  getBackupExport,
   getSafetySnapshots,
+  listBackupRestoreCopies,
+  resumeBackupSchedules,
   listPgInstances,
   runBackupSet,
   type BackupSet,
   type BackupStorage,
 } from "@/api/gen";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import BackupExportDialog, {
+  type BackupExportKind,
+  type BackupExportView,
+} from "@/components/backups/BackupExportDialog";
 import EmptyRow from "@/components/EmptyRow";
 import ListCard from "@/components/ListCard";
 import PageHeader from "@/components/PageHeader";
-import SafetyCard from "@/components/backups/SafetyCard";
+import CopiesTab from "@/components/backups/CopiesTab";
 import SetDetailSheet from "@/components/backups/SetDetailSheet";
 import SetSheet from "@/components/backups/SetSheet";
 import StorageSheet from "@/components/backups/StorageSheet";
@@ -66,6 +74,7 @@ import {
 } from "@/components/kit/dropdown-menu";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -82,12 +91,14 @@ import {
 } from "@/components/kit/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/kit/tabs";
 import { useCrumbs } from "@/composables/crumbs";
-import { formatDate, setServerZone } from "@/composables/datetime";
+import { formatDate } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { requestSudo, withSudo } from "@/composables/sudo";
+import { ApiError } from "@/api/http";
 import { session } from "@/session";
 import { queries } from "@/queries";
-import { withNode } from "@/composables/node";
+import { LOCAL_NODE, useNode, withNode } from "@/composables/node";
+import { LinkButton } from "@/components/kit/link-button";
 import StatusBadge from "@/components/StatusBadge";
 import SkeletonRows from "@/components/SkeletonRows";
 
@@ -102,6 +113,11 @@ export default function BackupsPage(_props: Props) {
   const safety = useQuery({
     queryKey: ["backups", "safety"],
     queryFn: async () => (await getSafetySnapshots()).data,
+  });
+  const copies = useQuery({
+    queryKey: ["backup-copies"],
+    queryFn: async () => (await listBackupRestoreCopies()).data,
+    retry: false,
   });
   const tab = (() => {
     const key = route.hash.slice(1) as Tab;
@@ -118,10 +134,6 @@ export default function BackupsPage(_props: Props) {
   const instances: Record<string, string> = Object.fromEntries(
     (pg.data?.items ?? []).map((i) => [i.id, i.name]),
   );
-  const timezone = data.data?.timezone;
-  useEffect(() => {
-    if (timezone) setServerZone(timezone);
-  }, [timezone]);
   const selectedId = String(route.query.set ?? "");
   const setSelectedId = (v: string) => router.patch({ set: v || undefined });
   const current = sets.find((s) => s.id === selectedId) ?? null;
@@ -133,6 +145,48 @@ export default function BackupsPage(_props: Props) {
   const keysWarn = sets.length > 0 && !!data.data?.keys.stale;
   const access = data.data?.access;
   const accessWarn = sets.length > 0 && !!access?.needed && access.stale;
+  const [exportView, setExportView] = useState<BackupExportView | null>(null);
+  const hold = data.data?.restore_hold;
+  const failed = data.data?.restore_failed;
+  const local = useNode() === LOCAL_NODE;
+  const [dismissing, setDismissing] = useState(false);
+  async function dismissFailed() {
+    setDismissing(true);
+    try {
+      await dismissFailedPanelRestore();
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setDismissing(false);
+    }
+  }
+  const [resume, setResume] = useState({ open: false, busy: false, error: "" });
+  async function doResume() {
+    setResume((r) => ({ ...r, busy: true, error: "" }));
+    try {
+      await resumeBackupSchedules();
+      setResume({ open: false, busy: false, error: "" });
+      notifySuccess(t("backups.hold.resumed"));
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+    } catch (err) {
+      setResume((r) => ({ ...r, busy: false, error: describeError(err) }));
+    }
+  }
+  async function showExport(kind: BackupExportKind) {
+    try {
+      const { data: out } = await withSudo(() => getBackupExport({ path: { kind } }));
+      setExportView({ ...out, kind });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        void exportFile(
+          kind === "keys" ? "/api/v1/backups/keys" : "/api/v1/backups/storage-access",
+        );
+        return;
+      }
+      notifyError(err);
+    }
+  }
   async function exportFile(path: string) {
     try {
       if (session().sudoUntil <= Date.now()) await requestSudo();
@@ -435,8 +489,108 @@ export default function BackupsPage(_props: Props) {
             {t("backups.newSet")}
           </Button>
         ) : null}
+        <DropdownMenu>
+          <ActionsTrigger header />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void showExport("keys")}>
+              <KeyRound />
+              {t("backups.export.keysMenu")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void showExport("storage-access")}>
+              <Server />
+              {t("backups.export.accessMenu")}
+            </DropdownMenuItem>
+            {local && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem render={<RouterLink to="/backups/restore" />}>
+                  <History />
+                  {t("backups.panelRestore.menu")}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </PageHeader>
+      <ConfirmDialog
+        open={resume.open}
+        onOpenChange={(v) => setResume((r) => ({ ...r, open: v }))}
+        title={t("backups.hold.confirmTitle")}
+        message={t("backups.hold.confirmText")}
+        action={t("backups.hold.resume")}
+        destructive={false}
+        busy={resume.busy}
+        error={resume.error}
+        onConfirm={() => void doResume()}
+      />
+      <BackupExportDialog
+        view={exportView}
+        onOpenChange={(open) => {
+          if (!open) setExportView(null);
+        }}
+      />
       {data.isError ? <ErrorAlert>{describeError(data.error)}</ErrorAlert> : null}
+      {failed ? (
+        <Alert variant="destructive">
+          <History />
+          <AlertTitle className="line-clamp-none">
+            {t("backups.panelRestore.failed.title")}
+          </AlertTitle>
+          <AlertDescription className="wrap-anywhere">
+            {failed.set
+              ? t("backups.panelRestore.failed.hint", {
+                  snapshot: failed.snapshot ?? "",
+                  set: failed.set,
+                  at: formatRun(failed.at),
+                  error: failed.error,
+                })
+              : failed.error}
+          </AlertDescription>
+          <AlertAction>
+            <Button variant="outline" disabled={dismissing} onClick={() => void dismissFailed()}>
+              {dismissing && <Spinner />}
+              {t("backups.panelRestore.failed.dismiss")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
+      {hold ? (
+        <Alert variant="warning">
+          <Pause />
+          <AlertTitle className="line-clamp-none">{t("backups.hold.title")}</AlertTitle>
+          <AlertDescription>
+            <p>
+              {[
+                t("backups.hold.hint", {
+                  snapshot: hold.snapshot,
+                  set: hold.set,
+                  taken: formatRun(hold.taken),
+                }),
+                hold.items?.length
+                  ? t("backups.hold.items", { items: hold.items.map((i) => i.label).join(", ") })
+                  : "",
+                t("backups.hold.next"),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </p>
+          </AlertDescription>
+          <AlertAction>
+            {sets.some((s) => s.id === hold.set_id) ? (
+              <Button variant="outline" onClick={() => setSelectedId(hold.set_id)}>
+                {t("backups.hold.open")}
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              onClick={() => setResume({ open: true, busy: false, error: "" })}
+            >
+              <Play />
+              {t("backups.hold.resume")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {keysWarn ? (
         <Alert variant="warning">
           <KeyRound />
@@ -445,9 +599,9 @@ export default function BackupsPage(_props: Props) {
           </AlertTitle>
           <AlertDescription>{t("backups.keys.hint")}</AlertDescription>
           <AlertAction>
-            <Button variant="outline" onClick={() => void exportFile("/api/v1/backups/keys")}>
-              <Download />
-              {t("backups.keys.download")}
+            <Button variant="outline" onClick={() => void showExport("keys")}>
+              <KeyRound />
+              {t("backups.keys.save")}
             </Button>
           </AlertAction>
         </Alert>
@@ -460,12 +614,9 @@ export default function BackupsPage(_props: Props) {
           </AlertTitle>
           <AlertDescription>{t("backups.access.hint")}</AlertDescription>
           <AlertAction>
-            <Button
-              variant="outline"
-              onClick={() => void exportFile("/api/v1/backups/storage-access")}
-            >
-              <Download />
-              {t("backups.access.download")}
+            <Button variant="outline" onClick={() => void showExport("storage-access")}>
+              <Server />
+              {t("backups.access.save")}
             </Button>
           </AlertAction>
         </Alert>
@@ -483,6 +634,14 @@ export default function BackupsPage(_props: Props) {
             <EmptyTitle>{t("backups.empty")}</EmptyTitle>
             <EmptyDescription>{t("backups.emptyHint")}</EmptyDescription>
           </EmptyHeader>
+          {local && (
+            <EmptyContent>
+              <LinkButton variant="outline" to="/backups/restore">
+                <History />
+                {t("backups.panelRestore.menu")}
+              </LinkButton>
+            </EmptyContent>
+          )}
         </Empty>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="gap-5">
@@ -496,9 +655,11 @@ export default function BackupsPage(_props: Props) {
               <span className="text-muted-foreground text-xs tabular-nums">{storages.length}</span>
             </TabsTrigger>
             <TabsTrigger value="safety">
-              {t("backups.safety.title")}
+              {t("backups.safety.tab")}
               <span className="text-muted-foreground text-xs tabular-nums">
-                {safety.data?.snapshots.length ?? ""}
+                {safety.data
+                  ? safety.data.snapshots.length + (copies.data?.copies.length ?? 0)
+                  : ""}
               </span>
             </TabsTrigger>
           </TabsList>
@@ -757,7 +918,7 @@ export default function BackupsPage(_props: Props) {
             </ListCard>
           </TabsContent>
           <TabsContent value="safety">
-            <SafetyCard />
+            <CopiesTab />
           </TabsContent>
         </Tabs>
       )}

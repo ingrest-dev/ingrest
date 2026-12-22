@@ -115,6 +115,30 @@ func TestBackupRestore(t *testing.T) {
 	if data, _ := json.Marshal(sites); !strings.Contains(string(data), `"kept"`) {
 		t.Fatalf("site was not restored: %s", data)
 	}
+	type held struct {
+		Hold *struct {
+			SetID    string `json:"set_id"`
+			Set      string `json:"set"`
+			Snapshot string `json:"snapshot"`
+			Actor    string `json:"actor"`
+			Items    []struct {
+				Key string `json:"key"`
+			} `json:"items"`
+		} `json:"restore_hold"`
+	}
+	var overview held
+	h.API(t, "GET", "/backups", nil, &overview)
+	hold := overview.Hold
+	if hold == nil || hold.SetID != set.ID || hold.Set != "vm" || hold.Actor != "cli" || !strings.HasPrefix(snapshot, hold.Snapshot) ||
+		len(hold.Items) != 1 || hold.Items[0].Key != items[0] {
+		t.Fatalf("restore hold: %+v", hold)
+	}
+	h.API(t, "DELETE", "/backups/restore-hold", nil, nil)
+	overview = held{}
+	h.API(t, "GET", "/backups", nil, &overview)
+	if overview.Hold != nil {
+		t.Fatalf("hold after resume: %+v", overview.Hold)
+	}
 	h.Job(t, "POST", "/webserver/deploy", nil)
 	h.WriteFile(t, "/srv/sites/kept/public/index.html", "kept-ok\n")
 	res := h.Outside(t, "http://kept.test.lan/")

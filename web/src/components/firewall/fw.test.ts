@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { IpList, NetworkItem, Rule, Trace } from "@/api/gen";
 import {
@@ -113,8 +113,8 @@ test("toRule cleans input and omits empty optionals", () => {
   });
 });
 
-test("a rule survives toDraft and toRule unchanged", () => {
-  fc.assert(
+test("a rule survives toDraft and toRule unchanged", async () => {
+  await fc.assert(
     fc.property(rule, (r) => {
       const back = toRule(toDraft(r));
       expect(back).toEqual(r);
@@ -123,8 +123,8 @@ test("a rule survives toDraft and toRule unchanged", () => {
   );
 });
 
-test("a saved draft survives toRule and toDraft except for its new key", () => {
-  fc.assert(
+test("a saved draft survives toRule and toDraft except for its new key", async () => {
+  await fc.assert(
     fc.property(rule, (r) => {
       const d = toDraft(r);
       const back = toDraft(toRule(d));

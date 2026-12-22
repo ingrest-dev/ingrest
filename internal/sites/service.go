@@ -55,6 +55,7 @@ type Options struct {
 	update string
 	files  map[string]SiteFile
 	conf   string
+	held   string
 }
 
 var ErrSudoRequired = errors.New("raw and custom directives, new or retargeted stream routes, listen addresses and sites on the panel domain need sudo")
@@ -152,6 +153,7 @@ type Service struct {
 	edge          *edge.Manager
 	certs         Certs
 	mu            sync.Mutex
+	holds         []*siteHold
 	onChange      func(ctx context.Context) error
 	proxySync     func(ctx context.Context, need bool) error
 	containers    Containers
@@ -742,6 +744,7 @@ func (s *Service) nextSites(ctx context.Context, opts Options, mutate func([]Sit
 	for _, x := range list {
 		stamps[x.ID] = x.UpdatedAt
 	}
+	before := s.heldBefore(list)
 	if next, target, err = mutate(list); err != nil {
 		return nil, nil, nil, err
 	}
@@ -753,6 +756,9 @@ func (s *Service) nextSites(ctx context.Context, opts Options, mutate func([]Sit
 		}
 	}
 	slices.SortStableFunc(next, func(a, b Site) int { return strings.Compare(a.Name, b.Name) })
+	if err := s.checkHolds(before, next, opts.held); err != nil {
+		return nil, nil, nil, err
+	}
 	if !opts.Sudo && addsPrivileged(old, next, reserved) {
 		return nil, nil, nil, ErrSudoRequired
 	}

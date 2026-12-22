@@ -83,7 +83,8 @@ type fileFetchIn struct {
 
 type fileMkdirIn struct {
 	Body struct {
-		Path string `json:"path" maxLength:"4096"`
+		Path    string `json:"path" maxLength:"4096"`
+		Parents bool   `json:"parents,omitempty" doc:"Also create missing parent directories, like mkdir -p; an existing directory is then no error"`
 	}
 }
 
@@ -357,6 +358,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		Summary: "Create a directory",
 	}, func(ctx context.Context, in *fileMkdirIn) (*struct{}, error) {
 		audit.SetTarget(ctx, in.Body.Path)
+		if in.Body.Parents {
+			return nil, apiErr(svc.MkdirParents(in.Body.Path, sudoFrom(ctx)))
+		}
 		return nil, apiErr(svc.Mkdir(in.Body.Path, sudoFrom(ctx)))
 	})
 

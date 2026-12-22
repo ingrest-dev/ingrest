@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":pinAllExceptPeerDependencies"],
+  "extends": ["config:recommended", ":pinAllExceptPeerDependencies", "security:minimumReleaseAgeNpm"],
   "postUpdateOptions": ["gomodTidy"],
   "customManagers": [
     {
@@ -47,13 +47,6 @@
         "image:\\s*(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
       "datasourceTemplate": "docker"
-    },
-    {
-      "customType": "regex",
-      "description": "nfpm for release packages",
-      "managerFilePatterns": ["/^Makefile$/"],
-      "matchStrings": ["NFPM := (?<depName>github\\.com/goreleaser/nfpm/v2)/cmd/nfpm@(?<currentValue>v[0-9.]+)"],
-      "datasourceTemplate": "go"
     },
     {
       "customType": "regex",

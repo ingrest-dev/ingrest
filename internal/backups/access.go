@@ -10,7 +10,6 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/backups/rclone"
 	"github.com/ingrest-dev/ingrest/internal/store"
-	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 const accessSetting = "backups.access_exported_at"
@@ -22,12 +21,8 @@ type StorageAccessState struct {
 }
 
 func (s *Service) StorageAccessState(ctx context.Context) StorageAccessState {
-	out := StorageAccessState{}
-	if v, err := s.deps.Store.Q.GetSetting(ctx, accessSetting); err == nil {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			out.ExportedAt = &t
-		}
-	}
+	out := StorageAccessState{ExportedAt: s.exportedAt(ctx, accessSetting)}
+	stale, known := s.exportStale(ctx, exportAccess)
 	sts, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode)
 	if err != nil {
 		store.LogErr("list storages for the access file", err)
@@ -39,16 +34,14 @@ func (s *Service) StorageAccessState(ctx context.Context) StorageAccessState {
 			continue
 		}
 		out.Needed = true
-		if out.ExportedAt == nil || st.UpdatedAt.After(*out.ExportedAt) {
+		if !known && (out.ExportedAt == nil || st.UpdatedAt.After(*out.ExportedAt)) {
 			out.Stale = true
 		}
 	}
+	if known {
+		out.Stale = out.Needed && stale
+	}
 	return out
-}
-
-func (s *Service) MarkStorageAccessExported(ctx context.Context) error {
-	now := store.Now()
-	return s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: accessSetting, Value: now.Format(time.RFC3339), UpdatedAt: now})
 }
 
 func (s *Service) StorageAccessFile(ctx context.Context) ([]byte, bool, error) {

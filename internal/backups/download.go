@@ -45,26 +45,40 @@ func downloadName(label string) string {
 	return n
 }
 
-func (s *Service) PrepareDownload(ctx context.Context, setID, storageID, snapshot, key string, at time.Time) (*Download, error) {
-	ctx, o, err := s.openSetStorage(ctx, setID, storageID, at)
+func (s *Service) PrepareDownload(ctx context.Context, setID, storageID, snapshot, key, sub string, at time.Time) (*Download, error) {
+	if sub != "" {
+		if err := validSub("path", sub); err != nil {
+			return nil, err
+		}
+	}
+	ctx, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
 		return nil, err
 	}
 	defer o.close()
-	m, err := s.manifest(ctx, o.t, setID, snapshot)
-	if err != nil {
-		return nil, storageErr(o.t.view, err)
-	}
 	i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
 	if i < 0 {
 		return nil, invalid("item", "the snapshot has no such item")
 	}
 	it := m.Items[i]
+	paths, label := it.Paths, it.Label
+	if it.Kind == SourcePath {
+		label = path.Base(label)
+	}
+	if sub != "" {
+		if !browsable(it) {
+			return nil, invalid("item", "only folders and volumes hold single paths")
+		}
+		paths, label = []string{itemSpot(it, "").sub(sub).snap}, path.Base(sub)
+	}
 	if o.t.obj != nil {
+		if sub != "" {
+			return s.archiveSubDownload(o.set, o.sp, storageID, snapshot, it, sub, at), nil
+		}
 		return s.archiveDownload(o.set, o.sp, storageID, snapshot, it, at), nil
 	}
-	nodes := make([]lsNode, 0, len(it.Paths))
-	for _, p := range it.Paths {
+	nodes := make([]lsNode, 0, len(paths))
+	for _, p := range paths {
 		n, err := s.snapshotNode(ctx, o.t, snapshot, p)
 		if err != nil {
 			return nil, storageErr(o.t.view, err)
@@ -72,10 +86,6 @@ func (s *Service) PrepareDownload(ctx context.Context, setID, storageID, snapsho
 		nodes = append(nodes, n)
 	}
 	short := short8(snapshot)
-	label := it.Label
-	if it.Kind == SourcePath {
-		label = path.Base(label)
-	}
 	if len(nodes) == 1 && nodes[0].Type == "file" {
 		n := nodes[0]
 		base := path.Base(n.Path)
@@ -140,22 +150,29 @@ func (s *Service) dumpInto(ctx context.Context, t target, snapshot string, n lsN
 		pw.CloseWithError(err)
 		done <- err
 	}()
-	strip := strings.TrimPrefix(n.Path, "/")
-	tr := tar.NewReader(pr)
-	var copyErr error
+	_, copyErr := copyTarUnder(tar.NewReader(pr), tw, strings.TrimPrefix(n.Path, "/"), prefix)
+	if copyErr != nil {
+		pr.CloseWithError(copyErr)
+	}
+	_, _ = io.Copy(io.Discard, pr)
+	return errors.Join(copyErr, <-done)
+}
+
+func copyTarUnder(tr *tar.Reader, tw *tar.Writer, strip, prefix string) (bool, error) {
+	matched := false
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return matched, nil
 		}
 		if err != nil {
-			copyErr = err
-			break
+			return matched, err
 		}
-		rel, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(h.Name, "/"), "/"), strip)
+		rel, ok := strings.CutPrefix(path.Clean(strings.TrimPrefix(h.Name, "/")), strip)
 		if !ok || rel != "" && !strings.HasPrefix(rel, "/") {
 			continue
 		}
+		matched = true
 		h.Name = prefix + rel
 		if h.Typeflag == tar.TypeLink {
 			if lrel, ok := strings.CutPrefix(strings.TrimPrefix(h.Linkname, "/"), strip); ok {
@@ -166,17 +183,10 @@ func (s *Service) dumpInto(ctx context.Context, t target, snapshot string, n lsN
 			h.Name += "/"
 		}
 		if err := tw.WriteHeader(h); err != nil {
-			copyErr = err
-			break
+			return matched, err
 		}
 		if _, err := io.CopyN(tw, tr, h.Size); err != nil {
-			copyErr = err
-			break
+			return matched, err
 		}
 	}
-	if copyErr != nil {
-		pr.CloseWithError(copyErr)
-	}
-	_, _ = io.Copy(io.Discard, pr)
-	return errors.Join(copyErr, <-done)
 }

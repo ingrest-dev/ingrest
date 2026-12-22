@@ -18,9 +18,19 @@ func (h *Host) inApp(t *testing.T, command string) (string, error) {
 
 func (h *Host) wantFetch(t *testing.T, target string, ok bool) {
 	t.Helper()
+	h.wantApp(t, target, "wget -q -T 4 -O /dev/null "+target, ok)
+}
+
+func (h *Host) wantConnect(t *testing.T, addr string, ok bool) {
+	t.Helper()
+	h.wantApp(t, addr, "nc -z -w 4 "+strings.Replace(addr, ":", " ", 1), ok)
+}
+
+func (h *Host) wantApp(t *testing.T, target, command string, ok bool) {
+	t.Helper()
 	end := time.Now().Add(20 * time.Second)
 	for {
-		_, err := h.inApp(t, "wget -q -T 4 -O /dev/null "+target)
+		_, err := h.inApp(t, command)
 		if (err == nil) == ok {
 			return
 		}
@@ -99,16 +109,16 @@ func TestEgress(t *testing.T) {
 	h.API(t, "PUT", path, map[string]any{"mode": "enforce", "domains": []string{"example.com"}, "cidrs": []string{}}, nil)
 	h.wantFetch(t, "http://example.com/", true)
 	h.wantFetch(t, "http://github.com/", false)
-	h.wantFetch(t, "http://1.1.1.1/", false)
+	h.wantConnect(t, "1.1.1.1:80", false)
 
 	h.want(t, "POST", "/outbound/connections/apply", map[string]any{"enable": false}, http.StatusUnprocessableEntity, "invalid")
 
 	h.Run(t, "docker restart egress-app")
 	h.wantFetch(t, "http://example.com/", true)
-	h.wantFetch(t, "http://1.1.1.1/", false)
+	h.wantConnect(t, "1.1.1.1:80", false)
 
 	h.API(t, "DELETE", path, nil, nil)
-	h.wantFetch(t, "http://1.1.1.1/", true)
+	h.wantConnect(t, "1.1.1.1:80", true)
 
 	h.Job(t, "POST", "/outbound/connections/apply", map[string]any{"enable": false})
 	if _, err := h.Try("nft list table inet ingrest-egress"); err == nil {

@@ -34,3 +34,24 @@ SELECT * FROM mcp_plans
 WHERE status != 'planned' AND (CAST(sqlc.arg(status) AS TEXT) = '' OR status = sqlc.arg(status))
 ORDER BY created_at DESC
 LIMIT sqlc.arg(lim);
+
+-- name: InsertMCPCall :exec
+INSERT INTO mcp_calls (id, created_at, actor, tool, node, status, failed, request_bytes, response_bytes, duration_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListMCPCalls :many
+SELECT * FROM mcp_calls
+WHERE id < sqlc.arg(before)
+  AND (CAST(sqlc.arg(actor) AS TEXT) = '' OR actor = sqlc.arg(actor))
+  AND (CAST(sqlc.arg(tool) AS TEXT) = '' OR tool = sqlc.arg(tool))
+ORDER BY id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: PruneMCPCalls :execrows
+DELETE FROM mcp_calls WHERE created_at < ?;
+
+-- name: MCPCallAtRank :one
+SELECT id FROM mcp_calls ORDER BY id DESC LIMIT 1 OFFSET ?;
+
+-- name: PruneMCPCallsBefore :execrows
+DELETE FROM mcp_calls WHERE id < ?;

@@ -468,7 +468,7 @@ func (s *Service) ensureRepo(ctx context.Context, r *repo, log Logger, known boo
 		return false, errRepoLost
 	}
 	log.Logf("Initializing repository %s", r.url)
-	if err := s.restic(ctx, r, nil, log, "init"); err != nil {
+	if err := s.restic(ctx, r, io.Discard, log, "init"); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -32,6 +32,8 @@ type pinnedDir struct {
 
 var stableDir = func(st *unix.Stat_t) bool { return st.Uid == 0 && st.Mode&0o022 == 0 }
 
+var rootOwned = func(uid uint32) bool { return uid == 0 }
+
 var errForeignLink = errors.New("a symlink owned by another user is on the way")
 
 func pinDir(dir string) (*pinnedDir, error) {
@@ -99,7 +101,7 @@ func pinDir(dir string) (*pinnedDir, error) {
 }
 
 func rootLink(fd int, st *unix.Stat_t, hops int) (string, error) {
-	if st.Uid != 0 {
+	if !rootOwned(st.Uid) {
 		return "", errForeignLink
 	}
 	if hops > 40 {
@@ -111,6 +113,20 @@ func rootLink(fd int, st *unix.Stat_t, hops int) (string, error) {
 		return "", err
 	}
 	return string(buf[:n]), nil
+}
+
+func pinRoot(dir string) (*pinnedDir, *os.Root, error) {
+	pin, err := pinDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := os.OpenRoot(pin.path())
+	if err != nil {
+		err = pin.named(err)
+		_ = pin.Close()
+		return nil, nil, err
+	}
+	return pin, root, nil
 }
 
 func (p *pinnedDir) path() string { return "/proc/self/fd/" + strconv.Itoa(int(p.f.Fd())) }
@@ -198,7 +214,7 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 				return err
 			}
 		}
-		if err := extractKeeping(ctx, br, target, "", nil, keep, log); err != nil {
+		if err := extractWith(ctx, br, target, extractOpts{keep: keep, log: log, untrusted: t.foreign}); err != nil {
 			return err
 		}
 		return top.applyUnlessKept(pin, keep)
@@ -297,7 +313,11 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 	if err := unix.Mkdirat(parent.fd(), name, 0o700); err != nil {
 		return fmt.Errorf("staging folder: %w; %w", err, errUnchanged)
 	}
-	if err := s.restic(ctx, t.repo, nil, log, "restore", snapshot+":"+src, "--target", stage, "--sparse"); err != nil {
+	args := []string{"restore", snapshot + ":" + src, "--target", stage, "--sparse"}
+	if t.foreign {
+		args = append(args, "--exclude-xattr", "security.*")
+	}
+	if err := s.restic(ctx, t.repo, nil, log, args...); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	from, err := unix.Openat(parent.fd(), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -305,6 +325,11 @@ func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snaps
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
 	defer func() { _ = unix.Close(from) }()
+	if t.foreign {
+		if err := untrustTree("/proc/self/fd/"+strconv.Itoa(from), log); err != nil {
+			return fmt.Errorf("drop setuid bits and device files: %w; %w", err, errUnchanged)
+		}
+	}
 	if clear {
 		if err := clearDir(pin.path(), keep); err != nil {
 			return err

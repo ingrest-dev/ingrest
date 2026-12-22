@@ -35,6 +35,7 @@ import (
 const (
 	SessionCookie = "__Host-ingrest"
 	EntryCookie   = "__Host-ingrest_entry"
+	EntryNext     = "__Host-ingrest_entry_next"
 	entryMaxAge   = 30 * 24 * time.Hour
 )
 
@@ -379,10 +380,24 @@ func (b *deadlineBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) entryToken() string {
-	m := hmac.New(sha256.New, s.entryMAC)
-	m.Write([]byte(s.cfg.EntryPath))
+func (s *Server) entryToken() string { return entryToken(s.entryMAC, s.cfg.EntryPath) }
+
+func entryToken(mac []byte, entryPath string) string {
+	m := hmac.New(sha256.New, mac)
+	m.Write([]byte(entryPath))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func NextEntryCookie(box *secrets.Box, entryPath string) http.Cookie {
+	return http.Cookie{
+		Name:     EntryNext,
+		Value:    entryToken(box.Derive("entry-cookie", 32), entryPath),
+		Path:     "/",
+		MaxAge:   int(entryMaxAge.Seconds()),
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	}
 }
 
 func (s *Server) enter(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +418,11 @@ func localTarget(to string) string {
 }
 
 func (s *Server) hasEntry(r *http.Request) bool {
-	c, err := r.Cookie(EntryCookie)
+	return s.entryIn(r, EntryCookie) || s.entryIn(r, EntryNext)
+}
+
+func (s *Server) entryIn(r *http.Request, name string) bool {
+	c, err := r.Cookie(name)
 	return err == nil && hmac.Equal([]byte(c.Value), []byte(s.entryToken()))
 }
 
@@ -424,6 +443,9 @@ func (s *Server) gate(next http.Handler) http.Handler {
 		entered := s.open[r.URL.Path] && !public
 		if !entered {
 			entered = s.hasEntry(r)
+		}
+		if !s.entryIn(r, EntryCookie) && s.entryIn(r, EntryNext) {
+			s.EnterCookie(w)
 		}
 		if !entered && bearer(r) == "" {
 			notFound(w, r)

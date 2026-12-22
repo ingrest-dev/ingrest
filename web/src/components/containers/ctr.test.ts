@@ -1,12 +1,12 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { ContainerStatsItem } from "@/api/gen";
 import { applyStats, eventKeys, streamBadge, type ContainerStats } from "./ctr";
 
 const item = (id: string, cpu: number) => ({ id, cpu, memory: cpu * 2 }) as ContainerStatsItem;
 
-test("stats follow the latest snapshot and history stays capped", () => {
-  fc.assert(
+test("stats follow the latest snapshot and history stays capped", async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.array(fc.constantFrom("a", "b", "c"), { maxLength: 3 }), { maxLength: 80 }),
       (frames) => {

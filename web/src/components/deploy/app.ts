@@ -49,6 +49,10 @@ export function useAppEvents() {
   useEffect(() => () => clearTimeout(timer.current), []);
 }
 
+export function composeDir(app: Pick<App, "name" | "dir">) {
+  return app.dir || `/srv/apps/${app.name}`;
+}
+
 export function isPrebuilt(spec: AppSpec) {
   return spec.build.builder === "image";
 }

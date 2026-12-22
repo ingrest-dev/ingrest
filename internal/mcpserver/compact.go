@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -230,8 +231,18 @@ func (v *compactView) detail(t *tool, types string) (map[string]any, error) {
 
 func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[string]any) (any, error) {
 	types, _ := args["type"].(string)
-	if name, _ := args["tool"].(string); name != "" {
-		t, msg := v.lookup(name)
+	if raw, _ := args["tool"].(string); strings.TrimSpace(raw) != "" {
+		names := splitToolNames(raw)
+		if len(names) == 0 {
+			return nil, errors.New("tool needs a name, or several separated by commas")
+		}
+		if len(names) > 1 {
+			if types != "" {
+				return nil, errors.New("type works with one tool: pass tool=<name> type=Name1,Name2")
+			}
+			return v.details(names)
+		}
+		t, msg := v.lookup(names[0])
 		if t == nil {
 			return nil, errors.New(msg)
 		}
@@ -247,10 +258,17 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 		return nil, err
 	}
 	limit := min(max(argInt(args, limitArg), 0), searchMaxLimit)
+	_, paged := args[limitArg]
+	if _, ok := args[offsetArg]; ok {
+		paged = true
+	}
 	var out map[string]any
-	if len(queries) > 1 {
+	switch {
+	case len(queries) == 0 && domain == "" && !paged:
+		out = v.overview()
+	case len(queries) > 1:
 		out = v.searchGroups(queries, domain, cmp.Or(limit, searchGroupLimit))
-	} else {
+	default:
 		if len(queries) == 1 {
 			query = queries[0]
 		}
@@ -262,6 +280,85 @@ func (v *compactView) search(_ context.Context, _ *auth.Principal, args map[stri
 	}
 	if v.hidden > 0 {
 		out["hidden"] = fmt.Sprintf("%d destructive tools without a dry-run preview are hidden from this connection: %s", v.hidden, destructiveHelp)
+	}
+	return out, nil
+}
+
+var startTools = []string{"report_get", "panel_doctor", "mcp_whoami"}
+
+func (v *compactView) overview() map[string]any {
+	var start []string
+	for _, name := range startTools {
+		if i := slices.IndexFunc(v.tools, func(t *tool) bool { return t.def.Name == name }); i >= 0 {
+			start = append(start, v.summary(v.tools[i]))
+		}
+	}
+	out := map[string]any{
+		"domains": v.domains(),
+		"total":   len(v.tools),
+		"next":    "search by words, queries for several steps or a domain from domains; limit and offset page through every tool",
+	}
+	if len(start) > 0 {
+		out["start"] = start
+	}
+	return out
+}
+
+func splitToolNames(raw string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for n := range strings.SplitSeq(raw, ",") {
+		if n = strings.TrimSpace(n); n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (v *compactView) details(names []string) (any, error) {
+	if len(names) > len(v.tools) {
+		return nil, fmt.Errorf("%d names, but this connection has %d tools: ask for fewer", len(names), len(v.tools))
+	}
+	var tools []map[string]any
+	var unknown, left []string
+	used, rest := 0, len(strings.Join(names, ","))
+	for i, n := range names {
+		rest = max(rest-len(n)-1, 0)
+		t, msg := v.lookup(n)
+		var d map[string]any
+		size := len(msg)
+		if t != nil {
+			var err error
+			if d, err = v.detail(t, ""); err != nil {
+				return nil, err
+			}
+			size = len(mustJSON(d))
+		}
+		if used+size+rest > replyBudget && len(tools)+len(unknown) > 0 {
+			left = names[i:]
+			break
+		}
+		used += size
+		if t == nil {
+			unknown = append(unknown, msg)
+			continue
+		}
+		tools = append(tools, d)
+	}
+	more := ""
+	if len(left) > 0 {
+		more = fmt.Sprintf("%d tools did not fit in this reply: %s tool=%s", len(left), searchTool, strings.Join(left, ","))
+	}
+	if len(tools) == 0 {
+		return nil, errors.New(strings.Join(append(unknown, more), "; "))
+	}
+	out := map[string]any{"tools": tools}
+	if len(unknown) > 0 {
+		out["unknown"] = unknown
+	}
+	if more != "" {
+		out["left_out"] = more
 	}
 	return out, nil
 }
@@ -278,28 +375,36 @@ func searchQueries(query string, raw any) ([]string, error) {
 	if !ok {
 		return nil, errors.New("queries is a list of strings, one search per step")
 	}
+	seen := map[string]bool{}
+	for _, q := range out {
+		seen[q] = true
+	}
 	for _, q := range list {
 		s, ok := q.(string)
 		if !ok {
 			return nil, errors.New("queries is a list of strings, one search per step")
 		}
-		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+		if s = strings.TrimSpace(s); s != "" && !seen[s] {
+			seen[s] = true
 			out = append(out, s)
 		}
-	}
-	if len(out) > searchGroupsMax {
-		return nil, fmt.Errorf("at most %d queries in one call", searchGroupsMax)
 	}
 	return out, nil
 }
 
 func (v *compactView) searchGroups(queries []string, domain string, limit int) map[string]any {
 	seen := map[string]bool{}
+	missed := false
 	var from, shown []*tool
 	groups := make([]map[string]any, 0, len(queries))
-	for _, q := range queries {
+	var left []string
+	used := 0
+	for i, q := range queries {
 		g, page := v.searchMatches(q, domain, limit, 0)
-		delete(g, "domains")
+		if _, ok := g["domains"]; ok {
+			missed = true
+			delete(g, "domains")
+		}
 		g["query"] = q
 		if page != nil {
 			items := make([]string, 0, len(page))
@@ -313,13 +418,23 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 			}
 			g["matches"] = items
 		}
+		if used += len(mustJSON(g)); used > replyBudget && len(groups) > 0 {
+			left = queries[i:]
+			break
+		}
 		from = append(from, page[:min(len(page), idListsFrom)]...)
 		shown = append(shown, page...)
 		groups = append(groups, g)
 	}
 	out := map[string]any{"results": groups}
+	if len(left) > 0 {
+		out["left_out"] = map[string]any{"note": fmt.Sprintf("%d queries did not fit in this reply: send them again from this one on", len(left)), "from": left[0], "count": len(left)}
+	}
 	if lists := v.idLists(from, shown); len(lists) > 0 {
 		out["ids_from"] = lists
+	}
+	if missed {
+		out["domains"] = v.domains()
 	}
 	return out
 }
@@ -375,16 +490,22 @@ func (v *compactView) idLists(from, page []*tool) []string {
 
 func (v *compactView) dispatch(kind string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		start := time.Now()
+		refuse := func(tool, msg string) (*mcp.CallToolResult, error) {
+			res := errorResult(msg)
+			v.s.recordCall(ctx, v.p, callRecord{tool: cmp.Or(tool, metaPrefix+kind), reqBytes: len(req.Params.Arguments), res: res, start: start})
+			return res, nil
+		}
 		name, raw, msg := metaArgs(req.Params.Arguments)
 		if msg != "" {
-			return errorResult(msg), nil
+			return refuse("", msg)
 		}
 		t, msg := v.lookup(name)
 		if t == nil {
-			return errorResult(msg), nil
+			return refuse(name, msg)
 		}
 		if msg := kindRefusal(t, kind, raw); msg != "" {
-			return errorResult(msg), nil
+			return refuse(name, msg)
 		}
 		inner := &mcp.CallToolRequest{Session: req.Session, Params: &mcp.CallToolParamsRaw{Name: t.def.Name, Arguments: raw, Meta: req.Params.Meta}}
 		return v.s.handler(t, v.p)(ctx, inner)
@@ -455,12 +576,12 @@ type metaTool struct {
 func (v *compactView) metaTools() []metaTool {
 	f, tr := false, true
 	search := nativeTool(searchTool, "Find Ingrest tools",
-		"Searches every operation of this connection by words, a domain, or an exact tool name. Without tool it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns that tool's description and argument types. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
+		"Searches every operation of this connection by words, a domain, or an exact tool name. With no arguments it lists the domains and where to start; with words or a domain it returns one line per match: name, kind, title and arguments (* marks required); with tool it returns the description and argument types of that tool, or of several comma separated tools. Call the tool with "+metaPrefix+"read, "+metaPrefix+"write or "+metaPrefix+"destroy according to its kind.",
 		map[string]any{
 			"query":   map[string]any{"type": "string", "description": "Words such as \"restart container\" or \"postgres backup\""},
-			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": searchGroupsMax, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
+			"queries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Several searches in one call, one per step of the task, for example [\"set app env\", \"deploy app\"]: " + strconv.Itoa(searchGroupLimit) + " matches each by default"},
 			"domain":  map[string]any{"type": "string", "description": "Only this domain, for example sites or postgres; alone it lists the domain"},
-			"tool":    map[string]any{"type": "string", "description": "Exact tool name: returns its description and argument types"},
+			"tool":    map[string]any{"type": "string", "description": "Exact tool name, or several names separated by commas: returns their descriptions and argument types"},
 			"type":    map[string]any{"type": "string", "description": "With tool: nested type names from its args, comma separated, to show their fields"},
 			offsetArg: map[string]any{"type": "integer", "minimum": 0, "description": "Matches to skip"},
 			limitArg:  map[string]any{"type": "integer", "minimum": 1, "maximum": searchMaxLimit, "description": "Most matches to return, " + strconv.Itoa(searchLimit) + " by default"},

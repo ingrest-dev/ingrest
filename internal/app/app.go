@@ -65,6 +65,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/mcpserver"
 	"github.com/ingrest-dev/ingrest/internal/mesh"
 	"github.com/ingrest-dev/ingrest/internal/metrics"
+	"github.com/ingrest-dev/ingrest/internal/migrate"
 	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/netmatch"
 	"github.com/ingrest-dev/ingrest/internal/node"
@@ -514,9 +515,16 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
-		Drift: a.Drift,
+		Drift: a.Drift, ConfigPath: cfg.Path(), ForeignRoots: []string{cfg.Paths.Sites, cfg.Paths.Apps, cfg.Paths.Stacks},
+		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
+		EntryNext: restoredEntryCookie,
 	})
+	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })
 	backups.Register(a.Server.Registry(), a.Backups, a.Jobs, cron.Timezone)
+	migrate.Register(a.Server.Registry(), migrate.NewService(migrate.Deps{
+		Stage: a.importStage, Submit: a.Backups.SubmitStaged, Keys: migrateKeys{a.Backups},
+		Sites: a.Sites, Certs: a.Certs, Shield: a.Shield, PG: a.PG, CreatePG: a.migratePG, Apps: a.Apps, Registries: a.Regs, Volumes: a.Ctrs, AppsDir: cfg.Paths.Apps, Store: st, Data: cfg.Paths.Data, SitesDir: cfg.Paths.Sites,
+	}), a.Jobs)
 	a.Library, err = library.NewService(library.Deps{
 		Store: st, Box: box, Stacks: a.Stacks, PG: a.PG, Backups: a.Backups, Runtimes: a.PG.RuntimeKinds, Data: cfg.Paths.Data, WebLogs: a.Edge.Paths().Logs,
 		EnsureSite: a.librarySite, SiteFree: a.librarySiteFree, DeleteSite: a.deleteSiteAndCert, SiteShield: a.siteShield,
@@ -995,6 +1003,8 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 	panel.DrainHistory(ctx, a.Config.Paths.Data, a.History)
 	go panel.ConfirmUpdate(ctx, a.Config.Paths.Data, a.History)
+	a.Backups.ReportSwap(ctx)
+	go backups.ConfirmSwap(ctx, a.Config.Paths.Data)
 	err := a.Server.Run(ctx)
 	cancel()
 	a.Jobs.Wait()
@@ -1121,6 +1131,9 @@ func (a *App) housekeeping(ctx context.Context, _ bool) error {
 	a.PG.PruneDumps(ctx)
 	if err := a.Logs.PruneSSHStats(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("prune ssh stats: %w", err))
+	}
+	if err := a.MCP.PruneCalls(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("prune mcp calls: %w", err))
 	}
 	return errors.Join(errs...)
 }

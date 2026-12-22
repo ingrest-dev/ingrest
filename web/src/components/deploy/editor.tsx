@@ -714,7 +714,8 @@ export type AppSection =
   | "build"
   | "run"
   | "domain"
-  | "variables";
+  | "variables"
+  | "backups";
 
 export function draftView(f: AppForm, env: EnvRow[]) {
   return {

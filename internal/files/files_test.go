@@ -1161,3 +1161,74 @@ func trim(c *FileContent) FileContent {
 	}
 	return out
 }
+
+func TestMkdirParents(t *testing.T) {
+	s, base := newTestService(t)
+	sites := filepath.Join(base, "sites")
+	deep := filepath.Join(sites, "portal", "public", "assets")
+	if err := s.Mkdir(deep, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("mkdir without parents: %v", err)
+	}
+	for i := range 2 {
+		if err := s.MkdirParents(deep, false); err != nil {
+			t.Fatalf("round %d: %v", i, err)
+		}
+		if st, err := os.Lstat(deep); err != nil || !st.IsDir() {
+			t.Fatalf("round %d: %v %v", i, st, err)
+		}
+	}
+	file := filepath.Join(sites, "portal", "index.html")
+	if _, err := s.Write(file, "x", "", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MkdirParents(file, false); !errors.Is(err, ErrExists) {
+		t.Fatalf("over a file: %v", err)
+	}
+	if err := s.MkdirParents(filepath.Join(file, "sub"), false); err == nil {
+		t.Fatal("under a file accepted")
+	}
+	dangling := filepath.Join(base, "missing")
+	if err := os.Symlink(dangling, filepath.Join(sites, "jump")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MkdirParents(filepath.Join(sites, "jump", "a", "b"), true); err == nil {
+		t.Fatal("through a dangling symlink accepted")
+	}
+	if _, err := os.Lstat(dangling); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("created behind the symlink: %v", err)
+	}
+	if err := s.MkdirParents(filepath.Join(base, "other", "x", "y"), false); !errors.Is(err, ErrSudo) {
+		t.Fatalf("outside sites without sudo: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(base, "other", "x")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("refused call left a directory: %v", err)
+	}
+	if err := s.MkdirParents("/", true); err == nil {
+		t.Fatal("mkdir -p / accepted")
+	}
+	if err := os.Symlink(filepath.Join(sites, "portal"), filepath.Join(sites, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MkdirParents(filepath.Join(sites, "alias", "x", "y"), false); err != nil {
+		t.Fatalf("under a linked folder: %v", err)
+	}
+	if st, err := os.Lstat(filepath.Join(sites, "portal", "x", "y")); err != nil || !st.IsDir() {
+		t.Fatalf("linked folder target: %v %v", st, err)
+	}
+	away := filepath.Join(base, "away")
+	if err := os.Mkdir(away, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, filepath.Join(sites, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MkdirParents(filepath.Join(sites, "out", "x", "y"), false); !errors.Is(err, ErrSudo) {
+		t.Fatalf("link out of sites without sudo: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(away, "x")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("refused call left a directory behind the link: %v", err)
+	}
+	if err := s.MkdirParents(filepath.Join(sites, "out", "x", "y"), true); err != nil {
+		t.Fatalf("link out of sites with sudo: %v", err)
+	}
+}

@@ -337,11 +337,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) func(http.Resp
 	svc.runner = runner
 	registerGitHub(r, svc, tag)
 	submit := func(ctx context.Context, app *App, req ReleaseRequest) (string, error) {
-		rel, err := svc.NewRelease(ctx, app.ID, req)
-		if err != nil {
-			return "", err
-		}
-		return svc.submitDeploy(ctx, app.ID, rel.ID, req.Actor)
+		return svc.Deploy(ctx, app.ID, req)
 	}
 
 	api.Register(r, api.Op{

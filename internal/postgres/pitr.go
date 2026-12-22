@@ -131,7 +131,7 @@ type PgPitr struct {
 type PgPitrRestoreInput struct {
 	Mode      string     `json:"mode" enum:"new,inplace" doc:"new: restore into a new managed instance; inplace: replace the data of this instance"`
 	Time      *time.Time `json:"time,omitempty" doc:"Point in time; omit to restore everything archived"`
-	Name      string     `json:"name,omitempty" maxLength:"31" doc:"mode new: name of the new instance"`
+	Name      string     `json:"name,omitempty" maxLength:"31" pattern:"^[a-z][a-z0-9-]*$" patternDescription:"lowercase letters, digits and dashes, starting with a letter" doc:"mode new: name of the new instance"`
 	Port      int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"mode new: port on 127.0.0.1; 0 picks a free one"`
 	AcceptGap bool       `json:"accept_gap,omitempty" doc:"inplace without time: go on when the current WAL cannot be archived first; the newest transactions then stay only in the replaced data"`
 	At        *time.Time `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions); without time everything archived by then is replayed"`
@@ -952,6 +952,10 @@ func (s *Service) RunPitrBackup(ctx context.Context, log Logger, p PitrBackupPar
 	if switchPending(pr) {
 		return errors.New("the PITR settings are not applied yet: base backups wait until the apply job succeeds")
 	}
+	if p.Scheduled && s.scheduleHeld(ctx) {
+		log.Logf("Scheduled base backups are paused since the panel was restored from a backup; resume them on the Backups page")
+		return nil
+	}
 	if p.Scheduled && !s.backupDue(pr, s.now()) {
 		log.Logf("A base backup was taken meanwhile, nothing to do")
 		return nil
@@ -1017,7 +1021,7 @@ func (s *Service) RunPitr(ctx context.Context) {
 }
 
 func (s *Service) schedulePitr(ctx context.Context, rows []db.PgPitr) {
-	if s.runner == nil {
+	if s.runner == nil || s.scheduleHeld(ctx) {
 		return
 	}
 	now := s.now()

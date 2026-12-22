@@ -78,7 +78,7 @@ it("keeps the sheet layout through source and mode switches", async () => {
   await userEvent.fill(page.getByLabelText("New database name"), "shop_copy");
   expect(layout().disabled).toBe(false);
 
-  await userEvent.click(page.getByText("Replace database"));
+  await userEvent.click(page.getByText("Over the current database"));
   expect(layout().disabled).toBe(false);
   await userEvent.click(page.getByText("Into a new database"));
   await userEvent.click(page.getByText("Panel dump"));

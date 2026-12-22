@@ -69,6 +69,18 @@ func TestIntegration(t *testing.T) {
 					t.Fatalf("copy package files: %v\n%s", err, out)
 				}
 			}
+			mig := exec.CommandContext(context.Background(), "tar", "-cf", "-", "migrations")
+			mig.Dir = "../../internal/store"
+			tree, err := mig.Output()
+			if err != nil {
+				t.Fatalf("store migrations: %v", err)
+			}
+			h.Run(t, "mkdir -p /root/it/store")
+			cmd := exec.CommandContext(context.Background(), "ssh", append(h.sshArgs(), h.Addr, "tar -C /root/it/store -xf -")...)
+			cmd.Stdin = bytes.NewReader(tree)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("copy store migrations: %v\n%s", err, out)
+			}
 			out, err := h.Try(fmt.Sprintf("cd %s && %s ./test -test.v -test.count=1 -test.timeout=20m 2>&1", dir, vars))
 			if err != nil {
 				t.Fatalf("%v\n%s", err, failedTests(out))

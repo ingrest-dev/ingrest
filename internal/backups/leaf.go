@@ -17,8 +17,12 @@ import (
 
 var errNotInSnapshot = errors.New("not in the snapshot")
 
-func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapshot string, it BackupItem) error {
-	p := filepath.Clean(it.Paths[0])
+func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapshot string, it BackupItem, sp spot) error {
+	p := filepath.Clean(sp.live)
+	unchanged := func(err error) error { return fmt.Errorf("%w; %w", err, errUnchanged) }
+	if err := s.makeRoot(t, it, p); err != nil {
+		return unchanged(err)
+	}
 	base := filepath.Dir(p)
 	for base != "/" {
 		if _, err := os.Lstat(base); !errors.Is(err, fs.ErrNotExist) {
@@ -26,30 +30,55 @@ func (s *Service) restoreLeaf(ctx context.Context, log Logger, t target, snapsho
 		}
 		base = filepath.Dir(base)
 	}
-	pin, err := pinDir(base)
+	if err := foreignLinkIn(base); err != nil {
+		return unchanged(err)
+	}
+	pin, root, err := pinRoot(base)
 	if err != nil {
-		return err
+		return unchanged(err)
 	}
 	defer func() { _ = pin.Close() }()
-	root, err := os.OpenRoot(pin.path())
-	if err != nil {
-		return pin.named(err)
-	}
 	defer func() { _ = root.Close() }()
+	if err := s.fenced(t, it, pin); err != nil {
+		return unchanged(err)
+	}
 	rel, err := filepath.Rel(base, p)
 	if err != nil {
-		return err
+		return unchanged(err)
 	}
 	rel = filepath.ToSlash(rel)
-	if t.obj != nil {
-		r, err := openItem(ctx, t.obj, t.set, snapshot, it)
+	if t.obj == nil {
+		n, err := s.snapshotNode(ctx, t, snapshot, sp.snap)
 		if err != nil {
-			return err
+			return unchanged(err)
 		}
-		defer r.Close()
-		return pin.named(extractTar(ctx, r, pin.path(), stripRoot(base), []string{stripRoot(p)}, log))
+		return pin.named(s.resticNodeInto(ctx, log, t, snapshot, n, sp.snap, root, rel))
 	}
-	return pin.named(s.resticInto(ctx, log, t, snapshot, p, root, rel))
+	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
+	if err != nil {
+		return unchanged(err)
+	}
+	defer r.Close()
+	var allow []string
+	if it.Kind == SourcePath {
+		allow = []string{stripRoot(it.Paths[0])}
+	}
+	started := false
+	picked := map[string]bool{}
+	strip := strings.Trim(strings.TrimSuffix(sp.tar, rel), "/")
+	err = extractIn(ctx, r, root, extractOpts{strip: strip, allow: allow, pick: []string{rel}, picked: picked, keep: keyChain(s.deps.MasterKey), log: log, before: func() error {
+		started = true
+		return nil
+	}})
+	switch {
+	case err != nil && !started:
+		return unchanged(fmt.Errorf("read %s: %w", it.Label, err))
+	case err != nil:
+		return pin.named(err)
+	case !picked[rel]:
+		return unchanged(fmt.Errorf("%s is not in the snapshot: %w", sp.live, errNotInSnapshot))
+	}
+	return nil
 }
 
 func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot, src string, root *os.Root, rel string) error {
@@ -57,6 +86,10 @@ func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot
 	if err != nil {
 		return err
 	}
+	return s.resticNodeInto(ctx, log, t, snapshot, n, src, root, rel)
+}
+
+func (s *Service) resticNodeInto(ctx context.Context, log Logger, t target, snapshot string, n lsNode, src string, root *os.Root, rel string) error {
 	if err := s.parentsIn(ctx, t, snapshot, root, rel, src); err != nil {
 		return err
 	}
@@ -68,7 +101,7 @@ func (s *Service) resticInto(ctx context.Context, log Logger, t target, snapshot
 				return err
 			}
 			defer func() { _ = sub.Close() }()
-			if err := extractIn(ctx, br, sub, "", nil, nil, log); err != nil {
+			if err := extractIn(ctx, br, sub, extractOpts{log: log, untrusted: t.foreign}); err != nil {
 				return err
 			}
 			return n.applyIn(sub, ".")
@@ -142,6 +175,9 @@ func (s *Service) leafInto(ctx context.Context, log Logger, t target, snapshot s
 		return err
 	}
 	mode := n.perm()
+	if t.foreign {
+		mode = untrustedMode(mode)
+	}
 	err = s.restic(ctx, t.repo, f, log, "dump", snapshot, n.Path)
 	if err == nil {
 		if err = f.Chown(n.UID, n.GID); noOwner(err) {

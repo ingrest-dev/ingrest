@@ -11,6 +11,8 @@ import (
 	"sort"
 	"syscall"
 
+	"github.com/ingrest-dev/ingrest/internal/backups"
+
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/version"
 )
@@ -74,6 +76,15 @@ func usage(w io.Writer) {
 	for _, n := range names {
 		fmt.Fprintf(w, "  %-18s %s\n", n, commands[n].summary)
 	}
+}
+
+func dataDir(cfgPath string) string {
+	for _, p := range backups.SwapConfigPaths(cfgPath) {
+		if cfg, err := config.Load(p); err == nil {
+			return cfg.Paths.Data
+		}
+	}
+	return config.Default().Paths.Data
 }
 
 func configFlag(fs *flag.FlagSet) *string {

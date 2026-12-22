@@ -36,7 +36,7 @@ export function keepLabel(k: BackupKeep): string {
       ["y", k.yearly],
     ] as const
   )
-    .filter(([, n]) => n > 0)
+    .filter(([, n]) => (n ?? 0) > 0)
     .map(([p, n]) => `${p}${n}`)
     .join(" ");
 }

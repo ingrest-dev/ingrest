@@ -40,3 +40,6 @@ Findings not fixed yet are tracked privately until they are, as [SECURITY.md](..
 
 - Dynamic scans (DAST) of a live panel and its sites with OWASP ZAP, nuclei and a leak probe; what they found is
   fixed: [dast/README.md](dast/README.md).
+- CodeRabbit Deep Scan of the whole repository (December 12, 2026): no high or critical findings. Every medium finding
+  was checked against the code; the real ones were fixed in 0.2.3. Low findings were not triaged one by one.
+- A second review of the whole code with DeepSeek found no high or critical issues.

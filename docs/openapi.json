@@ -1532,6 +1532,10 @@
             "description": "Public key to add to the repository as a read-only deploy key",
             "type": "string"
           },
+          "dir": {
+            "description": "Folder of a compose app on the host: releases/ and shared/ live in it",
+            "type": "string"
+          },
           "env": {
             "items": {
               "$ref": "#/components/schemas/AppEnvItem"
@@ -2930,6 +2934,263 @@
         ],
         "type": "object"
       },
+      "BackupExport": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "description": "false when some part could not be read; such a text cannot be marked as saved",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Pass it to the saved call once the text is stored",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "generated_at",
+          "complete",
+          "version"
+        ],
+        "type": "object"
+      },
+      "BackupExportSavedInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "version of the text that was saved",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "BackupFileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "mtime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "dir",
+              "file",
+              "symlink",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "size",
+          "mtime"
+        ],
+        "type": "object"
+      },
+      "BackupFileList": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "Folders first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/BackupFileEntry"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Entries whose names are not valid UTF-8: restore the whole folder to get them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "The folder holds more entries than one listing returns",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "BackupForeignFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "item": {
+            "description": "Key of a folder or volume item",
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Folder inside the item, relative to it; empty for its top",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "BackupForeignRestoreInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "instances": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Database items (by key): id of the PostgreSQL instance on this server that gets the database",
+            "maxProperties": 100,
+            "type": "object"
+          },
+          "items": {
+            "description": "Item keys from getForeignBackupContents",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "mode": {
+            "description": "As for restoreBackup; in place, folders go back only inside the sites, apps and stacks folders of this server",
+            "enum": [
+              "original",
+              "copy",
+              "directory"
+            ],
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "As for restoreBackup",
+            "maxProperties": 100,
+            "type": "object"
+          },
+          "target": {
+            "description": "directory mode: absolute path; default \u003cdata\u003e/backups/restores/\u003cjob\u003e",
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "mode",
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "BackupForeignSource": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Its storage access text, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file of the other server",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Snapshot id from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
       "BackupItem": {
         "additionalProperties": false,
         "properties": {
@@ -3011,13 +3272,6 @@
             "type": "integer"
           }
         },
-        "required": [
-          "hourly",
-          "daily",
-          "weekly",
-          "monthly",
-          "yearly"
-        ],
         "type": "object"
       },
       "BackupOverviewOutBody": {
@@ -3032,6 +3286,14 @@
           "restic": {
             "description": "Pinned restic version",
             "type": "string"
+          },
+          "restore_failed": {
+            "$ref": "#/components/schemas/RestoreFailure",
+            "description": "A panel restore that was put back because the restored panel did not run cleanly"
+          },
+          "restore_hold": {
+            "$ref": "#/components/schemas/RestoreHold",
+            "description": "Set after a panel restore: scheduled backups wait until it is resumed; checks and test restores go on"
           },
           "sets": {
             "items": {
@@ -3157,6 +3419,129 @@
         ],
         "type": "object"
       },
+      "BackupRestoreCopies": {
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/BackupRestoreCopy"
+            },
+            "type": "array"
+          },
+          "keep": {
+            "description": "Copies kept after each restore into this folder; older ones are deleted",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "copies",
+          "path",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "foreign": {
+            "description": "Restored from another server's set (set_name is that set)",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Folder name: id of the restore run or job that wrote it",
+            "type": "string"
+          },
+          "items": {
+            "description": "What was restored into it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "running": {
+            "description": "A restore still writes into it",
+            "type": "boolean"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "set_name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "created",
+          "size",
+          "running",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "original",
+              "copy",
+              "directory"
+            ],
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRestoreResult"
+            },
+            "type": "array"
+          },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "target": {
+            "description": "Folder of copy and directory modes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "items",
+          "results"
+        ],
+        "type": "object"
+      },
       "BackupRestoreInput": {
         "additionalProperties": false,
         "properties": {
@@ -3175,7 +3560,7 @@
             "type": "array"
           },
           "mode": {
-            "description": "original: back to the source (databases with pg_restore --clean after a safety dump); copy: databases into new \u003cname\u003e_restored databases, volumes into new \u003cname\u003e-restored-\u003csnapshot\u003e volumes, other items like directory; directory: files under target",
+            "description": "original: back to the source (databases with pg_restore --clean after a safety dump, a missing database or volume is created); copy: databases into new \u003cname\u003e_restored_\u003csnapshot\u003e databases owned like the source, volumes into new \u003cname\u003e-restored-\u003csnapshot\u003e volumes, other items like directory; directory: files under target",
             "enum": [
               "original",
               "copy",
@@ -3192,6 +3577,17 @@
             "description": "Storage id holding the snapshot",
             "type": "string"
           },
+          "subpaths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is",
+            "maxProperties": 100,
+            "type": "object"
+          },
           "target": {
             "description": "directory mode: absolute path; default \u003cdata\u003e/backups/restores/\u003crun\u003e",
             "maxLength": 1024,
@@ -3203,6 +3599,169 @@
           "snapshot",
           "items",
           "mode"
+        ],
+        "type": "object"
+      },
+      "BackupRestorePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "blockers": {
+            "description": "Reasons the restore cannot start; items carry their own blocker too",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dir": {
+            "description": "Folder the files go to in copy and directory modes; the default gets a new folder per restore below it",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRestorePlanItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "blockers"
+        ],
+        "type": "object"
+      },
+      "BackupRestorePlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "new: a new database or volume, or a missing path; replace: the current data is replaced; files: written below the folder",
+            "enum": [
+              "new",
+              "replace",
+              "files"
+            ],
+            "type": "string"
+          },
+          "blocker": {
+            "type": "string"
+          },
+          "instance": {
+            "description": "Databases: PostgreSQL instance id",
+            "type": "string"
+          },
+          "keeps": {
+            "description": "Copy of the current data taken before it is replaced",
+            "enum": [
+              "safety_snapshot",
+              "safety_dump",
+              "none"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pg",
+              "volume",
+              "path",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "owner": {
+            "description": "Databases: owner role of the result",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Only these paths inside the item are restored",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stops": {
+            "description": "Volumes: containers stopped during the restore",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target": {
+            "description": "Database, volume or path written; files: the path in the snapshot, written below dir with its layout",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "action",
+          "target",
+          "keeps",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "BackupRestoreResult": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "new",
+              "replace",
+              "files"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "instance": {
+            "description": "Databases: PostgreSQL instance id",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pg",
+              "volume",
+              "path",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "safety": {
+            "description": "Safety snapshot id or safety dump id kept before the replace",
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "action",
+          "target"
         ],
         "type": "object"
       },
@@ -3247,6 +3806,10 @@
               "restore"
             ],
             "type": "string"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/BackupRestoreDetails",
+            "description": "Restore runs: what was asked and what each item became"
           },
           "set_id": {
             "type": "string"
@@ -3355,6 +3918,7 @@
             "type": "string"
           },
           "next_run": {
+            "description": "Empty while backups are paused after a panel restore",
             "format": "date-time",
             "type": "string"
           },
@@ -3431,7 +3995,8 @@
             "type": "string"
           },
           "keep": {
-            "$ref": "#/components/schemas/BackupKeep"
+            "$ref": "#/components/schemas/BackupKeep",
+            "description": "Omitted periods are 0 on create and keep their stored values on update"
           },
           "notify": {
             "description": "Alert on failures (alerts step)",
@@ -9690,6 +10255,11 @@
             },
             "type": "array"
           },
+          "pid": {
+            "description": "Lowest process id holding the socket; systemd (1) only when no other process does",
+            "format": "int64",
+            "type": "integer"
+          },
           "port": {
             "format": "int64",
             "type": "integer"
@@ -9716,6 +10286,10 @@
           },
           "target": {
             "description": "Container port the host port forwards to",
+            "type": "string"
+          },
+          "unit": {
+            "description": "systemd unit of that process, from its cgroup",
             "type": "string"
           },
           "via": {
@@ -10352,6 +10926,10 @@
       "FileMkdirInBody": {
         "additionalProperties": false,
         "properties": {
+          "parents": {
+            "description": "Also create missing parent directories, like mkdir -p; an existing directory is then no error",
+            "type": "boolean"
+          },
           "path": {
             "maxLength": 4096,
             "type": "string"
@@ -12483,6 +13061,26 @@
         ],
         "type": "object"
       },
+      "KeysInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Same storage access text as for inspectPanelRestore",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
       "KeysState": {
         "additionalProperties": false,
         "properties": {
@@ -14296,6 +14894,66 @@
         ],
         "type": "object"
       },
+      "MCPCall": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "The agent got an error reply",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "node": {
+            "description": "Node the call went to; empty for this server",
+            "type": "string"
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "request_bytes": {
+            "description": "Size of the tool arguments",
+            "format": "int64",
+            "type": "integer"
+          },
+          "response_bytes": {
+            "description": "Size of the reply the agent got",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "HTTP status of the operation; absent when no operation ran",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tool": {
+            "description": "Tool the agent ran; ingrest_search for searches",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor",
+          "tool",
+          "failed",
+          "request_bytes",
+          "response_bytes",
+          "duration_ms"
+        ],
+        "type": "object"
+      },
       "MCPSettings": {
         "additionalProperties": false,
         "properties": {
@@ -14358,6 +15016,21 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/MCPApproval"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "McpCallsOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MCPCall"
             },
             "type": "array"
           }
@@ -14785,6 +15458,519 @@
           "error_ratio",
           "p95",
           "spark"
+        ],
+        "type": "object"
+      },
+      "MigrateApp": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "description": "Why the app cannot move here; nothing is renamed on its own",
+            "type": "string"
+          },
+          "builder": {
+            "type": "string"
+          },
+          "certificate": {
+            "description": "Name of the certificate that moves with it",
+            "type": "string"
+          },
+          "data": {
+            "description": "Snapshots in the keys that hold its items, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imported": {
+            "description": "The app was moved here already",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Volumes and folders that hold its data",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Repository or image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "builder",
+          "notes",
+          "items",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateAppChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "One snapshot per item of the app; items left out start empty",
+            "items": {
+              "$ref": "#/components/schemas/MigratePick"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "deploy": {
+            "description": "Build and start the first release after the move",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "App id from getMigrationInventory",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "MigrateCertificate": {
+        "additionalProperties": false,
+        "properties": {
+          "dns_credential": {
+            "description": "Name of its DNS credential in the backup",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "not_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sites": {
+            "description": "Sites of the backup that use it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "subjects",
+          "sites",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "MigrateData": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "Folder item of the snapshot that holds the site folder",
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "source": {
+            "description": "Source id from inspectPanelRestore",
+            "type": "string"
+          },
+          "storage": {
+            "type": "string"
+          },
+          "subpath": {
+            "description": "The site folder inside the item, when the item is a parent folder",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "set",
+          "storage",
+          "snapshot",
+          "time",
+          "item"
+        ],
+        "type": "object"
+      },
+      "MigrateDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "type": "string"
+          },
+          "create": {
+            "description": "No instance with this name here: the move creates a managed one",
+            "type": "boolean"
+          },
+          "data": {
+            "description": "Sets in the keys whose newest snapshot holds the database, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "exists": {
+            "description": "A database with this name is on the instance here: only replace moves it, after a safety dump",
+            "type": "boolean"
+          },
+          "imported": {
+            "description": "The database was moved here already",
+            "type": "boolean"
+          },
+          "instance": {
+            "description": "PostgreSQL instance name, the same on both servers",
+            "type": "string"
+          },
+          "key": {
+            "description": "Database item of the backup",
+            "type": "string"
+          },
+          "major": {
+            "description": "PostgreSQL major version on the other server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "role": {
+            "description": "Role named like the database whose password the other panel keeps: it gets the same password here",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "instance",
+          "major",
+          "notes",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateDatabaseChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MigratePick",
+            "description": "Snapshot whose dump is restored; item is the database key"
+          },
+          "key": {
+            "description": "Database key from getMigrationInventory",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "replace": {
+            "description": "Replace a database of the same name here; a safety dump is taken first",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateImportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "apps": {
+            "description": "Apps from getMigrationInventory; they move after the databases and sites",
+            "items": {
+              "$ref": "#/components/schemas/MigrateAppChoice"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "databases": {
+            "description": "Databases from getMigrationInventory; they move before the sites",
+            "items": {
+              "$ref": "#/components/schemas/MigrateDatabaseChoice"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateSiteChoice"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "stage": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "stage",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "MigrateInventory": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "description": "Git and compose apps; previews, releases and library apps do not move",
+            "items": {
+              "$ref": "#/components/schemas/MigrateApp"
+            },
+            "type": "array"
+          },
+          "certificates": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateCertificate"
+            },
+            "type": "array"
+          },
+          "databases": {
+            "description": "Databases of managed PostgreSQL instances found in the newest snapshots of the keys",
+            "items": {
+              "$ref": "#/components/schemas/MigrateDatabase"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "owned": {
+            "description": "Sites that belong to apps or library apps; they move with their app",
+            "items": {
+              "$ref": "#/components/schemas/MigrateOwned"
+            },
+            "type": "array"
+          },
+          "set": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/MigrateSite"
+            },
+            "type": "array"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "stage": {
+            "description": "Pass it to importMigration: a stage prepared again meanwhile is refused",
+            "type": "string"
+          },
+          "taken": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "set",
+          "snapshot",
+          "taken",
+          "sites",
+          "certificates",
+          "owned",
+          "databases",
+          "apps",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "MigrateOwned": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MigratePick": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "maxLength": 4200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "subpath": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "snapshot",
+          "item"
+        ],
+        "type": "object"
+      },
+      "MigrateSite": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "description": "Why the site cannot move here; nothing is renamed on its own",
+            "type": "string"
+          },
+          "certificate": {
+            "description": "Name of the site's certificate in the backup",
+            "type": "string"
+          },
+          "data": {
+            "description": "Sets in the keys whose newest snapshot holds the site folder, newest first",
+            "items": {
+              "$ref": "#/components/schemas/MigrateData"
+            },
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "folder": {
+            "description": "Site folder on the other server",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imported": {
+            "description": "The site was moved here already",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "domains",
+          "enabled",
+          "folder",
+          "notes",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MigrateSiteChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MigratePick",
+            "description": "Where its files come from; none moves only the settings"
+          },
+          "id": {
+            "description": "Site id from getMigrationInventory",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -16739,6 +17925,361 @@
         ],
         "type": "object"
       },
+      "PanelRestoreAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "passkeys": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "two_factor": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "two_factor",
+          "passkeys"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreApplyInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_lockouts": {
+            "description": "Restore even though the report lists lockouts for the chosen address",
+            "type": "boolean"
+          },
+          "keep_address": {
+            "default": true,
+            "description": "Keep this server's panel address, port, entry path, allow_ips and TLS instead of the ones in the backup",
+            "type": "boolean"
+          },
+          "stage": {
+            "description": "stage of the report you checked (getPanelRestore)",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "Other servers this panel controls",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sites": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sites",
+          "apps",
+          "sets",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreInspectOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreKeys": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Text of the storage access file, needed for S3, SFTP, REST and rclone storages",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Text of the recovery keys file (Backups → Recovery keys)",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreLockout": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field",
+          "address",
+          "message"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreReport": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PanelRestoreAccount",
+            "description": "Sign in with this account once the restored panel runs"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/PanelRestoreCounts"
+          },
+          "current": {
+            "$ref": "#/components/schemas/PanelRestoreCounts"
+          },
+          "entry_path": {
+            "description": "Entry path of the panel in the backup",
+            "type": "string"
+          },
+          "items": {
+            "description": "Other items of the snapshot, restored on their own from the set afterwards",
+            "items": {
+              "$ref": "#/components/schemas/RestoreHoldItem"
+            },
+            "type": "array"
+          },
+          "listen": {
+            "description": "Address and port of the panel in the backup",
+            "type": "string"
+          },
+          "lockouts": {
+            "description": "Keeping this server's address",
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreLockout"
+            },
+            "type": "array"
+          },
+          "lockouts_backup_address": {
+            "description": "Taking the address from the backup",
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreLockout"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "description": "Differences between the backup and this server that a move works around",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "old_copies": {
+            "description": "Copies kept by an earlier panel restore or undo; this restore removes them",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "prepared_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "import: prepared to move sites here; applyPanelRestore refuses it",
+            "enum": [
+              "import"
+            ],
+            "type": "string"
+          },
+          "reconnect": {
+            "description": "Storages to connect again after the restore: their sign-in changes on every use",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "stage": {
+            "description": "Pass it to applyPanelRestore: a stage prepared again meanwhile is refused",
+            "type": "string"
+          },
+          "taken": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "set",
+          "set_id",
+          "snapshot",
+          "taken",
+          "prepared_at",
+          "account",
+          "items",
+          "listen",
+          "entry_path",
+          "backup",
+          "current",
+          "reconnect",
+          "lockouts",
+          "lockouts_backup_address",
+          "old_copies",
+          "stage"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "panel": {
+            "description": "The snapshot holds the panel at this server's paths",
+            "type": "boolean"
+          },
+          "short_id": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "short_id",
+          "time",
+          "panel"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreSource": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Pass it to the stage call with the same keys and access",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "needs_access": {
+            "description": "The storage access text is needed to open it",
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRestoreSnapshot"
+            },
+            "type": "array"
+          },
+          "storage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "set",
+          "set_id",
+          "storage",
+          "kind",
+          "snapshots"
+        ],
+        "type": "object"
+      },
+      "PanelRestoreStageInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Same storage access text as for inspectPanelRestore",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Same keys text as for inspectPanelRestore",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "purpose": {
+            "description": "import prepares a move of sites here (Backups → Move sites); applyPanelRestore refuses it. Default replace",
+            "enum": [
+              "replace",
+              "import"
+            ],
+            "type": "string"
+          },
+          "snapshot": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "description": "id of a source from inspectPanelRestore",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "source",
+          "snapshot"
+        ],
+        "type": "object"
+      },
       "PanelSystem": {
         "additionalProperties": false,
         "properties": {
@@ -17509,6 +19050,8 @@
           "name": {
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "password": {
@@ -17576,6 +19119,8 @@
             "description": "Lowercase letters, digits and dashes; the container is ingrest-pg-\u003cname\u003e",
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "port": {
@@ -18712,6 +20257,8 @@
           "name": {
             "description": "mode new: name of the new instance",
             "maxLength": 31,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "port": {
@@ -21130,6 +22677,8 @@
             "description": "Name of the standby instance on the replica node",
             "maxLength": 31,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "patternDescription": "lowercase letters, digits and dashes, starting with a letter",
             "type": "string"
           },
           "primary_instance": {
@@ -21373,7 +22922,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21446,7 +22995,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21522,7 +23071,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21599,7 +23148,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21676,7 +23225,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21732,7 +23281,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21826,7 +23375,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21872,7 +23421,7 @@
             "description": "Missing until the first scan ran"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -21927,7 +23476,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22079,7 +23628,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22146,7 +23695,7 @@
             "type": "object"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22220,7 +23769,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22288,7 +23837,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22377,7 +23926,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22462,7 +24011,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22658,7 +24207,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22726,7 +24275,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22855,7 +24404,7 @@
             "type": "array"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -22985,7 +24534,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23071,7 +24620,7 @@
             "type": "object"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23194,7 +24743,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23211,6 +24760,10 @@
             "description": "The section is the current state at this time, not a window",
             "format": "date-time",
             "type": "string"
+          },
+          "disabled": {
+            "description": "The scanner is turned off: the counts come from its last scan",
+            "type": "boolean"
           },
           "error": {
             "type": "string"
@@ -23249,7 +24802,7 @@
             "type": "integer"
           },
           "skipped": {
-            "description": "scope: the caller lacks the scope of this section; off: not available on this server",
+            "description": "scope: the caller lacks the scope of this section; off: not available or not set up on this server",
             "enum": [
               "scope",
               "off"
@@ -23427,6 +24980,99 @@
           "refused",
           "failures",
           "dropped"
+        ],
+        "type": "object"
+      },
+      "RestoreFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the restored panel was put back",
+            "type": "string"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "error"
+        ],
+        "type": "object"
+      },
+      "RestoreHold": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "description": "When the panel was restored",
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "description": "Other items of the snapshot, restored on their own from the set",
+            "items": {
+              "$ref": "#/components/schemas/RestoreHoldItem"
+            },
+            "type": "array"
+          },
+          "set": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "taken": {
+            "description": "When the snapshot was taken",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "set_id",
+          "set",
+          "snapshot",
+          "taken",
+          "items"
+        ],
+        "type": "object"
+      },
+      "RestoreHoldItem": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "label"
         ],
         "type": "object"
       },
@@ -24581,8 +26227,13 @@
       "SafetyRestoreInput": {
         "additionalProperties": false,
         "properties": {
+          "item": {
+            "description": "Item of the snapshot: volume:\u003cruntime\u003e/\u003cname\u003e or path:\u003cabsolute path\u003e; wins over volume",
+            "maxLength": 4200,
+            "type": "string"
+          },
           "mode": {
-            "description": "new: into a new volume; original: over the existing volume, its containers are stopped meanwhile",
+            "description": "new: into a new volume, a folder into \u003cdata\u003e/backups/restores/\u003cjob\u003e; original: over the existing volume (its containers are stopped meanwhile) or folder",
             "enum": [
               "new",
               "original"
@@ -24590,7 +26241,7 @@
             "type": "string"
           },
           "name": {
-            "description": "new mode: volume name; default \u003cname\u003e-restored-\u003csnapshot\u003e",
+            "description": "new mode of a volume: volume name; default \u003cname\u003e-restored-\u003csnapshot\u003e",
             "maxLength": 128,
             "type": "string"
           },
@@ -24602,7 +26253,6 @@
           }
         },
         "required": [
-          "volume",
           "mode"
         ],
         "type": "object"
@@ -24616,6 +26266,13 @@
           },
           "id": {
             "type": "string"
+          },
+          "paths": {
+            "description": "Folders and files a snapshot taken before a restore holds",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "reason": {
             "description": "What the snapshot was taken for, e.g. update:nginx or stack:crm",
@@ -24970,6 +26627,33 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "SetPanelRestoreInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Read the storage as it was at this time, as for restoreBackup",
+            "format": "date-time",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Full snapshot id",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string"
+          },
+          "storage": {
+            "description": "Storage id holding the snapshot",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "snapshot"
         ],
         "type": "object"
       },
@@ -28243,6 +29927,10 @@
           "insecure_skip_2fa": {
             "description": "Second factor is switched off by dev.insecure_skip_2fa",
             "type": "boolean"
+          },
+          "instance": {
+            "description": "Random id of the running panel process: it changes on every start",
+            "type": "string"
           },
           "passkey_domain": {
             "description": "Passkeys work only when the panel is opened at this domain",
@@ -31742,6 +33430,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "note": {
+            "description": "Why the counts may not mean the server is clean",
+            "type": "string"
+          },
           "open": {
             "$ref": "#/components/schemas/VulnCounts",
             "description": "Open advisories by severity"
@@ -31752,6 +33444,15 @@
           },
           "running": {
             "type": "boolean"
+          },
+          "state": {
+            "description": "unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run",
+            "enum": [
+              "unset",
+              "disabled",
+              "ready"
+            ],
+            "type": "string"
           },
           "targets": {
             "items": {
@@ -31791,6 +33492,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "note": {
+            "description": "Why the counts may not mean the server is clean",
+            "type": "string"
+          },
           "open": {
             "$ref": "#/components/schemas/VulnCounts",
             "description": "Open advisories by severity"
@@ -31806,6 +33511,15 @@
             "description": "Advisories with a runtime, non-dev finding of a running container or a site",
             "format": "int64",
             "type": "integer"
+          },
+          "state": {
+            "description": "unset: no engine is chosen and nothing was ever scanned; disabled: the scanner is off, counts are from its last scan; ready: scans run",
+            "enum": [
+              "unset",
+              "disabled",
+              "ready"
+            ],
+            "type": "string"
           },
           "targets": {
             "description": "Open advisories per target, most severe first",
@@ -37178,6 +38892,347 @@
         "x-ingrest-sudo": false
       }
     },
+    "/backups/exports/{kind}": {
+      "get": {
+        "description": "The same text as the downloads, without marking it as saved: call the saved operation once it is copied or stored. Always audited.",
+        "operationId": "getBackupExport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "keys",
+                "storage-access"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupExport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show the keys file or the storage access file",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/exports/{kind}/saved": {
+      "put": {
+        "description": "Records what the shown text holds: a set, key or storage that is not in it marks the export outdated again. 409 export_expired when the panel no longer knows that text (restarted, or more than an hour passed), 409 export_incomplete for a text with parts that could not be read.",
+        "operationId": "markBackupExportSaved",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "keys",
+                "storage-access"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupExportSavedInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mark the keys file or the storage access file as saved",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/contents": {
+      "post": {
+        "description": "Reads the manifest of a snapshot from a source of inspectPanelRestore, opened with the same keys and access texts for this call only.",
+        "operationId": "getForeignBackupContents",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupContentsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Items in a snapshot of another server's set",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/files": {
+      "post": {
+        "description": "As listBackupSnapshotFiles, for a source of inspectPanelRestore.",
+        "operationId": "listForeignBackupFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupFileList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Files in a folder of another server's snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/plan": {
+      "post": {
+        "description": "As planBackupRestore. Databases need an instance of this server in instances; the panel item is refused (stagePanelRestore replaces the panel); in place, folders go back only inside the sites, apps and stacks folders.",
+        "operationId": "planForeignBackupRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestorePlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Preview a restore from another server's snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/foreign/restore": {
+      "post": {
+        "description": "As restoreBackup for a source of inspectPanelRestore; planForeignBackupRestore previews the same body and the job refuses to start on blockers. The texts stay in memory until the job starts, never in its parameters; the job result lists what was restored.",
+        "operationId": "restoreForeignBackup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupForeignRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restore items of another server's snapshot (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
     "/backups/keys": {
       "get": {
         "description": "A text file with RESTIC_REPOSITORY and RESTIC_PASSWORD for every set and storage. Keep it outside the server: without it the snapshots cannot be opened if the server is lost.",
@@ -37222,6 +39277,362 @@
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/migrate/import": {
+      "post": {
+        "description": "Brings the chosen sites, their certificates and DNS credentials here, restores each site folder from the chosen snapshot first and keeps the Shield mode and WAF profile of each site. Objects that moved already are skipped; nothing is deleted when a step fails.",
+        "operationId": "importMigration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrateImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move sites here from the prepared stage (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/migrate/inventory": {
+      "post": {
+        "description": "Reads the stage prepared by stagePanelRestore with purpose import: sites with their certificates, what blocks each one and which sets in the keys hold its folder. Nothing changes.",
+        "operationId": "getMigrationInventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeysInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrateInventory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What a prepared move brings here",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore": {
+      "delete": {
+        "operationId": "dropPanelRestore",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Drop the prepared panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      },
+      "get": {
+        "description": "What the restore brings back and what it replaces; lockouts lists what would block your own address. 404 no_stage when nothing is prepared.",
+        "operationId": "getPanelRestore",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelRestoreReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Report of the prepared panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/apply": {
+      "post": {
+        "description": "Stops the panel, puts the restored files in place and starts the restored panel; when it does not run cleanly within 10 minutes the previous panel comes back. Sign in afterwards with an account from the backup. 409 lockouts until confirm_lockouts is set.",
+        "operationId": "applyPanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreApplyInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "description": "Entry cookie of the restored panel when it has another key",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace this panel with the prepared restore (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/inspect": {
+      "post": {
+        "description": "Opens every repository in the keys text (with the storage access text for remote storages) and lists its Ingrest snapshots. Credentials live in a temporary folder for the call only. A source that cannot be opened carries a problem.",
+        "operationId": "inspectPanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreKeys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelRestoreInspectOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Find panel backups from the recovery keys",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/panel-restore/stage": {
+      "post": {
+        "description": "Restores the panel files of the snapshot into a stage folder and checks them; nothing on the server changes. A new stage replaces the old one. Read the report with getPanelRestore.",
+        "operationId": "stagePanelRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelRestoreStageInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Prepare a panel restore from a snapshot (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
         "x-ingrest-sudo": true
       }
     },
@@ -37272,6 +39683,184 @@
         "x-ingrest-sudo": false
       }
     },
+    "/backups/restore-copies": {
+      "get": {
+        "description": "Folders that restores into a copy wrote, newest first. After each such restore only the 3 newest are kept; folders chosen as a restore target are never listed or deleted.",
+        "operationId": "listBackupRestoreCopies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestoreCopies"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restore copies in \u003cdata\u003e/backups/restores",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/restore-copies/{id}": {
+      "delete": {
+        "description": "409 while a restore still writes into it.",
+        "operationId": "deleteBackupRestoreCopy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete a restore copy",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/restore-failed": {
+      "delete": {
+        "description": "Removes the restore_failed notice from the backups overview. Does nothing when there is none.",
+        "operationId": "dismissFailedPanelRestore",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Dismiss the notice of a failed panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/restore-hold": {
+      "delete": {
+        "description": "A panel restored from a backup starts with its backup schedules paused (scheduled cron backup jobs and PITR base backups are skipped meanwhile; manual runs work), so it does not write snapshots of a half-restored server into the same repositories or prune the good ones. Restore the data first, then resume. Does nothing when no hold is set.",
+        "operationId": "resumeBackupSchedules",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Resume scheduled backups after a panel restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": true,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
     "/backups/safety": {
       "get": {
         "description": "A local restic repository in \u003cdata\u003e/backups/safety; snapshots of the last 14 days and the last 3 per volume set are kept.",
@@ -37306,7 +39895,7 @@
             "session": []
           }
         ],
-        "summary": "Volume snapshots taken before image updates and stack applies",
+        "summary": "Snapshots taken before image updates, stack applies and restores",
         "tags": [
           "Backups"
         ],
@@ -37371,7 +39960,7 @@
     },
     "/backups/safety/{snapshot}/restore": {
       "post": {
-        "description": "new: into a new volume that a container or stack can then use; original: over the existing volume with its containers stopped.",
+        "description": "new: a volume into a new volume that a container or stack can then use, a folder into \u003cdata\u003e/backups/restores/\u003cjob\u003e (the 3 newest copies are kept); original: over the existing volume with its containers stopped, or over the folder after a safety snapshot of it. The job result lists the target and that safety snapshot.",
         "operationId": "restoreSafetySnapshot",
         "parameters": [
           {
@@ -37424,7 +40013,7 @@
             "session": []
           }
         ],
-        "summary": "Restore a volume from a safety snapshot (job)",
+        "summary": "Restore a volume or folder from a safety snapshot (job)",
         "tags": [
           "Backups"
         ],
@@ -37732,9 +40321,74 @@
         "x-ingrest-sudo": false
       }
     },
+    "/backups/sets/{id}/panel-restore": {
+      "post": {
+        "description": "Same stage as stagePanelRestore, read with this panel's own set credentials: no recovery keys. restic sets only; read the report with getPanelRestore.",
+        "operationId": "stageSetPanelRestore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPanelRestoreInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Prepare a rollback of this panel from its own set (job)",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
     "/backups/sets/{id}/restore": {
       "post": {
-        "description": "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped; paths are overwritten in place. directory: files are written below target, default \u003cdata\u003e/backups/restores/\u003crun\u003e.",
+        "description": "original: databases are restored with pg_restore --clean after a safety dump (or into a new database when it is gone); volumes are restored with their containers stopped (a missing volume is created); paths are overwritten in place after a safety snapshot. directory: files are written below target, default \u003cdata\u003e/backups/restores/\u003crun\u003e. planBackupRestore previews the same body; the job refuses to start when the preview has blockers.",
         "operationId": "restoreBackup",
         "parameters": [
           {
@@ -37795,6 +40449,74 @@
         "x-ingrest-external": true,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/sets/{id}/restore/plan": {
+      "post": {
+        "description": "What restoreBackup with the same body would create or replace, the copies kept before a replace, and the blockers. Nothing is written; the restore job checks the same again when it starts.",
+        "operationId": "planBackupRestore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRestorePlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Preview a restore",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
         "x-ingrest-scope": "backups:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
@@ -38103,7 +40825,7 @@
     },
     "/backups/sets/{id}/snapshots/{snapshot}/download": {
       "get": {
-        "description": "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. Always audited.",
+        "description": "A database dump or a single file is sent as it is; volumes, folders and the panel item come as tar.gz built on the fly. With path, only that file or folder of a folder or volume item (archive sets always send tar.gz). Always audited.",
         "operationId": "downloadBackupItem",
         "parameters": [
           {
@@ -38143,6 +40865,17 @@
             "schema": {
               "description": "Item key from the snapshot contents",
               "maxLength": 600,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Folders and volumes: one path inside the item, relative to it (from listBackupSnapshotFiles)",
+              "maxLength": 4096,
               "type": "string"
             }
           },
@@ -38191,6 +40924,117 @@
           }
         ],
         "summary": "Download one item of a snapshot",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/backups/sets/{id}/snapshots/{snapshot}/files": {
+      "get": {
+        "description": "One level of a folder or volume item, folders first. Archive sets read the whole item file for each listing.",
+        "operationId": "listBackupSnapshotFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "storage",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Key of a folder or volume item",
+            "explode": false,
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "description": "Key of a folder or volume item",
+              "maxLength": 600,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Folder inside the item, relative to it; empty for its top",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Folder inside the item, relative to it; empty for its top",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the storage as it was at this time (protected S3 storages keep earlier versions)",
+            "explode": false,
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "description": "Read the storage as it was at this time (protected S3 storages keep earlier versions)",
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupFileList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Files in a folder of a snapshot",
         "tags": [
           "Backups"
         ],
@@ -47682,6 +50526,93 @@
         "x-ingrest-external": false,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/mcp/calls": {
+      "get": {
+        "description": "Every tool call over MCP with the sizes of its arguments and of the reply the agent got. Kept for 30 days, at most 50000 calls.",
+        "operationId": "listMCPCalls",
+        "parameters": [
+          {
+            "description": "Return calls older than this id",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "Return calls older than this id",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "tool",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpCallsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List MCP tool calls, newest first",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
         "x-ingrest-scope": "",
         "x-ingrest-session": true,
         "x-ingrest-sudo": false
@@ -64941,7 +67872,7 @@
     },
     "/vulns/scan": {
       "post": {
-        "description": "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job.",
+        "description": "Updates the vulnerability database and threat intelligence, then scans every target. Runs as a job. Without a chosen engine it answers 409 no_engine: the engine is the owner's choice (disk use or package names sent to OSV).",
         "operationId": "scanVulns",
         "responses": {
           "202": {

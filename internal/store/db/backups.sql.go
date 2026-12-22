@@ -12,7 +12,7 @@ import (
 )
 
 const activeBackupRuns = `-- name: ActiveBackupRuns :many
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE status = 'running' ORDER BY id
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE status = 'running' ORDER BY id
 `
 
 func (q *Queries) ActiveBackupRuns(ctx context.Context) ([]BackupRun, error) {
@@ -41,6 +41,7 @@ func (q *Queries) ActiveBackupRuns(ctx context.Context) ([]BackupRun, error) {
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.DurationMs,
+			&i.Details,
 		); err != nil {
 			return nil, err
 		}
@@ -148,7 +149,7 @@ func (q *Queries) GetBackupRepo(ctx context.Context, arg GetBackupRepoParams) (B
 }
 
 const getBackupRun = `-- name: GetBackupRun :one
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE id = ?
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE id = ?
 `
 
 func (q *Queries) GetBackupRun(ctx context.Context, id string) (BackupRun, error) {
@@ -171,6 +172,7 @@ func (q *Queries) GetBackupRun(ctx context.Context, id string) (BackupRun, error
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.DurationMs,
+		&i.Details,
 	)
 	return i, err
 }
@@ -322,7 +324,7 @@ func (q *Queries) InsertBackupStorage(ctx context.Context, arg InsertBackupStora
 }
 
 const lastBackupRun = `-- name: LastBackupRun :one
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE set_id = ? AND kind = 'backup' ORDER BY id DESC LIMIT 1
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE set_id = ? AND kind = 'backup' ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LastBackupRun(ctx context.Context, setID string) (BackupRun, error) {
@@ -345,12 +347,13 @@ func (q *Queries) LastBackupRun(ctx context.Context, setID string) (BackupRun, e
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.DurationMs,
+		&i.Details,
 	)
 	return i, err
 }
 
 const lastBackupRunOfKind = `-- name: LastBackupRunOfKind :one
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE set_id = ? AND kind = ? AND status != 'running' ORDER BY id DESC LIMIT 1
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE set_id = ? AND kind = ? AND status != 'running' ORDER BY id DESC LIMIT 1
 `
 
 type LastBackupRunOfKindParams struct {
@@ -378,12 +381,13 @@ func (q *Queries) LastBackupRunOfKind(ctx context.Context, arg LastBackupRunOfKi
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.DurationMs,
+		&i.Details,
 	)
 	return i, err
 }
 
 const lastSucceededBackupRun = `-- name: LastSucceededBackupRun :one
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'succeeded' ORDER BY id DESC LIMIT 1
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'succeeded' ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LastSucceededBackupRun(ctx context.Context, setID string) (BackupRun, error) {
@@ -406,6 +410,7 @@ func (q *Queries) LastSucceededBackupRun(ctx context.Context, setID string) (Bac
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.DurationMs,
+		&i.Details,
 	)
 	return i, err
 }
@@ -487,7 +492,7 @@ func (q *Queries) ListBackupReposBySet(ctx context.Context, setID string) ([]Bac
 }
 
 const listBackupRuns = `-- name: ListBackupRuns :many
-SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms FROM backup_runs WHERE set_id = ? ORDER BY id DESC LIMIT ?
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details FROM backup_runs WHERE set_id = ? ORDER BY id DESC LIMIT ?
 `
 
 type ListBackupRunsParams struct {
@@ -521,6 +526,7 @@ func (q *Queries) ListBackupRuns(ctx context.Context, arg ListBackupRunsParams) 
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.DurationMs,
+			&i.Details,
 		); err != nil {
 			return nil, err
 		}
@@ -702,6 +708,20 @@ func (q *Queries) SetBackupRepoVerified(ctx context.Context, arg SetBackupRepoVe
 		arg.SetID,
 		arg.StorageID,
 	)
+	return err
+}
+
+const setBackupRunDetails = `-- name: SetBackupRunDetails :exec
+UPDATE backup_runs SET details = ? WHERE id = ?
+`
+
+type SetBackupRunDetailsParams struct {
+	Details string
+	ID      string
+}
+
+func (q *Queries) SetBackupRunDetails(ctx context.Context, arg SetBackupRunDetailsParams) error {
+	_, err := q.db.ExecContext(ctx, setBackupRunDetails, arg.Details, arg.ID)
 	return err
 }
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -44,6 +45,7 @@ type Postgres interface {
 	RunRestore(ctx context.Context, log postgres.Logger, p postgres.RestoreParams) error
 	PitrKeys(ctx context.Context) ([]postgres.PitrKey, error)
 	CheckDump(ctx context.Context, log postgres.Logger, id, path string) error
+	RestoreFacts(ctx context.Context, id, database, copyName string) (postgres.RestoreFacts, error)
 }
 
 type Containers interface {
@@ -54,17 +56,22 @@ type Containers interface {
 }
 
 type Deps struct {
-	Store      *store.Store
-	Box        *secrets.Box
-	Tools      *tools.Tools
-	Runner     *jobs.Runner
-	PG         Postgres
-	Containers Containers
-	Data       string
-	Panel      []string
-	MasterKey  string
-	OnChange   func(op, target string)
-	Drift      *drift.Board
+	Store        *store.Store
+	Box          *secrets.Box
+	Tools        *tools.Tools
+	Runner       *jobs.Runner
+	PG           Postgres
+	Containers   Containers
+	Data         string
+	Panel        []string
+	MasterKey    string
+	ConfigPath   string
+	ForeignRoots []string
+	Lockouts     func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
+	StartSwap    func(ctx context.Context) error
+	EntryNext    func(key []byte, entryPath string) (*http.Cookie, error)
+	OnChange     func(op, target string)
+	Drift        *drift.Board
 }
 
 type Service struct {
@@ -73,6 +80,7 @@ type Service struct {
 	refsMu   sync.Mutex
 	now      func() time.Time
 	free     func(path string) (int64, error)
+	dbCopy   func(ctx context.Context, dst string) error
 	wake     chan struct{}
 	delay    []time.Duration
 	sshWait  time.Duration
@@ -91,12 +99,19 @@ type Service struct {
 
 	safetyMu    sync.Mutex
 	safetyKeyMu sync.Mutex
+	copiesMu    sync.Mutex
+	restoring   pathRestores
+	sizesMu     sync.Mutex
+	copySizes   map[string]copySize
 	pausedMu    sync.Mutex
 	stagesMu    sync.Mutex
+
+	exports      exportRegistry
+	panelRestore panelRestoreState
 }
 
 func NewService(deps Deps) *Service {
-	return &Service{deps: deps, now: time.Now, free: freeBytes, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+	return &Service{deps: deps, now: time.Now, free: freeBytes, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
 }
 
 func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
@@ -722,6 +737,15 @@ func runView(r db.BackupRun) *BackupRun {
 	if r.Warnings != "" {
 		_ = json.Unmarshal([]byte(r.Warnings), &out.Warnings)
 	}
+	if r.Details != "" {
+		var d BackupRestoreDetails
+		if json.Unmarshal([]byte(r.Details), &d) == nil {
+			if d.Results == nil {
+				d.Results = []BackupRestoreResult{}
+			}
+			out.Restore = &d
+		}
+	}
 	if r.FinishedAt.Valid {
 		t := r.FinishedAt.Time
 		out.FinishedAt = &t
@@ -737,7 +761,7 @@ func nullTime(t sql.NullTime) *time.Time {
 	return &v
 }
 
-func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[string]db.BackupStorage, active map[string]db.BackupRun) BackupSet {
+func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[string]db.BackupStorage, active map[string]db.BackupRun, held bool) BackupSet {
 	sp, _ := setSpec(r)
 	if sp.Sources == nil {
 		sp.Sources = []BackupSource{}
@@ -752,7 +776,7 @@ func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[stri
 	if a, ok := active[r.ID]; ok {
 		out.Running = runView(a)
 	}
-	if out.Enabled && sp.Schedule != "" {
+	if out.Enabled && sp.Schedule != "" && !held {
 		if next, err := s.nextRun(ctx, r, sp); err == nil {
 			out.NextRun = &next
 		}
@@ -815,9 +839,10 @@ func (s *Service) Sets(ctx context.Context) ([]BackupSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	held := s.RestoreHold(ctx) != nil
 	out := make([]BackupSet, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.setView(ctx, r, storages, active))
+		out = append(out, s.setView(ctx, r, storages, active, held))
 	}
 	return out, nil
 }
@@ -831,7 +856,7 @@ func (s *Service) Set(ctx context.Context, id string) (*BackupSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := s.setView(ctx, r, storages, active)
+	v := s.setView(ctx, r, storages, active, s.RestoreHold(ctx) != nil)
 	return &v, nil
 }
 
@@ -945,13 +970,16 @@ func (s *Service) UpdateSet(ctx context.Context, id string, in BackupSetInput) (
 	if err != nil {
 		return nil, err
 	}
+	old, oerr := setSpec(r)
+	if oerr == nil {
+		old.Keep.fill(&in.Spec.Keep, in.keepOld)
+	}
 	if err := normalizeSet(&in); err != nil {
 		return nil, err
 	}
 	if err := s.checkRefs(ctx, in.Spec); err != nil {
 		return nil, err
 	}
-	old, oerr := setSpec(r)
 	if oerr == nil && old.Format != in.Spec.Format {
 		return nil, invalid("spec.format", "the format is set at creation; create a new set for the other format")
 	}
@@ -1033,11 +1061,10 @@ type KeysState struct {
 }
 
 func (s *Service) KeysState(ctx context.Context) KeysState {
-	out := KeysState{}
-	if v, err := s.deps.Store.Q.GetSetting(ctx, keysSetting); err == nil {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			out.ExportedAt = &t
-		}
+	out := KeysState{ExportedAt: s.exportedAt(ctx, keysSetting)}
+	if stale, known := s.exportStale(ctx, exportKeys); known {
+		out.Stale = stale
+		return out
 	}
 	sets, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
@@ -1083,21 +1110,16 @@ func (s *Service) KeysState(ctx context.Context) KeysState {
 }
 
 func (s *Service) ExportKeys(ctx context.Context) ([]byte, error) {
-	data, complete, err := s.KeysFile(ctx)
+	iss, err := s.issueExport(ctx, exportKeys)
 	if err != nil {
 		return nil, err
 	}
-	if complete {
-		if err := s.MarkKeysExported(ctx); err != nil {
+	if iss.complete {
+		if err := s.markExport(ctx, iss); err != nil {
 			return nil, err
 		}
 	}
-	return data, nil
-}
-
-func (s *Service) MarkKeysExported(ctx context.Context) error {
-	now := store.Now()
-	return s.deps.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: keysSetting, Value: now.Format(time.RFC3339), UpdatedAt: now})
+	return iss.text, nil
 }
 
 func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {

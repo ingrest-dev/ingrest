@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { ArrowDown } from "lucide-react";
 import type { LogLine } from "@/api/gen";
 import { Button } from "@/components/ui/button";
-import { formatDateTime, formatTime } from "@/composables/datetime";
+import { formatDateTime, formatTime, wallClock } from "@/composables/datetime";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -26,6 +26,7 @@ type Props = {
   maxHeight?: string;
   empty?: string;
   dated?: boolean;
+  serverTime?: boolean;
   className?: string;
 };
 export default function LogView({
@@ -34,6 +35,7 @@ export default function LogView({
   maxHeight = "50vh",
   empty,
   dated,
+  serverTime,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -58,7 +60,8 @@ export default function LogView({
   useEffect(() => {
     onLines();
   }, [lastSeq]);
-  function time(at: string) {
+  function time(raw: string) {
+    const at = serverTime ? wallClock(new Date(raw)) : raw;
     return dated
       ? formatDateTime(at, {
           seconds: true,

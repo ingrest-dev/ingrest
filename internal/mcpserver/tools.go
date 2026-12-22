@@ -1,9 +1,9 @@
 package mcpserver
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -34,27 +34,30 @@ type param struct {
 }
 
 type tool struct {
-	op       *api.Op
-	def      *mcp.Tool
-	schema   map[string]any
-	props    map[string]any
-	domain   string
-	params   []param
-	body     bool
-	fields   map[string]bool
-	resource bool
-	known    map[string]bool
-	dryRun   bool
-	parent   string
-	getTool  string
-	paged    bool
-	keyed    bool
-	list     bool
-	item     string
-	nodeDef  *mcp.Tool
-	times    map[string]bool
-	names    map[string]nameRef
-	native   func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
+	op          *api.Op
+	def         *mcp.Tool
+	schema      map[string]any
+	props       map[string]any
+	domain      string
+	params      []param
+	body        bool
+	fields      map[string]bool
+	resource    bool
+	known       map[string]bool
+	dryRun      bool
+	parent      string
+	getTool     string
+	paged       bool
+	keyed       bool
+	list        bool
+	item        string
+	nodeDef     *mcp.Tool
+	times       map[string]bool
+	names       map[string]nameRef
+	nestedNames []string
+	bodySchema  *huma.Schema
+	schemas     huma.Registry
+	native      func(ctx context.Context, p *auth.Principal, args map[string]any) *mcp.CallToolResult
 }
 
 func buildTools(reg *api.Registry, nodeLocal func(string) bool) []*tool {
@@ -125,6 +128,12 @@ var idSources = map[string]string{
 	"/alerts/rules":     "alerts_get",
 	"/alerts/incidents": "alerts_get",
 	"/alerts/channels":  "alerts_get",
+	"/backups/sets":     "backups_get",
+	"/backups/storages": "backups_get",
+	"/shield/rules":     "shield_get",
+	"/shield/sites":     "sites_list",
+	"/shield/waf/sites": "sites_list",
+	"/ai/connections":   "ai_get",
 }
 
 func listFor(path, name string, lists map[string]string) (string, string) {
@@ -132,7 +141,16 @@ func listFor(path, name string, lists map[string]string) (string, string) {
 	if i < 0 {
 		return "", ""
 	}
-	return path[:i], cmp.Or(lists[path[:i]], idSources[path[:i]])
+	if ln := lists[path[:i]]; ln != "" {
+		return path[:i], ln
+	}
+	src := idSources[path[:i]]
+	for p, ln := range lists {
+		if ln == src {
+			return p, ln
+		}
+	}
+	return path[:i], src
 }
 
 func describeParam(prop any, hint string) {
@@ -233,9 +251,20 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 				hint := "From " + ln
 				if _, ok := nameLists[ln]; ok {
 					hint = nameHint + ". " + hint
+					if m, ok := props[p.Name].(map[string]any); ok {
+						delete(m, "format")
+					}
 				}
 				describeParam(props[p.Name], hint)
+				sl, shared := sharedLists[op.Path[:strings.Index(op.Path, "/{"+p.Name+"}")]]
+				if shared {
+					lp = sl.path
+				}
 				t.nameArg(p.Name, ln, lp)
+				if ref, ok := t.names[p.Name]; ok && shared {
+					ref.items = sl.items
+					t.names[p.Name] = ref
+				}
 			}
 		}
 		if p.In == "query" && markTime(props[p.Name]) {
@@ -251,6 +280,7 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 	if hop.RequestBody != nil {
 		if mt := hop.RequestBody.Content["application/json"]; mt != nil && mt.Schema != nil {
 			t.body = true
+			t.bodySchema, t.schemas = mt.Schema, oapi.Components.Schemas
 			if fields := bodyFields(oapi, mt.Schema, props); fields != nil {
 				t.fields = map[string]bool{}
 				for _, name := range slices.Sorted(maps.Keys(fields.Properties)) {
@@ -270,9 +300,13 @@ func newTool(oapi *huma.OpenAPI, op *api.Op, hop *huma.Operation, lists map[stri
 			}
 		}
 	}
+	t.argNames(props, lists)
 	desc := op.Summary
 	if op.Description != "" {
 		desc += "\n\n" + op.Description
+	}
+	if len(t.nestedNames) > 0 {
+		desc += "\n\nNames work in place of ids in " + strings.Join(t.nestedNames, ", ") + "."
 	}
 	result := responseProps(oapi, hop)
 	if _, ok := result["job_id"]; ok && op.Method != http.MethodGet {
@@ -399,6 +433,32 @@ func editDistance(a, b string) int {
 		prev = cur
 	}
 	return prev[len(b)]
+}
+
+func (t *tool) invalidBody(body []byte) []byte {
+	if t.bodySchema == nil || len(body) == 0 {
+		return nil
+	}
+	var v any
+	if json.Unmarshal(body, &v) != nil {
+		return nil
+	}
+	res := &huma.ValidateResult{}
+	pb := huma.NewPathBuffer(make([]byte, 0, 64), 0)
+	pb.Push("body")
+	huma.Validate(t.schemas, t.bodySchema, pb, huma.ModeWriteToServer, v, res)
+	if len(res.Errors) == 0 {
+		return nil
+	}
+	errs := make([]any, 0, len(res.Errors))
+	for _, e := range res.Errors {
+		var d *huma.ErrorDetail
+		if errors.As(e, &d) {
+			errs = append(errs, map[string]any{"location": d.Location, "message": d.Message, "value": d.Value})
+		}
+	}
+	out := mustJSON(map[string]any{"status": http.StatusUnprocessableEntity, "title": "Unprocessable Entity", "detail": "validation failed; no plan was made", "errors": errs})
+	return t.invalidHint(out)
 }
 
 func (t *tool) invalidHint(out []byte) []byte {

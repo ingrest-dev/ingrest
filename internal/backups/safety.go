@@ -54,6 +54,7 @@ type SafetySnapshot struct {
 	Time    time.Time      `json:"time"`
 	Reason  string         `json:"reason" doc:"What the snapshot was taken for, e.g. update:nginx or stack:crm"`
 	Volumes []SafetyVolume `json:"volumes"`
+	Paths   []string       `json:"paths,omitempty" doc:"Folders and files a snapshot taken before a restore holds"`
 	Added   int64          `json:"added"`
 	Total   int64          `json:"total"`
 }
@@ -66,9 +67,10 @@ type SafetyOverview struct {
 }
 
 type SafetyRestoreInput struct {
-	Volume string `json:"volume" minLength:"3" maxLength:"300" doc:"runtime/name of a volume in the snapshot"`
-	Mode   string `json:"mode" enum:"new,original" doc:"new: into a new volume; original: over the existing volume, its containers are stopped meanwhile"`
-	Name   string `json:"name,omitempty" maxLength:"128" doc:"new mode: volume name; default <name>-restored-<snapshot>"`
+	Item   string `json:"item,omitempty" maxLength:"4200" doc:"Item of the snapshot: volume:<runtime>/<name> or path:<absolute path>; wins over volume"`
+	Volume string `json:"volume,omitempty" minLength:"3" maxLength:"300" doc:"runtime/name of a volume in the snapshot"`
+	Mode   string `json:"mode" enum:"new,original" doc:"new: into a new volume, a folder into <data>/backups/restores/<job>; original: over the existing volume (its containers are stopped meanwhile) or folder"`
+	Name   string `json:"name,omitempty" maxLength:"128" doc:"new mode of a volume: volume name; default <name>-restored-<snapshot>"`
 }
 
 type SafetyParams struct {
@@ -268,6 +270,7 @@ func (s *Service) Safety(ctx context.Context) (*SafetyOverview, error) {
 	if err := s.resticJSON(ctx, t.repo, &snaps, "snapshots", "--no-lock", "--tag", safetyTag); err != nil {
 		return nil, err
 	}
+	stage := s.backupsDir("stage", safetySet)
 	for i := len(snaps) - 1; i >= 0; i-- {
 		sn := snaps[i]
 		v := SafetySnapshot{ID: sn.ID, ShortID: sn.ShortID, Time: sn.Time, Volumes: []SafetyVolume{}}
@@ -279,6 +282,9 @@ func (s *Service) Safety(ctx context.Context) (*SafetyOverview, error) {
 				rt, name, _ := strings.Cut(strings.TrimPrefix(tag, "vol:"), "/")
 				v.Volumes = append(v.Volumes, SafetyVolume{Runtime: rt, Name: name})
 			}
+		}
+		if len(v.Volumes) == 0 {
+			v.Paths = slices.DeleteFunc(slices.Clone(sn.Paths), func(p string) bool { return p == stage })
 		}
 		if sn.Summary != nil {
 			v.Added, v.Total = sn.Summary.DataAdded, sn.Summary.TotalBytes
@@ -308,47 +314,88 @@ func (s *Service) safetySnapshot(ctx context.Context, id string) (target, *manif
 	return t, m, nil
 }
 
-func (s *Service) PrepareSafetyRestore(ctx context.Context, id string, in *SafetyRestoreInput) (string, error) {
+func safetyItem(m *manifest, in *SafetyRestoreInput) (BackupItem, error) {
+	key, field := in.Item, "item"
+	if key == "" {
+		key, field = "volume:"+in.Volume, "volume"
+	}
+	i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
+	if i < 0 || m.Items[i].Kind != SourceVolume && m.Items[i].Kind != SourcePath || len(m.Items[i].Paths) == 0 {
+		return BackupItem{}, invalid(field, "the snapshot has no %s", strings.TrimPrefix(strings.TrimPrefix(key, "volume:"), "path:"))
+	}
+	return m.Items[i], nil
+}
+
+func (s *Service) PrepareSafetyRestore(ctx context.Context, id string, in *SafetyRestoreInput) (target, lock string, err error) {
 	_, m, err := s.safetySnapshot(ctx, id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	key := "volume:" + in.Volume
-	if !slices.ContainsFunc(m.Items, func(it BackupItem) bool { return it.Key == key }) {
-		return "", invalid("volume", "the snapshot has no volume %s", in.Volume)
+	it, err := safetyItem(m, in)
+	if err != nil {
+		return "", "", err
 	}
+	in.Item = it.Key
+	if it.Kind == SourcePath {
+		in.Volume, in.Name = "", ""
+		return it.Paths[0], "safety-restore:" + it.Key, nil
+	}
+	in.Volume = strings.TrimPrefix(it.Key, "volume:")
 	if in.Mode == safetyRestoreMode {
 		if in.Name == "" {
 			_, name, _ := strings.Cut(in.Volume, "/")
 			in.Name = restoredVolume(name, id)
 		}
 		if !volumeNameRe.MatchString(in.Name) {
-			return "", invalid("name", "use letters, digits, '.', '_' or '-'")
+			return "", "", invalid("name", "use letters, digits, '.', '_' or '-'")
 		}
 	} else {
 		in.Name = ""
 	}
-	return in.Volume, nil
+	return in.Volume, it.Key, nil
 }
 
-func (s *Service) RunSafetyRestore(ctx context.Context, log Logger, p SafetyParams) error {
+func (s *Service) RunSafetyRestore(ctx context.Context, log Logger, jobID string, p SafetyParams) (*BackupRestoreResult, error) {
 	t, m, err := s.safetySnapshot(ctx, p.Snapshot)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key := "volume:" + p.Input.Volume
-	i := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Key == key })
-	if i < 0 {
-		return fmt.Errorf("the snapshot has no volume %s", p.Input.Volume)
+	in := p.Input
+	it, err := safetyItem(m, &in)
+	if err != nil {
+		return nil, err
 	}
-	if p.Input.Mode == safetyRestoreMode {
-		return s.restoreNewVolume(ctx, log, t, p.Snapshot, m.Items[i], m, p.Input.Name)
+	res := &BackupRestoreResult{Key: it.Key, Label: it.Label, Kind: it.Kind, Action: "replace", Target: it.Paths[0]}
+	switch {
+	case it.Kind == SourceVolume && in.Mode == safetyRestoreMode:
+		res.Action, res.Target = "new", in.Name
+		err = s.restoreNewVolume(ctx, log, t, p.Snapshot, it, m, in.Name)
+	case it.Kind == SourceVolume:
+		res.Target = strings.TrimPrefix(it.Key, "volume:")
+		var warns []string
+		warns, res.Safety, err = s.restoreVolume(ctx, log, t, p.Snapshot, it, m, nil)
+		for _, w := range warns {
+			log.Logf("warning: %s", w)
+		}
+	case in.Mode == safetyRestoreMode:
+		dir := s.copiesDir(jobID)
+		res.Action, res.Target = "files", filesTarget(false, dir, it)
+		if out := s.restoreDir(ctx, log, t, p.Snapshot, []BackupItem{it}, nil, dir); out.status == "failed" {
+			err = errors.New(out.err)
+		}
+		s.rotateCopies(ctx, log, jobID)
+	default:
+		var release func()
+		if release, err = s.holdRestore(ctx, log, it); err != nil {
+			break
+		}
+		res.Safety, err = s.restorePath(ctx, log, t, p.Snapshot, it, nil)
+		release()
 	}
-	warns, err := s.restoreVolume(ctx, log, t, p.Snapshot, m.Items[i], m)
-	for _, w := range warns {
-		log.Logf("warning: %s", w)
+	if err != nil {
+		res.Error = err.Error()
 	}
-	return err
+	return res, err
 }
 
 func (s *Service) DeleteSafety(ctx context.Context, id string) error {
@@ -428,12 +475,12 @@ func registerSafety(r *api.Registry, svc *Service, runner *jobs.Runner, tag stri
 		if err := run.Params(&p); err != nil {
 			return nil, err
 		}
-		return nil, svc.RunSafetyRestore(ctx, run, p)
+		return svc.RunSafetyRestore(ctx, run, run.ID(), p)
 	}})
 
 	api.Register(r, api.Op{
 		ID: "getSafetySnapshots", Method: http.MethodGet, Path: "/backups/safety", Tag: tag, Scope: "backups:read", ReadOnly: true,
-		Summary:     "Volume snapshots taken before image updates and stack applies",
+		Summary:     "Snapshots taken before image updates, stack applies and restores",
 		Description: "A local restic repository in <data>/backups/safety; snapshots of the last 14 days and the last 3 per volume set are kept.",
 	}, func(ctx context.Context, _ *struct{}) (*safetyOut, error) {
 		ov, err := svc.Safety(ctx)
@@ -445,20 +492,21 @@ func registerSafety(r *api.Registry, svc *Service, runner *jobs.Runner, tag stri
 
 	api.Register(r, api.Op{
 		ID: "restoreSafetySnapshot", Method: http.MethodPost, Path: "/backups/safety/{snapshot}/restore", Tag: tag, Scope: "backups:write", Sudo: true, Destructive: true, Status: http.StatusAccepted,
-		Summary:     "Restore a volume from a safety snapshot (job)",
-		Description: "new: into a new volume that a container or stack can then use; original: over the existing volume with its containers stopped.",
+		Summary:     "Restore a volume or folder from a safety snapshot (job)",
+		Description: "new: a volume into a new volume that a container or stack can then use, a folder into <data>/backups/restores/<job> (the 3 newest copies are kept); original: over the existing volume with its containers stopped, or over the folder after a safety snapshot of it. The job result lists the target and that safety snapshot.",
 	}, func(ctx context.Context, in *safetyRestoreIn) (*api.Accepted, error) {
 		body := in.Body
-		target, err := svc.PrepareSafetyRestore(ctx, in.Snapshot, &body)
+		target, lock, err := svc.PrepareSafetyRestore(ctx, in.Snapshot, &body)
 		if err != nil {
 			return nil, apiErr(err)
 		}
-		j, err := runner.Submit(ctx, jobs.Spec{Kind: JobSafetyRestore, Target: target, LockKey: "volume:" + body.Volume, Params: SafetyParams{Snapshot: in.Snapshot, Input: body}, Actor: auth.ActorOf(ctx)})
+		j, err := runner.Submit(ctx, jobs.Spec{Kind: JobSafetyRestore, Target: target, LockKey: lock, Params: SafetyParams{Snapshot: in.Snapshot, Input: body}, Actor: auth.ActorOf(ctx)})
 		if err != nil {
 			return nil, err
 		}
 		audit.SetTarget(ctx, target)
 		audit.Detail(ctx, "snapshot", in.Snapshot)
+		audit.Detail(ctx, "item", body.Item)
 		audit.Detail(ctx, "mode", body.Mode)
 		audit.Detail(ctx, "job", j.ID)
 		return api.NewAccepted(j.ID, string(jobs.StatusQueued)), nil

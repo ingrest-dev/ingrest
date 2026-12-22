@@ -61,6 +61,7 @@ type mcpApprovalOut struct {
 }
 
 func (s *Server) Register(r *api.Registry) {
+	s.registerCalls(r)
 	api.Register(r, api.Op{
 		ID: "listMCPTools", Method: http.MethodGet, Path: "/mcp/tools", Tag: tag, SessionOnly: true, ReadOnly: true,
 		Summary: "List tools exposed over MCP",
