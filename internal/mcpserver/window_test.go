@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -445,5 +446,28 @@ func TestPendingApprovalsComeFirst(t *testing.T) {
 	items, err := s.Approvals(ctx, "", 2)
 	if err != nil || len(items) != 2 || items[0].ID != waiting["plan_id"] {
 		t.Fatalf("a waiting request fell out of the list: %+v %v", items, err)
+	}
+}
+
+func TestSettingsChangeIsNotOverwrittenByASlowRead(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	ctx := t.Context()
+	for i := range 300 {
+		want := i%2 == 0
+		s.mu.Lock()
+		s.settings = nil
+		s.mu.Unlock()
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() { _, _ = s.load(ctx) })
+		}
+		_, err := s.SetSettings(ctx, MCPSettings{Enabled: true, Confirm: want, ReadOnly: want})
+		wg.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.load(ctx); err != nil || got.Confirm != want || got.ReadOnly != want {
+			t.Fatalf("round %d: saved confirm=%v, calls see %+v %v", i, want, got, err)
+		}
 	}
 }

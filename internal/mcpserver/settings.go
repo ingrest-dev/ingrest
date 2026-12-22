@@ -48,11 +48,9 @@ func (s *Server) Settings(ctx context.Context) MCPSettings {
 
 func (s *Server) load(ctx context.Context) (MCPSettings, error) {
 	s.mu.Lock()
-	cached := s.settings
-	at := s.settingsAt
-	s.mu.Unlock()
-	if cached != nil && time.Since(at) < settingsTTL {
-		return *cached, nil
+	defer s.mu.Unlock()
+	if s.settings != nil && time.Since(s.settingsAt) < settingsTTL {
+		return *s.settings, nil
 	}
 	out := DefaultSettings()
 	if s.deps.Store == nil {
@@ -63,9 +61,7 @@ func (s *Server) load(ctx context.Context) (MCPSettings, error) {
 		return failClosed(), err
 	}
 	out = out.normalize()
-	s.mu.Lock()
 	s.settings, s.settingsAt = &out, time.Now()
-	s.mu.Unlock()
 	return out, nil
 }
 
