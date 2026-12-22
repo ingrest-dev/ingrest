@@ -7706,6 +7706,10 @@ export type PanelUpdate = {
     latest?: Release;
     platform: string;
     previous?: PreviousRelease;
+    /**
+     * When the running panel process started; changes with every restart
+     */
+    started_at?: string;
 };
 
 export type PanelUpdateHold = {

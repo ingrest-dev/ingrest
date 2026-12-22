@@ -9293,6 +9293,7 @@ export default {
     actions: {
       update: "Update",
       retry: "Retry",
+      progress: "Show progress",
       rollback: "Roll back",
       open: "Open",
       details: "Details",
@@ -9303,6 +9304,33 @@ export default {
     jobLog: "Job log",
     stuckTitle: "{{name}} {{version}} did not install",
     stuckGuard: "The new version did not start cleanly and was rolled back.",
+    progress: {
+      title: "Updating to Ingrest {{version}}",
+      hint: "You can hide this window: the update goes on without it.",
+      prepare: "Download and check the new version",
+      prepareHint: "A copy of the current version is saved in case of a rollback.",
+      restart: "Restart the panel",
+      restartHint: "The connection to the panel drops for a few seconds. That is expected.",
+      slow: "The panel has not answered for a while. If the new version does not start, the server returns to {{version}} by itself in about 10 minutes.",
+      slowRollback:
+        "The panel has not answered for a while. Check it over SSH: systemctl status ingrest.",
+      doneTitle: "Ingrest {{version}} is running",
+      doneHint: "Reload the page to get the interface of this version.",
+      doneNode: "The node answers again.",
+      badTitle: "The update did not install",
+      badHint: "The panel runs {{version}}.",
+      failed: "The update job failed. Its log has the details.",
+      reverted: "The new version did not start cleanly, so the server returned to {{version}}.",
+      rollbackTitle: "Rolling back to Ingrest {{version}}",
+      rollbackBad: "The rollback did not finish",
+      rollbackFailed: "The panel restarted and still runs {{version}}.",
+      stuckTitle: "The panel did not restart",
+      stuck:
+        "The new version is installed, but the panel still runs the old one. The job log shows the reason. Restart the panel over SSH: systemctl restart ingrest.",
+      stuckRollback:
+        "The rollback did not stop the panel. Look for the reason over SSH: journalctl -u ingrest-rollback.",
+      hide: "Hide",
+    },
     rollbackTitle: "Roll back {{name}} to {{version}}?",
     rollbackPanel:
       "The previous binary comes back and the panel restarts. The database stays as it is unless the update changed its schema; then the snapshot from before the update comes back with the current passwords, keys and nodes.",

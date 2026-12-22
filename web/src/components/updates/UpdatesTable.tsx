@@ -43,7 +43,8 @@ import { formatRelative } from "@/composables/datetime";
 import { notifyAction, notifyError, notifySuccess } from "@/composables/feedback";
 import { isSudoCanceled, withSudo } from "@/composables/sudo";
 import { tx } from "@/i18n";
-import { GROUPS, itemIcon, itemLink, stateTone, waitForPanel } from "./updates";
+import { GROUPS, itemIcon, itemLink, stateTone } from "./updates";
+import { panelStart, trackPanel } from "./panelUpdate";
 
 const PACKAGES_SHOWN = 30;
 
@@ -63,13 +64,18 @@ export default function UpdatesTable({ items, filtered }: Props) {
     (g) => g.rows.length,
   );
 
-  async function run(key: string, call: () => Promise<{ data: unknown }>) {
+  async function run(
+    key: string,
+    call: () => Promise<{ data: unknown }>,
+    onStarted?: (job: string) => void,
+  ) {
     setBusy(key);
     try {
       const { data } = await withSudo(call);
       const job =
         typeof data === "object" && data !== null && "job_id" in data ? String(data.job_id) : "";
-      if (job)
+      if (onStarted) onStarted(job);
+      else if (job)
         notifyAction(t("updatesPage.started"), {
           label: t("updatesPage.jobLog"),
           onClick: () => void router.push(`/jobs/${job}`),
@@ -85,9 +91,22 @@ export default function UpdatesTable({ items, filtered }: Props) {
     }
   }
 
+  function watch(it: UpdateItem, jobId: string, startedAt?: string) {
+    const from = it.current ?? "";
+    trackPanel({ from, to: it.available ?? "", jobId, rollback: false, startedAt });
+  }
+
   async function update(it: UpdateItem) {
     if (it.kind === "panel") {
-      if (await run(it.key, () => applyPanelUpdate())) waitForPanel(it.current ?? "", 600_000);
+      let startedAt: string | undefined;
+      await run(
+        it.key,
+        async () => {
+          startedAt = await panelStart();
+          return applyPanelUpdate();
+        },
+        (job) => watch(it, job, startedAt),
+      );
     } else if (it.kind === "edge") await run(it.key, () => updateWebServerImage());
     else if (it.kind === "component")
       await run(it.key, () => updateComponent({ path: { name: it.name } }));
@@ -97,16 +116,27 @@ export default function UpdatesTable({ items, filtered }: Props) {
   async function confirmRollback() {
     const it = rollback;
     if (!it) return;
+    let startedAt: string | undefined;
     const ok =
       it.kind === "panel"
-        ? await run(it.key, () => rollbackPanelUpdate())
+        ? await run(
+            it.key,
+            async () => {
+              startedAt = await panelStart();
+              return rollbackPanelUpdate();
+            },
+            () =>
+              trackPanel({
+                from: it.current ?? "",
+                to: it.previous ?? "",
+                rollback: true,
+                startedAt,
+              }),
+          )
         : it.kind === "component"
           ? await run(it.key, () => rollbackComponent({ path: { name: it.name } }))
           : await run(it.key, () => rollbackWebServerImage());
-    if (ok) {
-      setRollback(undefined);
-      if (it.kind === "panel") waitForPanel(it.current ?? "", 120_000);
-    }
+    if (ok) setRollback(undefined);
   }
 
   function version(it: UpdateItem) {
@@ -186,7 +216,14 @@ export default function UpdatesTable({ items, filtered }: Props) {
     if (it.state === "running")
       return (
         <TableCell className="text-right">
-          <Spinner />
+          {it.kind === "panel" && it.job_id ? (
+            <Button variant="outline" size="sm" onClick={() => watch(it, it.job_id ?? "")}>
+              <Spinner />
+              {t("updatesPage.actions.progress")}
+            </Button>
+          ) : (
+            <Spinner />
+          )}
         </TableCell>
       );
     const link = itemLink(it);

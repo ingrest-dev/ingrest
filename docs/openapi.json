@@ -18376,6 +18376,11 @@
           },
           "previous": {
             "$ref": "#/components/schemas/PreviousRelease"
+          },
+          "started_at": {
+            "description": "When the running panel process started; changes with every restart",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [

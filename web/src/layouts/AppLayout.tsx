@@ -8,6 +8,7 @@ import BottomNav from "@/components/shell/BottomNav";
 import RouteProgress from "@/components/shell/RouteProgress";
 import SectionTabs from "@/components/shell/SectionTabs";
 import { sectionTabs } from "@/components/shell/nav";
+import PanelUpdateDialog from "@/components/updates/PanelUpdateDialog";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { usePageTransition } from "@/composables/navigation";
 import { currentNode, LOCAL_NODE, useNode } from "@/composables/node";
@@ -98,6 +99,7 @@ export default function AppLayout() {
         </SidebarInset>
         <BottomNav />
       </SidebarProvider>
+      <PanelUpdateDialog />
     </>
   );
 }
