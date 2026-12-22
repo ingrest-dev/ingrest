@@ -75,9 +75,7 @@ if [ -z "$DRY" ] && gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
 fi
 
 if [ "$step" != sign ]; then
-	packages="deb rpm"
-	[ "$channel" = beta ] && packages=""
-	make release-build VERSION="$version" CHANNEL="$channel" PACKAGES="$packages"
+	make release-build VERSION="$version" CHANNEL="$channel"
 fi
 [ "$step" = build ] && exit 0
 
@@ -126,7 +124,7 @@ if [ -n "$pre" ]; then
 	published="$(gh release view channels -R "$REPO" --json assets --jq '.assets[].name')"
 	printf '%s\n' "$published" | grep -qx stable.json && latest="--prerelease --latest=false"
 fi
-files="$(find dist -maxdepth 1 -type f \( -name 'ingrest_linux_*' -o -name '*.deb' -o -name '*.rpm' -o -name checksums.txt -o -name checksums.txt.minisig -o -name THIRD_PARTY_NOTICES.txt -o -name install.sh \) | sort)"
+files="$(find dist -maxdepth 1 -type f \( -name 'ingrest_linux_*' -o -name checksums.txt -o -name checksums.txt.minisig -o -name THIRD_PARTY_NOTICES.txt -o -name install.sh \) | sort)"
 if [ -n "$resume" ]; then
 	gh release view "$tag" -R "$REPO" --json isDraft,assets >"$work/release.json"
 	jq -r '.assets[].name' "$work/release.json" >"$work/assets.txt"

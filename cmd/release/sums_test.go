@@ -11,7 +11,7 @@ import (
 
 func TestChecksumsCoverEveryAsset(t *testing.T) {
 	dist := t.TempDir()
-	for _, n := range []string{"ingrest_linux_amd64", "ingrest_0.1.0_amd64.deb", "ingrest-0.1.0.x86_64.rpm", noticesFile, installFile, "stable.json", "notes.md"} {
+	for _, n := range []string{"ingrest_linux_amd64", "ingrest_linux_arm64", noticesFile, installFile, "stable.json", "notes.md"} {
 		if err := os.WriteFile(filepath.Join(dist, n), []byte(n), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -21,7 +21,7 @@ func TestChecksumsCoverEveryAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(sums, "\n")
-	for _, n := range []string{"ingrest_linux_amd64", ".deb", ".rpm", noticesFile, installFile} {
+	for _, n := range []string{"ingrest_linux_amd64", "ingrest_linux_arm64", noticesFile, installFile} {
 		if !strings.Contains(got, n) {
 			t.Errorf("checksums lack %s:\n%s", n, got)
 		}

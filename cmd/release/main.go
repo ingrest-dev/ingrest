@@ -106,7 +106,7 @@ func distSums(dist string) ([]string, error) {
 	var sums []string
 	for _, e := range entries {
 		name := e.Name()
-		asset := strings.HasPrefix(name, "ingrest_") || strings.HasSuffix(name, ".deb") || strings.HasSuffix(name, ".rpm") || name == noticesFile || name == installFile
+		asset := strings.HasPrefix(name, "ingrest_") || name == noticesFile || name == installFile
 		if !e.Type().IsRegular() || !asset {
 			continue
 		}

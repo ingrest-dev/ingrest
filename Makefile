@@ -4,7 +4,6 @@ UPDATE_KEY := $(shell tail -n 1 $(RELEASE_PUB) 2>/dev/null)
 EDGE_KEY := $(shell tail -n 1 packaging/edge.pub)
 BUILT ?= $(shell git log -1 --format=%ct 2>/dev/null)
 LDFLAGS := -s -w -X github.com/ingrest-dev/ingrest/internal/version.Version=$(VERSION) -X github.com/ingrest-dev/ingrest/internal/version.UpdateKey=$(UPDATE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.EdgeKey=$(EDGE_KEY) -X github.com/ingrest-dev/ingrest/internal/version.Built=$(BUILT)
-NFPM := github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 CHANNEL ?= stable
 WEBRUN := sh scripts/web.sh
 -include Makefile.local
@@ -12,7 +11,6 @@ need = $(if $(strip $($(1))),,$(error set $(1): a command that rolls the VM back
 inroot = $(if $(strip $(1)),cd "$(CURDIR)" && $(1))
 RUN ?= .
 ARCHES := amd64 arm64
-PACKAGES ?= deb rpm
 GOFLAGS := -trimpath
 PKGS := ./cmd/... ./internal/... ./web
 SEQCHAINS := ^(TestConfRandomEdits|TestShieldRandomEdits|TestMainConfRandomEdits|TestHiddenEncodedSameAsPlain)$$
@@ -152,13 +150,9 @@ release-build: edge-floor-check web
 	mkdir -p dist
 	cp scripts/install.sh dist/install.sh
 	go run $(GOFLAGS) -ldflags '$(LDFLAGS)' ./cmd/ingrest notices > dist/THIRD_PARTY_NOTICES.txt
-	GOBIN=$(CURDIR)/bin go install $(NFPM)
 	for arch in $(ARCHES); do \
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags '-s -w' -o dist/ingrest-dns_linux_$$arch ./cmd/ingrest-dns || exit 1; \
 		gzip -9 -n -c dist/ingrest-dns_linux_$$arch > $(DNSBIN) || exit 1; \
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o dist/ingrest_linux_$$arch ./cmd/ingrest || exit 1; \
 		rm -f dist/ingrest-dns_linux_$$arch $(DNSBIN); \
-		for fmt in $(PACKAGES); do \
-			NFPM_ARCH=$$arch PKG_VERSION=$(VERSION) bin/nfpm package -f packaging/nfpm.yaml -p $$fmt -t dist/ || exit 1; \
-		done; \
 	done

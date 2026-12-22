@@ -50,13 +50,6 @@
     },
     {
       "customType": "regex",
-      "description": "nfpm for release packages",
-      "managerFilePatterns": ["/^Makefile$/"],
-      "matchStrings": ["NFPM := (?<depName>github\\.com/goreleaser/nfpm/v2)/cmd/nfpm@(?<currentValue>v[0-9.]+)"],
-      "datasourceTemplate": "go"
-    },
-    {
-      "customType": "regex",
       "description": "API client generator",
       "managerFilePatterns": ["/^web/scripts/gen-api\\.sh$/"],
       "matchStrings": ["\"(?<depName>@hey-api/openapi-ts|typescript)\": \"(?<currentValue>[^\"]+)\""],
