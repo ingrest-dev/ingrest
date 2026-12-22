@@ -64,14 +64,14 @@ func (s *Server) whoami(ctx context.Context, p *auth.Principal, _ map[string]any
 		toolsets = []string{}
 	}
 	return map[string]any{
-		"profile":     c.Profile,
-		"toolsets":    toolsets,
-		"actor":       p.Actor,
-		"scopes":      p.Scopes,
-		"sudo":        p.Elevated(time.Now()),
-		"destructive": p.Allows(auth.ScopeMCPDestructive),
-		"read_only":   set.ReadOnly,
-		"confirm":     set.Confirm,
+		"profile":           c.Profile,
+		"toolsets":          toolsets,
+		"actor":             p.Actor,
+		"scopes":            p.Scopes,
+		"sudo":              p.Elevated(time.Now()),
+		"destructive":       p.Allows(auth.ScopeMCPDestructive),
+		"read_only":         set.ReadOnly,
+		"approval_required": set.Confirm,
 	}, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -700,6 +701,15 @@ func TestWhoami(t *testing.T) {
 	text, isErr := call(t, s, p, "mcp_whoami", nil)
 	if isErr || !strings.Contains(text, `"actor":"token:bot"`) || !strings.Contains(text, `"sudo":false`) {
 		t.Fatalf("whoami: %s", text)
+	}
+	for _, confirm := range []bool{false, true} {
+		if _, err := s.SetSettings(t.Context(), MCPSettings{Enabled: true, Confirm: confirm}); err != nil {
+			t.Fatal(err)
+		}
+		text, isErr := call(t, s, p, "mcp_whoami", nil)
+		if isErr || !strings.Contains(text, fmt.Sprintf(`"approval_required":%t`, confirm)) {
+			t.Fatalf("whoami with confirm %t: %s", confirm, text)
+		}
 	}
 }
 
