@@ -60,7 +60,89 @@ type mcpApprovalOut struct {
 	Body *MCPApproval
 }
 
+type mcpWindowsOut struct {
+	Body struct {
+		Items []MCPWindow `json:"items"`
+	}
+}
+
+type mcpWindowOut struct {
+	Body *MCPWindow
+}
+
+type mcpWindowBody struct {
+	Minutes int `json:"minutes" minimum:"5" maximum:"720" doc:"Length of the window from now"`
+}
+
+type mcpWindowIn struct {
+	ID   string `path:"id" format:"uuid"`
+	Body mcpWindowBody
+}
+
+type mcpWindowID struct {
+	ID string `path:"id" format:"uuid"`
+}
+
+func (s *Server) registerWindows(r *api.Registry) {
+	api.Register(r, api.Op{
+		ID: "listMCPWindows", Method: http.MethodGet, Path: "/mcp/windows", Tag: tag, SessionOnly: true, ReadOnly: true,
+		Summary: "List open MCP access windows",
+	}, func(ctx context.Context, _ *mcpEmpty) (*mcpWindowsOut, error) {
+		items, err := s.Windows(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &mcpWindowsOut{}
+		out.Body.Items = items
+		return out, nil
+	})
+	record := func(ctx context.Context, w *MCPWindow) {
+		audit.Detail(ctx, "connection", w.Actor)
+		audit.Detail(ctx, "expires_at", w.ExpiresAt)
+	}
+	api.Register(r, api.Op{
+		ID: "openMCPWindow", Method: http.MethodPost, Path: "/mcp/approvals/{id}/window", Tag: tag, SessionOnly: true, Sudo: true,
+		Summary:     "Open an access window for the connection that asked",
+		Description: "Approves the access request and lets the waiting plans of the same connection run. Until the window ends its destructive plans need no approval and tools that need sudo answer.",
+	}, func(ctx context.Context, in *mcpWindowIn) (*mcpWindowOut, error) {
+		audit.SetTarget(ctx, in.ID)
+		w, err := s.OpenWindow(ctx, in.ID, in.Body.Minutes, auth.PrincipalFrom(ctx).Actor)
+		if err != nil {
+			return nil, err
+		}
+		audit.SetTarget(ctx, w.ID)
+		audit.Detail(ctx, "request", in.ID)
+		record(ctx, w)
+		return &mcpWindowOut{Body: w}, nil
+	})
+	api.Register(r, api.Op{
+		ID: "updateMCPWindow", Method: http.MethodPut, Path: "/mcp/windows/{id}", Tag: tag, SessionOnly: true, Sudo: true,
+		Summary: "Change when an MCP access window ends",
+	}, func(ctx context.Context, in *mcpWindowIn) (*mcpWindowOut, error) {
+		audit.SetTarget(ctx, in.ID)
+		w, err := s.SetWindow(ctx, in.ID, in.Body.Minutes)
+		if err != nil {
+			return nil, err
+		}
+		record(ctx, w)
+		return &mcpWindowOut{Body: w}, nil
+	})
+	api.Register(r, api.Op{
+		ID: "closeMCPWindow", Method: http.MethodDelete, Path: "/mcp/windows/{id}", Tag: tag, SessionOnly: true, Idempotent: true,
+		Summary: "Close an MCP access window",
+	}, func(ctx context.Context, in *mcpWindowID) (*mcpEmpty, error) {
+		audit.SetTarget(ctx, in.ID)
+		w, err := s.CloseWindow(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		record(ctx, w)
+		return nil, nil
+	})
+}
+
 func (s *Server) Register(r *api.Registry) {
+	s.registerWindows(r)
 	s.registerCalls(r)
 	api.Register(r, api.Op{
 		ID: "listMCPTools", Method: http.MethodGet, Path: "/mcp/tools", Tag: tag, SessionOnly: true, ReadOnly: true,

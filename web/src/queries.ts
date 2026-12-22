@@ -22,6 +22,7 @@ import {
   getMcpSettings,
   listMcpApprovals,
   listMcpTools,
+  listMcpWindows,
   listOAuthGrants,
   getContainerSettings,
   getEngineConfigs,
@@ -504,6 +505,12 @@ export const queries = {
       queryKey: ["mcp-approvals"],
       queryFn: async () => (await listMcpApprovals({ query: { limit: 20 } })).data.items,
       refetchInterval: 15_000,
+    }),
+  mcpWindows: () =>
+    queryOptions({
+      queryKey: ["mcp-windows"],
+      queryFn: async () => (await listMcpWindows()).data.items,
+      refetchInterval: 30_000,
     }),
   oauthGrants: () =>
     queryOptions({

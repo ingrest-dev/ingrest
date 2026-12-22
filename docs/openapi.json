@@ -14839,7 +14839,24 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "description": "call: one destructive call; access: the agent asks for an access window, which only opening a window can grant",
+            "enum": [
+              "call",
+              "access"
+            ],
+            "type": "string"
+          },
           "method": {
+            "type": "string"
+          },
+          "minutes": {
+            "description": "Length of the access window the agent asks for",
+            "format": "int64",
+            "type": "integer"
+          },
+          "node": {
+            "description": "Name of the server the call runs on; empty for this one",
             "type": "string"
           },
           "path": {
@@ -14852,6 +14869,10 @@
           "readable": {
             "description": "False when the stored arguments cannot be decrypted; such a plan cannot be approved",
             "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the agent asks for access, in its own words",
+            "type": "string"
           },
           "result": {
             "description": "HTTP status of the executed call",
@@ -14881,6 +14902,7 @@
         },
         "required": [
           "id",
+          "kind",
           "tool",
           "summary",
           "actor",
@@ -14980,6 +15002,10 @@
           "read_only": {
             "description": "Hide every tool that changes state",
             "type": "boolean"
+          },
+          "window": {
+            "description": "With confirm: one approval opens an access window for that connection. Until it ends, destructive plans need no approval and tools that need sudo answer",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14987,6 +15013,37 @@
           "read_only",
           "confirm",
           "audit_args"
+        ],
+        "type": "object"
+      },
+      "MCPWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "Connection the window belongs to",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "opened_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "opened_by",
+          "opened_at",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -15110,6 +15167,37 @@
         },
         "required": [
           "path",
+          "items"
+        ],
+        "type": "object"
+      },
+      "McpWindowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "description": "Length of the window from now",
+            "format": "int64",
+            "maximum": 720,
+            "minimum": 5,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "McpWindowsOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MCPWindow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
           "items"
         ],
         "type": "object"
@@ -50536,6 +50624,71 @@
         "x-ingrest-sudo": false
       }
     },
+    "/mcp/approvals/{id}/window": {
+      "post": {
+        "description": "Approves the access request and lets the waiting plans of the same connection run. Until the window ends its destructive plans need no approval and tools that need sudo answer.",
+        "operationId": "openMCPWindow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPWindow"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Open an access window for the connection that asked",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
     "/mcp/calls": {
       "get": {
         "description": "Every tool call over MCP with the sizes of its arguments and of the reply the agent got. Kept for 30 days, at most 50000 calls.",
@@ -50758,6 +50911,158 @@
         "x-ingrest-scope": "",
         "x-ingrest-session": true,
         "x-ingrest-sudo": false
+      }
+    },
+    "/mcp/windows": {
+      "get": {
+        "operationId": "listMCPWindows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpWindowsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List open MCP access windows",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/mcp/windows/{id}": {
+      "delete": {
+        "operationId": "closeMCPWindow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Close an MCP access window",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      },
+      "put": {
+        "operationId": "updateMCPWindow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPWindow"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change when an MCP access window ends",
+        "tags": [
+          "MCP"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
       }
     },
     "/mesh": {

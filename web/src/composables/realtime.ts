@@ -280,7 +280,7 @@ export const tagKeys: Record<string, string[][]> = {
     ["files", "site-access"],
   ],
   Tokens: [["tokens"]],
-  MCP: [["mcp-settings"], ["mcp-approvals"], ["oauth-grants"]],
+  MCP: [["mcp-settings"], ["mcp-approvals"], ["mcp-windows"], ["oauth-grants"]],
 };
 
 export const jobKeys: Record<string, string[][]> = {

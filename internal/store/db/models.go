@@ -674,6 +674,15 @@ type McpPlan struct {
 	Preview   []byte
 }
 
+type McpWindow struct {
+	ID        string
+	Owner     string
+	Actor     string
+	OpenedBy  string
+	OpenedAt  time.Time
+	ExpiresAt time.Time
+}
+
 type MetricPoint struct {
 	Series string
 	Res    int64

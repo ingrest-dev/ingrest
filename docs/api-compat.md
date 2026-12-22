@@ -120,6 +120,14 @@ An operation without a body there skips the request body: the call works as befo
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
 - GET /mcp/calls API path removed without deprecation
+- GET /mcp/approvals removed the required property `items/items/kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/approve removed the required property `kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/reject removed the required property `kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/window API path removed without deprecation
+- GET /mcp/windows API path removed without deprecation
+- PUT /mcp/windows/{id} API path removed without deprecation
+- DELETE /mcp/windows/{id} API path removed without deprecation
+- PUT /mcp/settings removed the request property `window`
 - GET /oauth/grants removed the required property `items/items/blocked_sources` from the response with the `200` status
 - GET /oauth/grants removed the required property `items/items/sources` from the response with the `200` status
 - PUT /oauth/grants/{id} API removed without deprecation

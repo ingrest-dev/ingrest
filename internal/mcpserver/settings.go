@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 const settingsKey = "mcp.settings"
@@ -16,6 +17,7 @@ type MCPSettings struct {
 	Enabled   bool   `json:"enabled" doc:"Serve MCP over HTTP and stdio"`
 	ReadOnly  bool   `json:"read_only" doc:"Hide every tool that changes state"`
 	Confirm   bool   `json:"confirm" doc:"Destructive plans wait for a person to approve them in the panel"`
+	Window    bool   `json:"window,omitempty" doc:"With confirm: one approval opens an access window for that connection. Until it ends, destructive plans need no approval and tools that need sudo answer"`
 	AuditArgs bool   `json:"audit_args" doc:"Record every MCP call, reads included, with its arguments in the audit log"`
 	Profile   string `json:"profile,omitempty" enum:"compact,full" doc:"compact (default) serves four tools that search and call every operation; full serves one tool per operation. A connection can override it with ?profile="`
 }
@@ -29,13 +31,14 @@ func (s MCPSettings) normalize() MCPSettings {
 	if s.Profile != ProfileFull {
 		s.Profile = ProfileCompact
 	}
+	s.Window = s.Window && s.Confirm
 	return s
 }
 
 func DefaultSettings() MCPSettings { return MCPSettings{Enabled: true, Profile: ProfileCompact} }
 
 func failClosed() MCPSettings {
-	return MCPSettings{Enabled: true, ReadOnly: true, Confirm: true, AuditArgs: true, Profile: ProfileCompact}
+	return MCPSettings{Enabled: true, ReadOnly: true, Confirm: true, Window: true, AuditArgs: true, Profile: ProfileCompact}
 }
 
 func (s *Server) Settings(ctx context.Context) MCPSettings {
@@ -68,9 +71,19 @@ func (s *Server) load(ctx context.Context) (MCPSettings, error) {
 
 func (s *Server) SetSettings(ctx context.Context, in MCPSettings) (MCPSettings, error) {
 	in = in.normalize()
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := store.SaveJSON(ctx, s.deps.Store.Q, settingsKey, in); err != nil {
+	err := s.deps.Store.Tx(ctx, func(q *db.Queries) error {
+		if !in.Window {
+			if _, err := q.DeleteMCPWindows(ctx); err != nil {
+				return err
+			}
+		}
+		return store.SaveJSON(ctx, q, settingsKey, in)
+	})
+	if err != nil {
 		return in, err
 	}
 	s.settings, s.settingsAt = &in, time.Now()
