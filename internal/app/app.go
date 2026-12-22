@@ -422,10 +422,6 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	hints.Register(a.Server.Registry(), hints.NewService(hints.Deps{
 		Store:  st,
 		LogDir: ap.Logs,
-		QUIC: func(ctx context.Context) bool {
-			s, err := a.Edge.Settings(ctx)
-			return err == nil && s.QUIC()
-		},
 		Site: func(ctx context.Context, id string) (sites.Site, error) {
 			s, err := a.Sites.Get(ctx, id)
 			if errors.Is(err, sites.ErrNotFound) {

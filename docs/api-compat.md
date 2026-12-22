@@ -51,6 +51,13 @@ and adapters of the level that fell out of support.
 - PUT /ssh removed the required property `interfaces` from the response with the `200` status
 - PUT /vulns/sources removed the request property `disabled`
 
+## Left out by the UI
+
+Older nodes still recommend HTTP/3 for a site; `SiteRecommendations.tsx` shows only the recommendations it has a text for.
+
+- GET /sites/{id}/recommendations added the new `http3` enum value to the `hidden/items/fix` response property for the response status `200` (shared schema: `SiteRecommendation`, also at `items/items/fix`)
+- GET /sites/{id}/recommendations added the new `http3` enum value to the `hidden/items/key` response property for the response status `200` (shared schema: `SiteRecommendation`, also at `items/items/key`)
+
 ## Missing on older nodes
 
 The node shows as older in the UI; these calls fail there until it is updated.

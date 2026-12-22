@@ -15,7 +15,6 @@ const (
 	KeyCompression  = "compression"
 	KeyReadyCopies  = "ready_copies"
 	KeyAssetCache   = "asset_cache"
-	KeyHTTP3        = "http3"
 	KeyHTTP1        = "http1"
 	KeyProxyCache   = "proxy_cache"
 	KeyCacheLow     = "cache_low"
@@ -25,7 +24,6 @@ const (
 
 	FixCompression = "compression"
 	FixImmutable   = "browser_immutable"
-	FixHTTP3       = "http3"
 	FixProxyCache  = "proxy_cache"
 	FixPreset      = "shield_preset"
 
@@ -41,15 +39,15 @@ func unchecked(site sites.Site) []string {
 	return nil
 }
 
-var Keys = []string{KeyCompression, KeyReadyCopies, KeyAssetCache, KeyHTTP3, KeyHTTP1, KeyProxyCache, KeyCacheLow, KeyShieldProbes, KeyImages, KeySlowUpstream}
+var Keys = []string{KeyCompression, KeyReadyCopies, KeyAssetCache, KeyHTTP1, KeyProxyCache, KeyCacheLow, KeyShieldProbes, KeyImages, KeySlowUpstream}
 
 type SiteRecommendation struct {
-	Key      string             `json:"key" enum:"compression,ready_copies,asset_cache,http3,http1,proxy_cache,cache_low,shield_probes,images,slow_upstream"`
+	Key      string             `json:"key" enum:"compression,ready_copies,asset_cache,http1,proxy_cache,cache_low,shield_probes,images,slow_upstream"`
 	Severity string             `json:"severity" enum:"info,warn"`
 	Numbers  map[string]float64 `json:"numbers" doc:"Values for the text of the recommendation: requests, bytes, percents, milliseconds"`
 	Paths    []string           `json:"paths,omitempty" doc:"Up to five paths behind the recommendation, the largest first"`
 	Section  string             `json:"section,omitempty" doc:"Site editor section where the change is made"`
-	Fix      string             `json:"fix,omitempty" enum:"compression,browser_immutable,http3,proxy_cache,shield_preset" doc:"Change the panel can prepare; absent for advice only"`
+	Fix      string             `json:"fix,omitempty" enum:"compression,browser_immutable,proxy_cache,shield_preset" doc:"Change the panel can prepare; absent for advice only"`
 	Preset   string             `json:"preset,omitempty" doc:"Shield preset key for shield_preset"`
 }
 
@@ -63,7 +61,6 @@ type Input struct {
 	Site    sites.Site
 	Traffic *Traffic
 	Shield  ShieldView
-	QUIC    bool
 }
 
 func Recommend(in Input) []SiteRecommendation {
@@ -116,16 +113,6 @@ func Recommend(in Input) []SiteRecommendation {
 		if r.Fix != "" || t.HashedProxyShort > 0 || t.UnhashedDisk > 0 {
 			add(r)
 		}
-	}
-	if tls && !sp.TLS.HTTP3 && sp.Private == "" && len(sp.Listen) == 0 && t.Browser >= 1000 {
-		r := SiteRecommendation{
-			Key: KeyHTTP3, Severity: "info", Section: "tls", Fix: FixHTTP3,
-			Numbers: map[string]float64{"requests": float64(t.Browser)},
-		}
-		if !in.QUIC {
-			r.Fix = ""
-		}
-		add(r)
 	}
 	if tls && t.Browser >= 1000 {
 		var all int64

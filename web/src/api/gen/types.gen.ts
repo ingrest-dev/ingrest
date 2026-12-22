@@ -12132,8 +12132,8 @@ export type SiteRecommendation = {
     /**
      * Change the panel can prepare; absent for advice only
      */
-    fix?: 'compression' | 'browser_immutable' | 'http3' | 'proxy_cache' | 'shield_preset';
-    key: 'compression' | 'ready_copies' | 'asset_cache' | 'http3' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
+    fix?: 'compression' | 'browser_immutable' | 'proxy_cache' | 'shield_preset';
+    key: 'compression' | 'ready_copies' | 'asset_cache' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
     /**
      * Values for the text of the recommendation: requests, bytes, percents, milliseconds
      */
@@ -27995,7 +27995,7 @@ export type SetSiteRecommendationHiddenData = {
     body: SiteHintHiddenInBody;
     path: {
         id: string;
-        key: 'compression' | 'ready_copies' | 'asset_cache' | 'http3' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
+        key: 'compression' | 'ready_copies' | 'asset_cache' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
     };
     query?: never;
     url: '/sites/{id}/recommendations/{key}/hidden';

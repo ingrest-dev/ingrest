@@ -323,15 +323,9 @@ func TestRecommendRules(t *testing.T) {
 		{"asset cache immutable with a long term", with(static, func(sp *sites.Spec) { sp.Browser = &sites.BrowserCache{Assets: "1y", Immutable: true} }), traffic(func(t *Traffic) { t.HashedDisk, t.HashedDiskShort = 100, 100 }), ShieldView{}, "", ""},
 		{"asset cache proxied is advice", proxy, traffic(func(t *Traffic) { t.HashedProxy, t.HashedProxyShort = 200, 200 }), ShieldView{}, KeyAssetCache, ""},
 
-		{"http3", with(static, tls), traffic(func(t *Traffic) { t.Browser = 1000 }), ShieldView{}, KeyHTTP3, FixHTTP3},
-		{"http3 below", with(static, tls), traffic(func(t *Traffic) { t.Browser = 999 }), ShieldView{}, "", ""},
-		{"http3 needs tls", static, traffic(func(t *Traffic) { t.Browser = 5000 }), ShieldView{}, "", ""},
-		{"http3 not with listen addresses", with(static, func(sp *sites.Spec) { tls(sp); sp.Listen = []string{"192.0.2.1"} }), traffic(func(t *Traffic) { t.Browser = 5000 }), ShieldView{}, "", ""},
-		{"http3 not on private", with(static, func(sp *sites.Spec) { tls(sp); sp.Private = "tailscale0" }), traffic(func(t *Traffic) { t.Browser = 5000 }), ShieldView{}, "", ""},
-		{"http3 already on", with(static, func(sp *sites.Spec) { tls(sp); sp.TLS.HTTP3 = true }), traffic(func(t *Traffic) { t.Browser = 5000 }), ShieldView{}, "", ""},
-
-		{"http1", with(static, func(sp *sites.Spec) { tls(sp); sp.TLS.HTTP3 = true }), traffic(func(t *Traffic) { t.Browser = 1000; t.Proto["HTTP/1.1"] = 300; t.Proto["HTTP/2.0"] = 700 }), ShieldView{}, KeyHTTP1, ""},
-		{"http1 below", with(static, func(sp *sites.Spec) { tls(sp); sp.TLS.HTTP3 = true }), traffic(func(t *Traffic) { t.Browser = 1000; t.Proto["HTTP/1.1"] = 299; t.Proto["HTTP/2.0"] = 701 }), ShieldView{}, "", ""},
+		{"https with many browsers alone", with(static, tls), traffic(func(t *Traffic) { t.Browser = 5000; t.Proto["HTTP/2.0"] = 5000 }), ShieldView{}, "", ""},
+		{"http1", with(static, tls), traffic(func(t *Traffic) { t.Browser = 1000; t.Proto["HTTP/1.1"] = 300; t.Proto["HTTP/2.0"] = 700 }), ShieldView{}, KeyHTTP1, ""},
+		{"http1 below", with(static, tls), traffic(func(t *Traffic) { t.Browser = 1000; t.Proto["HTTP/1.1"] = 299; t.Proto["HTTP/2.0"] = 701 }), ShieldView{}, "", ""},
 
 		{"proxy cache", proxy, traffic(func(t *Traffic) { t.Cacheable["/p"] = 1000; t.CacheableTime["/p"] = 100000 }), ShieldView{}, KeyProxyCache, FixProxyCache},
 		{"proxy cache fast backend", proxy, traffic(func(t *Traffic) { t.Cacheable["/p"] = 1000; t.CacheableTime["/p"] = 99999 }), ShieldView{}, "", ""},
@@ -359,7 +353,7 @@ func TestRecommendRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := Recommend(Input{Site: c.site, Traffic: c.traffic, Shield: c.shield, QUIC: true})
+			got := Recommend(Input{Site: c.site, Traffic: c.traffic, Shield: c.shield})
 			if c.want == "" {
 				if len(got) != 0 {
 					t.Fatalf("got %v, want nothing", keys(got))
@@ -690,20 +684,5 @@ func TestServiceKeepsOnlyTheTopInCache(t *testing.T) {
 	}
 	if c.traffic.Requests != 300 || len(c.traffic.Cacheable) != 200 || len(svc.cache["s"].traffic.CacheableTime) != 200 {
 		t.Fatalf("requests %d cacheable %d", c.traffic.Requests, len(c.traffic.Cacheable))
-	}
-}
-
-func TestHTTP3HintWithoutQUIC(t *testing.T) {
-	site := sites.Site{Type: sites.TypeStatic, Spec: sites.Spec{TLS: &sites.TLS{Certificate: "c"}}}
-	tr := traffic(func(t *Traffic) { t.Browser = 1000 })
-	for _, quic := range []bool{true, false, true} {
-		got := Recommend(Input{Site: site, Traffic: tr, QUIC: quic})
-		want := ""
-		if quic {
-			want = FixHTTP3
-		}
-		if len(got) != 1 || got[0].Key != KeyHTTP3 || got[0].Fix != want {
-			t.Fatalf("quic %v: %+v, the fix must be offered only while QUIC is allowed", quic, got)
-		}
 	}
 }

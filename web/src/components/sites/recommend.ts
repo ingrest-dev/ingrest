@@ -6,7 +6,6 @@ type Fix = NonNullable<SiteRecommendation["fix"]>;
 export const fixSection: Record<Exclude<Fix, "shield_preset">, Section> = {
   compression: "performance",
   browser_immutable: "performance",
-  http3: "tls",
   proxy_cache: "performance",
 };
 
@@ -39,9 +38,6 @@ export function applyFix(d: SiteDraft, fix: Fix): void {
         immutable: true,
       };
       break;
-    case "http3":
-      if (spec.tls) spec.tls.http3 = true;
-      break;
     case "proxy_cache":
       spec.cache ??= {};
       break;
@@ -57,8 +53,6 @@ export function fixApplied(d: SiteDraft, fix: Fix): boolean {
       return !!spec.compression;
     case "browser_immutable":
       return !!spec.browser_cache?.immutable && longTerm(spec.browser_cache.assets);
-    case "http3":
-      return !!spec.tls?.http3;
     case "proxy_cache":
       return !!spec.cache;
     case "shield_preset":

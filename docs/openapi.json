@@ -28541,7 +28541,6 @@
             "enum": [
               "compression",
               "browser_immutable",
-              "http3",
               "proxy_cache",
               "shield_preset"
             ],
@@ -28552,7 +28551,6 @@
               "compression",
               "ready_copies",
               "asset_cache",
-              "http3",
               "http1",
               "proxy_cache",
               "cache_low",
@@ -63042,7 +63040,7 @@
     },
     "/sites/{id}/recommendations": {
       "get": {
-        "description": "Reads the access logs of the last 7 days for this site on request (no background work) and suggests changes: compression, ready compressed copies, long cache for hashed assets, HTTP/3, the HTTP/1.1 share, proxy cache, a Shield preset for probes, large images, a slow backend. The scan is cached for 10 minutes. Nothing is recommended below 500 requests.",
+        "description": "Reads the access logs of the last 7 days for this site on request (no background work) and suggests changes: compression, ready compressed copies, long cache for hashed assets, the HTTP/1.1 share, proxy cache, a Shield preset for probes, large images, a slow backend. The scan is cached for 10 minutes. Nothing is recommended below 500 requests.",
         "operationId": "listSiteRecommendations",
         "parameters": [
           {
@@ -63129,7 +63127,6 @@
                 "compression",
                 "ready_copies",
                 "asset_cache",
-                "http3",
                 "http1",
                 "proxy_cache",
                 "cache_low",

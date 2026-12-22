@@ -7763,7 +7763,7 @@ export const getSiteLive = <ThrowOnError extends boolean = true>(options: Option
 /**
  * Recommendations for a site from its own traffic
  *
- * Reads the access logs of the last 7 days for this site on request (no background work) and suggests changes: compression, ready compressed copies, long cache for hashed assets, HTTP/3, the HTTP/1.1 share, proxy cache, a Shield preset for probes, large images, a slow backend. The scan is cached for 10 minutes. Nothing is recommended below 500 requests.
+ * Reads the access logs of the last 7 days for this site on request (no background work) and suggests changes: compression, ready compressed copies, long cache for hashed assets, the HTTP/1.1 share, proxy cache, a Shield preset for probes, large images, a slow backend. The scan is cached for 10 minutes. Nothing is recommended below 500 requests.
  */
 export const listSiteRecommendations = <ThrowOnError extends boolean = true>(options: Options<ListSiteRecommendationsData, ThrowOnError>): RequestResult<ListSiteRecommendationsResponses, ListSiteRecommendationsErrors, ThrowOnError> => (options.client ?? client).get<ListSiteRecommendationsResponses, ListSiteRecommendationsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

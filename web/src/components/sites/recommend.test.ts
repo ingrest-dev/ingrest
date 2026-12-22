@@ -48,7 +48,7 @@ test("applying fixes one after another keeps earlier edits", () => {
   const orders = [
     fixes,
     [...fixes].reverse(),
-    ["http3", "compression", "proxy_cache", "browser_immutable"] as EditFix[],
+    ["compression", "proxy_cache", "browser_immutable"] as EditFix[],
   ];
   for (const order of orders) {
     let d = base();
@@ -113,12 +113,6 @@ test("a long asset term in any unit is kept", () => {
     });
     expect(d.spec.browser_cache, assets).toEqual({ assets: "1y", immutable: true });
   }
-});
-
-test("http3 without TLS changes nothing", () => {
-  const d = base();
-  delete d.spec.tls;
-  expect(produce(d, (x) => applyFix(x, "http3"))).toEqual(d);
 });
 
 test("a proxy cache already set is kept", () => {

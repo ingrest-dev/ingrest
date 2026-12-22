@@ -27,7 +27,7 @@ import { describeError, notifyError, notifySuccess } from "@/composables/feedbac
 import { queries } from "@/queries";
 
 export default function SiteRecommendations() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { site, draft, setDraft, go } = useSiteEditor();
   const qc = useQueryClient();
   const [showHidden, setShowHidden] = useState(false);
@@ -38,6 +38,9 @@ export default function SiteRecommendations() {
   const key = recommendations.queryKey;
   const query = useQuery(recommendations);
   const data = query.data;
+  const known = (r: SiteRecommendation) => i18n.exists(`sites.recommend.items.${r.key}.title`);
+  const items = data?.items.filter(known) ?? [];
+  const hiddenItems = data?.hidden.filter(known) ?? [];
 
   async function refresh() {
     setRefreshing(true);
@@ -254,7 +257,7 @@ export default function SiteRecommendations() {
           {!!data.unchecked?.length && (
             <p className="text-muted-foreground text-sm">{t("sites.recommend.unchecked")}</p>
           )}
-          {!data.enough || !data.items.length ? (
+          {!data.enough || !items.length ? (
             <ListCard>
               <EmptyRow title={t(data.enough ? "sites.recommend.none" : "sites.recommend.little")}>
                 {t(data.enough ? "sites.recommend.noneHint" : "sites.recommend.littleHint")}
@@ -262,10 +265,10 @@ export default function SiteRecommendations() {
             </ListCard>
           ) : (
             <ListCard>
-              <div className="divide-y">{data.items.map((r) => row(r, false))}</div>
+              <div className="divide-y">{items.map((r) => row(r, false))}</div>
             </ListCard>
           )}
-          {!!data.hidden.length && (
+          {!!hiddenItems.length && (
             <div className="flex flex-col gap-2">
               <p className="text-sm">
                 <TextButton
@@ -275,12 +278,12 @@ export default function SiteRecommendations() {
                 >
                   {showHidden
                     ? t("sites.recommend.hideHidden")
-                    : t("sites.recommend.showHidden", { count: data.hidden.length })}
+                    : t("sites.recommend.showHidden", { count: hiddenItems.length })}
                 </TextButton>
               </p>
               {showHidden && (
                 <ListCard>
-                  <div className="divide-y">{data.hidden.map((r) => row(r, true))}</div>
+                  <div className="divide-y">{hiddenItems.map((r) => row(r, true))}</div>
                 </ListCard>
               )}
             </div>

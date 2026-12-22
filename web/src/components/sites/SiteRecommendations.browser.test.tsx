@@ -25,7 +25,7 @@ const all: SiteRecommendation[] = [
     fix: "compression",
     numbers: { requests: 400, bytes: 16 << 20, saved: 11 << 20 },
   },
-  { key: "http3", severity: "info", section: "tls", fix: "http3", numbers: { requests: 5000 } },
+  { key: "http1", severity: "info", numbers: { requests: 5000, share: 40 } },
   {
     key: "shield_probes",
     severity: "warn",
@@ -169,32 +169,31 @@ describe("SiteRecommendations", () => {
     );
     const row = (key: string) => screen.container.querySelector(`[data-recommendation="${key}"]`)!;
     await expect.element(screen.getByText("Turn on compression")).toBeVisible();
-    expect(rows(screen.container)).toEqual(["compression", "http3", "shield_probes"]);
+    expect(rows(screen.container)).toEqual(["compression", "http1", "shield_probes"]);
     await expect.element(screen.getByText("/.git/config")).toBeVisible();
     await expect.element(screen.getByText("Turn on the Generic Shield preset")).toBeVisible();
 
     await userEvent.click(row("compression").querySelector("button")!);
     expect(draft.spec.compression).toBe(true);
     expect(section).toBe("performance");
-    expect(draft.spec.tls?.http3).toBeFalsy();
     expect(writes).toEqual([]);
     await expect.element(screen.getByRole("button", { name: "In the draft" })).toBeVisible();
 
-    await userEvent.click(row("http3").querySelector("button[aria-label='Hide']")!);
+    await userEvent.click(row("http1").querySelector("button[aria-label='Hide']")!);
     await expect.poll(() => rows(screen.container)).toEqual(["compression", "shield_probes"]);
     expect(writes.at(-1)).toEqual({
       method: "PUT",
-      path: "/sites/s1/recommendations/http3/hidden",
+      path: "/sites/s1/recommendations/http1/hidden",
       body: { hidden: true },
     });
     expect(draft.spec.compression).toBe(true);
 
     await userEvent.click(screen.getByText("Show hidden (2)"));
-    expect(rows(screen.container)).toEqual(["compression", "shield_probes", "http3", "images"]);
+    expect(rows(screen.container)).toEqual(["compression", "shield_probes", "http1", "images"]);
     await userEvent.click(row("images").querySelector("button")!);
     await expect
       .poll(() => rows(screen.container))
-      .toEqual(["compression", "shield_probes", "images", "http3"]);
+      .toEqual(["compression", "shield_probes", "images", "http1"]);
     expect(writes.at(-1)).toEqual({
       method: "PUT",
       path: "/sites/s1/recommendations/images/hidden",
@@ -214,6 +213,25 @@ describe("SiteRecommendations", () => {
     expect(scans).toBe(0);
     expect(draft.spec.compression).toBe(true);
     expect(section).toBe("performance");
+  });
+
+  it("leaves out advice of an older node this panel no longer gives", async () => {
+    const old = [
+      { key: "http3", severity: "info", section: "tls", fix: "http3", numbers: { requests: 5000 } },
+    ] as unknown as SiteRecommendation[];
+    const saved = all.splice(0, all.length, ...old);
+    hidden = new Set();
+    {
+      await using screen = await render(<Harness onState={() => {}} />);
+      await expect.element(screen.getByText("Nothing to recommend")).toBeVisible();
+      expect(rows(screen.container)).toEqual([]);
+    }
+    all.push(...saved);
+    hidden = new Set(["http3", "images"]);
+    await using screen = await render(<Harness onState={() => {}} />);
+    await userEvent.click(screen.getByText("Show hidden (1)"));
+    expect(rows(screen.container)).toEqual(["compression", "http1", "shield_probes", "images"]);
+    all.splice(0, all.length, ...saved);
   });
 
   it("explains advice without a fix", async () => {

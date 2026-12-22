@@ -2250,10 +2250,6 @@ export default {
           title: "Cache hashed assets for long",
           text: "{{requests}} requests ({{share}}) for files with a content hash in the name had a short or no browser cache. Such names change with the content, so they can be cached for a year and marked immutable.",
         },
-        http3: {
-          title: "Turn on HTTP/3",
-          text: "{{requests}} browser requests came in. HTTP/3 makes connections faster on mobile and lossy networks; the web server spends about twice the CPU per request on it.",
-        },
         http1: {
           title: "Many requests over HTTP/1.1",
           text: "{{share}} of browser requests ({{requests}}) used HTTP/1.1. Usually a proxy or load balancer in front of the site, or old clients.",
