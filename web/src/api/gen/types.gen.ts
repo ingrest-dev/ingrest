@@ -2265,7 +2265,7 @@ export type Cache = {
      */
     bypass_headers?: Array<string>;
     /**
-     * Microcache: responses stay fresh for 1 second, one request refreshes an entry while the others get the stale copy
+     * Microcache: responses stay fresh for 1 second unless the backend sends Cache-Control or Expires, one request refreshes an entry while the others get the stale copy
      */
     micro?: boolean;
     /**

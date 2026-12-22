@@ -2398,7 +2398,8 @@ export default {
       },
       modeHints: {
         ttl: "Responses 200 and 301 live for the given time unless the backend sends Cache-Control",
-        micro: "Responses live for 1 s: absorbs load spikes on dynamic pages",
+        micro:
+          "Responses live for 1 s unless the backend sends Cache-Control or Expires: absorbs load spikes on dynamic pages",
       },
       ttl: "Lifetime, s",
       maxSize: "Max size",

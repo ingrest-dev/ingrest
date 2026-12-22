@@ -5132,7 +5132,7 @@
             "type": "array"
           },
           "micro": {
-            "description": "Microcache: responses stay fresh for 1 second, one request refreshes an entry while the others get the stale copy",
+            "description": "Microcache: responses stay fresh for 1 second unless the backend sends Cache-Control or Expires, one request refreshes an entry while the others get the stale copy",
             "type": "boolean"
           },
           "size": {
