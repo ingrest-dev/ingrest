@@ -8389,7 +8389,7 @@ export default {
       rootShell: "Root shell as {{user}}",
       rootShellHint:
         "Lets the terminal open a shell as the panel user. Off by default: shells open as terminal users, who reach root through sudo.",
-      hint: "Named host users the terminal can open a shell as. With root SSH login off, one of them must have sudo, a password and a way to log in over SSH.",
+      hint: "Named host users the terminal can open a shell as. With root SSH login off, one of them must be able to log in over SSH and get root through sudo: with a password, or without one if sudo asks for none.",
       open: "Users",
       add: "Add user",
       addTitle: "Add a terminal user",
