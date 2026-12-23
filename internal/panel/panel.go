@@ -143,6 +143,7 @@ type Deps struct {
 	Binary         string
 	Sockets        string
 	HostIP         func() string
+	Outward        func(hosts []string) []string
 	ControllerHold func(ctx context.Context, candidate string) (*PanelUpdateHold, error)
 	Restart        func() error
 	CanRestart     func() error

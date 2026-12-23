@@ -160,6 +160,7 @@ type Service struct {
 	guard         func(ctx context.Context) (Guard, error)
 	geo           func(ctx context.Context) (country, asn string)
 	mesh          func(name string) []netip.Addr
+	external      func() string
 	panel         func(ctx context.Context) ([]Site, error)
 	panelDomains  func(ctx context.Context) ([]string, error)
 	panelPorts    func() []int
@@ -186,6 +187,8 @@ func (s *Service) EdgeProxyNeeded(ctx context.Context) (bool, error) {
 func (s *Service) SetGuard(fn func(ctx context.Context) (Guard, error)) { s.guard = fn }
 
 func (s *Service) SetMesh(fn func(name string) []netip.Addr) { s.mesh = fn }
+
+func (s *Service) SetExternal(fn func() string) { s.external = fn }
 
 func (s *Service) SetPanel(fn func(ctx context.Context) ([]Site, error)) { s.panel = fn }
 

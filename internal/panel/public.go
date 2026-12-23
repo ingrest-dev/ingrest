@@ -122,6 +122,9 @@ func (s *Service) publicView(ctx context.Context) (*PanelPublic, string) {
 		case wild && s.d.HostIP != nil:
 			host = s.d.HostIP()
 		}
+		if host != "" {
+			host = s.outward([]string{host})[0]
+		}
 	}
 	if host == "" {
 		return pub, ""

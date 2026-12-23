@@ -170,7 +170,18 @@ func (s *Service) urlHosts() []string {
 	return s.urlHostsFor(s.d.Config.ListenFamily, s.d.Config.ListenInterfaces)
 }
 
+func (s *Service) outward(hosts []string) []string {
+	if s.d.Outward == nil {
+		return hosts
+	}
+	return s.d.Outward(hosts)
+}
+
 func (s *Service) urlHostsFor(family string, names []string) []string {
+	return s.outward(s.boundHosts(family, names))
+}
+
+func (s *Service) boundHosts(family string, names []string) []string {
 	cfg := s.d.Config
 	host, _, _ := net.SplitHostPort(cfg.Listen)
 	if cfg.ListenHostFixed() {

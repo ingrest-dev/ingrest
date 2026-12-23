@@ -5,9 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { formatBytes } from "@/components/containers/ctr";
 import FormSection from "@/components/FormSection";
 import { TextButton } from "@/components/kit/text-button";
+import ExternalAddressSheet from "./ExternalAddressSheet";
 import HostnameSheet from "./HostnameSheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, formatRelative } from "@/composables/datetime";
+import { useExternalAddress } from "@/composables/externalAddress";
 import { useCurrentNode } from "@/composables/node";
 import { queries } from "@/queries";
 
@@ -17,6 +19,8 @@ export default function SettingsSystem(_props: Props) {
   const system = useQuery(queries.panelSystem());
   const node = useCurrentNode();
   const [renaming, setRenaming] = useState(false);
+  const external = useExternalAddress();
+  const [addressing, setAddressing] = useState(false);
   const hostname = node.data?.host.hostname ?? "";
   const webServer = useQuery({
     ...queries.webServer(),
@@ -96,6 +100,29 @@ export default function SettingsSystem(_props: Props) {
               </dd>
             </>
           ) : null}
+          {external.view ? (
+            <>
+              <dt className="text-muted-foreground self-center">{t("settings.external.label")}</dt>
+              <dd className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-mono text-xs leading-5">
+                  {external.view.address ||
+                    (external.view.behind_nat
+                      ? t("settings.external.unset")
+                      : external.view.interface_address || t("settings.external.unset"))}
+                </span>
+                <TextButton
+                  muted
+                  aria-label={t("settings.external.change")}
+                  onClick={() => {
+                    setAddressing(true);
+                  }}
+                >
+                  <Pencil />
+                  {t("settings.external.edit")}
+                </TextButton>
+              </dd>
+            </>
+          ) : null}
           {rows.map((r) => (
             <Fragment key={r.k}>
               <dt className="text-muted-foreground">{r.k}</dt>
@@ -107,6 +134,7 @@ export default function SettingsSystem(_props: Props) {
         </dl>
       )}
       <HostnameSheet current={hostname} open={renaming} onOpenChange={setRenaming} />
+      <ExternalAddressSheet {...external} open={addressing} onOpenChange={setAddressing} />
     </FormSection>
   );
 }

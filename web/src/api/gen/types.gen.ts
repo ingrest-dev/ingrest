@@ -3504,7 +3504,7 @@ export type DnsCheck = {
 export type DnsCheckResult = {
     items: Array<DnsCheck>;
     /**
-     * Global addresses of this server's interfaces
+     * External address of this server when one is set, then the global addresses of its interfaces
      */
     local: Array<string>;
     /**
@@ -4394,6 +4394,40 @@ export type ExposureListen = {
     interfaces: Array<string>;
 };
 
+export type ExternalAddress = {
+    /**
+     * Public IPv4 address set by hand; empty when none is set or the server has moved to another address since
+     */
+    address?: string;
+    /**
+     * The network interfaces hold only private IPv4 addresses, so the panel cannot tell the public one by itself
+     */
+    behind_nat: boolean;
+    /**
+     * The hint to set an external address is hidden: this server has none
+     */
+    dismissed: boolean;
+    /**
+     * IPv4 address of this server's network interface that the external address leads to
+     */
+    interface_address?: string;
+    /**
+     * Likely external address: the one the panel domain points to, or the one set before the server moved. Check it first: a domain behind a CDN points to the CDN
+     */
+    suggested?: string;
+};
+
+export type ExternalAddressInput = {
+    /**
+     * Public IPv4 address that leads to this server; empty removes it
+     */
+    address: string;
+    /**
+     * Hide the hint for a server without an external address; ignored when address is set
+     */
+    dismissed?: boolean;
+};
+
 export type Fail2BanBan = {
     ip: string;
     until?: string;
@@ -5123,6 +5157,10 @@ export type HostItem = {
     arch: string;
     cpu_model?: string;
     cpus: number;
+    /**
+     * Public IPv4 address set by hand for a server whose interfaces hold only private ones
+     */
+    external_address?: string;
     hostname: string;
     kernel: string;
     /**
@@ -8808,7 +8846,7 @@ export type PgReplicaInput = {
 
 export type PgReplication = {
     /**
-     * IPv4 addresses of this server's network interfaces
+     * IPv4 addresses of this server's network interfaces, then its external address when one is set
      */
     addresses: Array<string>;
     /**
@@ -28644,6 +28682,56 @@ export type GetStackVersionResponses = {
 };
 
 export type GetStackVersionResponse = GetStackVersionResponses[keyof GetStackVersionResponses];
+
+export type GetExternalAddressData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/system/external-address';
+};
+
+export type GetExternalAddressErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetExternalAddressError = GetExternalAddressErrors[keyof GetExternalAddressErrors];
+
+export type GetExternalAddressResponses = {
+    /**
+     * OK
+     */
+    200: ExternalAddress;
+};
+
+export type GetExternalAddressResponse = GetExternalAddressResponses[keyof GetExternalAddressResponses];
+
+export type SetExternalAddressData = {
+    body: ExternalAddressInput;
+    path?: never;
+    query?: never;
+    url: '/system/external-address';
+};
+
+export type SetExternalAddressErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type SetExternalAddressError = SetExternalAddressErrors[keyof SetExternalAddressErrors];
+
+export type SetExternalAddressResponses = {
+    /**
+     * OK
+     */
+    200: ExternalAddress;
+};
+
+export type SetExternalAddressResponse = SetExternalAddressResponses[keyof SetExternalAddressResponses];
 
 export type SetHostnameData = {
     body: HostnameInBody;

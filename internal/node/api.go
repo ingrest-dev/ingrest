@@ -32,6 +32,7 @@ type hostItem struct {
 	UptimeSeconds  int64      `json:"uptime_seconds"`
 	Virtualization string     `json:"virtualization,omitempty"`
 	Addrs          []hostAddr `json:"addrs" doc:"Global unicast addresses of physical and private network interfaces"`
+	External       string     `json:"external_address,omitempty" doc:"Public IPv4 address set by hand for a server whose interfaces hold only private ones"`
 }
 
 type hostAddr struct {
@@ -111,9 +112,13 @@ type Service struct {
 	nodes   map[string]Node
 	remotes func(id string) (RemoteStatus, bool)
 	renamed func(ctx context.Context)
+
+	external func() string
 }
 
 func (s *Service) SetRemotes(f func(id string) (RemoteStatus, bool)) { s.remotes = f }
+
+func (s *Service) SetExternal(f func() string) { s.external = f }
 
 func (s *Service) OnRename(f func(ctx context.Context)) { s.renamed = f }
 
@@ -187,6 +192,9 @@ func (s *Service) item(ctx context.Context, row db.Node) (nodeItem, error) {
 		Hostname: h.Hostname, OS: h.OS, Platform: h.Platform, Version: h.Version, Kernel: h.Kernel, Arch: h.Arch,
 		CPUs: h.CPUs, CPUModel: h.CPUModel, MemoryTotal: h.MemoryTotal, SwapTotal: h.SwapTotal, UptimeSeconds: int64(h.Uptime.Seconds()), Virtualization: h.Virtualization,
 		Addrs: make([]hostAddr, 0, len(h.Addrs)),
+	}
+	if s.external != nil {
+		it.Host.External = s.external()
 	}
 	for _, a := range h.Addrs {
 		it.Host.Addrs = append(it.Host.Addrs, hostAddr{Iface: a.Iface, Addr: a.Addr.String(), V6: a.Addr.Is6()})

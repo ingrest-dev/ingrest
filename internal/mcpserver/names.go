@@ -194,6 +194,8 @@ var toolNames = map[string]string{
 	"getHostSwap":                      "host_get_swap",
 	"getHostInterfaces":                "host_list_interfaces",
 	"setHostname":                      "host_set_name",
+	"getExternalAddress":               "host_get_external_address",
+	"setExternalAddress":               "host_set_external_address",
 	"controlRuntime":                   "runtimes_control",
 	"restartPanel":                     "panel_restart",
 	"rebootHost":                       "host_reboot",

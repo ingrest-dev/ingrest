@@ -401,8 +401,14 @@ export default {
       noRuntime: "Docker not found",
       ofTotal: "of {{n}}",
     },
+    external: {
+      text: "{{address}} is a private address. If the server is reached from the internet at another one, set it: panel links and hints will use it.",
+      set: "Set external address",
+      none: "There is none",
+    },
     server: {
       title: "Server",
+      external: "External",
       os: "OS",
       kernel: "Kernel",
       load: "Load",
@@ -3437,6 +3443,19 @@ export default {
       hint: "The release manifest is checked against its minisign signature and the binary against SHA-256. The current binary and a panel database snapshot are kept before the update; roll back with ingrest rollback. The channel also applies to panel containers and host tools.",
       unsigned:
         "This build has no update key: releases cannot be verified and automatic updates are off.",
+    },
+    external: {
+      label: "External address",
+      change: "Change external address",
+      edit: "Change",
+      unset: "Not set",
+      title: "External address",
+      hint: "The public IPv4 address that leads to this server when the provider keeps it outside the machine (NAT, floating IP). The dashboard, panel links, the node endpoint and the DNS check use it, and PostgreSQL replication offers it. Ports and firewall rules do not change.",
+      rules: "A public IPv4 address. Leave empty to use the address of the network interface.",
+      guess:
+        "A guess by the panel domain or by where the server connects from. Compare it with the address in your provider's control panel.",
+      saved: "External address saved",
+      removed: "External address removed",
     },
     hostname: {
       label: "Host name",

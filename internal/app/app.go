@@ -23,6 +23,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/crash"
 	"github.com/ingrest-dev/ingrest/internal/drift"
+	"github.com/ingrest-dev/ingrest/internal/hostaddr"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 
@@ -164,6 +165,7 @@ type App struct {
 	OS         *osupdates.Service
 	Runtimes   *runtimes.Service
 	Host       *hostsys.Service
+	HostAddr   *hostaddr.Service
 	Metrics    *metrics.Service
 	Alerts     *alerts.Service
 	Reboot     *reboot.Service
@@ -253,8 +255,26 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Edge.SetArmor(edge.NewHostArmor())
 	a.Edge.SetHistory(a.History)
 	a.Metrics.SetEdge(a.Edge)
+	a.HostAddr = hostaddr.New(context.Background(), hostaddr.Deps{
+		Store: st, Domains: func(ctx context.Context) ([]string, error) { return a.Panel.Domains(ctx) },
+		OnChange: func() {
+			for tag, scope := range map[string]string{"Host": "system:read", "Nodes": "nodes:read", "Panel": "panel:read"} {
+				a.hub.Publish(api.Change{Op: "setExternalAddress", Tag: tag, Scope: scope})
+			}
+			a.async.Go(func(ctx context.Context) {
+				if err := a.Fail2ban.Refresh(ctx); err != nil {
+					slog.Warn("fail2ban after an external address change", "err", err)
+				}
+				if a.Monitor != nil {
+					a.Monitor.RefreshProtected(ctx)
+				}
+			})
+		},
+	})
+	hostaddr.Register(a.Server.Registry(), a.HostAddr)
 	local := node.NewLocal(a.Engines, a.Edge)
 	a.Nodes = node.NewService(st, local)
+	a.Nodes.SetExternal(a.HostAddr.External)
 	node.Register(a.Server.Registry(), a.Nodes)
 	edge.Register(a.Server.Registry(), a.Edge, a.Jobs)
 	edge.RegisterStubs(a.Server.Registry(), a.Edge)
@@ -501,7 +521,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return a.Backups.WalgStorageAt(ctx, id, sub, at)
 	}, HoldRefs: func() func() { return a.Backups.HoldRefs() }, HostMemory: hostTotalMemory, OnChange: func(op, target string) {
 		hub.Publish(api.Change{Op: op, Tag: "PostgreSQL", Target: target, Scope: "postgres:read"})
-	}, Links: a.pgLinks, Rotated: a.pgRotated, HostAddrs: hostIPs, FirewallReady: a.FW.FiltersContainers, FirewallChanged: func(ctx context.Context) error {
+	}, Links: a.pgLinks, Rotated: a.pgRotated, HostAddrs: a.HostAddr.All, FirewallReady: a.FW.FiltersContainers, FirewallChanged: func(ctx context.Context) error {
 		return errors.Join(a.FW.Refresh(ctx), a.Fail2ban.Refresh(ctx))
 	}})
 	postgres.Register(a.Server.Registry(), a.PG, a.Jobs)
@@ -541,6 +561,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		},
 	})
 	a.Sites.SetMesh(a.Mesh.Addrs)
+	a.Sites.SetExternal(a.HostAddr.External)
 	for _, old := range []string{sites.PanelSocket, sites.PublicSocket} {
 		_ = os.Remove(filepath.Join(ap.Upstreams, old))
 	}
@@ -548,7 +569,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Server.SetPublicEdgeSocket(filepath.Join(ap.Panel, sites.PublicSocket))
 	a.Panel = panel.NewService(panel.Deps{
 		History: a.History,
-		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: primaryIP, ControllerHold: a.controllerHold,
+		Store:   st, Config: cfg, Sites: a.Sites, Server: a.Server, CertOK: a.Certs.Exists, CertFor: a.publicCert, Jobs: a.Jobs, Sockets: ap.Panel, HostIP: a.HostAddr.Interface, Outward: a.HostAddr.Hosts, ControllerHold: a.controllerHold,
 		OnAccess:  a.refreshPanelFirewall,
 		SetBinds:  a.Server.SetListen,
 		Listening: a.Server.Listening,
@@ -796,7 +817,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	inner := sync.OnceValue(a.Server.RemoteHandler)
 	if a.Controller, err = agent.NewController(agent.ControllerDeps{
 		Store: st, Dir: filepath.Join(cfg.Paths.Data, "controller"), Name: hostsys.LiveHostname, OnChange: nodesChanged, Audit: a.Audit, Version: version.Version,
-		DefaultHost: func(context.Context) string { return primaryIP() },
+		DefaultHost: func(context.Context) string { return a.HostAddr.Main() },
 		OnEndpoint: func(ctx context.Context) {
 			if err := a.FW.Refresh(ctx); err != nil {
 				slog.Warn("firewall refresh for the node endpoint", "err", err)
@@ -1338,6 +1359,9 @@ func (a *App) protected(ctx context.Context) ([]netip.Prefix, error) {
 	}
 	for _, h := range hostres.GlobalAddrs(nil) {
 		out = append(out, netip.PrefixFrom(h.Addr, h.Addr.BitLen()))
+	}
+	if ext, err := netip.ParseAddr(a.HostAddr.External()); err == nil {
+		out = append(out, netip.PrefixFrom(ext, ext.BitLen()))
 	}
 	list, err := a.Sites.List(ctx)
 	if err != nil {

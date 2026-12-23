@@ -43,7 +43,7 @@ type DNSCheck struct {
 
 type DNSCheckResult struct {
 	Items    []DNSCheck `json:"items"`
-	Local    []string   `json:"local" doc:"Global addresses of this server's interfaces"`
+	Local    []string   `json:"local" doc:"External address of this server when one is set, then the global addresses of its interfaces"`
 	Warnings []string   `json:"warnings,omitempty" doc:"Conditions this check cannot see, such as a firewall that drops CA validation from other countries"`
 }
 
@@ -53,6 +53,13 @@ func globalAddrs() []netip.Addr {
 		out = append(out, a.Addr)
 	}
 	return out
+}
+
+func (s *Service) externalAddr() string {
+	if s.external == nil {
+		return ""
+	}
+	return s.external()
 }
 
 func (s *Service) CheckDNS(ctx context.Context, domains []string) (*DNSCheckResult, error) {
@@ -71,6 +78,9 @@ func (s *Service) CheckDNS(ctx context.Context, domains []string) (*DNSCheckResu
 	}
 	local := globalAddrs()
 	all := localAddrs()
+	if ext, err := netip.ParseAddr(s.externalAddr()); err == nil {
+		local, all = slices.Insert(local, 0, ext), append(all, ext)
+	}
 	res := &DNSCheckResult{Items: make([]DNSCheck, len(clean)), Local: []string{}}
 	for _, a := range local {
 		res.Local = append(res.Local, a.String())

@@ -8327,7 +8327,7 @@
             "type": "array"
           },
           "local": {
-            "description": "Global addresses of this server's interfaces",
+            "description": "External address of this server when one is set, then the global addresses of its interfaces",
             "items": {
               "type": "string"
             },
@@ -10340,6 +10340,54 @@
         ],
         "type": "object"
       },
+      "ExternalAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Public IPv4 address set by hand; empty when none is set or the server has moved to another address since",
+            "type": "string"
+          },
+          "behind_nat": {
+            "description": "The network interfaces hold only private IPv4 addresses, so the panel cannot tell the public one by itself",
+            "type": "boolean"
+          },
+          "dismissed": {
+            "description": "The hint to set an external address is hidden: this server has none",
+            "type": "boolean"
+          },
+          "interface_address": {
+            "description": "IPv4 address of this server's network interface that the external address leads to",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "Likely external address: the one the panel domain points to, or the one set before the server moved. Check it first: a domain behind a CDN points to the CDN",
+            "type": "string"
+          }
+        },
+        "required": [
+          "behind_nat",
+          "dismissed"
+        ],
+        "type": "object"
+      },
+      "ExternalAddressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Public IPv4 address that leads to this server; empty removes it",
+            "maxLength": 15,
+            "type": "string"
+          },
+          "dismissed": {
+            "description": "Hide the hint for a server without an external address; ignored when address is set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "Fail2banBan": {
         "additionalProperties": false,
         "properties": {
@@ -12272,6 +12320,10 @@
           "cpus": {
             "format": "int64",
             "type": "integer"
+          },
+          "external_address": {
+            "description": "Public IPv4 address set by hand for a server whose interfaces hold only private ones",
+            "type": "string"
           },
           "hostname": {
             "type": "string"
@@ -20964,7 +21016,7 @@
         "additionalProperties": false,
         "properties": {
           "addresses": {
-            "description": "IPv4 addresses of this server's network interfaces",
+            "description": "IPv4 addresses of this server's network interfaces, then its external address when one is set",
             "items": {
               "type": "string"
             },
@@ -64530,6 +64582,108 @@
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": true,
         "x-ingrest-scope": "containers:write",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/system/external-address": {
+      "get": {
+        "description": "The public IPv4 address that leads to this server when its network interfaces hold only private ones, as behind a provider's NAT. suggested is a guess for a person to confirm.",
+        "operationId": "getExternalAddress",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalAddress"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "External address of this node",
+        "tags": [
+          "Host"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "system:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      },
+      "put": {
+        "description": "The dashboard, panel links, the node endpoint and the DNS check use it, and PostgreSQL replication offers it. Ports and firewall rules keep the addresses of the network interfaces. The value is tied to the current interface address: once the server gets another one, it is no longer used.",
+        "operationId": "setExternalAddress",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalAddressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalAddress"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set the external address of this node",
+        "tags": [
+          "Host"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "system:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
       }
