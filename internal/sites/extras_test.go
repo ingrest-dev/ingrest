@@ -841,6 +841,125 @@ func TestUpstreamsCannotRepublishThePanel(t *testing.T) {
 	}
 }
 
+func TestPanelGuardKnowsTheExternalAddress(t *testing.T) {
+	svc := newService(t)
+	ext := ""
+	svc.SetExternal(func() string { return ext })
+	svc.SetPanelPorts(func() []int { return []int{24817} })
+	ctx, opts := t.Context(), Options{Actor: "test"}
+	res, err := svc.Create(ctx, proxySite("app", "app.example.com"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Site.ID
+	for i, st := range []struct {
+		ext, target string
+		refused     bool
+	}{
+		{"", "9.9.9.9:24817", false},
+		{"9.9.9.9", "9.9.9.9:24817", false},
+		{"9.9.9.9", "[::ffff:9.9.9.9]:24817", true},
+		{"9.9.9.9", "9.9.9.9:8080", false},
+		{"9.9.9.9", "9.9.9.9:24817", true},
+		{"9.9.9.9", "8.8.8.8:24817", false},
+		{"9.9.9.9", "127.0.0.1:24817", true},
+		{"9.9.9.9", "127.0.0.1:3000", false},
+		{"8.8.8.8", "9.9.9.9:24817", false},
+		{"8.8.8.8", "8.8.8.8:24817", true},
+		{"2620:fe::fe", "[2620:fe::fe]:24817", true},
+		{"", "8.8.8.8:24817", false},
+	} {
+		ext = st.ext
+		cur, err := svc.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := cur.Spec.Upstreams[0].Servers[0].Address
+		cur.Spec.Upstreams[0].Servers[0].Address = st.target
+		_, err = svc.Update(ctx, id, *cur, opts)
+		if fe, ok := errors.AsType[*fielderr.Error](err); st.refused != ok || !st.refused && err != nil || ok && !strings.Contains(fe.Msg, "is the panel") {
+			t.Fatalf("step %d, external %q, target %s: %v", i, st.ext, st.target, err)
+		}
+		want := st.target
+		if st.refused {
+			want = before
+		}
+		if cur, err = svc.Get(ctx, id); err != nil || cur.Spec.Upstreams[0].Servers[0].Address != want {
+			t.Fatalf("step %d: stored %+v, want %s: %v", i, cur, want, err)
+		}
+	}
+
+	ext = "8.8.8.8"
+	if _, err := svc.Create(ctx, proxySite("blog", "blog.example.com"), opts); err != nil {
+		t.Fatalf("a new site next to one that points at the panel: %v", err)
+	}
+	if err := svc.Rebase(ctx); err != nil {
+		t.Fatalf("rebase with a site that points at the panel: %v", err)
+	}
+	if cur, err := svc.Get(ctx, id); err != nil || !cur.Enabled || cur.Spec.Upstreams[0].Servers[0].Address != "8.8.8.8:24817" {
+		t.Fatalf("an existing site changed on its own: %+v, %v", cur, err)
+	}
+}
+
+func TestASiteOlderThanTheExternalAddressStaysEditable(t *testing.T) {
+	c := newScene(t)
+	ext := ""
+	c.svc.SetExternal(func() string { return ext })
+	c.svc.SetPanelPorts(func() []int { return []int{24817} })
+	const target = "9.9.9.9:24817"
+	site := backendSite("a")
+	site.Spec.Upstreams[0].Servers[0].Address = target
+	id := c.create(site)
+	old, err := c.svc.Get(c.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.svc.Update(c.ctx, id, *old, sudoOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stays := func(step string, enabled bool) {
+		t.Helper()
+		cur, err := c.svc.Get(c.ctx, id)
+		if err != nil || cur.Enabled != enabled || cur.Spec.Upstreams[0].Servers[0].Address != target {
+			t.Fatalf("%s: %+v, %v", step, cur, err)
+		}
+	}
+
+	ext = "9.9.9.9"
+	c.mustUpdate(id, func(s *Site) { s.Enabled = false })
+	stays("switch off", false)
+	c.mustUpdate(id, func(s *Site) { s.Enabled = true })
+	stays("switch on", true)
+	c.mustUpdate(id, func(s *Site) { s.Spec.MaxBodySize = "50m" })
+	stays("another field", true)
+	c.fileEdit(id, func(f string) string {
+		return strings.Replace(f, "client_max_body_size 50m;", "client_max_body_size 77m;", 1)
+	})
+	stays("hand edit", true)
+	if got := c.spec(id).MaxBodySize; got != "77m" {
+		t.Fatalf("a hand edit was not read: %q", got)
+	}
+	back, err := c.svc.Rollback(c.ctx, res.Version, sudoOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stays("rollback", true)
+	if got := c.spec(id).MaxBodySize; got == "77m" {
+		t.Fatalf("rollback kept the current settings: %+v", back)
+	}
+
+	c.mustUpdate(id, func(s *Site) { s.Spec.Upstreams[0].Servers[0].Address = "127.0.0.1:3000" })
+	cur, err := c.svc.Get(c.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur.Spec.Upstreams[0].Servers[0].Address = target
+	if _, err := c.svc.Update(c.ctx, id, *cur, sudoOpts); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the panel address was taken back: %v", err)
+	}
+}
+
 func TestPanelGuardLooksUpThroughTheEdgeResolver(t *testing.T) {
 	pc, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp", "127.0.0.1:0")
 	if err != nil {

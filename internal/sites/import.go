@@ -89,7 +89,7 @@ func (s *Service) Import(ctx context.Context, in ImportSite, saveDir string, opt
 		return nil, err
 	}
 	out.Notes = append(out.Notes, notes...)
-	if err := s.prepare(ctx, &site, nil); err != nil {
+	if err := s.prepare(ctx, &site, nil, nil); err != nil {
 		return nil, err
 	}
 	if file != nil && file.Conf != nginxconf.StripMarkers(file.Base) {
