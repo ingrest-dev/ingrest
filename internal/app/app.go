@@ -970,6 +970,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.flushers.Go(func() { a.FW.Run(ctx) })
 	go func() {
+		if err := a.Fail2ban.Recover(ctx); err != nil {
+			slog.Warn("start failed fail2ban", "err", err)
+		}
 		if err := a.Fail2ban.Refresh(ctx); err != nil {
 			slog.Warn("refresh fail2ban at start", "err", err)
 		}

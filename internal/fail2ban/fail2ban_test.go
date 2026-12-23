@@ -51,6 +51,11 @@ type fakeRunner struct {
 	unbanErr error
 	socket   string
 	booting  int
+	enabled  bool
+	active   bool
+	failed   bool
+	dies     bool
+	onStart  func()
 	bans     map[string][]string
 	bin      string
 	version  string
@@ -83,8 +88,35 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 		f.booting--
 		return nil, errors.New("socket not ready")
 	}
-	if strings.HasSuffix(line, "enable --now fail2ban") {
+	state := func(ok bool) ([]byte, error) {
+		if !ok {
+			return nil, errors.New("exit status 1")
+		}
+		return nil, nil
+	}
+	switch line {
+	case "systemctl enable --now fail2ban":
+		f.enabled, f.active, f.failed = true, !f.dies, f.dies
+		if f.onStart != nil {
+			f.onStart()
+		}
+		if f.dies {
+			return nil, nil
+		}
 		return nil, os.WriteFile(f.socket, nil, 0o600)
+	case "systemctl disable --now fail2ban":
+		f.enabled, f.active = false, false
+		return nil, os.RemoveAll(f.socket)
+	case "systemctl is-enabled --quiet fail2ban":
+		return state(f.enabled)
+	case "systemctl is-active --quiet fail2ban":
+		return state(f.active)
+	case "systemctl is-failed --quiet fail2ban":
+		return state(f.failed)
+	case "fail2ban-client ping":
+		if f.booting == 0 && f.active {
+			return nil, os.WriteFile(f.socket, nil, 0o600)
+		}
 	}
 	if line == "fail2ban-client status" {
 		names := make([]string, 0, len(f.bans))
@@ -208,6 +240,180 @@ func TestRefreshFollowsTheAllowlist(t *testing.T) {
 	data, _ = os.ReadFile(p.DropIn)
 	if strings.Contains(string(data), "198.51.100.7") {
 		t.Fatalf("removed address stays in ignoreip:\n%s", data)
+	}
+}
+
+func TestRefreshLeavesAStoppedServiceStopped(t *testing.T) {
+	r := &fakeRunner{}
+	s, p := service(t, r)
+	keep := []netip.Prefix{}
+	s.env.Protected = func(context.Context) ([]netip.Prefix, error) { return keep, nil }
+	if err := s.Update(t.Context(), DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Control(t.Context(), "stop"); err != nil {
+		t.Fatal(err)
+	}
+	r.calls = nil
+	for _, addr := range []string{"", "9.9.9.9/32", "8.8.8.8/32"} {
+		if addr != "" {
+			keep = []netip.Prefix{netip.MustParsePrefix(addr)}
+		}
+		if err := s.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if s.running() || slices.Contains(r.calls, "systemctl enable --now fail2ban") {
+			t.Fatalf("refresh with %q started a stopped service: %v", addr, r.calls)
+		}
+		data, err := os.ReadFile(p.DropIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ip, _, _ := strings.Cut(addr, "/"); !strings.Contains(string(data), ip) {
+			t.Fatalf("%q did not reach ignoreip:\n%s", addr, data)
+		}
+	}
+	if err := s.Control(t.Context(), "start"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.running() {
+		t.Fatal("start did not start the service")
+	}
+}
+
+func TestRefreshNeverStartsTheService(t *testing.T) {
+	for name, state := range map[string]fakeRunner{
+		"stopped in the panel": {},
+		"systemctl stop":       {enabled: true},
+		"failed":               {enabled: true, failed: true, testErr: errors.New("broken jail.d")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &fakeRunner{}
+			s, p := service(t, r)
+			if err := s.Update(t.Context(), DefaultSettings()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(p.Socket); err != nil {
+				t.Fatal(err)
+			}
+			r.enabled, r.active, r.failed, r.testErr, r.calls = state.enabled, false, state.failed, state.testErr, nil
+			for _, ip := range []string{"198.51.100.7", "9.9.9.9", "9.9.9.9", "8.8.8.8"} {
+				s.env.Protected = func(context.Context) ([]netip.Prefix, error) {
+					return []netip.Prefix{netip.MustParsePrefix(ip + "/32")}, nil
+				}
+				if err := s.Refresh(t.Context()); err != nil {
+					t.Fatalf("%s: a service that is down blocks the caller: %v", ip, err)
+				}
+				data, err := os.ReadFile(p.DropIn)
+				if err != nil || !strings.Contains(string(data), "::1 "+ip+"\n") {
+					t.Fatalf("%s did not reach ignoreip: %v\n%s", ip, err, data)
+				}
+			}
+			for _, c := range r.calls {
+				if c != "systemctl is-active --quiet fail2ban" && c != "systemctl try-restart fail2ban" {
+					t.Fatalf("refresh of a service that is down ran %q", c)
+				}
+			}
+		})
+	}
+}
+
+func TestRefreshWaitsForAStartingService(t *testing.T) {
+	for name, keep := range map[string]string{"same files": "198.51.100.7", "new address": "203.0.113.5"} {
+		t.Run(name, func(t *testing.T) {
+			r := &fakeRunner{bans: map[string][]string{"sshd": {keep, "203.0.113.9"}}}
+			s, p := service(t, r)
+			if err := s.Update(t.Context(), DefaultSettings()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(p.Socket); err != nil {
+				t.Fatal(err)
+			}
+			s.env.Protected = func(context.Context) ([]netip.Prefix, error) {
+				return []netip.Prefix{netip.MustParsePrefix(keep + "/32")}, nil
+			}
+			r.booting = 2
+			if err := s.Refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(r.bans["sshd"], []string{"203.0.113.9"}) {
+				t.Fatalf("protected address stays banned: %v", r.bans)
+			}
+			if want := map[string]int{"same files": 0, "new address": 1}[name]; r.reloads() != want {
+				t.Fatalf("reloads %d, want %d", r.reloads(), want)
+			}
+		})
+	}
+}
+
+func TestRefreshRestartsASlowStart(t *testing.T) {
+	r := &fakeRunner{}
+	s, p := service(t, r)
+	if err := s.Update(t.Context(), DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p.Socket); err != nil {
+		t.Fatal(err)
+	}
+	s.env.Protected = func(context.Context) ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("9.9.9.9/32")}, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.booting, r.calls = 1<<30, nil
+	if err := s.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.calls, "systemctl try-restart fail2ban") {
+		t.Fatalf("a slow service keeps the old file: %v", r.calls)
+	}
+}
+
+func TestRecoverStartsOnlyAFailedEnabledService(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		enabled, failed bool
+		foreign, dies   bool
+		start, wantErr  bool
+	}{
+		{name: "failed", enabled: true, failed: true, start: true},
+		{name: "failed and dies again", enabled: true, failed: true, dies: true, start: true, wantErr: true},
+		{name: "failed, then stopped in the panel", failed: true},
+		{name: "systemctl stop", enabled: true},
+		{name: "not set up by the panel", enabled: true, failed: true, foreign: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeRunner{}
+			s, p := service(t, r)
+			if err := s.Update(t.Context(), DefaultSettings()); err != nil {
+				t.Fatal(err)
+			}
+			r.calls = nil
+			if err := s.Recover(t.Context()); err != nil || len(r.calls) != 0 {
+				t.Fatalf("a running service was touched: %v, %v", r.calls, err)
+			}
+			if err := os.Remove(p.Socket); err != nil {
+				t.Fatal(err)
+			}
+			if tc.foreign {
+				if err := os.Remove(p.DropIn); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.enabled, r.active, r.failed, r.dies, r.calls = tc.enabled, false, tc.failed, tc.dies, nil
+			s.env.Protected = func(context.Context) ([]netip.Prefix, error) {
+				return []netip.Prefix{netip.MustParsePrefix("9.9.9.9/32")}, nil
+			}
+			r.onStart = func() {
+				if data, _ := os.ReadFile(p.DropIn); !strings.Contains(string(data), "::1 9.9.9.9\n") {
+					t.Errorf("started with an old file:\n%s", data)
+				}
+			}
+			err := s.Recover(t.Context())
+			if (err != nil) != tc.wantErr || slices.Contains(r.calls, "systemctl enable --now fail2ban") != tc.start || s.running() != (tc.start && !tc.dies) {
+				t.Fatalf("running %v, err %v, calls %v", s.running(), err, r.calls)
+			}
+		})
 	}
 }
 
