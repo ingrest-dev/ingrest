@@ -51,6 +51,13 @@ and adapters of the level that fell out of support.
 - PUT /ssh removed the required property `interfaces` from the response with the `200` status
 - PUT /vulns/sources removed the request property `disabled`
 
+## Left out by the UI
+
+Older nodes still recommend HTTP/3 for a site; `SiteRecommendations.tsx` shows only the recommendations it has a text for.
+
+- GET /sites/{id}/recommendations added the new `http3` enum value to the `hidden/items/fix` response property for the response status `200` (shared schema: `SiteRecommendation`, also at `items/items/fix`)
+- GET /sites/{id}/recommendations added the new `http3` enum value to the `hidden/items/key` response property for the response status `200` (shared schema: `SiteRecommendation`, also at `items/items/key`)
+
 ## Missing on older nodes
 
 The node shows as older in the UI; these calls fail there until it is updated.
@@ -120,6 +127,14 @@ An operation without a body there skips the request body: the call works as befo
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
 - GET /mcp/calls API path removed without deprecation
+- GET /mcp/approvals removed the required property `items/items/kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/approve removed the required property `kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/reject removed the required property `kind` from the response with the `200` status
+- POST /mcp/approvals/{id}/window API path removed without deprecation
+- GET /mcp/windows API path removed without deprecation
+- PUT /mcp/windows/{id} API path removed without deprecation
+- DELETE /mcp/windows/{id} API path removed without deprecation
+- PUT /mcp/settings removed the request property `window`
 - GET /oauth/grants removed the required property `items/items/blocked_sources` from the response with the `200` status
 - GET /oauth/grants removed the required property `items/items/sources` from the response with the `200` status
 - PUT /oauth/grants/{id} API removed without deprecation

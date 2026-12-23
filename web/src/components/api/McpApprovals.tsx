@@ -2,14 +2,17 @@ import { TextLink } from "@/components/kit/text-button";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { Check, Info, X } from "lucide-react";
+import { Check, Info, KeyRound, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { approveMcpApproval, rejectMcpApproval, type McpApproval } from "@/api/gen";
+import { approveMcpApproval, openMcpWindow, rejectMcpApproval, type McpApproval } from "@/api/gen";
+import McpWindows from "@/components/api/McpWindows";
+import WindowLength from "@/components/api/WindowLength";
 import EmptyRow from "@/components/EmptyRow";
 import { ErrorAlert } from "@/components/kit/alert";
+import { Badge } from "@/components/kit/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/kit/spinner";
-import { formatDate, formatRelative } from "@/composables/datetime";
+import { formatDate, formatRelative, formatSeconds } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
@@ -23,6 +26,9 @@ export default function McpApprovals(_props: Props) {
   const list = useQuery(queries.mcpApprovals());
   const items = list.data ?? [];
   const [busy, setBusy] = useState("");
+  const [lengths, setLengths] = useState<Record<string, number>>({});
+  const windows = !!settings.data?.confirm && !!settings.data.window;
+  const lengthOf = (x: McpApproval) => lengths[x.id] ?? x.minutes ?? 60;
   const tones: Record<string, string> = {
     pending: "bg-warning-bg text-warning-fg",
     approved: "bg-info/10 text-info",
@@ -30,6 +36,21 @@ export default function McpApprovals(_props: Props) {
     rejected: "bg-destructive-bg text-destructive-fg",
     expired: "bg-muted text-muted-foreground",
   };
+  async function openWindow(x: McpApproval) {
+    setBusy(x.id + "window");
+    try {
+      await withSudo(() => openMcpWindow({ path: { id: x.id }, body: { minutes: lengthOf(x) } }));
+      notifySuccess(t("apiPage.mcp.windows.opened"));
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["mcp-approvals"] }),
+        qc.invalidateQueries({ queryKey: ["mcp-windows"] }),
+      ]);
+      setBusy("");
+    }
+  }
   function args(x: McpApproval) {
     const text = JSON.stringify(x.arguments);
     return text === "{}" ? "" : text;
@@ -63,6 +84,7 @@ export default function McpApprovals(_props: Props) {
   }
   return (
     <>
+      <McpWindows />
       {list.isPending ? (
         <SkeletonRows count={2} className="p-4" row="h-12" />
       ) : list.isError ? (
@@ -76,14 +98,28 @@ export default function McpApprovals(_props: Props) {
           {items.map((x) => (
             <li key={x.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3">
               <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-mono text-xs font-medium">{x.tool}</span>
-                  {x.target ? <span className="text-xs font-medium">{x.target}</span> : null}
-                  <span className="text-muted-foreground text-xs">{x.summary}</span>
-                </div>
-                <span className="text-muted-foreground font-mono text-xs break-all">
-                  {x.method} {x.path}
-                </span>
+                {x.kind === "access" ? (
+                  <>
+                    <span className="text-sm font-medium">
+                      {t("apiPage.mcp.windows.request", {
+                        length: formatSeconds((x.minutes ?? 60) * 60),
+                      })}
+                    </span>
+                    <span className="text-muted-foreground text-sm break-words">{x.reason}</span>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      {x.node ? <Badge variant="outline">{x.node}</Badge> : null}
+                      <span className="font-mono text-xs font-medium">{x.tool}</span>
+                      {x.target ? <span className="text-xs font-medium">{x.target}</span> : null}
+                      <span className="text-muted-foreground text-xs">{x.summary}</span>
+                    </div>
+                    <span className="text-muted-foreground font-mono text-xs break-all">
+                      {x.method} {x.path}
+                    </span>
+                  </>
+                )}
                 {args(x) ? (
                   <code
                     title={args(x)}
@@ -108,7 +144,7 @@ export default function McpApprovals(_props: Props) {
                   </span>
                 ) : null}
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
+              <div className="flex max-w-full min-w-0 flex-col items-start gap-1.5 sm:items-end">
                 <div className="flex items-center gap-2">
                   <span title={formatDate(x.created_at)} className="text-muted-foreground text-xs">
                     {x.actor}
@@ -131,7 +167,7 @@ export default function McpApprovals(_props: Props) {
                   </span>
                 </div>
                 {x.status === "pending" ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     <span
                       title={formatDate(x.expires_at)}
                       className="text-muted-foreground text-xs"
@@ -151,16 +187,37 @@ export default function McpApprovals(_props: Props) {
                       {busy === x.id + false ? <Spinner swap /> : <X />}
                       {t("apiPage.mcp.approvals.reject")}
                     </Button>
-                    <Button
-                      size="sm"
-                      disabled={!!busy || !x.readable}
-                      onClick={() => {
-                        void decide(x, true);
-                      }}
-                    >
-                      {busy === x.id + true ? <Spinner swap /> : <Check />}
-                      {t("apiPage.mcp.approvals.approve")}
-                    </Button>
+                    {x.kind === "call" ? (
+                      <Button
+                        size="sm"
+                        variant={windows ? "outline" : "default"}
+                        disabled={!!busy || !x.readable}
+                        onClick={() => {
+                          void decide(x, true);
+                        }}
+                      >
+                        {busy === x.id + true ? <Spinner swap /> : <Check />}
+                        {t(
+                          windows
+                            ? "apiPage.mcp.approvals.approveOnce"
+                            : "apiPage.mcp.approvals.approve",
+                        )}
+                      </Button>
+                    ) : null}
+                    {windows ? (
+                      <>
+                        <WindowLength
+                          size="sm"
+                          value={lengthOf(x)}
+                          disabled={!!busy}
+                          onChange={(v) => setLengths((prev) => ({ ...prev, [x.id]: v }))}
+                        />
+                        <Button size="sm" disabled={!!busy} onClick={() => void openWindow(x)}>
+                          {busy === x.id + "window" ? <Spinner swap /> : <KeyRound />}
+                          {t("apiPage.mcp.windows.open")}
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 ) : x.decided_by ? (
                   <span className="text-muted-foreground text-xs">
@@ -181,8 +238,8 @@ export default function McpApprovals(_props: Props) {
       <div className="text-muted-foreground flex items-start gap-1.5 border-t px-4 py-3 text-sm">
         <Info className="mt-0.5 size-3 shrink-0" />
         <span>
-          {t("apiPage.mcp.approvals.hint")} {t("apiPage.mcp.approvals.notify")}{" "}
-          <TextLink to="/alerts">{t("nav.alerts")}</TextLink>
+          {t(windows ? "apiPage.mcp.windows.hint" : "apiPage.mcp.approvals.hint")}{" "}
+          {t("apiPage.mcp.approvals.notify")} <TextLink to="/alerts">{t("nav.alerts")}</TextLink>
         </span>
       </div>
     </>

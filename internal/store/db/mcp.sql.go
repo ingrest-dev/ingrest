@@ -57,6 +57,22 @@ func (q *Queries) CountActiveMCPPlans(ctx context.Context, arg CountActiveMCPPla
 	return count, err
 }
 
+const countPendingMCPPlans = `-- name: CountPendingMCPPlans :one
+SELECT count(*) FROM mcp_plans WHERE owner = ? AND status = 'pending' AND expires_at > ?
+`
+
+type CountPendingMCPPlansParams struct {
+	Owner     string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CountPendingMCPPlans(ctx context.Context, arg CountPendingMCPPlansParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingMCPPlans, arg.Owner, arg.ExpiresAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMCPPlan = `-- name: CreateMCPPlan :exec
 INSERT INTO mcp_plans (id, tool, summary, owner, actor, method, path, args, args_hash, status, created_at, expires_at, target, preview)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -128,12 +144,54 @@ func (q *Queries) DecideMCPPlan(ctx context.Context, arg DecideMCPPlanParams) (i
 	return result.RowsAffected()
 }
 
+const deleteMCPWindow = `-- name: DeleteMCPWindow :one
+DELETE FROM mcp_windows WHERE id = ? RETURNING id, owner, actor, opened_by, opened_at, expires_at
+`
+
+func (q *Queries) DeleteMCPWindow(ctx context.Context, id string) (McpWindow, error) {
+	row := q.db.QueryRowContext(ctx, deleteMCPWindow, id)
+	var i McpWindow
+	err := row.Scan(
+		&i.ID,
+		&i.Owner,
+		&i.Actor,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const deleteMCPWindows = `-- name: DeleteMCPWindows :execrows
+DELETE FROM mcp_windows
+`
+
+func (q *Queries) DeleteMCPWindows(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMCPWindows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const expireMCPPlans = `-- name: ExpireMCPPlans :execrows
 UPDATE mcp_plans SET status = 'expired' WHERE status IN ('planned', 'pending', 'approved') AND expires_at <= ?
 `
 
 func (q *Queries) ExpireMCPPlans(ctx context.Context, expiresAt time.Time) (int64, error) {
 	result, err := q.db.ExecContext(ctx, expireMCPPlans, expiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const expireMCPWindows = `-- name: ExpireMCPWindows :execrows
+DELETE FROM mcp_windows WHERE expires_at <= ?
+`
+
+func (q *Queries) ExpireMCPWindows(ctx context.Context, expiresAt time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireMCPWindows, expiresAt)
 	if err != nil {
 		return 0, err
 	}
@@ -167,6 +225,92 @@ func (q *Queries) GetMCPPlan(ctx context.Context, id string) (McpPlan, error) {
 		&i.Preview,
 	)
 	return i, err
+}
+
+const getMCPWindow = `-- name: GetMCPWindow :one
+SELECT id, owner, actor, opened_by, opened_at, expires_at FROM mcp_windows WHERE owner = ? AND expires_at > ?
+`
+
+type GetMCPWindowParams struct {
+	Owner     string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) GetMCPWindow(ctx context.Context, arg GetMCPWindowParams) (McpWindow, error) {
+	row := q.db.QueryRowContext(ctx, getMCPWindow, arg.Owner, arg.ExpiresAt)
+	var i McpWindow
+	err := row.Scan(
+		&i.ID,
+		&i.Owner,
+		&i.Actor,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const getPendingMCPPlanByTool = `-- name: GetPendingMCPPlanByTool :one
+SELECT id, tool, summary, owner, actor, method, path, args, args_hash, status, created_at, expires_at, decided_at, decided_by, result, target, preview FROM mcp_plans WHERE owner = ? AND tool = ? AND status = 'pending' AND expires_at > ?
+ORDER BY created_at DESC LIMIT 1
+`
+
+type GetPendingMCPPlanByToolParams struct {
+	Owner     string
+	Tool      string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) GetPendingMCPPlanByTool(ctx context.Context, arg GetPendingMCPPlanByToolParams) (McpPlan, error) {
+	row := q.db.QueryRowContext(ctx, getPendingMCPPlanByTool, arg.Owner, arg.Tool, arg.ExpiresAt)
+	var i McpPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Tool,
+		&i.Summary,
+		&i.Owner,
+		&i.Actor,
+		&i.Method,
+		&i.Path,
+		&i.Args,
+		&i.ArgsHash,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.DecidedAt,
+		&i.DecidedBy,
+		&i.Result,
+		&i.Target,
+		&i.Preview,
+	)
+	return i, err
+}
+
+const grantMCPAccessRequests = `-- name: GrantMCPAccessRequests :execrows
+UPDATE mcp_plans SET status = 'executed', decided_at = ?1, decided_by = ?2
+WHERE owner = ?3 AND tool = ?4 AND status = 'pending' AND expires_at > ?5
+`
+
+type GrantMCPAccessRequestsParams struct {
+	DecidedAt sql.NullTime
+	DecidedBy string
+	Owner     string
+	Tool      string
+	Now       time.Time
+}
+
+func (q *Queries) GrantMCPAccessRequests(ctx context.Context, arg GrantMCPAccessRequestsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, grantMCPAccessRequests,
+		arg.DecidedAt,
+		arg.DecidedBy,
+		arg.Owner,
+		arg.Tool,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertMCPCall = `-- name: InsertMCPCall :exec
@@ -261,7 +405,7 @@ func (q *Queries) ListMCPCalls(ctx context.Context, arg ListMCPCallsParams) ([]M
 const listMCPPlans = `-- name: ListMCPPlans :many
 SELECT id, tool, summary, owner, actor, method, path, args, args_hash, status, created_at, expires_at, decided_at, decided_by, result, target, preview FROM mcp_plans
 WHERE status != 'planned' AND (CAST(?1 AS TEXT) = '' OR status = ?1)
-ORDER BY created_at DESC
+ORDER BY status = 'pending' DESC, created_at DESC
 LIMIT ?2
 `
 
@@ -297,6 +441,40 @@ func (q *Queries) ListMCPPlans(ctx context.Context, arg ListMCPPlansParams) ([]M
 			&i.Result,
 			&i.Target,
 			&i.Preview,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMCPWindows = `-- name: ListMCPWindows :many
+SELECT id, owner, actor, opened_by, opened_at, expires_at FROM mcp_windows WHERE expires_at > ? ORDER BY expires_at DESC
+`
+
+func (q *Queries) ListMCPWindows(ctx context.Context, expiresAt time.Time) ([]McpWindow, error) {
+	rows, err := q.db.QueryContext(ctx, listMCPWindows, expiresAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []McpWindow{}
+	for rows.Next() {
+		var i McpWindow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Owner,
+			&i.Actor,
+			&i.OpenedBy,
+			&i.OpenedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -370,6 +548,53 @@ func (q *Queries) ReleaseMCPPlan(ctx context.Context, arg ReleaseMCPPlanParams) 
 	return err
 }
 
+const releasePendingMCPPlans = `-- name: ReleasePendingMCPPlans :execrows
+UPDATE mcp_plans SET status = 'planned', expires_at = ?1
+WHERE owner = ?2 AND status = 'pending' AND expires_at > ?3
+`
+
+type ReleasePendingMCPPlansParams struct {
+	Until time.Time
+	Owner string
+	Now   time.Time
+}
+
+func (q *Queries) ReleasePendingMCPPlans(ctx context.Context, arg ReleasePendingMCPPlansParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releasePendingMCPPlans, arg.Until, arg.Owner, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const saveMCPWindow = `-- name: SaveMCPWindow :exec
+INSERT INTO mcp_windows (id, owner, actor, opened_by, opened_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (owner) DO UPDATE SET id = excluded.id, actor = excluded.actor, opened_by = excluded.opened_by,
+  opened_at = excluded.opened_at, expires_at = excluded.expires_at
+`
+
+type SaveMCPWindowParams struct {
+	ID        string
+	Owner     string
+	Actor     string
+	OpenedBy  string
+	OpenedAt  time.Time
+	ExpiresAt time.Time
+}
+
+func (q *Queries) SaveMCPWindow(ctx context.Context, arg SaveMCPWindowParams) error {
+	_, err := q.db.ExecContext(ctx, saveMCPWindow,
+		arg.ID,
+		arg.Owner,
+		arg.Actor,
+		arg.OpenedBy,
+		arg.OpenedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const setMCPPlanResult = `-- name: SetMCPPlanResult :exec
 UPDATE mcp_plans SET result = ? WHERE id = ?
 `
@@ -382,4 +607,28 @@ type SetMCPPlanResultParams struct {
 func (q *Queries) SetMCPPlanResult(ctx context.Context, arg SetMCPPlanResultParams) error {
 	_, err := q.db.ExecContext(ctx, setMCPPlanResult, arg.Result, arg.ID)
 	return err
+}
+
+const setMCPWindowEnd = `-- name: SetMCPWindowEnd :one
+UPDATE mcp_windows SET expires_at = ?1 WHERE id = ?2 AND expires_at > ?3 RETURNING id, owner, actor, opened_by, opened_at, expires_at
+`
+
+type SetMCPWindowEndParams struct {
+	ExpiresAt time.Time
+	ID        string
+	Now       time.Time
+}
+
+func (q *Queries) SetMCPWindowEnd(ctx context.Context, arg SetMCPWindowEndParams) (McpWindow, error) {
+	row := q.db.QueryRowContext(ctx, setMCPWindowEnd, arg.ExpiresAt, arg.ID, arg.Now)
+	var i McpWindow
+	err := row.Scan(
+		&i.ID,
+		&i.Owner,
+		&i.Actor,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
 }

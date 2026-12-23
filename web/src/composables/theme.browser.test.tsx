@@ -26,7 +26,8 @@ const system = vi.hoisted(() => {
   return state;
 });
 
-const boot = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+const page = new DOMParser().parseFromString(html, "text/html");
+const boot = page.querySelector("script:not([src])")?.textContent ?? "";
 const root = document.documentElement;
 
 function reload() {

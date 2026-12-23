@@ -48,16 +48,22 @@ type fakeExec struct {
 	keys   []string
 	bodies []string
 	extra  []map[string]any
+	scopes [][]string
 	status int
 	reply  string
+	hook   func()
 }
 
-func (f *fakeExec) Execute(ctx context.Context, _ *auth.Principal, c api.Call) (int, []byte, error) {
+func (f *fakeExec) Execute(ctx context.Context, p *auth.Principal, c api.Call) (int, []byte, error) {
+	f.scopes = append(f.scopes, p.Scopes)
 	f.calls = append(f.calls, c.Method+" "+c.Target)
 	f.nodes = append(f.nodes, c.Node)
 	f.keys = append(f.keys, c.Key)
 	f.bodies = append(f.bodies, string(c.Body))
 	f.extra = append(f.extra, audit.Extra(ctx))
+	if f.hook != nil {
+		f.hook()
+	}
 	if f.status != 0 && f.reply != "" {
 		return f.status, []byte(f.reply), nil
 	}

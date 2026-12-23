@@ -80,3 +80,16 @@ func playwright(t *testing.T, session adminLogin, extra []string, args ...string
 		t.Fatalf("browser: %v\n%s", err, out)
 	}
 }
+
+func playwrightBoxed(t *testing.T, session adminLogin, extra []string, args ...string) {
+	t.Helper()
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "web.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(context.Background(), script, append([]string{"--net", "bunx", "playwright", "test", "-c", "playwright.smoke.config.ts"}, args...)...)
+	cmd.Env = append(os.Environ(), playwrightEnv(session, extra)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("browser: %v\n%s", err, out)
+	}
+}

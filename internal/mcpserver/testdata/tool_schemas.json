@@ -102,12 +102,41 @@
       "additionalProperties": false,
       "properties": {
         "plan_id": {
-          "description": "From the first call of a destructive tool",
+          "description": "From the first call of a destructive tool or from mcp_request_access",
           "type": "string"
+        },
+        "timeout_s": {
+          "description": "Wait up to this many seconds while a person decides",
+          "maximum": 55,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "plan_id"
+      ],
+      "type": "object"
+    }
+  },
+  "mcp_request_access": {
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "minutes": {
+          "description": "Length of the window, 60 by default; the person can choose another",
+          "maximum": 720,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "What the access is for; the person who decides reads it",
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
       ],
       "type": "object"
     }

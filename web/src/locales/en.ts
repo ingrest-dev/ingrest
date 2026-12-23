@@ -2250,10 +2250,6 @@ export default {
           title: "Cache hashed assets for long",
           text: "{{requests}} requests ({{share}}) for files with a content hash in the name had a short or no browser cache. Such names change with the content, so they can be cached for a year and marked immutable.",
         },
-        http3: {
-          title: "Turn on HTTP/3",
-          text: "{{requests}} browser requests came in. HTTP/3 makes connections faster on mobile and lossy networks; the web server spends about twice the CPU per request on it.",
-        },
         http1: {
           title: "Many requests over HTTP/1.1",
           text: "{{share}} of browser requests ({{requests}}) used HTTP/1.1. Usually a proxy or load balancer in front of the site, or old clients.",
@@ -2402,7 +2398,8 @@ export default {
       },
       modeHints: {
         ttl: "Responses 200 and 301 live for the given time unless the backend sends Cache-Control",
-        micro: "Responses live for 1 s: absorbs load spikes on dynamic pages",
+        micro:
+          "Responses live for 1 s unless the backend sends Cache-Control or Expires: absorbs load spikes on dynamic pages",
       },
       ttl: "Lifetime, s",
       maxSize: "Max size",
@@ -3001,9 +2998,16 @@ export default {
       switches: {
         enabled: "MCP server",
         enabledHint: "When off, HTTP answers 503 and ingrest mcp refuses to start.",
-        confirm: "Confirm destructive actions",
-        confirmHint:
-          "Deletes, restores and rollbacks wait for a person to approve them in the panel.",
+        confirm: "Approval of destructive actions",
+        confirmOff: "Off",
+        confirmWindow: "For a time",
+        confirmCall: "Every call",
+        confirmHints: {
+          off: "Agents delete, restore and roll back on their own within the rights of their token.",
+          window:
+            "One approval opens access for one connection for a time you choose. Outside it, destructive actions and tools that need sudo wait for you. A token with sudo also works over REST, where this does not apply: connect agents through OAuth.",
+          call: "Deletes, restores and rollbacks wait for a person to approve each of them in the panel.",
+        },
         readOnly: "Read-only",
         readOnlyHint: "Turns off every tool that changes state.",
         audit: "Audit calls with arguments",
@@ -3023,8 +3027,9 @@ export default {
         title: "MCP approvals",
         hint: "Destructive agent calls wait 30 minutes for a decision. Once approved, the agent repeats the call with plan_id within 10 minutes.",
         empty: "No requests yet.",
-        off: "Approvals are off: turn on “Confirm destructive actions” in MCP settings.",
+        off: "Approvals are off: turn on “Approval of destructive actions” in MCP settings.",
         approve: "Approve",
+        approveOnce: "Approve once",
         reject: "Reject",
         approved: "Call approved",
         rejected: "Call rejected",
@@ -3040,6 +3045,21 @@ export default {
           executed: "Executed",
           expired: "Expired",
         },
+      },
+      windows: {
+        title: "Open access",
+        request: "Asks for access for {{length}}",
+        open: "Open access",
+        opened: "Access opened",
+        length: "Length of access",
+        openFor: "{{name}} has open access",
+        ends: "ends {{when}}",
+        openedBy: "opened by {{name}}",
+        set: "Set from now",
+        changed: "End of access changed",
+        close: "Close now",
+        closed: "Access closed",
+        hint: "Requests wait 30 minutes. “Approve once” runs only that call; “Open access” lets every destructive and sudo call of this connection through until the time ends.",
       },
       clients: {
         code: "Claude Code",
@@ -9293,6 +9313,7 @@ export default {
     actions: {
       update: "Update",
       retry: "Retry",
+      progress: "Show progress",
       rollback: "Roll back",
       open: "Open",
       details: "Details",
@@ -9303,6 +9324,33 @@ export default {
     jobLog: "Job log",
     stuckTitle: "{{name}} {{version}} did not install",
     stuckGuard: "The new version did not start cleanly and was rolled back.",
+    progress: {
+      title: "Updating to Ingrest {{version}}",
+      hint: "You can hide this window: the update goes on without it.",
+      prepare: "Download and check the new version",
+      prepareHint: "A copy of the current version is saved in case of a rollback.",
+      restart: "Restart the panel",
+      restartHint: "The connection to the panel drops for a few seconds. That is expected.",
+      slow: "The panel has not answered for a while. If the new version does not start, the server returns to {{version}} by itself in about 10 minutes.",
+      slowRollback:
+        "The panel has not answered for a while. Check it over SSH: systemctl status ingrest.",
+      doneTitle: "Ingrest {{version}} is running",
+      doneHint: "Reload the page to get the interface of this version.",
+      doneNode: "The node answers again.",
+      badTitle: "The update did not install",
+      badHint: "The panel runs {{version}}.",
+      failed: "The update job failed. Its log has the details.",
+      reverted: "The new version did not start cleanly, so the server returned to {{version}}.",
+      rollbackTitle: "Rolling back to Ingrest {{version}}",
+      rollbackBad: "The rollback did not finish",
+      rollbackFailed: "The panel restarted and still runs {{version}}.",
+      stuckTitle: "The panel did not restart",
+      stuck:
+        "The new version is installed, but the panel still runs the old one. The job log shows the reason. Restart the panel over SSH: systemctl restart ingrest.",
+      stuckRollback:
+        "The rollback did not stop the panel. Look for the reason over SSH: journalctl -u ingrest-rollback.",
+      hide: "Hide",
+    },
     rollbackTitle: "Roll back {{name}} to {{version}}?",
     rollbackPanel:
       "The previous binary comes back and the panel restarts. The database stays as it is unless the update changed its schema; then the snapshot from before the update comes back with the current passwords, keys and nodes.",

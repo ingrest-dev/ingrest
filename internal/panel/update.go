@@ -128,6 +128,7 @@ type PreviousRelease struct {
 type PanelUpdate struct {
 	UpdateSettings
 	Current    string           `json:"current"`
+	StartedAt  time.Time        `json:"started_at,omitzero" doc:"When the running panel process started; changes with every restart"`
 	Configured bool             `json:"configured" doc:"The build has an update key, so releases can be verified"`
 	CheckedAt  *time.Time       `json:"checked_at,omitempty"`
 	Latest     *Release         `json:"latest,omitempty"`
@@ -246,7 +247,7 @@ func (s *Service) UpdateStatus(ctx context.Context) (*PanelUpdate, error) {
 	}
 	_, keyErr := s.publicKey()
 	out := &PanelUpdate{
-		UpdateSettings: us, Current: version.Version, Configured: keyErr == nil, CheckedAt: st.CheckedAt, Latest: st.Latest,
+		UpdateSettings: us, Current: version.Version, StartedAt: s.started, Configured: keyErr == nil, CheckedAt: st.CheckedAt, Latest: st.Latest,
 		Error: st.Error, Previous: s.previous(), Platform: Platform(),
 	}
 	out.Available = st.Latest != nil && relchan.Newer(st.Latest.Version, version.Version) && st.Latest.Assets[Platform()].URL != ""

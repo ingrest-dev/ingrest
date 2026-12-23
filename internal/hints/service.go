@@ -19,7 +19,6 @@ type Deps struct {
 	LogDir  string
 	Site    func(ctx context.Context, id string) (sites.Site, error)
 	Shield  func(ctx context.Context, site sites.Site) (ShieldView, error)
-	QUIC    func(ctx context.Context) bool
 	Now     func() time.Time
 	MaxScan int64
 }
@@ -126,7 +125,7 @@ func (s *Service) Get(ctx context.Context, id string, refresh bool) (*SiteHints,
 		Items: []SiteRecommendation{}, Hidden: []SiteRecommendation{}, ScannedAt: c.at, Enough: c.traffic.Requests >= MinRequests, Unchecked: unchecked(site),
 		Window: SiteHintWindow{From: c.traffic.From, To: c.traffic.To, Requests: c.traffic.Requests, Partial: c.traffic.Partial},
 	}
-	for _, r := range Recommend(Input{Site: site, Traffic: c.traffic, Shield: view, QUIC: s.d.QUIC == nil || s.d.QUIC(ctx)}) {
+	for _, r := range Recommend(Input{Site: site, Traffic: c.traffic, Shield: view}) {
 		if slices.Contains(hidden, r.Key) {
 			out.Hidden = append(out.Hidden, r)
 		} else {

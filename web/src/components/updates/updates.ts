@@ -13,7 +13,7 @@ import {
   Waypoints,
   type LucideIcon,
 } from "lucide-react";
-import { getPanelUpdate, type UpdateItem } from "@/api/gen";
+import type { UpdateItem } from "@/api/gen";
 import type { StatusTone } from "@/components/status";
 import { queries } from "@/queries";
 
@@ -78,20 +78,4 @@ export function counts(items: UpdateItem[]) {
 export function useUpdatesCount() {
   const q = useQuery({ ...queries.updates(), staleTime: 300_000, retry: false });
   return q.data ? counts(q.data.items).available : 0;
-}
-
-export function waitForPanel(current: string, limit: number) {
-  const started = Date.now();
-  const poll = async () => {
-    const data = await getPanelUpdate().then(
-      (r) => r.data,
-      () => undefined,
-    );
-    if ((data && data.current !== current) || Date.now() - started > limit) {
-      window.location.reload();
-      return;
-    }
-    setTimeout(poll, 2000);
-  };
-  setTimeout(poll, 3000);
 }

@@ -65,6 +65,9 @@ func TestUpdateFlow(t *testing.T) {
 	}
 	cfg.Update = config.Update{URL: srv.URL, PublicKey: pub.String()}
 	st, err := svc.CheckUpdate(t.Context())
+	if err == nil && (st.StartedAt.IsZero() || !st.StartedAt.Equal(svc.System().StartedAt)) {
+		t.Fatalf("started at %v", st.StartedAt)
+	}
 	if err != nil || !st.Available || st.Latest.Version != "9.9.9" || st.Error != "" {
 		t.Fatalf("check: %+v %v", st, err)
 	}

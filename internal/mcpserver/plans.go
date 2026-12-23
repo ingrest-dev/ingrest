@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -61,6 +62,10 @@ func pairName(m map[string]any) string {
 
 type MCPApproval struct {
 	ID        string          `json:"id"`
+	Kind      string          `json:"kind" enum:"call,access" doc:"call: one destructive call; access: the agent asks for an access window, which only opening a window can grant"`
+	Node      string          `json:"node,omitempty" doc:"Name of the server the call runs on; empty for this one"`
+	Reason    string          `json:"reason,omitempty" doc:"Why the agent asks for access, in its own words"`
+	Minutes   int             `json:"minutes,omitempty" doc:"Length of the access window the agent asks for"`
 	Tool      string          `json:"tool"`
 	Summary   string          `json:"summary"`
 	Actor     string          `json:"actor"`
@@ -166,7 +171,7 @@ func (s *Server) changed(op, target string) {
 	}
 }
 
-func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, canonical string, confirm bool) *mcp.CallToolResult {
+func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, canonical string, g gate) *mcp.CallToolResult {
 	if _, _, err := buildRequest(t, args); err != nil {
 		return errorResult(err.Error())
 	}
@@ -203,7 +208,11 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 			preview = bytes.TrimSpace(out)
 		}
 	}
-	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, t.previewView(preview, args), confirm)
+	view := t.previewView(preview, args)
+	if view != nil && g.closed() && needsSudo(t) {
+		view = "shown to the person who approves this plan: it can hold data that needs sudo"
+	}
+	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, view)
 }
 
 func cutPreview(preview []byte) []byte {
@@ -336,9 +345,14 @@ func (s *Server) targetName(ctx context.Context, t *tool, p *auth.Principal, arg
 	return ""
 }
 
-func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, target string, preview []byte, view any, confirm bool) *mcp.CallToolResult {
+func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, target string, preview []byte, view any) *mcp.CallToolResult {
 	s.planMu.Lock()
 	defer s.planMu.Unlock()
+	set, err := s.load(ctx)
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	g := s.gate(ctx, set, p)
 	now := store.Now()
 	owner := principalKey(p)
 	n, err := s.deps.Store.Q.CountActiveMCPPlans(ctx, db.CountActiveMCPPlansParams{Owner: owner, ExpiresAt: now})
@@ -348,9 +362,13 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	if n >= maxPlans {
 		return errorResult("too many pending plans, try again later")
 	}
+	waiting, err := s.deps.Store.Q.CountPendingMCPPlans(ctx, db.CountPendingMCPPlansParams{Owner: owner, ExpiresAt: now})
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
 	id := uuid.Must(uuid.NewV7()).String()
 	status, ttl := statusPlan, planTTL
-	if confirm {
+	if g.confirm {
 		status, ttl = StatusPend, approvalTTL
 	}
 	sealed, err := s.deps.Box.Seal([]byte(args), planContext)
@@ -374,7 +392,7 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	if s.deps.Audit != nil {
 		s.deps.Audit.Record(ctx, audit.Entry{
 			Source: string(p.Source), Actor: p.Actor, IP: p.IP.String(), Operation: "mcpPlanCreated", Target: id, Status: http.StatusOK,
-			Details: map[string]any{"tool": t.def.Name, "target": target, "approval": confirm},
+			Details: map[string]any{"tool": t.def.Name, "target": target, "approval": g.confirm},
 		})
 	}
 	out := map[string]any{
@@ -390,12 +408,20 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	if view != nil {
 		out["preview"] = view
 	}
-	if confirm {
+	if g.confirm {
 		out["approval"] = StatusPend
-		out["next"] = "A person must approve this plan in the Ingrest panel (API & MCP, approvals) before it expires. Check it with mcp_get_plan, then " + againHint(ctx, t, id) + "."
+		wait := "A person must approve this plan in the Ingrest panel (API & MCP, approvals) before it expires."
+		if g.window {
+			wait = "A person must approve this plan or open an access window for this connection in the Ingrest panel (API & MCP, approvals) before it expires."
+		}
+		out["next"] = wait + " Wait with mcp_get_plan (timeout_s up to 55), then " + againHint(ctx, t, id) + "."
 		s.changed("mcpApprovalRequested", id)
-		if s.deps.Notify != nil {
-			go s.deps.Notify(context.WithoutCancel(ctx), id, t.op.Summary, p.Actor)
+		if s.deps.Notify != nil && (!g.window || waiting == 0) {
+			summary := t.op.Summary
+			if node := s.planNode(ctx, args); node != "" {
+				summary += " (" + node + ")"
+			}
+			go s.deps.Notify(context.WithoutCancel(ctx), id, summary, p.Actor)
 		}
 	}
 	raw, _ := marshal(out)
@@ -468,6 +494,9 @@ func (s *Server) Run(ctx context.Context) {
 		if n, err := s.deps.Store.Q.ExpireMCPPlans(ctx, now); err == nil && n > 0 {
 			s.changed("mcpApprovalExpired", "")
 		}
+		if n, err := s.deps.Store.Q.ExpireMCPWindows(ctx, now); err == nil && n > 0 {
+			s.changed("mcpWindowEnded", "")
+		}
 		if now.Sub(lastPrune) > time.Hour {
 			lastPrune = now
 			_ = s.deps.Store.Q.PruneMCPPlans(ctx, now.Add(-planKeep))
@@ -480,9 +509,9 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
-func (s *Server) approvalView(r db.McpPlan) MCPApproval {
+func (s *Server) approvalView(r db.McpPlan, nodes map[string]string) MCPApproval {
 	out := MCPApproval{
-		ID: r.ID, Tool: r.Tool, Summary: r.Summary, Actor: r.Actor, Method: r.Method, Path: r.Path, Status: r.Status,
+		ID: r.ID, Kind: approvalCall, Tool: r.Tool, Summary: r.Summary, Actor: r.Actor, Method: r.Method, Path: r.Path, Status: r.Status,
 		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, DecidedBy: r.DecidedBy, Result: int(r.Result), Arguments: json.RawMessage("{}"), Target: r.Target,
 	}
 	if r.DecidedAt.Valid {
@@ -491,6 +520,21 @@ func (s *Server) approvalView(r db.McpPlan) MCPApproval {
 	if plain, err := s.deps.Box.Open(r.Args, planContext); err == nil {
 		var v any
 		if json.Unmarshal(plain, &v) == nil {
+			args, _ := v.(map[string]any)
+			if r.Tool == accessTool {
+				out.Kind, out.Method, out.Path = approvalAccess, "", ""
+				out.Reason, _ = args["reason"].(string)
+				minutes, _ := args["minutes"].(float64)
+				out.Minutes = int(minutes)
+				out.Readable = true
+				if out.Status == statusDone {
+					out.Status = statusOK
+				}
+				return out
+			}
+			if node := argNode(args); node != "" {
+				out.Node = cmp.Or(nodes[node], node)
+			}
 			if b, err := json.Marshal(mask(v, maskLines, nil)); err == nil {
 				out.Arguments, out.Readable = b, true
 			}
@@ -509,9 +553,10 @@ func (s *Server) Approvals(ctx context.Context, status string, limit int) ([]MCP
 	if err != nil {
 		return nil, err
 	}
+	nodes := s.nodeLabels(ctx)
 	out := make([]MCPApproval, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.approvalView(r))
+		out = append(out, s.approvalView(r, nodes))
 	}
 	return out, nil
 }
@@ -521,7 +566,11 @@ func (s *Server) Decide(ctx context.Context, id string, approve bool, actor stri
 	status, expires := statusNo, now
 	if approve {
 		status, expires = statusOK, now.Add(approvedTTL)
-		if row, err := s.deps.Store.Q.GetMCPPlan(ctx, id); err == nil && !s.approvalView(row).Readable {
+		row, err := s.deps.Store.Q.GetMCPPlan(ctx, id)
+		if err == nil && row.Tool == accessTool {
+			return nil, api.Conflict("access_request", "this request asks for an access window; open one or reject it")
+		}
+		if err == nil && !s.approvalView(row, nil).Readable {
 			return nil, api.Conflict("approval_unreadable", "the stored arguments cannot be read; ask the agent for a new plan")
 		}
 	}
@@ -542,7 +591,7 @@ func (s *Server) Decide(ctx context.Context, id string, approve bool, actor stri
 		return nil, api.Conflict("approval_decided", "this request is no longer pending")
 	}
 	s.changed("mcpApprovalDecided", id)
-	v := s.approvalView(row)
+	v := s.approvalView(row, s.nodeLabels(ctx))
 	return &v, nil
 }
 

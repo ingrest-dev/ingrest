@@ -100,6 +100,7 @@ func (s *Server) ForPrincipal(ctx context.Context, p *auth.Principal, c Conn) *m
 		destructive: p.Allows(auth.ScopeMCPDestructive),
 		report:      s.serves("report_get", p, set, c),
 		doctor:      s.serves("panel_doctor", p, set, c),
+		access:      s.serves(accessTool, p, set, c),
 	}
 	if remotes && p.Allows(nodesScope) {
 		g.nodes = s.nodeNames(ctx)
@@ -149,6 +150,8 @@ func runnable(t *tool, p *auth.Principal) bool {
 
 func allowed(t *tool, p *auth.Principal, set MCPSettings) bool {
 	switch {
+	case t.def.Name == accessTool && (!set.Window || !gains(p)):
+		return false
 	case t.op.Scope != "" && !p.Allows(t.op.Scope):
 		return false
 	case set.ReadOnly && !t.op.ReadOnly:
@@ -162,6 +165,7 @@ func allowed(t *tool, p *auth.Principal, set MCPSettings) bool {
 type guide struct {
 	remotes, destructive bool
 	report, doctor       bool
+	access               bool
 	nodes                []string
 }
 
@@ -246,9 +250,12 @@ func instructions(set MCPSettings, c Conn, g guide) string {
 		} else {
 			parts = append(parts, "Destructive tools take two calls: the first returns plan_id with a preview of the change (dry_run is not needed and makes the same plan), the second with only plan_id applies it. mcp_get_plan shows the state of a plan.")
 		}
-		if set.Confirm {
+		if set.Confirm && !set.Window {
 			parts = append(parts, "A person approves each destructive plan in the panel before it can be applied.")
 		}
+	}
+	if set.Window && g.access {
+		parts = append(parts, windowGuide)
 	}
 	if g.remotes {
 		parts = append(parts, nodesSentence(g.nodes))
@@ -382,11 +389,19 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if serr != nil && !t.op.ReadOnly {
 			return errorResult("MCP settings cannot be read, so changes are refused; try again"), nil
 		}
+		if serr != nil && t.op.Sudo {
+			return errorResult("MCP settings cannot be read, so calls that need sudo are refused; try again"), nil
+		}
 		if set.ReadOnly && !t.op.ReadOnly {
 			return errorResult("MCP is in read-only mode"), nil
 		}
 		if t.native != nil {
 			return t.native(ctx, &caller, args), nil
+		}
+		g := s.gate(ctx, set, &caller)
+		full := caller
+		if g.closed() {
+			caller.Scopes = withoutSudo(caller.Scopes)
 		}
 		if err := s.resolveNames(ctx, t, &caller, args); err != nil {
 			return errorResult(err.Error()), nil
@@ -395,13 +410,20 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if set.AuditArgs {
 			extra["arguments"] = redact(args)
 		}
+		if g.open != nil {
+			extra["access_window"] = g.open.ID
+			extra["window_opened_by"] = g.open.OpenedBy
+		}
 		dry, _ := args[dryRunArg].(bool)
 		planID, _ := args[planIDArg].(string)
 		var pl *db.McpPlan
 		if t.op.Destructive && dry && planID != "" {
 			return errorResult("dry_run and plan_id do not go together: the plan already holds the preview; pass only plan_id to apply it"), nil
 		}
-		if t.op.Destructive && (!dry || caller.Allows(auth.ScopeMCPDestructive) && !set.Confirm) {
+		if g.closed() && t.op.Sudo && (!t.op.Destructive || dry) && full.Elevated(time.Now()) {
+			return errorResult(t.def.Name + " needs sudo: " + accessHint(ctx)), nil
+		}
+		if t.op.Destructive && (!dry || caller.Allows(auth.ScopeMCPDestructive) && !g.confirm) {
 			if !caller.Allows(auth.ScopeMCPDestructive) {
 				return errorResult("destructive operations require the mcp:destructive scope: " + destructiveHelp), nil
 			}
@@ -421,16 +443,17 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 				args[detailArg] = detail
 			}
 			if planID == "" {
-				return s.plan(ctx, t, &caller, args, string(canonical), set.Confirm), nil
+				return s.plan(ctx, t, &full, args, string(canonical), g), nil
 			}
 			if _, _, err := buildRequest(t, args); err != nil {
 				return errorResult(err.Error()), nil
 			}
-			row, err := s.consumePlan(ctx, planID, t, &caller, string(canonical), set.Confirm)
+			row, err := s.consumePlan(ctx, planID, t, &caller, string(canonical), g.confirm)
 			if err != nil {
 				return errorResult(err.Error()), nil
 			}
 			pl = &row
+			caller = full
 			extra["plan_id"] = planID
 			if pl.DecidedBy != "" {
 				extra["approved_by"] = pl.DecidedBy
@@ -467,6 +490,9 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}
+		if status == http.StatusForbidden && g.closed() && pl == nil && t.op.SudoIf != "" && full.Elevated(time.Now()) {
+			out = addHint(out, accessHint(ctx))
+		}
 		if status == http.StatusNotFound {
 			out = s.notFoundHint(ctx, t, &caller, args, out)
 		}
@@ -477,7 +503,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 		if status < http.StatusBadRequest {
 			out = t.shortPage(out, args)
 			out = t.compactReply(out, args)
-			if pl != nil {
+			if pl != nil && !previewHeld(t, pl, g) {
 				out = s.appliedReply(pl, out)
 			}
 			out = s.withNode(ctx, &caller, out, argNode(args))

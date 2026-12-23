@@ -112,7 +112,7 @@ type BrowserCache struct {
 type Cache struct {
 	Zone          string   `json:"zone,omitempty" maxLength:"31" doc:"Shared cache zone from the web server settings; empty uses the site's own zone"`
 	TTL           int      `json:"ttl,omitempty" minimum:"0" maximum:"2592000" doc:"Seconds a 200, 301 or 302 response stays fresh; default 600"`
-	Micro         bool     `json:"micro,omitempty" doc:"Microcache: responses stay fresh for 1 second, one request refreshes an entry while the others get the stale copy"`
+	Micro         bool     `json:"micro,omitempty" doc:"Microcache: responses stay fresh for 1 second unless the backend sends Cache-Control or Expires, one request refreshes an entry while the others get the stale copy"`
 	Size          string   `json:"size,omitempty" maxLength:"8" example:"1g" doc:"Disk limit; default 1g"`
 	BypassCookies []string `json:"bypass_cookies,omitempty" maxItems:"20" doc:"Requests with any of these cookies skip the cache, e.g. a session cookie"`
 	BypassHeaders []string `json:"bypass_headers,omitempty" maxItems:"20" doc:"Requests with any of these headers skip the cache; Authorization always does"`

@@ -17,7 +17,7 @@ import (
 
 var (
 	liveTables    = []string{"admin", "recovery_codes", "agent_controllers"}
-	revokeTables  = []string{"sessions", "api_tokens", "oauth_grants", "oauth_refresh_tokens", "trusted_devices", "webauthn_credentials", "agent_join_codes"}
+	revokeTables  = []string{"sessions", "api_tokens", "oauth_grants", "oauth_refresh_tokens", "trusted_devices", "webauthn_credentials", "agent_join_codes", "mcp_windows"}
 	liveSettings  = []string{accessKey, publicKey, "apps.github_app", "ai", "logs.storage", "geoip.settings"}
 	missingTables = []string{"nodes", "app_keys", "pg_pitr", "oauth_refresh_tokens"}
 	liveRows      = []string{"pg_pitr"}

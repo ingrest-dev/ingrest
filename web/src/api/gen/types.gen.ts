@@ -2265,7 +2265,7 @@ export type Cache = {
      */
     bypass_headers?: Array<string>;
     /**
-     * Microcache: responses stay fresh for 1 second, one request refreshes an entry while the others get the stale copy
+     * Microcache: responses stay fresh for 1 second unless the backend sends Cache-Control or Expires, one request refreshes an entry while the others get the stale copy
      */
     micro?: boolean;
     /**
@@ -6177,7 +6177,19 @@ export type McpApproval = {
     decided_by?: string;
     expires_at: string;
     id: string;
+    /**
+     * call: one destructive call; access: the agent asks for an access window, which only opening a window can grant
+     */
+    kind: 'call' | 'access';
     method: string;
+    /**
+     * Length of the access window the agent asks for
+     */
+    minutes?: number;
+    /**
+     * Name of the server the call runs on; empty for this one
+     */
+    node?: string;
     path: string;
     /**
      * Dry run output taken when the plan was made
@@ -6187,6 +6199,10 @@ export type McpApproval = {
      * False when the stored arguments cannot be decrypted; such a plan cannot be approved
      */
     readable: boolean;
+    /**
+     * Why the agent asks for access, in its own words
+     */
+    reason?: string;
     /**
      * HTTP status of the executed call
      */
@@ -6253,6 +6269,21 @@ export type McpSettings = {
      * Hide every tool that changes state
      */
     read_only: boolean;
+    /**
+     * With confirm: one approval opens an access window for that connection. Until it ends, destructive plans need no approval and tools that need sudo answer
+     */
+    window?: boolean;
+};
+
+export type McpWindow = {
+    /**
+     * Connection the window belongs to
+     */
+    actor: string;
+    expires_at: string;
+    id: string;
+    opened_at: string;
+    opened_by: string;
 };
 
 export type MaintSettings = {
@@ -6297,6 +6328,17 @@ export type McpToolsOutBody = {
      * MCP endpoint path relative to the panel origin
      */
     path: string;
+};
+
+export type McpWindowBody = {
+    /**
+     * Length of the window from now
+     */
+    minutes: number;
+};
+
+export type McpWindowsOutBody = {
+    items: Array<McpWindow>;
 };
 
 export type MeshClient = {
@@ -7706,6 +7748,10 @@ export type PanelUpdate = {
     latest?: Release;
     platform: string;
     previous?: PreviousRelease;
+    /**
+     * When the running panel process started; changes with every restart
+     */
+    started_at?: string;
 };
 
 export type PanelUpdateHold = {
@@ -12086,8 +12132,8 @@ export type SiteRecommendation = {
     /**
      * Change the panel can prepare; absent for advice only
      */
-    fix?: 'compression' | 'browser_immutable' | 'http3' | 'proxy_cache' | 'shield_preset';
-    key: 'compression' | 'ready_copies' | 'asset_cache' | 'http3' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
+    fix?: 'compression' | 'browser_immutable' | 'proxy_cache' | 'shield_preset';
+    key: 'compression' | 'ready_copies' | 'asset_cache' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
     /**
      * Values for the text of the recommendation: requests, bytes, percents, milliseconds
      */
@@ -22253,6 +22299,33 @@ export type RejectMcpApprovalResponses = {
 
 export type RejectMcpApprovalResponse = RejectMcpApprovalResponses[keyof RejectMcpApprovalResponses];
 
+export type OpenMcpWindowData = {
+    body: McpWindowBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mcp/approvals/{id}/window';
+};
+
+export type OpenMcpWindowErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type OpenMcpWindowError = OpenMcpWindowErrors[keyof OpenMcpWindowErrors];
+
+export type OpenMcpWindowResponses = {
+    /**
+     * OK
+     */
+    200: McpWindow;
+};
+
+export type OpenMcpWindowResponse = OpenMcpWindowResponses[keyof OpenMcpWindowResponses];
+
 export type ListMcpCallsData = {
     body?: never;
     path?: never;
@@ -22360,6 +22433,85 @@ export type ListMcpToolsResponses = {
 };
 
 export type ListMcpToolsResponse = ListMcpToolsResponses[keyof ListMcpToolsResponses];
+
+export type ListMcpWindowsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/mcp/windows';
+};
+
+export type ListMcpWindowsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListMcpWindowsError = ListMcpWindowsErrors[keyof ListMcpWindowsErrors];
+
+export type ListMcpWindowsResponses = {
+    /**
+     * OK
+     */
+    200: McpWindowsOutBody;
+};
+
+export type ListMcpWindowsResponse = ListMcpWindowsResponses[keyof ListMcpWindowsResponses];
+
+export type CloseMcpWindowData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mcp/windows/{id}';
+};
+
+export type CloseMcpWindowErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CloseMcpWindowError = CloseMcpWindowErrors[keyof CloseMcpWindowErrors];
+
+export type CloseMcpWindowResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CloseMcpWindowResponse = CloseMcpWindowResponses[keyof CloseMcpWindowResponses];
+
+export type UpdateMcpWindowData = {
+    body: McpWindowBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mcp/windows/{id}';
+};
+
+export type UpdateMcpWindowErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type UpdateMcpWindowError = UpdateMcpWindowErrors[keyof UpdateMcpWindowErrors];
+
+export type UpdateMcpWindowResponses = {
+    /**
+     * OK
+     */
+    200: McpWindow;
+};
+
+export type UpdateMcpWindowResponse = UpdateMcpWindowResponses[keyof UpdateMcpWindowResponses];
 
 export type GetMeshData = {
     body?: never;
@@ -27843,7 +27995,7 @@ export type SetSiteRecommendationHiddenData = {
     body: SiteHintHiddenInBody;
     path: {
         id: string;
-        key: 'compression' | 'ready_copies' | 'asset_cache' | 'http3' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
+        key: 'compression' | 'ready_copies' | 'asset_cache' | 'http1' | 'proxy_cache' | 'cache_low' | 'shield_probes' | 'images' | 'slow_upstream';
     };
     query?: never;
     url: '/sites/{id}/recommendations/{key}/hidden';

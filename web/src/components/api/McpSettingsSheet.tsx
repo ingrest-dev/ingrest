@@ -22,8 +22,11 @@ import { withSudo } from "@/composables/sudo";
 import { tx } from "@/i18n";
 import { queries } from "@/queries";
 
-type Key = "enabled" | "confirm" | "read_only" | "audit_args";
+type Key = "enabled" | "read_only" | "audit_args";
+type Approval = "off" | "window" | "call";
 type Profile = NonNullable<McpSettings["profile"]>;
+const approvalOf = (s: McpSettings): Approval =>
+  s.confirm ? (s.window ? "window" : "call") : "off";
 type Props = { open: boolean; onOpenChange?: (value: boolean) => void };
 export default function McpSettingsSheet({ open, onOpenChange }: Props) {
   const { t } = useTranslation();
@@ -38,10 +41,6 @@ export default function McpSettingsSheet({ open, onOpenChange }: Props) {
     {
       key: "enabled",
       label: "enabled",
-    },
-    {
-      key: "confirm",
-      label: "confirm",
     },
     {
       key: "read_only",
@@ -61,7 +60,13 @@ export default function McpSettingsSheet({ open, onOpenChange }: Props) {
   const dirty = (() => {
     const a = settings.data;
     const b = form;
-    return !!a && !!b && (rows.some((r) => a[r.key] !== b[r.key]) || a.profile !== b.profile);
+    return (
+      !!a &&
+      !!b &&
+      (rows.some((r) => a[r.key] !== b[r.key]) ||
+        a.profile !== b.profile ||
+        approvalOf(a) !== approvalOf(b))
+    );
   })();
   async function save() {
     if (!form) return;
@@ -112,6 +117,28 @@ export default function McpSettingsSheet({ open, onOpenChange }: Props) {
                     />
                   </SettingRow>
                 ))}
+                <SettingRow
+                  label={t("apiPage.mcp.switches.confirm")}
+                  hint={t(`apiPage.mcp.switches.confirmHints.${approvalOf(form)}`)}
+                  className="px-0"
+                >
+                  <SegmentedControl<Approval>
+                    value={approvalOf(form)}
+                    disabled={!form.enabled}
+                    onValueChange={(v) =>
+                      updateForm((d) => {
+                        if (!d) return;
+                        d.confirm = v !== "off";
+                        d.window = v === "window";
+                      })
+                    }
+                    options={[
+                      { value: "off", label: t("apiPage.mcp.switches.confirmOff") },
+                      { value: "window", label: t("apiPage.mcp.switches.confirmWindow") },
+                      { value: "call", label: t("apiPage.mcp.switches.confirmCall") },
+                    ]}
+                  />
+                </SettingRow>
                 <SettingRow
                   label={t("apiPage.mcp.switches.profile")}
                   hint={t("apiPage.mcp.switches.profileHint")}

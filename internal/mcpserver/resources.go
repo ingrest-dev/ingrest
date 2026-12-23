@@ -55,6 +55,12 @@ func (s *Server) readResource(t *tool, p *auth.Principal) mcp.ResourceHandler {
 		}
 		caller := *p
 		caller.Source = auth.SourceMCP
+		if s.gate(ctx, set, &caller).closed() {
+			if t.op.Sudo {
+				return nil, errors.New(t.def.Name + " needs sudo: " + accessHint(ctx))
+			}
+			caller.Scopes = withoutSudo(caller.Scopes)
+		}
 		if set.AuditArgs {
 			ctx = audit.WithExtra(ctx, map[string]any{"resource": uri})
 		}
