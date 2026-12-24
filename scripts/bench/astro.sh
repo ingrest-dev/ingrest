@@ -32,7 +32,7 @@ tar -xzf "$work/src.tgz" -C "$work/src" --strip-components=3 "$dir"
 docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
 	-e HOME=/tmp -e ASTRO_TELEMETRY_DISABLED=1 -e NPM_CONFIG_UPDATE_NOTIFIER=false -e NPM_CONFIG_FUND=false -e NPM_CONFIG_AUDIT=false \
 	-e BEFORE="$before" -v "$work/src:/src" -v "$here/astro/precompress.mjs:/precompress.mjs:ro" -w /src "$node" sh -ec '
-		npm install --before="$BEFORE"
+		npm install --ignore-scripts --before="$BEFORE"
 		npx astro build
 		node /precompress.mjs dist'
 
