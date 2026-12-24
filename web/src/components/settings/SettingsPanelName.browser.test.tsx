@@ -124,7 +124,10 @@ describe("panel name in settings", () => {
     await userEvent.click(save());
     await vi.waitFor(() => expect(screen.container.textContent).toContain(fail));
     expect(input().value).toBe("taken");
-    expect(save().disabled).toBe(false);
+    await vi.waitFor(() => {
+      expect(save().querySelector("[data-slot=spinner], .animate-spin")).toBeNull();
+      expect(save().disabled).toBe(false);
+    });
     fail = "";
     await userEvent.click(save());
     await vi.waitFor(() => {
