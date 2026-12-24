@@ -1412,6 +1412,30 @@ func TestConsentGoesToTheMainPort(t *testing.T) {
 	}
 }
 
+func TestConsentAddressFollowsTheClient(t *testing.T) {
+	t.Parallel()
+	const out, lan, v6 = "https://9.9.9.9:8443/e", "https://192.168.0.130:8443/e", "https://[2a01:4f8::1]:8443/e"
+	for _, c := range []struct {
+		client string
+		urls   []string
+		want   string
+	}{
+		{"192.168.0.20", []string{out, lan, v6}, lan},
+		{"::ffff:10.0.0.5", []string{out, lan, v6}, lan},
+		{"100.64.0.8", []string{out, lan}, lan},
+		{"203.0.114.9", []string{out, lan, v6}, out},
+		{"2a01:4f8::9", []string{out, lan, v6}, out},
+		{"", []string{out, lan}, out},
+		{"192.168.0.20", []string{v6}, v6},
+		{"203.0.114.9", []string{lan}, lan},
+	} {
+		client, _ := netip.ParseAddr(c.client)
+		if got := urlFor(client, c.urls); got != c.want {
+			t.Fatalf("%q of %v: %s, want %s", c.client, c.urls, got, c.want)
+		}
+	}
+}
+
 func TestConsentOriginMatchesTheHop(t *testing.T) {
 	a, _ := newTestApp(t)
 	if a.Server.PublicOn() {

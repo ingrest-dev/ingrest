@@ -2134,7 +2134,7 @@ func (a *App) oauthPrefix(r *http.Request) string {
 
 func (a *App) mainURL(r *http.Request) string {
 	if urls := a.Panel.InterfaceURLs(); len(urls) > 0 {
-		return urls[0]
+		return urlFor(httpx.ClientIP(r.Context()), urls)
 	}
 	if v, err := a.Panel.Access(r.Context(), netip.Addr{}); err == nil && v.Domain != "" {
 		for _, u := range v.URLs {
@@ -2144,6 +2144,22 @@ func (a *App) mainURL(r *http.Request) string {
 		}
 	}
 	return "https://" + net.JoinHostPort(requestHost(r.Host), strconv.Itoa(listenPort(a.Config.Listen))) + a.Config.EntryPath
+}
+
+func urlFor(client netip.Addr, urls []string) string {
+	if !client.IsValid() || hostres.PublicAddr(client.Unmap()) {
+		return urls[0]
+	}
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !hostres.PublicAddr(ip) {
+			return raw
+		}
+	}
+	return urls[0]
 }
 
 func requestHost(hostport string) string {
