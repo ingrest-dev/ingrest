@@ -210,8 +210,12 @@ func composeHostReach(p *types.Project, code, disk, composeFile string) error {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Networks)) {
-		if n := p.Networks[name]; n.Name == "host" || n.Driver == "host" {
+		n := p.Networks[name]
+		if n.Name == "host" || n.Driver == "host" {
 			return fmt.Errorf("network %s is the host network", name)
+		}
+		if n.Driver != "" && n.Driver != "bridge" {
+			return fmt.Errorf("network %s uses the network driver %s", name, n.Driver)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Volumes)) {

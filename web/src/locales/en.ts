@@ -4910,7 +4910,7 @@ export default {
         "Services with build: are built in BuildKit, the others are pulled; a release keeps the digests, so a rollback runs exactly the same images. Dimmed services do not run with the chosen profiles",
       hostAccess: "Host access",
       hostAccessHint:
-        "Lets the compose file use privileged mode, host namespaces, capabilities, devices, the Docker socket and host paths. Whoever can push to the repository gets root on this server. Previews never get it",
+        "Lets the compose file use privileged mode, host namespaces, capabilities, devices, the Docker socket, networks past the firewall (macvlan, ipvlan) and host paths. Whoever can push to the repository gets root on this server. Previews never get it",
       extVolumes: "External volumes",
       extVolumesHint:
         "Names of volumes outside the app that the compose file may mount. Whoever can push to the repository can read and change their data. A deploy that names any other volume stops",

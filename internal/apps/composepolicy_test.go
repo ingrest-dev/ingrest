@@ -35,6 +35,7 @@ func TestRepoComposeNeedsHostAccess(t *testing.T) {
 		"services:\n  web:\n    image: nginx:1.29\n    secrets: [token]\nsecrets:\n  token:\n    file: conf/token\n",
 		"services:\n  web:\n    image: nginx:1.29\n    post_start:\n      - command: [\"true\"]\n",
 		"services:\n  web:\n    image: nginx:1.29\n    volumes: [\"t:/tmp\"]\nvolumes:\n  t:\n    driver_opts: {type: tmpfs, device: tmpfs, o: \"size=64m\"}\n",
+		"services:\n  web:\n    image: nginx:1.29\n    networks: [n]\nnetworks:\n  n:\n    driver: bridge\n    internal: true\n    driver_opts:\n      com.docker.network.bridge.name: shop0\n",
 	}
 	bad := map[string]string{
 		"privileged":        "    privileged: true\n",
@@ -64,6 +65,10 @@ func TestRepoComposeNeedsHostAccess(t *testing.T) {
 		"config out":        "    configs: [c]\nconfigs:\n  c:\n    file: /etc/shadow\n",
 		"device volume":     "    volumes: [\"root:/host\"]\nvolumes:\n  root:\n    driver_opts: {type: none, o: bind, device: /}\n",
 		"host network":      "    networks: [h]\nnetworks:\n  h:\n    name: host\n    external: true\n",
+		"macvlan":           "    networks: [lan]\nnetworks:\n  lan:\n    driver: macvlan\n    driver_opts: {parent: eth0}\n",
+		"ipvlan":            "    networks: [lan]\nnetworks:\n  lan:\n    driver: ipvlan\n",
+		"default macvlan":   "networks:\n  default:\n    driver: macvlan\n",
+		"network plugin":    "    networks: [n]\nnetworks:\n  n:\n    driver: example/plugin\n",
 		"nested shared":     "    volumes: [\"./data:/data\", \"./data/sub:/sub\"]\n",
 		"overlay volume":    "    volumes: [\"ov:/x\"]\nvolumes:\n  ov:\n    driver_opts: {type: overlay, device: overlay, o: \"lowerdir=/etc\"}\n",
 		"volume driver":     "    volumes: [\"v:/x\"]\nvolumes:\n  v:\n    driver: example/plugin\n",

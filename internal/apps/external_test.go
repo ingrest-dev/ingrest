@@ -368,3 +368,42 @@ func TestKeepExternalRetries(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkDriverSequence(t *testing.T) {
+	r := newComposeRig(t)
+	ctx := t.Context()
+	lan := strings.Replace(composeYAML, "      - ./data:/data\n", "      - ./data:/data\n    networks: [default, lan]\n", 1) +
+		"networks:\n  lan:\n    driver: macvlan\n    driver_opts:\n      parent: eth0\n"
+	plain := r.seedCompose(t, "1-aaaa", map[string]string{"compose.yml": composeYAML, "conf/a": "1\n"})
+	direct := r.seedCompose(t, "2-bbbb", map[string]string{"compose.yml": lan, "conf/a": "1\n"})
+	for _, st := range []struct {
+		name string
+		host bool
+		from db.AppRelease
+		ok   bool
+	}{
+		{"own networks", false, plain, true},
+		{"macvlan", false, direct, false},
+		{"macvlan with host access", true, direct, true},
+		{"host access taken back", false, direct, false},
+		{"back to own networks", false, plain, true},
+	} {
+		sp, err := r.svc.spec(r.row(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp.Run.HostAccess, sp.Run.Keep = st.host, 20
+		if _, err := r.svc.Update(ctx, r.app.ID, AppInput{Name: "shop", Spec: sp}); err != nil {
+			t.Fatal(err)
+		}
+		before := r.row(t).CurrentRelease
+		rel, j := r.deployFrom(t, st.from.ID)
+		if (j.Status == jobs.StatusSucceeded) != st.ok {
+			t.Fatalf("%s: %s %s", st.name, j.Status, rel.Error)
+		}
+		if !st.ok && (r.row(t).CurrentRelease != before || !strings.Contains(rel.Error, "network driver macvlan") || !strings.Contains(rel.Error, "host access")) {
+			t.Fatalf("%s: live %s, was %s: %s", st.name, r.row(t).CurrentRelease, before, rel.Error)
+		}
+		r.check(t, st.name)
+	}
+}

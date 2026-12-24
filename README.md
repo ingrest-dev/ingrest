@@ -97,7 +97,7 @@ What a break-in reaches:
 | Broken part | What it gets | What it does not get |
 | --- | --- | --- |
 | nginx (a request handler) | Its process in the `ingrest-edge` container, the host network, the document roots of the sites, logs and cache. | Starting any program (AppArmor), TLS private keys (only the nginx master reads them), hidden files such as `.env` and `.git`, a writable root filesystem, capabilities beyond the six nginx needs (nine with the QUIC eBPF option: BPF, NET_ADMIN, PERFMON), the Docker socket. |
-| An app deployed from git | Its containers, its volumes, its networks. | Privileged mode, host namespaces, added capabilities and devices, host paths, the Docker socket: the deploy refuses them unless you switch on host access for a repository you trust. Volumes and networks outside the app, such as those of a database: the deploy refuses any you have not allowed by name. Previews get neither. |
+| An app deployed from git | Its containers, its volumes, its networks. | Privileged mode, host namespaces, added capabilities and devices, host paths, the Docker socket, macvlan and ipvlan networks: the deploy refuses them unless you switch on host access for a repository you trust. Volumes and networks outside the app, such as those of a database: the deploy refuses any you have not allowed by name. Previews get neither. |
 | Another server joined to this panel | Its own server. | Calls to this panel: only the panel opens requests over the tunnel; replies from the node are filtered. |
 | The panel | The server: it runs as root. | Little, so it is hard to reach: keep the UI on a private network. Risky actions ask for the password again (sudo); API tokens carry scopes. |
 

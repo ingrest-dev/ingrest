@@ -1055,7 +1055,7 @@ export type AppRun = {
      */
     health_timeout?: number;
     /**
-     * Compose builder: let the repository's compose file use privileged mode, host namespaces, capabilities, devices, the Docker API socket, lifecycle hooks and host paths outside the release. Whoever can push to the repository then has root on this server. Previews never get it
+     * Compose builder: let the repository's compose file use privileged mode, host namespaces, capabilities, devices, the Docker API socket, lifecycle hooks, network drivers other than bridge and host paths outside the release. Whoever can push to the repository then has root on this server. Previews never get it
      */
     host_access?: boolean;
     /**
