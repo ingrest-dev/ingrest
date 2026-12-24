@@ -202,7 +202,7 @@ it("scrolls the body instead of squeezing its scroll boxes and keeps the header 
     await screen.getByRole("button", { name: "Toggle" }).click();
     expect(screen.getByRole("textbox", { name: "Filter" }).element()).toBe(header);
     expect((header as HTMLInputElement).value).toBe("abc");
-    expect(screen.getByTestId("list").element().getBoundingClientRect().height).toBe(300);
+    expect((screen.getByTestId("list").element() as HTMLElement).offsetHeight).toBe(300);
     expect(popup().getBoundingClientRect().bottom).toBeLessThanOrEqual(600);
   }
 });
