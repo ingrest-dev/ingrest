@@ -75,7 +75,10 @@ spec_set() {
 }
 
 setup() {
-	[ -f "$site" ] || TEMPLATE=$template "$here/astro.sh"
+	if [ ! -f "$site" ]; then
+		echo "missing $site: TEMPLATE is starlight or blog" >&2
+		exit 1
+	fi
 	big=$(tar -xzf "$site" -O ./paths.txt | awk -F'\t' '$2 == 1' | sort -t "$(printf '\t')" -k3 -n | tail -n 1 | cut -f1)
 
 	ver=$(on "$TARGET" "docker exec ingrest-edge nginx -v 2>&1" | sed -n 's#.*nginx/\([0-9.]*\).*#\1#p')

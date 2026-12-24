@@ -19,5 +19,4 @@ web/.e2e/
 **/testdata/rapid/
 /web/scripts/vue2react/node_modules/
 /internal/egress/dnsbin/dist/*.gz
-/scripts/bench/astro-*.tar.gz
 /scripts/bench/results-*/

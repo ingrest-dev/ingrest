@@ -20,11 +20,7 @@ blog)
 	;;
 esac
 node=node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
-lock=$here/astro/$template/package-lock.json
-if [ ! -f "$lock" ]; then
-	echo "missing $lock: create it first (README.md, Site)" >&2
-	exit 1
-fi
+before=2026-12-15T11:31:38Z
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -32,12 +28,11 @@ curl -sSfL "$url" -o "$work/src.tgz"
 echo "$sum  $work/src.tgz" | sha256sum -c --quiet
 mkdir "$work/src"
 tar -xzf "$work/src.tgz" -C "$work/src" --strip-components=3 "$dir"
-cp "$lock" "$work/src/"
 
-docker run --rm --user "$(id -u):$(id -g)" \
+docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
 	-e HOME=/tmp -e ASTRO_TELEMETRY_DISABLED=1 -e NPM_CONFIG_UPDATE_NOTIFIER=false -e NPM_CONFIG_FUND=false -e NPM_CONFIG_AUDIT=false \
-	-v "$work/src:/src" -v "$here/astro/precompress.mjs:/precompress.mjs:ro" -w /src "$node" sh -ec '
-		npm ci
+	-e BEFORE="$before" -v "$work/src:/src" -v "$here/astro/precompress.mjs:/precompress.mjs:ro" -w /src "$node" sh -ec '
+		npm install --before="$BEFORE"
 		npx astro build
 		node /precompress.mjs dist'
 
