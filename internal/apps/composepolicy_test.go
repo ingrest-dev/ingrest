@@ -145,8 +145,12 @@ func TestPreviewComposeStaysInItsProject(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := d.checkHostReach(p, code, code, file); err == nil {
+				t.Fatal("app reached outside its project")
+			}
+			d.spec.Run.ExtVolumes, d.spec.Run.ExtNetworks = []string{"ingrest-app-shop-data"}, []string{"ingrest-pg-main"}
 			if err := d.checkHostReach(p, code, code, file); err != nil {
-				t.Fatalf("app: %v", err)
+				t.Fatalf("allowed names: %v", err)
 			}
 			d.preview = &PreviewInfo{Number: 7}
 			if err := d.checkHostReach(p, code, code, file); err == nil {

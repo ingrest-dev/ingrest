@@ -17,6 +17,13 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/kit/chip";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  TagsInput,
+  TagsInputInput,
+  TagsInputItem,
+  TagsInputItemDelete,
+  TagsInputItemText,
+} from "@/components/kit/tags-input";
 import { composeServices, routeRow, type AppForm } from "@/components/deploy/appForm";
 
 type Props = {
@@ -195,7 +202,83 @@ export function ComposeBuildFields({ f, updateF, detection, err }: Props) {
           </span>
         </span>
       </label>
+      {!f.hostAccess && (
+        <>
+          <NamesField
+            id="app-ext-volumes"
+            label={t("deploy.compose.extVolumes")}
+            hint={t("deploy.compose.extVolumesHint")}
+            error={err("spec.run.external_volumes")}
+            placeholder="shared-data"
+            delimiter={/[\s,]+/}
+            value={f.extVolumes ?? []}
+            onChange={(v) =>
+              updateF((d) => {
+                d.extVolumes = v;
+              })
+            }
+          />
+          <NamesField
+            id="app-ext-networks"
+            label={t("deploy.compose.extNetworks")}
+            hint={t("deploy.compose.extNetworksHint")}
+            error={err("spec.run.external_networks")}
+            placeholder="shared-network"
+            delimiter={/[,\n\r]+/}
+            value={f.extNetworks ?? []}
+            onChange={(v) =>
+              updateF((d) => {
+                d.extNetworks = v;
+              })
+            }
+          />
+        </>
+      )}
     </>
+  );
+}
+
+function NamesField({
+  id,
+  label,
+  hint,
+  error,
+  placeholder,
+  delimiter,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  error?: string;
+  placeholder: string;
+  delimiter: RegExp;
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  return (
+    <Field data-invalid={!!error || undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <TagsInput
+        value={value}
+        onValueChange={onChange}
+        addOnBlur
+        addOnPaste
+        delimiter={delimiter}
+        convertValue={(v) => v.trim()}
+        className="font-mono"
+      >
+        {value.map((v) => (
+          <TagsInputItem key={v} value={v}>
+            <TagsInputItemText />
+            <TagsInputItemDelete />
+          </TagsInputItem>
+        ))}
+        <TagsInputInput id={id} placeholder={value.length ? "" : placeholder} spellCheck="false" />
+      </TagsInput>
+      {error ? <FieldError>{error}</FieldError> : <FieldDescription>{hint}</FieldDescription>}
+    </Field>
   );
 }
 

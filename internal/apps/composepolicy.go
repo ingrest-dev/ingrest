@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -22,16 +23,66 @@ func (d *deployRun) checkHostReach(p *types.Project, code, disk, composeFile str
 		return nil
 	}
 	err := composeHostReach(p, code, disk, composeFile)
-	if err == nil && d.preview != nil {
-		err = previewReach(p)
-	}
-	if err == nil {
+	if d.preview != nil {
+		if err == nil {
+			err = previewReach(p)
+		}
+		if err != nil {
+			return fmt.Errorf("%w; previews never get host access", err)
+		}
 		return nil
 	}
-	if d.preview != nil {
-		return fmt.Errorf("%w; previews never get host access", err)
+	if err != nil {
+		return fmt.Errorf("%w; allow it with host access in the app settings if the repository is trusted", err)
 	}
-	return fmt.Errorf("%w; allow it with host access in the app settings if the repository is trusted", err)
+	return externalReach(p, d.spec.Run)
+}
+
+type external struct{ volumes, networks []string }
+
+func externalOf(p *types.Project) external {
+	foreign := func(name string) bool { return !strings.HasPrefix(name, p.Name+"_") }
+	var out external
+	for key, v := range p.Volumes {
+		if name := cmp.Or(v.Name, key); (v.Name != "" || bool(v.External)) && foreign(name) {
+			out.volumes = append(out.volumes, name)
+		}
+	}
+	for key, n := range p.Networks {
+		if name := cmp.Or(n.Name, key); name != "host" && (n.Name != "" || bool(n.External)) && foreign(name) {
+			out.networks = append(out.networks, name)
+		}
+	}
+	for _, svc := range p.Services {
+		m := svc.NetworkMode
+		if slices.Contains([]string{"", "none", "bridge", "default", "host"}, m) || strings.HasPrefix(m, "service:") || strings.HasPrefix(m, "container:") {
+			continue
+		}
+		if foreign(m) {
+			out.networks = append(out.networks, m)
+		}
+	}
+	slices.Sort(out.volumes)
+	slices.Sort(out.networks)
+	out.volumes, out.networks = slices.Compact(out.volumes), slices.Compact(out.networks)
+	return out
+}
+
+func externalReach(p *types.Project, run AppRun) error {
+	ext := externalOf(p)
+	volumes := slices.DeleteFunc(ext.volumes, func(n string) bool { return slices.Contains(run.ExtVolumes, n) })
+	networks := slices.DeleteFunc(ext.networks, func(n string) bool { return n == run.Network || slices.Contains(run.ExtNetworks, n) })
+	var parts []string
+	if len(volumes) > 0 {
+		parts = append(parts, "volumes "+strings.Join(volumes, ", "))
+	}
+	if len(networks) > 0 {
+		parts = append(parts, "networks "+strings.Join(networks, ", "))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the compose file uses %s outside the app; add the names to external volumes and networks in the app settings if the repository is trusted with them", strings.Join(parts, " and "))
 }
 
 type hostPaths struct {

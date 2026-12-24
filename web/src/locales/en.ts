@@ -4911,6 +4911,12 @@ export default {
       hostAccess: "Host access",
       hostAccessHint:
         "Lets the compose file use privileged mode, host namespaces, capabilities, devices, the Docker socket and host paths. Whoever can push to the repository gets root on this server. Previews never get it",
+      extVolumes: "External volumes",
+      extVolumesHint:
+        "Names of volumes outside the app that the compose file may mount. Whoever can push to the repository can read and change their data. A deploy that names any other volume stops",
+      extNetworks: "External networks",
+      extNetworksHint:
+        "Names of networks outside the app that the compose file may join. The network chosen for the app is allowed already",
       service: "Web service",
       serviceHint: "The site sends traffic to it",
       portHint: "Port inside the service container",

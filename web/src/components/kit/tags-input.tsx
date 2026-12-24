@@ -353,7 +353,10 @@ function TagsInputInput({
   }, [autoFocus]);
 
   const commit = (target: HTMLInputElement) => {
-    if (!target.value) return false;
+    if (!target.value.trim()) {
+      target.value = "";
+      return false;
+    }
     if (context.add(target.value)) target.value = "";
     return true;
   };

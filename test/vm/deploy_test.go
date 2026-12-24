@@ -411,3 +411,75 @@ func TestLibraryForgejo(t *testing.T) {
 		t.Fatalf("%s kept after an uninstall with volumes", dir)
 	}
 }
+
+const (
+	outsideSite    = "http://outside.test.lan/"
+	outsideCompose = `services:
+  web:
+    image: ` + testImage + `
+    command: httpd -f -p 8080 -h /www
+    networks: [default, shared]
+    volumes: ["data:/www"]
+volumes:
+  data:
+    external: true
+    name: %s
+networks:
+  shared:
+    external: true
+    name: outside-net
+`
+)
+
+func (h *Host) outsideApp(t *testing.T) string {
+	t.Helper()
+	t.Cleanup(func() {
+		_, _ = h.Try("docker volume rm outside-data outside-secret; docker network rm outside-net")
+	})
+	h.Run(t, "docker network create outside-net >/dev/null; for v in data secret; do docker run --rm -v outside-$v:/v "+testImage+" sh -c \"echo outside-$v > /v/index.html\"; done")
+	token := h.Forgejo(t)
+	h.NewRepo(t, token, "outside", map[string]string{"compose.yml": fmt.Sprintf(outsideCompose, "outside-data")})
+	a := h.createAppWith(t, token, "outside", "outside.test.lan", map[string]any{"builder": "compose", "compose": "compose.yml"}, "manual")
+	h.eventually(t, outsideSite, "outside-data")
+	return a.ID
+}
+
+func (h *Host) checkOutsideApp(t *testing.T, id string) {
+	t.Helper()
+	var a struct {
+		Name string         `json:"name"`
+		Spec map[string]any `json:"spec"`
+	}
+	run := func() map[string]any {
+		t.Helper()
+		h.API(t, "GET", "/apps/"+id, nil, &a)
+		return a.Spec["run"].(map[string]any)
+	}
+	allow := func(volumes, networks []string) {
+		t.Helper()
+		r := run()
+		r["external_volumes"], r["external_networks"] = volumes, networks
+		h.API(t, "PUT", "/apps/"+id, map[string]any{"name": a.Name, "spec": a.Spec}, nil)
+	}
+	refused := func(name string) {
+		t.Helper()
+		if w := h.waitFailed(t, h.deployApp(t, id), 3*time.Minute); !strings.Contains(w.Job.Error, name) || !strings.Contains(w.Job.Error, "outside the app") {
+			t.Fatalf("the refusal does not name %s: %s", name, w.Job.Error)
+		}
+		h.eventually(t, outsideSite, "outside-data")
+	}
+	if r := run(); fmt.Sprint(r["external_volumes"], r["external_networks"]) != "[outside-data] [outside-net]" {
+		t.Fatalf("the upgrade kept volumes %v networks %v", r["external_volumes"], r["external_networks"])
+	}
+	h.eventually(t, outsideSite, "outside-data")
+	h.WaitJob(t, h.deployApp(t, id))
+	h.eventually(t, outsideSite, "outside-data")
+
+	h.Commit(t, "outside", map[string]string{"compose.yml": fmt.Sprintf(outsideCompose, "outside-secret")}, "another volume")
+	refused("outside-secret")
+	allow([]string{"outside-secret"}, []string{})
+	refused("outside-net")
+	allow([]string{"outside-secret"}, []string{"outside-net"})
+	h.WaitJob(t, h.deployApp(t, id))
+	h.eventually(t, outsideSite, "outside-secret")
+}

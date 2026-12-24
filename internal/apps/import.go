@@ -46,6 +46,7 @@ func (s *Service) checkImport(ctx context.Context, in *ImportApp) error {
 	if !nameRe.MatchString(in.Name) {
 		return invalid("name", "use lowercase letters, digits and dashes, up to 40 characters")
 	}
+	in.Spec.Run.fillExternal(noExternal)
 	if err := in.Spec.normalize(); err != nil {
 		return err
 	}

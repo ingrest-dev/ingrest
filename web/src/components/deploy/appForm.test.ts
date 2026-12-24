@@ -362,6 +362,24 @@ test("compose edit sequence keeps a valid spec after each step", () => {
   f.hostAccess = false;
   expect(invariants("host access off").run).not.toHaveProperty("host_access", false);
 
+  expect(invariants("no external names by default").run.external_volumes).toBeUndefined();
+  f.extVolumes = ["ingrest-pg-main"];
+  f.extNetworks = ["proxy"];
+  applyDetection(f, { ...pocket, service: "web" }, pocket);
+  spec = invariants("detected with external names");
+  expect(spec.run.external_volumes).toEqual(["ingrest-pg-main"]);
+  expect(spec.run.external_networks).toEqual(["proxy"]);
+  f.hostAccess = true;
+  expect(invariants("host access keeps the names").run.external_volumes).toEqual([
+    "ingrest-pg-main",
+  ]);
+  f.hostAccess = false;
+  f.extVolumes = [];
+  f.extNetworks = [];
+  spec = invariants("external names removed");
+  expect(spec.run.external_volumes).toEqual([]);
+  expect(spec.run.external_networks).toEqual([]);
+
   expect(composeServices(pocket.compose_files[0], ["*"]).length).toBe(3);
 });
 

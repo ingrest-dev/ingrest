@@ -113,6 +113,8 @@ export function initialForm(a: App | undefined, runtimes: Runtime[]): AppForm {
     compose: s.build.compose || f.compose,
     profiles: s.build.profiles ?? [],
     hostAccess: !!s.run.host_access,
+    extVolumes: s.run.external_volumes ?? undefined,
+    extNetworks: s.run.external_networks ?? undefined,
     service: s.run.service ?? "",
     routes: (s.run.routes ?? []).map((r) =>
       routeRow({ path: r.path, service: r.service, port: String(r.port) }),
@@ -732,6 +734,7 @@ const sectionPaths: [RegExp, AppSection][] = [
   [/^spec\.source\.(trigger|branch)\b/, "triggers"],
   [/^(name|token|key_id|host_key|spec\.source)\b/, "source"],
   [/^spec\.run\.(domain|tls|certificate|spa)\b/, "domain"],
+  [/^spec\.run\.(host_access|external_volumes|external_networks)\b/, "build"],
   [/^spec\.run\b/, "run"],
   [/^(spec\.preview|preview_password)\b/, "previews"],
   [/^spec\.build\b/, "build"],

@@ -47,7 +47,13 @@ const shapes: Record<string, App> = {
     {
       source: { url: "https://x/a.git", branch: "main" },
       build: { builder: "compose", compose: "compose.yml" },
-      run: { service: "web", port: 8080, routes: [{ path: "/api/", service: "api", port: 9000 }] },
+      run: {
+        service: "web",
+        port: 8080,
+        routes: [{ path: "/api/", service: "api", port: 9000 }],
+        external_volumes: ["ingrest-pg-main"],
+        external_networks: ["proxy"],
+      },
     },
     "compose",
   ),
@@ -67,12 +73,26 @@ describe("app draft", () => {
     });
   }
 
+  it("sends the external lists back only as the server knows them", () => {
+    const saved = (run: object) => {
+      const a = shapes.compose!;
+      const next = { ...a, spec: { ...a.spec, run: { service: "web", port: 8080, ...run } } };
+      return JSON.parse(JSON.stringify(buildSpec(initialForm(next as typeof a, ["docker"])).run));
+    };
+    expect(saved({})).not.toHaveProperty("external_volumes");
+    expect(saved({})).not.toHaveProperty("external_networks");
+    const cleared = saved({ external_volumes: [], external_networks: [] });
+    expect(cleared).toMatchObject({ external_volumes: [], external_networks: [] });
+  });
+
   it("maps changed paths to the section that edits them", () => {
     expect(sectionOf("spec.source.branch", false)).toBe("triggers");
     expect(sectionOf("spec.source.trigger", true)).toBe("triggers");
     expect(sectionOf("spec.source.url", false)).toBe("source");
     expect(sectionOf("spec.build.image", true)).toBe("source");
     expect(sectionOf("spec.build.image", false)).toBe("build");
+    expect(sectionOf("spec.run.external_volumes[1]", false)).toBe("build");
+    expect(sectionOf("spec.run.host_access", false)).toBe("build");
     expect(sectionOf("spec.run.domain", false)).toBe("domain");
     expect(sectionOf("spec.run.volumes[0].path", false)).toBe("run");
     expect(sectionOf("spec.preview.days", false)).toBe("previews");

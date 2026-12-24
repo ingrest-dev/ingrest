@@ -1039,6 +1039,14 @@ export type AppRun = {
      */
     drain?: number;
     /**
+     * Compose builder: exact names of networks outside the app that the repository's compose file may join, besides network. An update without the list keeps the stored one while source.url stays the same; an empty list clears it
+     */
+    external_networks?: Array<string>;
+    /**
+     * Compose builder: exact names of volumes outside the app that the repository's compose file may mount, such as a volume of another app. A deploy that names any other volume stops. Whoever can push to the repository can then read and change their data. An update without the list keeps the stored one while source.url stays the same; an empty list clears it
+     */
+    external_volumes?: Array<string>;
+    /**
      * HTTP path checked before traffic switches; a status below 400 passes. Empty checks that the app holds a TCP connection on its port
      */
     health?: string;

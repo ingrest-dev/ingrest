@@ -886,6 +886,9 @@ func (a *App) Run(ctx context.Context) error {
 			slog.Warn("collect crash files", "err", err)
 		}
 	}()
+	if err := a.Apps.KeepExternal(ctx); err != nil {
+		slog.Error("keep external volumes and networks of apps", "err", err)
+	}
 	if err := a.Apps.FailStale(ctx); err != nil {
 		slog.Error("fail stale releases", "err", err)
 	}
