@@ -190,6 +190,11 @@ func (s *Service) running() bool {
 	return err == nil
 }
 
+func (s *Service) unit(ctx context.Context, check string) bool {
+	_, err := s.run.Run(ctx, "systemctl", check, "--quiet", "fail2ban")
+	return err == nil
+}
+
 func (s *Service) Status(ctx context.Context) (*Fail2banStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -344,10 +349,10 @@ func (s *Service) Update(ctx context.Context, in Fail2banSettings) error {
 	if !s.installed() {
 		return ErrNotInstalled
 	}
-	return s.apply(ctx, in)
+	return s.apply(ctx, in, true)
 }
 
-func (s *Service) apply(ctx context.Context, in Fail2banSettings) error {
+func (s *Service) apply(ctx context.Context, in Fail2banSettings, start bool) error {
 	data, err := s.render(ctx, in)
 	if err != nil {
 		return err
@@ -365,7 +370,7 @@ func (s *Service) apply(ctx context.Context, in Fail2banSettings) error {
 		}
 		same = same && bytes.Equal(f.old, f.data)
 	}
-	if same && s.running() {
+	if same && (s.running() || !start) {
 		return nil
 	}
 	restore := func() error {
@@ -388,6 +393,10 @@ func (s *Service) apply(ctx context.Context, in Fail2banSettings) error {
 		if err := fsutil.WriteFileAtomic(f.path, f.data, 0o644); err != nil {
 			return errors.Join(err, restore())
 		}
+	}
+	if !s.running() && !start {
+		_, err := s.run.Run(ctx, "systemctl", "try-restart", "fail2ban")
+		return err
 	}
 	if _, err := s.client(ctx, "--test"); err != nil {
 		return errors.Join(err, restore())
@@ -503,7 +512,7 @@ func (s *Service) Install(ctx context.Context, w io.Writer) error {
 	if err := s.run.Install(ctx, w); err != nil {
 		return err
 	}
-	return s.apply(ctx, DefaultSettings())
+	return s.apply(ctx, DefaultSettings(), true)
 }
 
 func (s *Service) Refresh(ctx context.Context) error {
@@ -512,14 +521,39 @@ func (s *Service) Refresh(ctx context.Context) error {
 	if !s.installed() {
 		return nil
 	}
+	if !s.running() && s.unit(ctx, "is-active") {
+		s.waitClient(ctx)
+	}
 	file, err := os.ReadFile(s.paths.DropIn)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		err = nil
 	case err == nil:
-		err = s.apply(ctx, parseDropIn(string(file)))
+		err = s.apply(ctx, parseDropIn(string(file)), false)
 	}
 	return errors.Join(err, s.liftProtected(ctx))
+}
+
+func (s *Service) Recover(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.installed() || s.running() || !s.unit(ctx, "is-enabled") || !s.unit(ctx, "is-failed") {
+		return nil
+	}
+	file, err := os.ReadFile(s.paths.DropIn)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.apply(ctx, parseDropIn(string(file)), true); err != nil {
+		return err
+	}
+	if !s.running() {
+		return errors.New("fail2ban does not answer after a start")
+	}
+	return nil
 }
 
 func (s *Service) liftProtected(ctx context.Context) error {

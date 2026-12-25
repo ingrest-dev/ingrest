@@ -501,6 +501,7 @@ func (s *Service) Create(ctx context.Context, in AppInput) (*App, error) {
 	if !nameRe.MatchString(in.Name) {
 		return nil, invalid("name", "use lowercase letters, digits and dashes, up to 40 characters")
 	}
+	in.Spec.Run.fillExternal(noExternal)
 	if err := in.Spec.normalize(); err != nil {
 		return nil, err
 	}
@@ -603,12 +604,19 @@ func (s *Service) Update(ctx context.Context, id string, in AppInput) (*App, err
 	if in.Base != nil && !r.UpdatedAt.Equal(*in.Base) {
 		return nil, ErrStale
 	}
-	if err := in.Spec.normalize(); err != nil {
-		return nil, err
-	}
 	old, err := s.spec(r)
 	if err != nil {
 		return nil, err
+	}
+	if err := in.Spec.normalize(); err != nil {
+		return nil, err
+	}
+	if in.Spec.Compose() {
+		kept := noExternal
+		if old.Source.URL == in.Spec.Source.URL {
+			kept = external{old.Run.ExtVolumes, old.Run.ExtNetworks}
+		}
+		in.Spec.Run.fillExternal(kept)
 	}
 	if old.Static() != in.Spec.Static() {
 		return nil, invalid("spec.build.builder", "an app cannot switch between static and container builds; create a new app")

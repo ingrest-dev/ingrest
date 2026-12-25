@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/config"
+	"github.com/ingrest-dev/ingrest/internal/hostaddr"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -48,4 +51,45 @@ func TestPanelURLsFollowTheClosedPort(t *testing.T) {
 		}
 	}
 	st.Close()
+}
+
+func TestPanelURLsNameTheExternalAddress(t *testing.T) {
+	cfg, err := config.Load(initTemp(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := panelURLs(cfg)
+	host := ""
+	for _, u := range plain {
+		if p, err := url.Parse(u); err == nil && net.ParseIP(p.Hostname()).To4() != nil {
+			host = p.Hostname()
+		}
+	}
+	if host == "" {
+		t.Skip("no IPv4 address on this host")
+	}
+	st, err := store.Open(t.Context(), cfg.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, step := range []struct {
+		value string
+		shown bool
+	}{
+		{`{"address":"9.9.9.9","interface":"` + host + `"}`, true},
+		{`{"address":"9.9.9.9","interface":"10.255.255.1"}`, false},
+		{`{"dismissed":true,"interface":"` + host + `"}`, false},
+	} {
+		if err := st.Q.SetSetting(t.Context(), db.SetSettingParams{Key: hostaddr.SettingKey, Value: step.value, UpdatedAt: store.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		got := panelURLs(cfg)
+		if shown := slices.ContainsFunc(got, func(u string) bool { return strings.HasPrefix(u, "https://9.9.9.9:") }); shown != step.shown {
+			t.Fatalf("%s: %v", step.value, got)
+		}
+		if len(got) != len(plain) && !step.shown {
+			t.Fatalf("%s: %v, want %v", step.value, got, plain)
+		}
+	}
 }

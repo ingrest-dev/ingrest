@@ -33,3 +33,25 @@ func TestDNSCheckWarnsAboutTheFirewall(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSCheckKnowsTheExternalAddress(t *testing.T) {
+	s := newService(t)
+	plain, err := s.CheckDNS(t.Context(), []string{"web.invalid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{"9.9.9.9", ""} {
+		s.SetExternal(func() string { return ext })
+		res, err := s.CheckDNS(t.Context(), []string{"web.invalid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := plain.Local
+		if ext != "" {
+			want = append([]string{ext}, plain.Local...)
+		}
+		if !slices.Equal(res.Local, want) {
+			t.Fatalf("%q: local %v, want %v", ext, res.Local, want)
+		}
+	}
+}

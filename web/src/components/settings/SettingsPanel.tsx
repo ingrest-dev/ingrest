@@ -33,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/kit/spinner";
 import { notifySuccess } from "@/composables/feedback";
 import { useServerForm } from "@/composables/serverForm";
+import { urlOnPort } from "./externalAddress";
 import { useSubmit } from "@/composables/submit";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
@@ -135,7 +136,7 @@ export default function SettingsPanel(_props: Props) {
       if (data.restart) {
         notifySuccess(t("settings.panel.restarting"));
         const url = portChanged
-          ? data.urls.find((u) => u.includes(`:${data.port}/`))
+          ? urlOnPort(data.urls, data.port, window.location.hostname)
           : window.location.origin + (data.entry_path ?? "");
         if (url) setTimeout(() => window.location.assign(url), 4000);
       } else {

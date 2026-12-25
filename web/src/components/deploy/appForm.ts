@@ -66,6 +66,8 @@ export const blankAppForm = () => ({
   service: "",
   routes: [] as AppRouteRow[],
   hostAccess: false,
+  extVolumes: undefined as string[] | undefined,
+  extNetworks: undefined as string[] | undefined,
 });
 
 export type AppRouteRow = { id: number; path: string; service: string; port: string };
@@ -181,6 +183,8 @@ export function buildSpec(f: AppForm): AppSpec {
         keep: f.keep,
         auto_rollback: f.autoRollback,
         host_access: f.hostAccess || undefined,
+        external_volumes: f.extVolumes,
+        external_networks: f.extNetworks,
       },
     };
   }

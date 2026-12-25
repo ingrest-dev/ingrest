@@ -201,6 +201,13 @@ func keptNote(restored []string) []string {
 	return []string{"restored here and kept: " + strings.Join(restored, ", ") + "; moving the app again restores them again"}
 }
 
+func outsideNote(sp apps.AppSpec) []string {
+	if sp.Run.ExtVolumes != nil && sp.Run.ExtNetworks != nil || !sp.Compose() || sp.Run.HostAccess {
+		return nil
+	}
+	return []string{"volumes and networks outside the app that its compose file uses must be allowed by name in the app settings, or the deploy stops"}
+}
+
 func (s *Service) inventoryApps(ctx context.Context, f *foreign, latest []backups.ForeignLatest, appsDir string, ids map[string]string) ([]MigrateApp, []string) {
 	out := []MigrateApp{}
 	if len(f.apps) == 0 {
@@ -237,6 +244,7 @@ func (s *Service) inventoryApps(ctx context.Context, f *foreign, latest []backup
 		if sp.Source.Auth == apps.AuthGitHubApp {
 			ma.Notes = append(ma.Notes, "it pulls through the GitHub App: the App of the other panel moves when this panel has none; its webhook still goes to the other panel")
 		}
+		ma.Notes = append(ma.Notes, outsideNote(sp)...)
 		if strings.HasPrefix(sp.Run.Network, "ingrest-pg-") {
 			ma.Notes = append(ma.Notes, "it joins "+sp.Run.Network+": move a database of "+strings.TrimPrefix(sp.Run.Network, "ingrest-pg-")+" with it unless that instance is here")
 		}
@@ -351,7 +359,7 @@ func (r *run) app(ctx context.Context, src DataSource, row db.App, c MigrateAppC
 		r.add(o)
 		return
 	}
-	o.ID, o.Action, o.Notes = imp.App.ID, "imported", slices.Concat(notes, imp.Notes)
+	o.ID, o.Action, o.Notes = imp.App.ID, "imported", slices.Concat(notes, imp.Notes, outsideNote(in.Spec))
 	if t := in.Spec.Source.Trigger; t != "manual" && !in.Spec.Prebuilt() || in.Spec.Prebuilt() && t == "webhook" {
 		o.Notes = append(o.Notes, "point the repository webhook to this panel: "+apps.WebhookPath+imp.App.ID)
 	}

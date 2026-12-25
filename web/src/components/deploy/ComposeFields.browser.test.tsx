@@ -89,3 +89,55 @@ describe("compose profiles", () => {
     }
   });
 });
+
+describe("external volumes and networks", () => {
+  it("adds and removes names, and hides the lists under host access", async () => {
+    const out: { f?: AppForm } = {};
+    await using screen = await render(<Harness onForm={(f) => void (out.f = f)} />);
+    const volumes = screen.getByRole("textbox", { name: "External volumes" });
+    const networks = screen.getByRole("textbox", { name: "External networks" });
+    await userEvent.click(volumes);
+    await userEvent.keyboard("pgdata{Enter}media{Enter}");
+    expect(out.f?.extVolumes).toEqual(["pgdata", "media"]);
+    await userEvent.click(networks);
+    await userEvent.keyboard("proxy");
+    await userEvent.click(volumes);
+    expect(out.f?.extNetworks).toEqual(["proxy"]);
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    expect(out.f?.extVolumes).toEqual(["pgdata"]);
+
+    const host = screen.getByRole("checkbox", { name: /Host access/ });
+    await userEvent.click(host);
+    expect(screen.container.querySelector("#app-ext-volumes")).toBeNull();
+    expect(out.f?.extVolumes).toEqual(["pgdata"]);
+    await userEvent.click(host);
+    await expect.poll(() => screen.container.querySelector("#app-ext-volumes")).not.toBeNull();
+    expect(screen.container.textContent).toContain("pgdata");
+    expect(out.f?.extNetworks).toEqual(["proxy"]);
+  });
+
+  it("splits typed and pasted lists, a network name may hold a space", async () => {
+    const out: { f?: AppForm } = {};
+    await using screen = await render(<Harness onForm={(f) => void (out.f = f)} />);
+    const volumes = screen.getByRole("textbox", { name: "External volumes" });
+    const networks = screen.getByRole("textbox", { name: "External networks" });
+    const paste = (field: typeof volumes, text: string) => {
+      const data = new DataTransfer();
+      data.setData("text", text);
+      field
+        .element()
+        .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    };
+    await userEvent.click(volumes);
+    await userEvent.keyboard("pgdata, media ");
+    expect(out.f?.extVolumes).toEqual(["pgdata", "media"]);
+    paste(volumes, "a, b\nc d");
+    await expect.poll(() => out.f?.extVolumes).toEqual(["pgdata", "media", "a", "b", "c", "d"]);
+    await userEvent.click(networks);
+    await userEvent.keyboard("team net, proxy{Enter}  ");
+    await userEvent.click(volumes);
+    expect(out.f?.extNetworks).toEqual(["team net", "proxy"]);
+    paste(networks, " x y , z\r\nw,");
+    await expect.poll(() => out.f?.extNetworks).toEqual(["team net", "proxy", "x y", "z", "w"]);
+  });
+});

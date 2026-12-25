@@ -401,8 +401,14 @@ export default {
       noRuntime: "Docker not found",
       ofTotal: "of {{n}}",
     },
+    external: {
+      text: "{{address}} is a private address. If the server is reached from the internet at another one, set it: panel links and hints will use it.",
+      set: "Set external address",
+      none: "There is none",
+    },
     server: {
       title: "Server",
+      external: "External",
       os: "OS",
       kernel: "Kernel",
       load: "Load",
@@ -3438,6 +3444,19 @@ export default {
       unsigned:
         "This build has no update key: releases cannot be verified and automatic updates are off.",
     },
+    external: {
+      label: "External address",
+      change: "Change external address",
+      edit: "Change",
+      unset: "Not set",
+      title: "External address",
+      hint: "The public IPv4 address that leads to this server when the provider keeps it outside the machine (NAT, floating IP). The dashboard, panel links, the node endpoint and the DNS check use it, and PostgreSQL replication offers it. Ports and firewall rules do not change.",
+      rules: "A public IPv4 address. Leave empty to use the address of the network interface.",
+      guess:
+        "A guess by the panel domain or by where the server connects from. Compare it with the address in your provider's control panel.",
+      saved: "External address saved",
+      removed: "External address removed",
+    },
     hostname: {
       label: "Host name",
       change: "Change host name",
@@ -4891,7 +4910,13 @@ export default {
         "Services with build: are built in BuildKit, the others are pulled; a release keeps the digests, so a rollback runs exactly the same images. Dimmed services do not run with the chosen profiles",
       hostAccess: "Host access",
       hostAccessHint:
-        "Lets the compose file use privileged mode, host namespaces, capabilities, devices, the Docker socket and host paths. Whoever can push to the repository gets root on this server. Previews never get it",
+        "Lets the compose file use privileged mode, host namespaces, capabilities, devices, the Docker socket, networks past the firewall (macvlan, ipvlan) and host paths. Whoever can push to the repository gets root on this server. Previews never get it",
+      extVolumes: "External volumes",
+      extVolumesHint:
+        "Names of volumes outside the app that the compose file may mount. Whoever can push to the repository can read and change their data. A deploy that names any other volume stops",
+      extNetworks: "External networks",
+      extNetworksHint:
+        "Names of networks outside the app that the compose file may join. The network chosen for the app is allowed already",
       service: "Web service",
       serviceHint: "The site sends traffic to it",
       portHint: "Port inside the service container",

@@ -67,6 +67,8 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - GET /vulns/summary API path removed without deprecation
 - PATCH /sites/{id} API removed without deprecation
 - GET /shield/edge-bans API path removed without deprecation
+- GET /system/external-address API path removed without deprecation
+- PUT /system/external-address API path removed without deprecation
 - POST /alerts/rules/channels API path removed without deprecation
 - GET /backups/exports/{kind} API path removed without deprecation
 - PUT /backups/exports/{kind}/saved API path removed without deprecation

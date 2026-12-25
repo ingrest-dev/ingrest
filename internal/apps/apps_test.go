@@ -804,6 +804,33 @@ func TestCommitStatus(t *testing.T) {
 	}
 }
 
+func TestBitbucketStatusStaysOnItsCloud(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://bitbucket.org/acme/shop.git":                true,
+		"https://Bitbucket.org/acme/shop.git":                true,
+		"git@bitbucket.org:acme/shop.git":                    true,
+		"ssh://git@altssh.bitbucket.org:443/acme/shop.git":   true,
+		"https://bitbucket.example.com/scm/acme/shop.git":    false,
+		"https://bitbucket.org.example.com/acme/shop.git":    false,
+		"ssh://git@bitbucket.example.com:7999/acme/shop.git": false,
+		"git@bitbucket.example.com:acme/shop.git":            false,
+	} {
+		r := newStatusReporter(AppSource{Provider: "bitbucket", URL: raw}, "tok", "abc123", "shop", "", nil)
+		if (r != nil) != want {
+			t.Errorf("%s: reporter %v, want %v", raw, r != nil, want)
+		}
+		if want {
+			continue
+		}
+		r.pending(t.Context())
+		r.finish(t.Context(), true, "")
+		r.skipped(t.Context(), "")
+		if id := r.postComment(t.Context(), 1, "7", "x", true); id != "7" {
+			t.Errorf("%s: comment id %q", raw, id)
+		}
+	}
+}
+
 func TestFailStaleReleases(t *testing.T) {
 	svc := newTestService(t)
 	ctx := t.Context()

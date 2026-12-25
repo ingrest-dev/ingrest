@@ -45,12 +45,16 @@ func apiHost(raw, host string) string {
 	return host
 }
 
+func bitbucketCloud(host string) bool {
+	return strings.EqualFold(host, "bitbucket.org") || strings.EqualFold(host, "altssh.bitbucket.org")
+}
+
 func newStatusReporter(src AppSource, token, sha, app, target string, warn func(string, ...any)) *statusReporter {
 	if token == "" || src.Provider == "git" {
 		return nil
 	}
 	host, repo := repoPath(src.URL)
-	if host == "" || repo == "" {
+	if host == "" || repo == "" || src.Provider == "bitbucket" && !bitbucketCloud(host) {
 		return nil
 	}
 	r := &statusReporter{kind: src.Provider, repo: repo, token: token, sha: sha, context: "ingrest/" + app, target: target, client: &http.Client{Timeout: 5 * time.Second}, warn: warn}

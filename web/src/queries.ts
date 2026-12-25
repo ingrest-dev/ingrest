@@ -35,6 +35,7 @@ import {
   getFirewall,
   getGeoIp,
   getSsh,
+  getExternalAddress,
   getHostInterfaces,
   getMesh,
   getOutbound,
@@ -432,6 +433,21 @@ export const queries = {
       queryKey: ["host-interfaces"],
       queryFn: async () => (await getHostInterfaces()).data.items,
       staleTime: 30_000,
+    }),
+  externalAddress: () =>
+    queryOptions({
+      queryKey: ["external-address"],
+      queryFn: async () => (await getExternalAddress()).data,
+      staleTime: 60_000,
+      retry: false,
+    }),
+  controllerExternalAddress: () =>
+    queryOptions({
+      queryKey: ["external-address", "controller"],
+      queryFn: async () =>
+        (await getExternalAddress({ headers: { [NODE_HEADER]: LOCAL_NODE } })).data,
+      staleTime: 60_000,
+      retry: false,
     }),
   controllerInterfaces: () =>
     queryOptions({

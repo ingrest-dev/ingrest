@@ -98,7 +98,9 @@ type AppRun struct {
 	Volumes       []AppVolume `json:"volumes,omitempty" maxItems:"20" doc:"Named volumes kept across releases and rollbacks. Data stays when a volume leaves the spec or the app is deleted, unless deleted with volumes=true"`
 	Service       string      `json:"service,omitempty" maxLength:"63" doc:"Compose builder: service the site sends traffic to, on port"`
 	Routes        []AppRoute  `json:"routes,omitempty" maxItems:"20" doc:"Compose builder: paths of the site served by other services, such as /api/ to the backend"`
-	HostAccess    bool        `json:"host_access,omitempty" doc:"Compose builder: let the repository's compose file use privileged mode, host namespaces, capabilities, devices, the Docker API socket, lifecycle hooks and host paths outside the release. Whoever can push to the repository then has root on this server. Previews never get it"`
+	HostAccess    bool        `json:"host_access,omitempty" doc:"Compose builder: let the repository's compose file use privileged mode, host namespaces, capabilities, devices, the Docker API socket, lifecycle hooks, network drivers other than bridge and host paths outside the release. Whoever can push to the repository then has root on this server. Previews never get it"`
+	ExtVolumes    []string    `json:"external_volumes,omitzero" maxItems:"50" doc:"Compose builder: exact names of volumes outside the app that the repository's compose file may mount, such as a volume of another app. A deploy that names any other volume stops. Whoever can push to the repository can then read and change their data. An update without the list keeps the stored one while source.url stays the same; an empty list clears it"`
+	ExtNetworks   []string    `json:"external_networks,omitzero" maxItems:"50" doc:"Compose builder: exact names of networks outside the app that the repository's compose file may join, besides network. An update without the list keeps the stored one while source.url stays the same; an empty list clears it"`
 }
 
 type AppRoute struct {
@@ -547,7 +549,7 @@ func (r *AppRun) normalizeSite() error {
 }
 
 func (r *AppRun) normalizeKind(static bool) error {
-	r.Service, r.Routes = "", nil
+	r.Service, r.Routes, r.ExtVolumes, r.ExtNetworks = "", nil, nil, nil
 	if static {
 		r.Port, r.Start, r.Release, r.Health, r.HealthTimeout, r.Strategy, r.CPU, r.Memory, r.Drain, r.AutoRollback, r.Runtime, r.Network, r.Volumes = 0, "", "", "", 0, "", 0, 0, 0, false, "", "", nil
 		return nil
@@ -661,8 +663,33 @@ func (r *AppRun) normalizeNetwork() error {
 	return nil
 }
 
+var extVolumeRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+func extNetworkName(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+func normalizeExternal(field string, list []string, valid func(string) bool) ([]string, error) {
+	if list == nil {
+		return nil, nil
+	}
+	out := make([]string, 0, len(list))
+	for _, name := range list {
+		name = strings.TrimSpace(name)
+		if len(name) > 255 || !valid(name) {
+			return nil, invalid(field, "%q is not a Docker name", name)
+		}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 func (r *AppRun) normalizeCompose() error {
 	if err := r.normalizeSite(); err != nil {
+		return err
+	}
+	if err := r.normalizeExternals(); err != nil {
 		return err
 	}
 	r.Start, r.Release, r.Strategy, r.CPU, r.Memory, r.Drain, r.Volumes, r.SPA = "", "", "recreate", 0, 0, 0, nil, false

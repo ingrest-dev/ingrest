@@ -5,9 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"os"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/config"
+	"github.com/ingrest-dev/ingrest/internal/hostaddr"
 	"github.com/ingrest-dev/ingrest/internal/panel"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -75,14 +77,14 @@ func panelURLs(cfg *config.Config) []string {
 	for _, o := range cfg.Origins {
 		urls = append(urls, o+cfg.EntryPath)
 	}
-	hosts := tlsutil.PrimaryIPs()
+	hosts, everywhere := tlsutil.PrimaryIPs(), len(cfg.ListenInterfaces) == 0
 	if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() {
-		hosts = []string{host}
+		hosts, everywhere = []string{host}, false
 		if ip.IsLoopback() && len(urls) > 0 {
 			hosts = nil
 		}
 	}
-	for _, h := range hosts {
+	for _, h := range outwardHosts(cfg, hosts, everywhere) {
 		if ip := net.ParseIP(h); ip != nil && (cfg.ListenFamily == config.FamilyIPv4 && ip.To4() == nil || cfg.ListenFamily == config.FamilyIPv6 && ip.To4() != nil) {
 			continue
 		}
@@ -92,6 +94,19 @@ func panelURLs(cfg *config.Config) []string {
 		urls = append(urls, fmt.Sprintf("https://%s%s", net.JoinHostPort("127.0.0.1", port), cfg.EntryPath))
 	}
 	return urls
+}
+
+func outwardHosts(cfg *config.Config, hosts []string, everywhere bool) []string {
+	if _, err := os.Stat(cfg.DatabasePath()); err != nil {
+		return hosts
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, cfg.DatabasePath())
+	if err != nil {
+		return hosts
+	}
+	defer st.Close()
+	return hostaddr.StoredHosts(ctx, st, hosts, everywhere)
 }
 
 func edgeURL(cfg *config.Config) string {

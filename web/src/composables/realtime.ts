@@ -201,7 +201,7 @@ export const tagKeys: Record<string, string[][]> = {
     ["updates"],
     ["update-history"],
   ],
-  Host: [["system"], ["host-interfaces"]],
+  Host: [["system"], ["host-interfaces"], ["external-address"]],
   Vulnerabilities: [
     ["vulns"],
     ["vuln-advisories"],

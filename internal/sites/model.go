@@ -308,6 +308,8 @@ type validator struct {
 	upstreamsDir string
 	panelPorts   []int
 	local        func(netip.Addr) bool
+	external     netip.Addr
+	known        []Upstream
 	resolve      func(host string) ([]netip.Addr, error)
 	certExists   func(id string) (bool, error)
 	containers   map[string]bool
@@ -782,6 +784,9 @@ func (v validator) address(field, addr string) error {
 	if err != nil {
 		return invalid(field, "must be host:port")
 	}
+	if usesAddress(v.known, addr) {
+		v.external = netip.Addr{}
+	}
 	p, err := strconv.Atoi(port)
 	if err != nil || p < 1 || p > 65535 {
 		return invalid(field, "invalid port")
@@ -819,13 +824,19 @@ func numericHost(host string) bool {
 	return numericLabelRe.MatchString(host[strings.LastIndexByte(host, '.')+1:])
 }
 
+func usesAddress(list []Upstream, addr string) bool {
+	return slices.ContainsFunc(list, func(u Upstream) bool {
+		return slices.ContainsFunc(u.Servers, func(s Server) bool { return s.Address == addr })
+	})
+}
+
 func (v validator) target(field string, addrs []netip.Addr, port int) error {
 	for _, a := range addrs {
 		a = a.Unmap()
 		if a.IsLinkLocalUnicast() {
 			return invalid(field, "%s is link-local, where cloud metadata services live", a)
 		}
-		if slices.Contains(v.panelPorts, port) && (a.IsLoopback() || a.IsUnspecified() || v.local != nil && v.local(a)) {
+		if slices.Contains(v.panelPorts, port) && (a.IsLoopback() || a.IsUnspecified() || a == v.external || v.local != nil && v.local(a)) {
 			return invalid(field, "port %d on this host is the panel; serve the panel through the web server in panel access instead", port)
 		}
 	}

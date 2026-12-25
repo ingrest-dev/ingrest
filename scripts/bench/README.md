@@ -38,13 +38,15 @@ The Ingrest access log grows by a few GB per hour of load: keep enough free disk
 
 ## Site
 
-`astro.sh` builds the test site in `node:26.15.0-trixie-slim` (pinned by digest, Astro telemetry off) from a template at a fixed
-tag, checked by sha256: `starlight` (Starlight 0.43.3 `examples/basics`, docs site with CSS, JS and Pagefind search, 34 files)
-or `blog` (Astro 7.5.1 `examples/blog`, no JS, CSS inlined, half the files are images and fonts). Builds run `npm ci` against
-`astro/<template>/package-lock.json`; after a tag change regenerate it in the same image with
-`npm install --package-lock-only --save-exact` in the unpacked template. `astro/precompress.mjs` writes `.gz` (level 9), `.br` (quality 11)
-and `.zst` (level 19) next to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has copies, size).
-`layers.sh` builds `astro-<template>.tar.gz` if it is missing and records its sha256 in `target.txt`.
+The test site is a ready archive in git, so every run measures the same bytes: `astro-starlight.tar.gz` (Starlight 0.43.3
+`examples/basics`, docs site with CSS, JS and Pagefind search, 34 files) or `astro-blog.tar.gz` (Astro 7.5.1 `examples/blog`, no JS,
+CSS inlined, half the files are images and fonts). `layers.sh` records its sha256 in `target.txt`. Licenses: `astro/LICENSES.md`.
+
+`TEMPLATE=<starlight|blog> astro.sh` rebuilds an archive, only needed to move to a new template version: set the tag, its sha256 and
+the `before` date (npm ignores packages published later). It runs in `node:26.15.0-trixie-slim` (pinned by digest, Astro telemetry
+off). A rebuilt archive is a new site: do not compare its numbers with older runs. `astro/precompress.mjs` writes `.gz` (level 9),
+`.br` (quality 11) and `.zst` (level 19) next to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has
+copies, size).
 
 On the target the site is unpacked twice into `bench-static`: `/astro/` with the ready copies and `/fly/` without them.
 The script also creates `bench-proxy`, a self-signed certificate (P-256) and `1k.html`.

@@ -129,6 +129,7 @@ func TestUpgrade(t *testing.T) {
 	check()
 	stub := h.Outside(t, site+"zz-missing").Body
 	phpID, oldGen := h.upgradePHP(t)
+	outside := h.outsideApp(t)
 
 	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()
@@ -144,6 +145,7 @@ func TestUpgrade(t *testing.T) {
 	h.afterUpgrade(t)
 	check()
 	h.checkUpgradePHP(t, phpID, oldGen)
+	h.checkOutsideApp(t, outside)
 	after := h.Outside(t, site+"zz-missing")
 	if after.Body == "" || (stub != "" && !strings.Contains(after.Body, "404")) {
 		t.Fatalf("stub page after the upgrade: %q", after.Body)

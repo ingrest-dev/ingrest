@@ -178,6 +178,26 @@ func TestMigrateAppsInventory(t *testing.T) {
 		t.Fatalf("domain here %q", b)
 	}
 
+	note := func() bool {
+		return strings.Contains(strings.Join(r.appsOf()["stack"].Notes, " "), "outside the app")
+	}
+	if !note() {
+		t.Fatal("no note about names outside the app from an older panel")
+	}
+	decide := func(list string) {
+		if _, err := r.st.DB.ExecContext(t.Context(), "UPDATE apps SET spec = json_set(spec, '$.run."+list+"', json('[]')) WHERE name = 'stack'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide("external_volumes")
+	if !note() {
+		t.Fatal("no note while the networks are undecided")
+	}
+	decide("external_networks")
+	if note() {
+		t.Fatal("a note for a panel that keeps the names")
+	}
+
 	r.cfg.Paths.Apps = "/var/apps"
 	inv := r.inventory()
 	if i := slices.IndexFunc(inv.Apps, func(a MigrateApp) bool { return a.Name == "stack" }); i < 0 || slices.Contains(inv.Apps[i].Items, "path:/srv/apps/stack/shared") {
@@ -264,6 +284,12 @@ func TestMigrateAppsRun(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(r.outcome(res, "app", "img").Notes, " "), "webhook") {
 		t.Fatalf("a manual image app got a webhook note: %+v", r.outcome(res, "app", "img"))
+	}
+	outside := func(name string) bool {
+		return strings.Contains(strings.Join(r.outcome(res, "app", name).Notes, " "), "outside the app")
+	}
+	if !outside("stack") || outside("shop-app") {
+		t.Fatalf("notes about names outside the app: stack %v, shop-app %v", outside("stack"), outside("shop-app"))
 	}
 	if !by["gh"].Paused || slices.Contains(r.apps.deploys, r.ids["app:gh"]+":create") || len(r.apps.deploys) != 3 {
 		t.Fatalf("deploys %v", r.apps.deploys)

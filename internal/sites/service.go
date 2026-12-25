@@ -160,6 +160,7 @@ type Service struct {
 	guard         func(ctx context.Context) (Guard, error)
 	geo           func(ctx context.Context) (country, asn string)
 	mesh          func(name string) []netip.Addr
+	external      func() string
 	panel         func(ctx context.Context) ([]Site, error)
 	panelDomains  func(ctx context.Context) ([]string, error)
 	panelPorts    func() []int
@@ -186,6 +187,8 @@ func (s *Service) EdgeProxyNeeded(ctx context.Context) (bool, error) {
 func (s *Service) SetGuard(fn func(ctx context.Context) (Guard, error)) { s.guard = fn }
 
 func (s *Service) SetMesh(fn func(name string) []netip.Addr) { s.mesh = fn }
+
+func (s *Service) SetExternal(fn func() string) { s.external = fn }
 
 func (s *Service) SetPanel(fn func(ctx context.Context) ([]Site, error)) { s.panel = fn }
 
@@ -556,7 +559,8 @@ func (s *Service) validator(ctx context.Context) validator {
 		if serr == nil {
 			servers = s.edge.Resolvers(settings).Servers
 		}
-		v.panelPorts, v.local = s.panelPorts(), localAddr
+		ext, _ := netip.ParseAddr(s.externalAddr())
+		v.panelPorts, v.local, v.external = s.panelPorts(), localAddr, ext.Unmap()
 		v.resolve = func(host string) ([]netip.Addr, error) {
 			if serr != nil {
 				return nil, fmt.Errorf("web server resolvers cannot be read: %w", serr)
@@ -959,11 +963,13 @@ func (s *Service) configErr(err error, list []Site, fs *fileSync) error {
 	return ce
 }
 
-func (s *Service) prepare(ctx context.Context, site *Site, prev []AuthUser) error {
-	if err := hashUsers(site.Spec.AuthUsers, prev); err != nil {
+func (s *Service) prepare(ctx context.Context, site *Site, users []AuthUser, known []Upstream) error {
+	if err := hashUsers(site.Spec.AuthUsers, users); err != nil {
 		return err
 	}
-	return s.validator(ctx).site(site)
+	v := s.validator(ctx)
+	v.known = known
+	return v.site(site)
 }
 
 func (s *Service) Create(ctx context.Context, in Site, opts Options) (*Result, error) {
@@ -978,7 +984,7 @@ func (s *Service) Create(ctx context.Context, in Site, opts Options) (*Result, e
 	}
 	site.ID, site.NodeID, site.CreatedAt, site.UpdatedAt = id.String(), store.LocalNode, now, now
 	defaultHeaders(&site)
-	if err := s.prepare(ctx, &site, nil); err != nil {
+	if err := s.prepare(ctx, &site, nil, nil); err != nil {
 		return nil, err
 	}
 	spec, err := json.Marshal(site.Spec)
@@ -1008,9 +1014,9 @@ func (s *Service) Update(ctx context.Context, id string, in Site, opts Options) 
 			return nil, nil, err
 		}
 		site = list[i]
-		prev := site.Spec.AuthUsers
+		prev := site.Spec
 		site.Type, site.Enabled, site.Spec, site.UpdatedAt = in.Type, in.Enabled, in.Spec, nextStamp(site.UpdatedAt)
-		if err := s.prepare(ctx, &site, prev); err != nil {
+		if err := s.prepare(ctx, &site, prev.AuthUsers, prev.Upstreams); err != nil {
 			return nil, nil, err
 		}
 		if spec, err = json.Marshal(site.Spec); err != nil {
@@ -1214,9 +1220,13 @@ func (s *Service) restoreSet(ctx context.Context, r Renderer, snap []snapSite) (
 	var notes []string
 	for _, x := range snap {
 		site := x.Site
-		err := s.prepare(ctx, &site, nil)
+		i := slices.IndexFunc(current, func(c Site) bool { return c.ID == site.ID })
+		var known []Upstream
+		if i >= 0 {
+			known = current[i].Spec.Upstreams
+		}
+		err := s.prepare(ctx, &site, nil, known)
 		if errors.Is(err, ErrInvalid) {
-			i := slices.IndexFunc(current, func(c Site) bool { return c.ID == site.ID })
 			if i < 0 {
 				notes = append(notes, fmt.Sprintf("site %s is not restored: %v", site.Name, err))
 				continue

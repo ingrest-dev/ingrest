@@ -47,9 +47,14 @@ export default function EndpointSheet({ status, nodes = 0, open, onOpenChange, o
   const [port, setPort] = useState("");
   const [host, setHost] = useState("");
   const ifaces = useQuery({ ...queries.controllerInterfaces(), retry: false, enabled: open });
-  const hostOptions = (ifaces.data ?? [])
-    .filter((i) => i.up && i.kind !== "loopback")
-    .flatMap((i) => i.addresses.map((a) => ({ value: a.address, hint: i.name })));
+  const external = useQuery({ ...queries.controllerExternalAddress(), enabled: open }).data
+    ?.address;
+  const hostOptions = [
+    ...(external ? [{ value: external, hint: t("settings.external.label") }] : []),
+    ...(ifaces.data ?? [])
+      .filter((i) => i.up && i.kind !== "loopback")
+      .flatMap((i) => i.addresses.map((a) => ({ value: a.address, hint: i.name }))),
+  ];
   const { busy, errors, message, run, clear, setErrors } = useSubmit({ known: ["host", "port"] });
   const [synced, setSynced] = useState<string>("");
   const key = open && status ? "open" : "";

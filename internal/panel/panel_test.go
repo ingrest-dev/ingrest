@@ -17,6 +17,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/doctor"
 	"github.com/ingrest-dev/ingrest/internal/edge"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/netifs"
 	"github.com/ingrest-dev/ingrest/internal/sites"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
@@ -239,6 +240,53 @@ func TestAccessURLs(t *testing.T) {
 				t.Fatalf("urls %v, want %v", v.URLs, c.want)
 			}
 		})
+	}
+}
+
+func TestAccessURLsNameTheExternalAddress(t *testing.T) {
+	svc, _, _, cfg := newTest(t)
+	svc.d.HostIP = func() string { return "192.168.0.130" }
+	external := ""
+	svc.d.Outward = func(hosts []string) []string {
+		if external == "" || !slices.Contains(hosts, "192.168.0.130") {
+			return hosts
+		}
+		return append([]string{external}, hosts...)
+	}
+	svc.d.Interfaces = func(...string) []netifs.HostInterface {
+		return []netifs.HostInterface{
+			{Name: "ens3", Up: true, Addresses: []netifs.HostAddress{{Address: "192.168.0.130", Family: "ipv4"}}},
+			{Name: "wg0", Up: true, Addresses: []netifs.HostAddress{{Address: "10.8.0.1", Family: "ipv4"}}},
+		}
+	}
+	for _, step := range []struct {
+		name       string
+		external   string
+		listen     string
+		interfaces []string
+		family     string
+		want       []string
+	}{
+		{"not set", "", ":24817", nil, "", []string{"192.168.0.130"}},
+		{"set", "9.9.9.9", ":24817", nil, "", []string{"9.9.9.9", "192.168.0.130"}},
+		{"on the interface behind it", "9.9.9.9", ":24817", []string{"ens3"}, "", []string{"9.9.9.9", "192.168.0.130"}},
+		{"on a tunnel only", "9.9.9.9", ":24817", []string{"wg0"}, "", []string{"10.8.0.1"}},
+		{"IPv4 only", "9.9.9.9", ":24817", nil, FamilyIPv4, []string{"9.9.9.9", "192.168.0.130"}},
+		{"loopback only", "9.9.9.9", "127.0.0.1:24817", nil, "", []string{"127.0.0.1"}},
+		{"removed", "", ":24817", nil, "", []string{"192.168.0.130"}},
+	} {
+		external, cfg.Listen, cfg.ListenInterfaces, cfg.ListenFamily = step.external, step.listen, step.interfaces, step.family
+		v, err := svc.Access(t.Context(), netip.Addr{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, h := range step.want {
+			want = append(want, "https://"+h+":24817"+cfg.EntryPath)
+		}
+		if !slices.Equal(v.URLs, want) {
+			t.Fatalf("%s: urls %v, want %v", step.name, v.URLs, want)
+		}
 	}
 }
 

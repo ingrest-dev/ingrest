@@ -55,6 +55,9 @@ import SegmentedControl from "@/components/SegmentedControl";
 import { useSubscription } from "@/composables/realtime";
 import PageHeader from "@/components/PageHeader";
 import { auditSubject, sourceIcons } from "@/components/settings/audit";
+import ExternalAddressHint from "@/components/settings/ExternalAddressHint";
+import { mainAddress } from "@/components/settings/externalAddress";
+import { useExternalAddress } from "@/composables/externalAddress";
 import { hasIssue, primaryDomain, siteTone, sourceText, tlsState } from "@/components/sites/site";
 import StatusDot from "@/components/StatusDot";
 import ListCard from "@/components/ListCard";
@@ -190,13 +193,14 @@ export default function DashboardPage() {
   const jobTarget = useJobTarget();
   const host = node.data?.host;
   const title = useNodeTitle();
+  const external = useExternalAddress();
   const subtitle = (() => {
     const h = host;
     if (!h) return "";
     return [
       title !== h.hostname && h.hostname,
       `${h.platform} ${h.version}`.trim(),
-      h.addrs.find((a) => !a.v6)?.addr,
+      mainAddress(h.addrs, external.view?.address),
       t("dashboard.uptime", {
         time: uptime(h.uptime_seconds),
       }),
@@ -608,6 +612,16 @@ export default function DashboardPage() {
         label: t("dashboard.server.uptime"),
         value: [uptime(h.uptime_seconds), h.virtualization].filter(Boolean).join(" · "),
       },
+      ...(external.view?.address
+        ? [
+            {
+              key: "external",
+              label: t("dashboard.server.external"),
+              value: external.view.address,
+              copy: true,
+            },
+          ]
+        : []),
       ...h.addrs.slice(0, 4).map((x) => ({
         key: x.addr,
         label: x.iface,
@@ -1040,6 +1054,7 @@ export default function DashboardPage() {
                 </div>
               ))
             )}
+            {server ? <ExternalAddressHint {...external} /> : null}
           </ListCard>
           <ListCard
             title={t("dashboard.kpi.containers")}

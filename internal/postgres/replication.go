@@ -45,7 +45,7 @@ type PgReplEndpoint struct {
 
 type PgReplication struct {
 	Endpoint  *PgReplEndpoint `json:"endpoint,omitempty"`
-	Addresses []string        `json:"addresses" doc:"IPv4 addresses of this server's network interfaces"`
+	Addresses []string        `json:"addresses" doc:"IPv4 addresses of this server's network interfaces, then its external address when one is set"`
 	Blockers  []string        `json:"blockers" enum:"firewall,hba_open" doc:"What stops a new endpoint: firewall means the firewall or its container filtering is off; hba_open means the open access preset or a hand-edited pg_hba.conf"`
 	Replicas  []PgReplica     `json:"replicas"`
 }

@@ -1001,6 +1001,7 @@ func (s *Service) adoptSite(ctx context.Context, r Renderer, list []Site, site S
 		return site
 	}
 	v := s.validator(ctx)
+	v.known = site.Spec.Upstreams
 	r.SNI = slices.ContainsFunc(all, passthrough)
 	render := func(c Site) (string, error) {
 		if err := v.site(&c); err != nil {
