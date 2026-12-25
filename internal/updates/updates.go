@@ -63,25 +63,26 @@ type UpdateOS struct {
 }
 
 type UpdateItem struct {
-	Key       string                 `json:"key" doc:"Stable id of the row: panel, edge, docker, os, postgres:<id>, pooler:<id> or the component name"`
-	Group     string                 `json:"group" enum:"panel,deps,tools,system"`
-	Kind      string                 `json:"kind" enum:"panel,edge,postgres,pooler,docker,os,component" doc:"History kind of the row; component rows install from the signed components channel"`
-	Name      string                 `json:"name"`
-	ID        string                 `json:"id,omitempty" doc:"Instance id of postgres and pooler rows"`
-	Current   string                 `json:"current,omitempty"`
-	Available string                 `json:"available,omitempty" doc:"Version an update installs; empty when up to date"`
-	Previous  string                 `json:"previous,omitempty" doc:"Version a rollback returns to"`
-	Security  bool                   `json:"security" doc:"The available update carries security fixes"`
-	Rebuild   bool                   `json:"rebuild,omitempty" doc:"The available update is a rebuilt image of the same version (base layer fixes)"`
-	Held      bool                   `json:"held,omitempty" doc:"Automatic updates skip this version: it failed or was rolled back here; installing it by hand still works"`
-	HeldBy    *panel.PanelUpdateHold `json:"held_by,omitempty" doc:"Panel row: automatic updates wait until this controller of the server is updated; installing by hand still works"`
-	State     string                 `json:"state" enum:"current,available,running,stuck"`
-	JobID     string                 `json:"job_id,omitempty" doc:"Update job that is running now"`
-	Stuck     *UpdateStuck           `json:"stuck,omitempty" doc:"The last attempt to install the available update failed"`
-	CheckedAt *time.Time             `json:"checked_at,omitempty"`
-	Error     string                 `json:"error,omitempty" doc:"The last check failed"`
-	Actions   []string               `json:"actions" doc:"update, rollback: what the owning endpoint can do now"`
-	OS        *UpdateOS              `json:"os,omitempty"`
+	Key          string                 `json:"key" doc:"Stable id of the row: panel, edge, docker, os, postgres:<id>, pooler:<id> or the component name"`
+	Group        string                 `json:"group" enum:"panel,deps,tools,system"`
+	Kind         string                 `json:"kind" enum:"panel,edge,postgres,pooler,docker,os,component" doc:"History kind of the row; component rows install from the signed components channel"`
+	Name         string                 `json:"name"`
+	ID           string                 `json:"id,omitempty" doc:"Instance id of postgres and pooler rows"`
+	Current      string                 `json:"current,omitempty"`
+	Available    string                 `json:"available,omitempty" doc:"Version an update installs; empty when up to date"`
+	Previous     string                 `json:"previous,omitempty" doc:"Version a rollback returns to"`
+	Security     bool                   `json:"security" doc:"The available update carries security fixes"`
+	Rebuild      bool                   `json:"rebuild,omitempty" doc:"The available update is a rebuilt image of the same version (base layer fixes)"`
+	Held         bool                   `json:"held,omitempty" doc:"Automatic updates skip this version: it failed or was rolled back here; installing it by hand still works"`
+	HeldBy       *panel.PanelUpdateHold `json:"held_by,omitempty" doc:"Panel row: automatic updates wait until this controller of the server is updated; installing by hand still works"`
+	WaitingNodes int                    `json:"waiting_nodes,omitempty" doc:"Panel row: connected nodes whose automatic update waits until this server installs the available version; nodes that do not report it are not counted"`
+	State        string                 `json:"state" enum:"current,available,running,stuck"`
+	JobID        string                 `json:"job_id,omitempty" doc:"Update job that is running now"`
+	Stuck        *UpdateStuck           `json:"stuck,omitempty" doc:"The last attempt to install the available update failed"`
+	CheckedAt    *time.Time             `json:"checked_at,omitempty"`
+	Error        string                 `json:"error,omitempty" doc:"The last check failed"`
+	Actions      []string               `json:"actions" doc:"update, rollback: what the owning endpoint can do now"`
+	OS           *UpdateOS              `json:"os,omitempty"`
 
 	attempt string
 }
@@ -160,6 +161,7 @@ type Deps struct {
 	Postgres      PostgresSource
 	Runtimes      RuntimesSource
 	OS            OSSource
+	Nodes         func() []NodePanel
 	OnChange      func()
 }
 
@@ -354,6 +356,7 @@ func (s *Service) panelItem(ctx context.Context, t *tracker) (*UpdateItem, *time
 	}
 	if st.Available {
 		it.Available, it.Security, it.HeldBy = st.Latest.Version, st.Latest.SecurityFor(st.Current), st.HeldBy
+		it.WaitingNodes = s.waitingNodes(st)
 		it.Actions = append(it.Actions, ActionUpdate)
 	}
 	if st.Previous != nil {

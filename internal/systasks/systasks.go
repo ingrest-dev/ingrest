@@ -330,6 +330,13 @@ func (s *Service) RunNowInstalls(key string) bool {
 	return ok && e.task.RunNowInstalls
 }
 
+func (s *Service) Paused(ctx context.Context, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load(ctx)
+	return s.paused[key]
+}
+
 func (s *Service) SetPaused(ctx context.Context, key string, paused bool) (SystemTask, error) {
 	v, work, err := s.setPaused(ctx, key, paused)
 	if err == nil && work != nil {

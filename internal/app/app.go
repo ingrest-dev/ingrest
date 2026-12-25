@@ -758,7 +758,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	netifs.Register(a.Server.Registry(), netifs.List)
 	a.Updates = updates.New(updates.Deps{
 		History: a.History, Jobs: a.Jobs, Panel: a.Panel, Edge: a.Edge, Postgres: a.PG, Runtimes: a.Runtimes, OS: a.OS,
-		Store: st, Runner: a.Jobs, Containers: a.Ctrs, PanelSettings: a.Panel, Components: a.Components, OnChange: func() {
+		Store: st, Runner: a.Jobs, Containers: a.Ctrs, PanelSettings: a.Panel, Components: a.Components, Nodes: a.nodePanels, OnChange: func() {
 			hub.Publish(api.Change{Op: "checkUpdates", Tag: "Updates", Scope: "updates:read"})
 		},
 	})
@@ -830,6 +830,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Store: st, Dir: filepath.Join(cfg.Paths.Data, "agent"), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
 		Inner: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inner().ServeHTTP(w, r) }),
 		Info:  a.Nodes.LocalItem,
+		Panel: a.panelPolicy,
 		Name:  hostsys.LiveHostname,
 		Self:  a.Controller.Fingerprint,
 	}); err != nil {

@@ -106,6 +106,21 @@ type RemoteStatus struct {
 	Checked     time.Time
 	ConnectedAt time.Time
 	Node        json.RawMessage
+	Panel       *PanelPolicy
+}
+
+type PanelPolicy struct {
+	When    string `json:"when"`
+	Pending string `json:"pending,omitempty"`
+}
+
+func cleanPanel(raw json.RawMessage) *PanelPolicy {
+	var p *PanelPolicy
+	if len(raw) == 0 || json.Unmarshal(raw, &p) != nil || p == nil || !slices.Contains([]string{"notify", "window", "now"}, p.When) {
+		return nil
+	}
+	p.Pending = clipTo(p.Pending, maxVersion)
+	return p
 }
 
 type remote struct {
@@ -544,9 +559,10 @@ func (c *Controller) checkAll(ctx context.Context) {
 func (c *Controller) check(ctx context.Context, r *remote) {
 	st := RemoteStatus{Checked: time.Now().UTC()}
 	var res struct {
-		Version  string          `json:"version"`
-		APILevel int             `json:"api_level"`
-		Node     json.RawMessage `json:"node"`
+		Version     string          `json:"version"`
+		APILevel    int             `json:"api_level"`
+		Node        json.RawMessage `json:"node"`
+		PanelUpdate json.RawMessage `json:"panel_update"`
 	}
 	c.mu.RLock()
 	id, sess := r.row.ID, r.sess
@@ -561,6 +577,7 @@ func (c *Controller) check(ctx context.Context, r *remote) {
 		st.Error = err.Error()
 	} else {
 		st.Online, st.Version, st.APILevel, st.Node = true, clipTo(res.Version, maxVersion), min(max(res.APILevel, 0), maxAPILevel), cleanInfo(res.Node)
+		st.Panel = cleanPanel(res.PanelUpdate)
 	}
 	c.mu.Lock()
 	if r.sess != sess {
@@ -669,6 +686,16 @@ func (c *Controller) Status(id string) (RemoteStatus, bool) {
 	st := r.status
 	st.ConnectedAt = r.since
 	return st, true
+}
+
+func (c *Controller) Statuses() []RemoteStatus {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make([]RemoteStatus, 0, len(c.nodes))
+	for _, r := range c.nodes {
+		out = append(out, r.status)
+	}
+	return out
 }
 
 func (c *Controller) Remotes(context.Context) bool {

@@ -36,6 +36,7 @@ import (
 const (
 	JobUpdate      = "panel.update"
 	updateKey      = "panel.update"
+	UpdateTaskKey  = "panel.updates"
 	updateStateKey = "panel.update.state"
 	maxBinary      = 512 << 20
 	PreviousDir    = "previous"
@@ -956,7 +957,7 @@ func guardDone(ctx context.Context, p PreviousRelease, bin, data string, log io.
 }
 
 func (s *Service) UpdateTask() systasks.Task {
-	return systasks.Task{Key: "panel.updates", Every: time.Hour, First: 2 * time.Minute, Pausable: true, Installs: true, Run: func(ctx context.Context, manual bool) error {
+	return systasks.Task{Key: UpdateTaskKey, Every: time.Hour, First: 2 * time.Minute, Pausable: true, Installs: true, Run: func(ctx context.Context, manual bool) error {
 		if manual {
 			st, err := s.CheckUpdate(ctx)
 			if err == nil && st.Error != "" {
@@ -1004,6 +1005,22 @@ func (s *Service) Installable(st *PanelUpdate, k updpolicy.KindPolicy) bool {
 		return false
 	}
 	return relchan.Published(version.Version) && k.Takes(st.Current, st.Latest.Version, st.Latest.SecurityFor(st.Current))
+}
+
+func (s *Service) PendingUpdate(ctx context.Context) (when, pending string, err error) {
+	pol, err := updpolicy.Load(ctx, s.d.Store)
+	if err != nil {
+		return "", "", err
+	}
+	st, err := s.UpdateStatus(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	st.HeldBy = nil
+	if pol.Panel.When != updpolicy.WhenNotify && s.Installable(st, pol.Panel) {
+		pending = st.Latest.Version
+	}
+	return pol.Panel.When, pending, nil
 }
 
 func (s *Service) markFailed(v string) {

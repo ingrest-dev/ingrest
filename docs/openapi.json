@@ -21575,6 +21575,11 @@
       "PolicyView": {
         "additionalProperties": false,
         "properties": {
+          "auto_nodes": {
+            "description": "Connected nodes that install panel updates on their own; they never go ahead of this server, so with notify here they wait for a manual update",
+            "format": "int64",
+            "type": "integer"
+          },
           "last_run": {
             "$ref": "#/components/schemas/WindowRun"
           },
@@ -31338,6 +31343,11 @@
           "stuck": {
             "$ref": "#/components/schemas/UpdateStuck",
             "description": "The last attempt to install the available update failed"
+          },
+          "waiting_nodes": {
+            "description": "Panel row: connected nodes whose automatic update waits until this server installs the available version; nodes that do not report it are not counted",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [

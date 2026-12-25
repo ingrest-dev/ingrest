@@ -9056,6 +9056,10 @@ export type PoliciesOutBody = {
 };
 
 export type PolicyView = {
+    /**
+     * Connected nodes that install panel updates on their own; they never go ahead of this server, so with notify here they wait for a manual update
+     */
+    auto_nodes?: number;
     last_run?: WindowRun;
     next_window: string;
     /**
@@ -13383,6 +13387,10 @@ export type UpdateItem = {
      * The last attempt to install the available update failed
      */
     stuck?: UpdateStuck;
+    /**
+     * Panel row: connected nodes whose automatic update waits until this server installs the available version; nodes that do not report it are not counted
+     */
+    waiting_nodes?: number;
 };
 
 export type UpdateOs = {
