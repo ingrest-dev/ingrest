@@ -339,7 +339,7 @@ func (m *Manager) planRestore(files map[string][]byte, s Settings, b Bundle, cur
 		stubs = s.StubPages
 		p.notes = append(p.notes, "this version is older than stored stub pages, so the current stub pages stay")
 	}
-	p.text = restoreCatchAllListens(strings.TrimRight(string(files[ConfFile]), "\n")+"\n", cur.Base)
+	p.text = restoreCatchAllListens(strings.TrimRight(withoutFit(string(files[ConfFile])), "\n")+"\n", cur.Base)
 	p.next = m.adopt(p.text, s, b)
 	p.next.StubPages = stubs
 	rendered, err := m.renderConf(p.next, b)
