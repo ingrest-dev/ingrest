@@ -322,6 +322,13 @@ func (r *Runner) Hold(ctx context.Context, key string) (func(), error) {
 	}
 }
 
+func (r *Runner) Active(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.cancels[id]
+	return ok
+}
+
 func (r *Runner) Running(except string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

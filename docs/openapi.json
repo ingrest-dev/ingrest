@@ -9820,6 +9820,10 @@
           "installed": {
             "type": "boolean"
           },
+          "job_id": {
+            "description": "Job that applies settings and restarts Docker now",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "docker"
@@ -9829,8 +9833,16 @@
           "layout": {
             "$ref": "#/components/schemas/EngineLayout"
           },
+          "restart_error": {
+            "description": "Why the last restart to apply settings failed; kept for an hour or until the next change",
+            "type": "string"
+          },
           "restart_required": {
             "description": "Saved settings wait for a daemon restart",
+            "type": "boolean"
+          },
+          "restarting": {
+            "description": "Docker restarts to apply settings; it waits for running jobs and for containers to stop",
             "type": "boolean"
           },
           "settings": {
@@ -9915,6 +9927,10 @@
           },
           "config": {
             "$ref": "#/components/schemas/EngineConfig"
+          },
+          "job_id": {
+            "description": "Job that writes the settings and restarts Docker",
+            "type": "string"
           },
           "reloaded": {
             "type": "boolean"
@@ -65107,7 +65123,7 @@
     },
     "/system/runtimes/{kind}/config": {
       "put": {
-        "description": "Docker: the new daemon.json is checked with `dockerd --validate`, the old one is kept as daemon.json.ingrest-bak, and the daemon reloads. DNS, address pools and log limits need a restart: pass `restart` to do it now; when the daemon does not come back the old file is restored.",
+        "description": "Docker: the new daemon.json is checked with `dockerd --validate`, the old one is kept as daemon.json.ingrest-bak, and the daemon reloads. DNS, address pools and log limits need a restart: pass `restart` to start a job (`job_id`) that waits for running jobs, writes the file and restarts Docker; when the daemon does not come back, the daemon.json from before this change is restored; settings saved earlier without a restart stay in it. A cancel stops the job only before the file is written. `restarting` in GET /system/runtimes/config shows the job, `restart_error` tells why it failed, and another change meanwhile gets 409 `busy`.",
         "operationId": "updateEngineConfig",
         "parameters": [
           {

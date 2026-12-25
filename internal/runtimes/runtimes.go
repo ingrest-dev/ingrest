@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -226,6 +227,7 @@ type Deps struct {
 	OnChange      func()
 	Layout        func(ctx context.Context) engine.Layout
 	Info          func(ctx context.Context) (engine.Info, error)
+	Swarm         func(ctx context.Context) bool
 	Refresh       func()
 	History       updlog.Recorder
 }
@@ -241,6 +243,11 @@ type Service struct {
 	mu       sync.Mutex
 	checking bool
 	changing int
+
+	runner   *jobs.Runner
+	accept   sync.Mutex
+	apply    sync.Mutex
+	restarts atomic.Int32
 }
 
 func NewService(d Deps) *Service {

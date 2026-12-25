@@ -102,7 +102,7 @@ func TestSlowStartIsSeenAsSoonAsItAnswers(t *testing.T) {
 	deadline := time.Now().Add(aliveTTL / 2)
 	for {
 		if list, _ := d.Runtimes(t.Context()); len(list) == 1 {
-			return
+			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the answering socket is still treated as hung")

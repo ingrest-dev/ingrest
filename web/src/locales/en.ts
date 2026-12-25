@@ -2899,6 +2899,7 @@ export default {
       postgres_replication_endpoint: "Replication endpoint",
       postgres_pitr_restore: "PostgreSQL point-in-time restore",
       runtimes_control: "Docker control",
+      runtimes_settings: "Docker settings and restart",
       host_swap: "Swap file",
       "host_swap-remove": "Swap file removal",
       runtimes_install: "Container runtime install",
@@ -4357,6 +4358,9 @@ export default {
       saved: "Settings saved",
       savedRestart: "Saved; some settings take effect after a daemon restart",
       restarted: "{{name}} restarted with the new settings",
+      restarting: "Docker is restarting",
+      restartingHint:
+        "The restart waits for running jobs, then for every container to stop. One that ignores the stop signal can hold it for minutes. You can leave this page.",
       pending: "Docker needs a restart",
       pendingHint:
         "DNS, address pools and log limits apply after a restart. Running containers restart too.",

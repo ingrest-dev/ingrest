@@ -745,7 +745,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.OS.SetRebootHeld(a.Cron.RebootScheduled)
 	a.OS.SetHistory(a.History)
 	osupdates.Register(a.Server.Registry(), a.OS, a.Jobs)
-	a.Runtimes = runtimes.NewService(runtimes.Deps{Store: st, History: a.History, Upgradable: a.upgradable, RootlessUsers: users.Names, RootlessCtl: users.Control, Layout: a.Engines.Layout, Info: a.dockerInfo, Refresh: a.Engines.Refresh, OnChange: func() {
+	a.Runtimes = runtimes.NewService(runtimes.Deps{Store: st, History: a.History, Upgradable: a.upgradable, RootlessUsers: users.Names, RootlessCtl: users.Control, Layout: a.Engines.Layout, Info: a.dockerInfo, Swarm: a.dockerSwarm, Refresh: a.Engines.Refresh, OnChange: func() {
 		hub.Publish(api.Change{Op: "installRuntime", Tag: "Container runtimes", Scope: "system:read"})
 	}})
 	runtimes.Register(a.Server.Registry(), a.Runtimes, a.Jobs, func() {

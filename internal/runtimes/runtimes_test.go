@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -62,15 +63,26 @@ func TestVersions(t *testing.T) {
 }
 
 type fakeHost struct {
+	mu    sync.Mutex
 	out   map[string]string
 	path  map[string]bool
 	runs  []string
 	onRun func(cmd string)
 	fail  string
+
+	honorCancel bool
+}
+
+func (f *fakeHost) set(cmd, out string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.out[cmd] = out
 }
 
 func (f *fakeHost) Output(_ context.Context, name string, args ...string) ([]byte, error) {
 	key := name + " " + strings.Join(args, " ")
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for k, v := range f.out {
 		if strings.HasPrefix(key, k) {
 			return []byte(v), nil
@@ -79,11 +91,14 @@ func (f *fakeHost) Output(_ context.Context, name string, args ...string) ([]byt
 	return nil, fmt.Errorf("exit status 1")
 }
 
-func (f *fakeHost) Run(_ context.Context, w io.Writer, name string, args ...string) error {
+func (f *fakeHost) Run(ctx context.Context, w io.Writer, name string, args ...string) error {
 	cmd := name + " " + strings.Join(args, " ")
 	f.runs = append(f.runs, cmd)
 	if f.onRun != nil {
 		f.onRun(cmd)
+	}
+	if f.honorCancel && ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if f.fail != "" && strings.HasPrefix(cmd, f.fail) {
 		return fmt.Errorf("exit status 1")

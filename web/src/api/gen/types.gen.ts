@@ -4152,12 +4152,24 @@ export type EngineConfig = {
      */
     files: Array<string>;
     installed: boolean;
+    /**
+     * Job that applies settings and restarts Docker now
+     */
+    job_id?: string;
     kind: 'docker';
     layout: EngineLayout;
+    /**
+     * Why the last restart to apply settings failed; kept for an hour or until the next change
+     */
+    restart_error?: string;
     /**
      * Saved settings wait for a daemon restart
      */
     restart_required?: boolean;
+    /**
+     * Docker restarts to apply settings; it waits for running jobs and for containers to stop
+     */
+    restarting?: boolean;
     settings: EngineSettings;
 };
 
@@ -4198,6 +4210,10 @@ export type EngineResult = {
      */
     changed: Array<string>;
     config: EngineConfig;
+    /**
+     * Job that writes the settings and restarts Docker
+     */
+    job_id?: string;
     reloaded?: boolean;
     restarted?: boolean;
 };
