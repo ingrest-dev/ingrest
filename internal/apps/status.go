@@ -46,7 +46,11 @@ func apiHost(raw, host string) string {
 }
 
 func bitbucketCloud(host string) bool {
-	return strings.EqualFold(host, "bitbucket.org") || strings.EqualFold(host, "altssh.bitbucket.org")
+	switch strings.ToLower(host) {
+	case "bitbucket.org", "www.bitbucket.org", "altssh.bitbucket.org":
+		return true
+	}
+	return false
 }
 
 func newStatusReporter(src AppSource, token, sha, app, target string, warn func(string, ...any)) *statusReporter {
