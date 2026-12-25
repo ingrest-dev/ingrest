@@ -11,8 +11,9 @@
 </p>
 
 A self-hosted server panel for Debian and Ubuntu that keeps the server patched. It scans what actually runs for
-vulnerabilities, updates the OS, nginx, PostgreSQL, containers and itself by your rules with health checks and
-rollback, and runs sites, Docker apps, PostgreSQL, backups and the firewall. One Go binary with a web UI.
+vulnerabilities and updates the OS, nginx, PostgreSQL, containers and itself by your rules, with health checks and
+rollback for all but OS packages. It also runs sites, Docker apps, PostgreSQL, backups and the firewall. One Go binary
+with a web UI.
 
 [Website](https://ingrest.com) · [Docs](https://ingrest.com/docs/) · [Screens](https://ingrest.com/docs/about/screens/) ·
 [Releases](https://github.com/ingrest-dev/ingrest/releases) · [Security](SECURITY.md)
@@ -74,7 +75,7 @@ It is built so that the panel cannot take the server down with it:
 | --- | --- | --- |
 | One maintainer, a young public history | The panel is not in the data path and nothing is locked in (above). No account, licence check or telemetry; it does not need ingrest.com to run. | Read the way out below. |
 | No external audit yet | 135 VM scenario tests before each release, an authorization contract test over every API operation, internal security reviews of the whole code by several AI reviewers ([docs/security-review.md](docs/security-review.md)), dynamic scans of a live panel with no open findings ([docs/dast](docs/dast/README.md)). | Reach the panel only over a private network (Tailscale, NetBird or WireGuard). |
-| A bad update | Nothing updates without your rule; the panel, nginx, PostgreSQL and containers update with health checks and rollback. OS packages have no rollback. | Keep updates on notify until you have seen a few. |
+| A bad update | Nothing updates without your rule; the panel, nginx, PostgreSQL and containers update with health checks and rollback. OS packages and Docker Engine have no rollback. | Keep updates on notify until you have seen a few. |
 | Runs as root | After install the panel listens on two random ports, the UI behind a random path. The firewall, other servers, runtime security and vulnerability scans stay off until you turn them on. nginx runs in its own container under AppArmor. | Turn on only what you use. |
 
 If I stop maintaining it, nothing switches off. Release manifests do not expire: without new releases the panel keeps
