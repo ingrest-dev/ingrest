@@ -24,6 +24,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/systasks"
 	"github.com/ingrest-dev/ingrest/internal/updlog"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -274,8 +275,8 @@ func NewService(d Deps) *Service {
 	}
 	return &Service{
 		d: d, arch: runtime.GOARCH, now: time.Now,
-		dockerIndex:  "https://download.docker.com/linux/static/stable/",
-		dockerScript: "https://get.docker.com",
+		dockerIndex:  upstream.DockerStatic,
+		dockerScript: upstream.DockerScript,
 	}
 }
 

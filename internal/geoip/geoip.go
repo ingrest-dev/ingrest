@@ -27,6 +27,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/systasks"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -140,8 +141,8 @@ func NewService(st *store.Store, box *secrets.Box, runner *jobs.Runner, dir stri
 	s := &Service{
 		st: st, box: box, runner: runner, dir: dir, staging: "/var/tmp/ingrest-geoip",
 		client:  &http.Client{Timeout: 10 * time.Minute},
-		freeURL: "https://github.com/sapics/ip-location-db/releases/download/latest",
-		mmURL:   "https://download.maxmind.com/geoip/databases",
+		freeURL: upstream.IPLocationDB,
+		mmURL:   upstream.MaxMind,
 		now:     func() time.Time { return time.Now().UTC() },
 	}
 	s.current.Store(&readers{})

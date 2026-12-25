@@ -17,6 +17,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 
 	"github.com/ingrest-dev/ingrest/internal/metrics"
 
@@ -35,7 +36,7 @@ import (
 )
 
 const (
-	PoolerImage       = "ghcr.io/cloudnative-pg/pgbouncer:1.26.2-202612161030-trixie@sha256:8f0205cc5aa3d5ee98a28183f41459a4d47cf83c7fa1a9b93ee19734d5c3e18d"
+	PoolerImage       = upstream.Pgbouncer
 	PoolerPort        = 6432
 	JobPooler         = "postgres.pooler"
 	poolerRole        = "ingrest_pooler"

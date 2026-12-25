@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 type DetectedItem struct {
@@ -278,7 +280,7 @@ func (d *Detection) suggestRailpack(port int) {
 }
 
 const (
-	nodeBuildImage = "node:26.14.0-alpine"
+	nodeBuildImage = upstream.Node
 	bunBuildImage  = "oven/bun:1.5.0-alpine"
 )
 

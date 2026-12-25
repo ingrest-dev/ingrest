@@ -16,6 +16,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/resolver"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const resolvePart = 2 * time.Second
@@ -124,16 +125,16 @@ func (a *App) firewallNeeds(ctx context.Context) []firewall.HostNeed {
 			}
 		}
 	}
-	resolve("Let's Encrypt", "acme-v02.api.letsencrypt.org", 443)
+	resolve("Let's Encrypt", upstream.LetsEncryptHost, 443)
 	if host := a.Panel.UpdateHost(); host != "" {
 		resolve("panel updates", host, 443)
 		if host == "github.com" {
-			for _, h := range []string{"objects.githubusercontent.com", "release-assets.githubusercontent.com"} {
+			for _, h := range upstream.GitHubAssetHosts {
 				resolve("panel updates", h, 443)
 			}
 		}
 	}
-	for _, host := range []string{"ghcr.io", "pkg-containers.githubusercontent.com"} {
+	for _, host := range upstream.EdgeImageHosts {
 		resolve("web server image", host, 443)
 	}
 	for _, host := range aptHosts("/") {

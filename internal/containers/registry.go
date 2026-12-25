@@ -20,6 +20,7 @@ import (
 
 	"github.com/distribution/reference"
 	"github.com/ingrest-dev/ingrest/internal/hostres"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 var manifestTypes = []string{
@@ -73,7 +74,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 func newRegistryClient(creds func(ctx context.Context, host string) (*RegistryCred, error)) *registryClient {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, ControlContext: guardDial}
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 16}
-	return &registryClient{http: &http.Client{Timeout: 30 * time.Second, Transport: transport, CheckRedirect: checkRedirect}, creds: creds, scheme: "https", hubHost: "registry-1.docker.io"}
+	return &registryClient{http: &http.Client{Timeout: 30 * time.Second, Transport: transport, CheckRedirect: checkRedirect}, creds: creds, scheme: "https", hubHost: upstream.DockerHubRegistry}
 }
 
 func (c *registryClient) host(ref reference.Named) string {
