@@ -29,6 +29,12 @@ func fakeEngine(t *testing.T, platform string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	serveEngine(t, ln, platform)
+	return sock
+}
+
+func serveEngine(t *testing.T, ln net.Listener, platform string) {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Api-Version", "1.41")
@@ -49,7 +55,6 @@ func fakeEngine(t *testing.T, platform string) string {
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { srv.Close() })
-	return sock
 }
 
 func components(platform string) []map[string]string {

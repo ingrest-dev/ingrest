@@ -41,6 +41,8 @@ type Discovery struct {
 	alive   map[string]time.Time
 	fails   map[string]int
 	down    map[string]time.Time
+	base    context.Context
+	stop    context.CancelFunc
 
 	probeLimit time.Duration
 
@@ -52,7 +54,8 @@ type Discovery struct {
 }
 
 func NewDiscovery(sockets []string) *Discovery {
-	return &Discovery{sockets: sockets, conns: map[string]Runtime{}, alive: map[string]time.Time{}, fails: map[string]int{}, down: map[string]time.Time{}}
+	base, stop := context.WithCancel(context.Background())
+	return &Discovery{sockets: sockets, conns: map[string]Runtime{}, alive: map[string]time.Time{}, fails: map[string]int{}, down: map[string]time.Time{}, base: base, stop: stop}
 }
 
 func (d *Discovery) SetUserSockets(f func(ctx context.Context) []string) {
@@ -227,7 +230,7 @@ func (d *Discovery) check(ctx context.Context, t target) (Runtime, *Probe) {
 	case pingClosed:
 		return nil, nil
 	case pingHung:
-		d.markDown(t.socket)
+		d.markDown(t)
 		return nil, &Probe{Socket: t.socket, Error: errHung.Error()}
 	}
 	pctx, cancel := context.WithTimeout(ctx, d.timeout())
@@ -266,7 +269,7 @@ func (d *Discovery) keep(ctx context.Context, rt Runtime, t target) bool {
 			return true
 		}
 		delete(d.fails, t.socket)
-		d.down[t.socket] = time.Now().Add(aliveTTL)
+		d.markDownLocked(t)
 		return false
 	case pingOK:
 		d.alive[t.socket] = time.Now()
@@ -281,10 +284,30 @@ func (d *Discovery) isDown(socket string) bool {
 	return time.Now().Before(d.down[socket])
 }
 
-func (d *Discovery) markDown(socket string) {
+func (d *Discovery) markDown(t target) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.down[socket] = time.Now().Add(aliveTTL)
+	d.markDownLocked(t)
+}
+
+func (d *Discovery) markDownLocked(t target) {
+	if time.Now().Before(d.down[t.socket]) {
+		return
+	}
+	until := time.Now().Add(aliveTTL)
+	d.down[t.socket] = until
+	go d.awaitAnswer(t, until)
+}
+
+func (d *Discovery) awaitAnswer(t target, until time.Time) {
+	if ping(d.base, t.real, time.Until(until)) != pingOK {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down[t.socket].Equal(until) {
+		delete(d.down, t.socket)
+	}
 }
 
 func (d *Discovery) timeout() time.Duration {
@@ -383,6 +406,7 @@ func (d *Discovery) drop(socket string) {
 }
 
 func (d *Discovery) Close() {
+	d.stop()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for s := range d.conns {
