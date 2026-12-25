@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
@@ -107,7 +108,7 @@ func (s *Service) installDocker(ctx context.Context, w io.Writer, want string) e
 		}
 	}
 	if file := s.DaemonFile(ctx); !s.exists(file) {
-		if err := writeConfig(s.path(file), []byte(dockerDefaults)); err != nil {
+		if err := writeConfig(s.path(file), []byte(dockerDefaults), publicFile); err != nil {
 			return err
 		}
 		fmt.Fprintf(w, "Wrote %s (container logs limited to 3 files of 10 MB)\n", file)
@@ -213,7 +214,29 @@ func (s *Service) restartUserDaemons(ctx context.Context, w io.Writer) {
 	}
 }
 
-func writeConfig(path string, data []byte) error {
+type fileAccess struct {
+	mode     os.FileMode
+	uid, gid int
+}
+
+var (
+	publicFile = fileAccess{mode: 0o644, uid: -1, gid: -1}
+	rootFile   = fileAccess{mode: 0o600, uid: -1, gid: -1}
+)
+
+func accessOf(path string) fileAccess {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return publicFile
+	}
+	a := fileAccess{mode: fi.Mode().Perm() &^ 0o022, uid: -1, gid: -1}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		a.uid, a.gid = int(st.Uid), int(st.Gid)
+	}
+	return a
+}
+
+func writeConfig(path string, data []byte, access fileAccess) error {
 	dir := filepath.Dir(path)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -223,7 +246,7 @@ func writeConfig(path string, data []byte) error {
 			return err
 		}
 	}
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	return fsutil.WriteFileOwned(path, data, access.mode, access.uid, access.gid)
 }
 
 func (s *Service) startDocker(ctx context.Context, w io.Writer) error {

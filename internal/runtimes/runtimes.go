@@ -226,6 +226,7 @@ type Deps struct {
 	RootlessCtl   func(ctx context.Context, user, action string) error
 	OnChange      func()
 	Layout        func(ctx context.Context) engine.Layout
+	DaemonArgs    func(ctx context.Context) (running, unit []string)
 	Info          func(ctx context.Context) (engine.Info, error)
 	Swarm         func(ctx context.Context) bool
 	Refresh       func()
@@ -259,6 +260,14 @@ func NewService(d Deps) *Service {
 	}
 	if d.Client == nil {
 		d.Client = &http.Client{Timeout: 10 * time.Minute}
+	}
+	if d.DaemonArgs == nil {
+		d.DaemonArgs = func(ctx context.Context) (running, unit []string) {
+			if d.Root != "/" {
+				return nil, nil
+			}
+			return engine.DaemonArgs(ctx)
+		}
 	}
 	if d.Layout == nil {
 		d.Layout = func(ctx context.Context) engine.Layout {

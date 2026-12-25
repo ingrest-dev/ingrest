@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -36,7 +37,6 @@ const (
 var (
 	ErrInvalid = errors.New("invalid input")
 	logSizes   = []string{"10m", "20m", "50m", "100m", "500m"}
-	reloadable = []string{"live-restore", "registry-mirrors"}
 )
 
 func invalid(field, format string, args ...any) error {
@@ -276,6 +276,37 @@ func daemonSettings(doc map[string]json.RawMessage) EngineSettings {
 	return e
 }
 
+var managedFlags = map[string]string{
+	"--dns": "dns", "--registry-mirror": "registry-mirrors", "--default-address-pool": "default-address-pools", "--live-restore": "live-restore", "--log-opt": "log-opts",
+}
+
+func pickFlags(lists ...[]string) []string {
+	var out []string
+	known := map[string]bool{}
+	for _, args := range lists {
+		seen := maps.Clone(known)
+		for i := 0; i < len(args); i++ {
+			name, _, inline := strings.Cut(args[i], "=")
+			key, ok := managedFlags[name]
+			if !ok {
+				continue
+			}
+			flag := args[i : i+1]
+			if !inline && name != "--live-restore" && i+1 < len(args) {
+				flag = args[i : i+2]
+				i++
+			}
+			known[key] = true
+			if !seen[key] && !slices.ContainsFunc(flag, unexpanded) {
+				out = append(out, flag...)
+			}
+		}
+	}
+	return out
+}
+
+func unexpanded(arg string) bool { return strings.ContainsAny(arg, "$\"'") }
+
 var managedKeys = []string{"dns", "registry-mirrors", "default-address-pools", "live-restore", "log-opts"}
 
 func (s *Service) engineLayout(ctx context.Context) EngineLayout {
@@ -504,24 +535,24 @@ func (s *Service) UpdateDocker(ctx context.Context, in EngineUpdate, actor strin
 	if !in.Restart {
 		return s.SaveDocker(ctx, in, w)
 	}
-	changed, err := s.checkDocker(ctx, &in)
+	c, err := s.checkDocker(ctx, &in)
 	if err != nil {
 		return nil, err
 	}
-	if !needsRestart(changed) && !s.awaitsRestart(ctx) {
+	if !c.restart {
 		in.Restart = false
 		return s.SaveDocker(ctx, in, w)
 	}
-	j, err := s.runner.Submit(ctx, jobs.Spec{Kind: JobSettings, Target: string(Docker), LockKey: "runtimes", Actor: actor, Params: settingsParams{Settings: in.Settings, Changed: changed}})
+	j, err := s.runner.Submit(ctx, jobs.Spec{Kind: JobSettings, Target: string(Docker), LockKey: "runtimes", Actor: actor, Params: settingsParams{Settings: in.Settings, Changed: c.changed}})
 	if err != nil {
 		return nil, err
 	}
-	res := &EngineResult{Changed: changed, JobID: j.ID, Config: s.dockerConfig(ctx)}
+	res := &EngineResult{Changed: c.changed, JobID: j.ID, Config: s.dockerConfig(ctx)}
 	res.Config.Restarting, res.Config.JobID = true, j.ID
 	return res, nil
 }
 
-func (s *Service) checkDocker(ctx context.Context, in *EngineUpdate) ([]string, error) {
+func (s *Service) checkDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
 	s.apply.Lock()
 	defer s.apply.Unlock()
 	c, err := s.planDocker(ctx, in)
@@ -529,11 +560,11 @@ func (s *Service) checkDocker(ctx context.Context, in *EngineUpdate) ([]string, 
 		return nil, err
 	}
 	if len(c.changed) > 0 {
-		if err := s.validateDaemon(ctx, c.file, c.next); err != nil {
+		if err := s.validateDaemon(ctx, c); err != nil {
 			return nil, err
 		}
 	}
-	return c.changed, nil
+	return c, nil
 }
 
 func (s *Service) runSettings(ctx context.Context, run *jobs.Run) (err error) {
@@ -572,8 +603,12 @@ func (s *Service) SaveDocker(ctx context.Context, in EngineUpdate, w io.Writer) 
 
 type daemonChange struct {
 	file      string
+	access    fileAccess
+	flags     []string
 	old, next []byte
 	changed   []string
+	untaken   bool
+	restart   bool
 }
 
 func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
@@ -587,7 +622,7 @@ func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChan
 	if err != nil {
 		return nil, invalid("settings", "%v; fix %s by hand first", err, dockerDaemonFile)
 	}
-	c := &daemonChange{file: s.DaemonFile(ctx), old: old, changed: changedSettings(daemonSettings(doc), in.Settings)}
+	c := &daemonChange{file: s.DaemonFile(ctx), access: accessOf(s.path(s.DaemonFile(ctx))), old: old, changed: changedSettings(daemonSettings(doc), in.Settings)}
 	if c.changed == nil {
 		c.changed = []string{}
 	}
@@ -595,6 +630,14 @@ func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChan
 		if s.d.Swarm != nil && s.d.Swarm(ctx) {
 			return nil, invalid("settings.live_restore", "Docker does not start with live restore while the server is in swarm mode; leave the swarm first")
 		}
+	}
+	c.untaken = needsRestart(c.changed, in.Settings)
+	c.restart = in.Restart && (c.untaken || s.awaitsRestart(ctx))
+	running, unit := s.d.DaemonArgs(ctx)
+	if c.restart {
+		c.flags = pickFlags(unit)
+	} else {
+		c.flags = pickFlags(running, unit)
 	}
 	applyDaemon(doc, in.Settings)
 	next, err := json.MarshalIndent(doc, "", "  ")
@@ -605,8 +648,16 @@ func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChan
 	return c, nil
 }
 
-func needsRestart(changed []string) bool {
-	return len(changed) == 0 || slices.ContainsFunc(changed, func(k string) bool { return !slices.Contains(reloadable, k) })
+func needsRestart(changed []string, next EngineSettings) bool {
+	return len(changed) == 0 || slices.ContainsFunc(changed, func(k string) bool {
+		switch k {
+		case "live-restore":
+			return !next.LiveRestore
+		case "registry-mirrors":
+			return len(next.RegistryMirrors) == 0
+		}
+		return true
+	})
 }
 
 func (s *Service) awaitsRestart(ctx context.Context) bool {
@@ -624,13 +675,12 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 		return res, nil
 	}
 	if len(c.changed) > 0 {
-		if err := s.validateDaemon(ctx, c.file, c.next); err != nil {
+		if err := s.validateDaemon(ctx, c); err != nil {
 			return nil, err
 		}
 	}
 	prior := s.pendingSince(ctx)
-	restart := in.Restart && (needsRestart(c.changed) || s.awaitsRestart(ctx))
-	if restart || needsRestart(c.changed) {
+	if c.restart || c.untaken {
 		if err := s.markPending(ctx, s.now()); err != nil {
 			return nil, err
 		}
@@ -645,7 +695,7 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 			return nil, err
 		}
 	}
-	if restart {
+	if c.restart {
 		if err := s.restartDocker(ctx, w, c); err != nil {
 			return nil, err
 		}
@@ -662,18 +712,22 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 	return res, nil
 }
 
-func (s *Service) validateDaemon(ctx context.Context, file string, next []byte) error {
-	tmp := s.path(filepath.Join(filepath.Dir(file), ".daemon.json.ingrest-check"))
-	if err := writeConfig(tmp, next); err != nil {
+func (s *Service) validateDaemon(ctx context.Context, c *daemonChange) error {
+	tmp := s.path(filepath.Join(filepath.Dir(c.file), ".daemon.json.ingrest-check"))
+	if err := writeConfig(tmp, c.next, rootFile); err != nil {
 		return err
 	}
-	out, verr := s.d.Host.Output(ctx, "dockerd", "--validate", "--config-file", tmp)
+	out, verr := s.d.Host.Output(ctx, "dockerd", slices.Concat([]string{"--validate"}, c.flags, []string{"--config-file", tmp})...)
 	_ = os.Remove(tmp)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if verr != nil {
-		return invalid("settings", "dockerd rejected the configuration: %s", strings.TrimSpace(string(out)+" "+verr.Error()))
+		msg := strings.TrimSpace(string(out) + " " + verr.Error())
+		if strings.Contains(msg, "as a flag and in the configuration file") {
+			msg += "; if the flag is already removed, restart Docker first"
+		}
+		return invalid("settings", "dockerd rejected the configuration: %s", msg)
 	}
 	return nil
 }
@@ -682,10 +736,10 @@ func (s *Service) writeDaemon(c *daemonChange) error {
 	backup := s.path(c.file + backupSuffix)
 	if c.old == nil {
 		_ = os.Remove(backup)
-	} else if err := writeConfig(backup, c.old); err != nil {
+	} else if err := writeConfig(backup, c.old, rootFile); err != nil {
 		return err
 	}
-	return writeConfig(s.path(c.file), c.next)
+	return writeConfig(s.path(c.file), c.next, c.access)
 }
 
 func (s *Service) DockerDNS(ctx context.Context) ([]string, bool, error) {

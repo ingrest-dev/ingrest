@@ -34,6 +34,7 @@ type Layout struct {
 
 type Daemon struct {
 	PID        int
+	Args       []string
 	Hosts      []string
 	ConfigFile string
 }
@@ -41,7 +42,7 @@ type Daemon struct {
 var activeSockets atomic.Pointer[[]string]
 
 func ParseDaemonArgs(args []string) Daemon {
-	var d Daemon
+	d := Daemon{Args: args}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		next := func() string {
@@ -184,7 +185,11 @@ func (c *daemonCache) scan() (Daemon, bool) {
 		if err != nil {
 			continue
 		}
-		d := ParseDaemonArgs(strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")[1:])
+		args := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")[1:]
+		if slices.Contains(args, "--validate") {
+			continue
+		}
+		d := ParseDaemonArgs(args)
 		d.PID = pid
 		if d.ConfigFile != "" && !filepath.IsAbs(d.ConfigFile) {
 			if cwd, err := os.Readlink(filepath.Join(dir, "cwd")); err == nil {
@@ -216,6 +221,16 @@ func parseExecStart(out []byte) (Daemon, bool) {
 		return Daemon{}, false
 	}
 	return ParseDaemonArgs(argv[1:]), true
+}
+
+func DaemonArgs(ctx context.Context) (running, unit []string) {
+	if d, ok := runningDaemon(); ok {
+		running = d.Args
+	}
+	if d, ok := unitDaemon(ctx); ok {
+		unit = d.Args
+	}
+	return running, unit
 }
 
 func configHosts(path string) []string {

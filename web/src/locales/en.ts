@@ -4363,9 +4363,9 @@ export default {
         "The restart waits for running jobs, then for every container to stop. One that ignores the stop signal can hold it for minutes. You can leave this page.",
       pending: "Docker needs a restart",
       pendingHint:
-        "DNS, address pools and log limits apply after a restart. Running containers restart too.",
+        "DNS, address pools, log limits and turning off mirrors or live restore apply after a restart. Running containers restart too.",
       pendingLive:
-        "DNS, address pools and log limits apply after a restart. With live restore containers keep running.",
+        "DNS, address pools, log limits and turning off mirrors or live restore apply after a restart. With live restore containers keep running.",
       restartNow: "Restart now",
     },
   },

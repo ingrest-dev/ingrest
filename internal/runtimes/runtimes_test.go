@@ -242,7 +242,7 @@ func TestWriteConfigCreatesParent(t *testing.T) {
 	old := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(old) })
 	path := filepath.Join(t.TempDir(), "etc", "docker", "daemon.json")
-	if err := writeConfig(path, []byte("{}\n")); err != nil {
+	if err := writeConfig(path, []byte("{}\n"), publicFile); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != "{}\n" {

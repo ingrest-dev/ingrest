@@ -114,7 +114,7 @@ func (s *Service) rollBack(c *daemonChange) error {
 		return errEdited
 	}
 	if c.old != nil {
-		return writeConfig(file, c.old)
+		return writeConfig(file, c.old, c.access)
 	}
 	return os.Remove(file)
 }

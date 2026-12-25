@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,7 +97,7 @@ func TestSaveDockerMerge(t *testing.T) {
 func TestSaveDockerFollowsConfigFile(t *testing.T) {
 	root := t.TempDir()
 	custom := "/opt/dk/daemon.json"
-	if err := writeConfig(filepath.Join(root, custom), []byte(`{"dns":["9.9.9.9"],"data-root":"/srv/dk"}`)); err != nil {
+	if err := writeConfig(filepath.Join(root, custom), []byte(`{"dns":["9.9.9.9"],"data-root":"/srv/dk"}`), publicFile); err != nil {
 		t.Fatal(err)
 	}
 	s := NewService(Deps{Store: storetest.Open(t), Host: &fakeHost{path: map[string]bool{"dockerd": true}, out: map[string]string{"dockerd --validate": "configuration OK"}}, Root: root, Layout: func(context.Context) engine.Layout {
@@ -1161,5 +1162,126 @@ func TestSaveThatCannotBeMarkedChangesNothing(t *testing.T) {
 	}
 	if c := r.conf(); r.raw() != "" || len(c.Settings.DNS) != 0 || len(r.host.runs) != 0 {
 		t.Fatalf("the failed save left traces: %q %v", r.raw(), r.host.runs)
+	}
+}
+
+func TestDaemonFileKeepsItsMode(t *testing.T) {
+	r := newUnitRig(t)
+	if err := os.MkdirAll(filepath.Dir(r.file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	private := `{"proxies":{"https-proxy":"http://user:secret@proxy.example"}}`
+	if err := os.WriteFile(r.file, []byte(private), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.file+backupSuffix, []byte(private), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	modes := func(step string) {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Dir(r.file))
+		if err != nil || len(entries) != 2 {
+			t.Fatalf("%s: %v %v", step, entries, err)
+		}
+		for _, e := range entries {
+			if fi, err := e.Info(); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Fatalf("%s: %s is %v %v", step, e.Name(), fi.Mode(), err)
+			}
+		}
+	}
+	r.plain(EngineSettings{RegistryMirrors: []string{"https://mirror.gcr.io"}})
+	modes("a save")
+	r.restart(EngineSettings{RegistryMirrors: []string{"https://mirror.gcr.io"}, AddressPools: badPool}, jobs.StatusFailed)
+	modes("a rollback")
+	r.restart(EngineSettings{LogMaxSize: "10m", LogMaxFile: 3}, jobs.StatusSucceeded)
+	modes("a restart")
+
+	gid := -1
+	groups, _ := os.Getgroups()
+	for _, g := range groups {
+		if g != os.Getgid() {
+			gid = g
+		}
+	}
+	if err := errors.Join(os.Chown(r.file, -1, gid), os.Chmod(r.file, 0o660)); err != nil {
+		t.Fatal(err)
+	}
+	r.plain(EngineSettings{LogMaxSize: "50m", LogMaxFile: 3})
+	fi, err := os.Stat(r.file)
+	if err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("a file shared with a group: %v %v", fi.Mode(), err)
+	}
+	if st := fi.Sys().(*syscall.Stat_t); gid >= 0 && int(st.Gid) != gid {
+		t.Fatalf("the group %d became %d", gid, st.Gid)
+	}
+	if fi, err := os.Stat(r.file + backupSuffix); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the backup is for root only: %v %v", fi.Mode(), err)
+	}
+}
+
+func TestClearedSettingsWaitForARestart(t *testing.T) {
+	r := newUnitRig(t)
+	on := EngineSettings{LiveRestore: true, RegistryMirrors: []string{"https://mirror.gcr.io", "https://b.example"}}
+	if c := r.plain(on); c.RestartRequired {
+		t.Fatalf("a reload takes new values: %+v", c)
+	}
+	on.RegistryMirrors = on.RegistryMirrors[:1]
+	if c := r.plain(on); c.RestartRequired {
+		t.Fatalf("a reload takes a shorter list: %+v", c)
+	}
+	for _, off := range []EngineSettings{{LiveRestore: true}, {RegistryMirrors: on.RegistryMirrors}, {}} {
+		r.plain(on)
+		c := r.plain(off)
+		if raw := r.raw(); !off.LiveRestore && strings.Contains(raw, "live-restore") || len(off.RegistryMirrors) == 0 && strings.Contains(raw, "registry-mirrors") {
+			t.Fatalf("an empty key next to a flag stops Docker: %s", raw)
+		}
+		if !c.RestartRequired {
+			t.Fatalf("a reload keeps the old value, nobody says so: %+v", c)
+		}
+		if c := r.restart(off, jobs.StatusSucceeded); c.RestartRequired {
+			t.Fatalf("after the restart: %+v", c)
+		}
+		if res, err := r.save(on, false); err != nil || !res.Reloaded {
+			t.Fatalf("back on: %+v %v", res, err)
+		}
+		if res, err := r.save(off, true); err != nil || res.JobID == "" {
+			t.Fatalf("save and restart only reloads: %+v %v", res, err)
+		} else {
+			r.done(res.JobID)
+		}
+	}
+}
+
+func TestDaemonFlagsAreValidatedWithTheFile(t *testing.T) {
+	r := newUnitRig(t)
+	delete(r.host.out, "dockerd --validate")
+	base := []string{"-H", "fd://", "--containerd=/run/containerd/containerd.sock"}
+	a, b := "--registry-mirror=https://a.example", "--registry-mirror=https://b.example"
+	for i, c := range []struct {
+		running, unit []string
+		restart       bool
+		want          string
+	}{
+		{running: base, unit: base},
+		{running: append(base, "--registry-mirror", "https://a.example", b, "--live-restore"), unit: append(base, "--registry-mirror", "https://old.example", "--log-opt=max-file=2"), want: "--registry-mirror https://a.example " + b + " --live-restore --log-opt=max-file=2 "},
+		{running: base, unit: append(base, a), want: a + " "},
+		{running: append(base, a), unit: base, restart: true},
+		{running: append(base, a), unit: append(base, "$DOCKER_OPTS"), restart: true},
+		{unit: append(base, "--dns", "${DNS}", "--registry-mirror=$MIRROR", "--live-restore"), want: "--live-restore "},
+		{unit: []string{"-c", "\"exec", "dockerd", "--live-restore", "--dns", "9.9.9.9\""}, want: "--live-restore "},
+		{unit: base, restart: true},
+	} {
+		r.d.DaemonArgs = func(context.Context) ([]string, []string) { return slices.Clone(c.running), slices.Clone(c.unit) }
+		with := "dockerd --validate " + c.want + "--config-file "
+		r.host.set(with, "configuration OK")
+		set := EngineSettings{DNS: []string{fmt.Sprintf("10.0.0.%d", i+1)}}
+		if c.restart {
+			r.restart(set, jobs.StatusSucceeded)
+		} else {
+			r.plain(set)
+		}
+		r.host.mu.Lock()
+		delete(r.host.out, with)
+		r.host.mu.Unlock()
 	}
 }
