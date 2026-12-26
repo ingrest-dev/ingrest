@@ -18,6 +18,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -69,10 +70,10 @@ func NewService(d Deps) *Service {
 		d.HTTP = &http.Client{Timeout: 2 * time.Minute}
 	}
 	if d.GitHub == "" {
-		d.GitHub = "https://github.com"
+		d.GitHub = upstream.GitHub
 	}
 	if d.GitHubAPI == "" {
-		d.GitHubAPI = "https://api.github.com"
+		d.GitHubAPI = upstream.GitHubAPI
 	}
 	if d.Now == nil {
 		d.Now = time.Now

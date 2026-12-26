@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -79,6 +80,15 @@ func lastReleaseBehind(t *testing.T) string {
 	return ""
 }
 
+func knowsOutsideNames(t *testing.T, commit string) bool {
+	t.Helper()
+	spec, err := exec.CommandContext(t.Context(), "git", "-C", "../..", "show", commit+":docs/openapi.json").Output()
+	if err != nil {
+		t.Fatalf("git show %s: %v", commit, err)
+	}
+	return bytes.Contains(spec, []byte(`"external_volumes"`))
+}
+
 func TestUpgrade(t *testing.T) {
 	const site = "http://upgrade.test.lan/"
 	commit := os.Getenv("VM_BASE_COMMIT")
@@ -129,7 +139,7 @@ func TestUpgrade(t *testing.T) {
 	check()
 	stub := h.Outside(t, site+"zz-missing").Body
 	phpID, oldGen := h.upgradePHP(t)
-	outside := h.outsideApp(t)
+	outside := h.outsideApp(t, knowsOutsideNames(t, commit))
 
 	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()

@@ -93,6 +93,10 @@ func (s *Service) exclusive(ctx context.Context, run *jobs.Run) (func(), error) 
 }
 
 func (s *Service) mark(d int) {
+	if d > 0 {
+		s.apply.Lock()
+		defer s.apply.Unlock()
+	}
 	s.mu.Lock()
 	s.changing += d
 	s.mu.Unlock()
@@ -132,8 +136,16 @@ func (s *Service) runControl(ctx context.Context, run *jobs.Run) error {
 	return s.Control(ctx, run, in)
 }
 
+func registerSettings(svc *Service, runner *jobs.Runner) {
+	runner.Register(jobs.Kind{Name: JobSettings, Protected: true, Handler: func(ctx context.Context, run *jobs.Run) (any, error) {
+		return nil, svc.runSettings(ctx, run)
+	}})
+}
+
 func Register(r *api.Registry, svc *Service, runner *jobs.Runner, after func()) {
 	tag := "Container runtimes"
+	svc.runner = runner
+	registerSettings(svc, runner)
 
 	runner.Register(jobs.Kind{Name: JobInstall, Protected: true, Handler: func(ctx context.Context, run *jobs.Run) (any, error) {
 		return nil, svc.runInstall(ctx, run, after)
@@ -180,10 +192,10 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, after func()) 
 	api.Register(r, api.Op{
 		ID: "updateEngineConfig", Method: http.MethodPut, Path: "/system/runtimes/{kind}/config", Tag: tag, Scope: "system:write", Sudo: true, Destructive: true,
 		Summary:     "Change the daemon settings of a runtime",
-		Description: "Docker: the new daemon.json is checked with `dockerd --validate`, the old one is kept as daemon.json.ingrest-bak, and the daemon reloads. DNS, address pools and log limits need a restart: pass `restart` to do it now; when the daemon does not come back the old file is restored.",
+		Description: "Docker: the new daemon.json is checked with `dockerd --validate`, the old one is kept as daemon.json.ingrest-bak, and the daemon reloads. DNS, address pools, log limits and removing all mirrors or live restore need a restart: pass `restart` to start a job (`job_id`) that waits for running jobs, writes the file and restarts Docker; when the daemon does not come back, the daemon.json from before this change is restored; settings saved earlier without a restart stay in it. A cancel stops the job only before the file is written. `restarting` in GET /system/runtimes/config shows the job, `restart_error` tells why it failed, and another change meanwhile gets 409 `busy`.",
 	}, func(ctx context.Context, in *engineUpdateIn) (*engineUpdateOut, error) {
 		var log bytes.Buffer
-		res, err := svc.SaveDocker(ctx, in.Body, &log)
+		res, err := svc.UpdateDocker(ctx, in.Body, auth.ActorOf(ctx), &log)
 		if err != nil {
 			if log.Len() > 0 {
 				err = fmt.Errorf("%w\n%s", err, log.String())
@@ -193,6 +205,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, after func()) 
 		audit.Detail(ctx, "changed", res.Changed)
 		if res.Restarted {
 			audit.Detail(ctx, "restarted", true)
+		}
+		if res.JobID != "" {
+			audit.Detail(ctx, "job", res.JobID)
 		}
 		return &engineUpdateOut{Body: res}, nil
 	})

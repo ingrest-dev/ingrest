@@ -42,11 +42,18 @@ The test site is a ready archive in git, so every run measures the same bytes: `
 `examples/basics`, docs site with CSS, JS and Pagefind search, 34 files) or `astro-blog.tar.gz` (Astro 7.5.1 `examples/blog`, no JS,
 CSS inlined, half the files are images and fonts). `layers.sh` records its sha256 in `target.txt`. Licenses: `astro/LICENSES.md`.
 
-`TEMPLATE=<starlight|blog> astro.sh` rebuilds an archive, only needed to move to a new template version: set the tag, its sha256 and
-the `before` date (npm ignores packages published later). It runs in `node:26.15.0-trixie-slim` (pinned by digest, Astro telemetry
-off). A rebuilt archive is a new site: do not compare its numbers with older runs. `astro/precompress.mjs` writes `.gz` (level 9),
-`.br` (quality 11) and `.zst` (level 19) next to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has
-copies, size).
+`LOCK=<package-lock.json> TEMPLATE=<starlight|blog> astro.sh` rebuilds an archive, only needed to move to a new template version. Set
+the tag and its sha256 in the script, then create the lockfile in the unpacked template, in the same image (npm ignores packages
+published after the date; the archives in git were built with `2026-12-15T11:31:38Z`):
+
+```
+npm install --package-lock-only --ignore-scripts --before=<date>
+```
+
+The script installs with `npm ci`, which checks every package against the lockfile, in `node:26.15.0-trixie-slim` (pinned by digest,
+Astro telemetry off). The lockfile stays out of git: nothing in the repository installs from it. A rebuilt archive is a new site: do
+not compare its numbers with older runs. `astro/precompress.mjs` writes `.gz` (level 9), `.br` (quality 11) and `.zst` (level 19) next
+to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has copies, size).
 
 On the target the site is unpacked twice into `bench-static`: `/astro/` with the ready copies and `/fly/` without them.
 The script also creates `bench-proxy`, a self-signed certificate (P-256) and `1k.html`.

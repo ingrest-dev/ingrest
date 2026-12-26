@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	JobControl = "runtimes.control"
-	AllEngines = "all"
+	JobControl  = "runtimes.control"
+	JobSettings = "runtimes.settings"
+	AllEngines  = "all"
 )
 
 type ControlInput struct {

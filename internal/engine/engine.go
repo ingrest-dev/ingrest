@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/client"
 )
@@ -40,6 +41,10 @@ type Info struct {
 	Images            int
 	RootDir           string
 	ContainerdImages  bool
+}
+
+type SwarmMember interface {
+	InSwarm(ctx context.Context) (bool, error)
 }
 
 type Runtime interface {
@@ -237,6 +242,17 @@ func (r *engineRuntime) Info(ctx context.Context) (Info, error) {
 	defer r.mu.Unlock()
 	r.info, r.infoAt = info, time.Now()
 	return info, nil
+}
+
+func (r *engineRuntime) InSwarm(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, readWait)
+	defer cancel()
+	sys, err := r.cli.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return false, err
+	}
+	state := sys.Info.Swarm.LocalNodeState
+	return state != "" && state != swarm.LocalNodeStateInactive, nil
 }
 
 func (r *engineRuntime) fullInfo(ctx context.Context) (Info, error) {

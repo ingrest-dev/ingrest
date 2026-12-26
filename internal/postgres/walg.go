@@ -21,6 +21,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/crash"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 
 	"github.com/ingrest-dev/ingrest/internal/tools"
 )
@@ -33,12 +34,12 @@ func WalGSpec(version string, sums map[string]string) tools.Spec {
 		Size:    61 << 20,
 		Version: version,
 		URL: func(arch string) string {
-			return "https://github.com/wal-g/wal-g/releases/download/v" + version + "/wal-g-pg-20.04-" + walgArch(arch) + ".tar.gz"
+			return upstream.WalG + "/v" + version + "/wal-g-pg-20.04-" + walgArch(arch) + ".tar.gz"
 		},
 		Members: map[string]string{"amd64": "wal-g-pg-20.04-amd64", "arm64": "wal-g-pg-20.04-aarch64"},
 		Sums:    sums,
 		Checksums: func(arch string) string {
-			return "https://github.com/wal-g/wal-g/releases/download/v" + version + "/wal-g-pg-20.04-" + walgArch(arch) + ".tar.gz.sha256"
+			return upstream.WalG + "/v" + version + "/wal-g-pg-20.04-" + walgArch(arch) + ".tar.gz.sha256"
 		},
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/systasks"
 	"github.com/ingrest-dev/ingrest/internal/updlog"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -224,7 +226,9 @@ type Deps struct {
 	RootlessCtl   func(ctx context.Context, user, action string) error
 	OnChange      func()
 	Layout        func(ctx context.Context) engine.Layout
+	DaemonArgs    func(ctx context.Context) (running, unit []string)
 	Info          func(ctx context.Context) (engine.Info, error)
+	Swarm         func(ctx context.Context) bool
 	Refresh       func()
 	History       updlog.Recorder
 }
@@ -240,6 +244,11 @@ type Service struct {
 	mu       sync.Mutex
 	checking bool
 	changing int
+
+	runner   *jobs.Runner
+	accept   sync.Mutex
+	apply    sync.Mutex
+	restarts atomic.Int32
 }
 
 func NewService(d Deps) *Service {
@@ -251,6 +260,14 @@ func NewService(d Deps) *Service {
 	}
 	if d.Client == nil {
 		d.Client = &http.Client{Timeout: 10 * time.Minute}
+	}
+	if d.DaemonArgs == nil {
+		d.DaemonArgs = func(ctx context.Context) (running, unit []string) {
+			if d.Root != "/" {
+				return nil, nil
+			}
+			return engine.DaemonArgs(ctx)
+		}
 	}
 	if d.Layout == nil {
 		d.Layout = func(ctx context.Context) engine.Layout {
@@ -274,8 +291,8 @@ func NewService(d Deps) *Service {
 	}
 	return &Service{
 		d: d, arch: runtime.GOARCH, now: time.Now,
-		dockerIndex:  "https://download.docker.com/linux/static/stable/",
-		dockerScript: "https://get.docker.com",
+		dockerIndex:  upstream.DockerStatic,
+		dockerScript: upstream.DockerScript,
 	}
 }
 

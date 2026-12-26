@@ -23,6 +23,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/textx"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 
 	"golang.org/x/crypto/ssh"
 
@@ -41,7 +42,7 @@ func RcloneSpec(version string, sums map[string]string) tools.Spec {
 		Size:    120 << 20,
 		Version: version,
 		URL: func(arch string) string {
-			return "https://github.com/rclone/rclone/releases/download/v" + version + "/rclone-v" + version + "-linux-" + arch + ".zip"
+			return upstream.Rclone + "/v" + version + "/rclone-v" + version + "-linux-" + arch + ".zip"
 		},
 		Format: tools.Zip,
 		Members: map[string]string{
@@ -50,7 +51,7 @@ func RcloneSpec(version string, sums map[string]string) tools.Spec {
 		},
 		Sums: sums,
 		Checksums: func(string) string {
-			return "https://github.com/rclone/rclone/releases/download/v" + version + "/SHA256SUMS"
+			return upstream.Rclone + "/v" + version + "/SHA256SUMS"
 		},
 	}
 }
@@ -61,12 +62,12 @@ func ResticSpec(version string, sums map[string]string) tools.Spec {
 		Size:    31 << 20,
 		Version: version,
 		URL: func(arch string) string {
-			return "https://github.com/restic/restic/releases/download/v" + version + "/restic_" + version + "_linux_" + arch + ".bz2"
+			return upstream.Restic + "/v" + version + "/restic_" + version + "_linux_" + arch + ".bz2"
 		},
 		Format: tools.Bzip2,
 		Sums:   sums,
 		Checksums: func(string) string {
-			return "https://github.com/restic/restic/releases/download/v" + version + "/SHA256SUMS"
+			return upstream.Restic + "/v" + version + "/SHA256SUMS"
 		},
 	}
 }

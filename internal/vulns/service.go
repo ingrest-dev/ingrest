@@ -30,6 +30,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/systasks"
 	"github.com/ingrest-dev/ingrest/internal/textx"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -97,13 +98,13 @@ func NewService(d Deps) *Service {
 		d.HTTP = &http.Client{Timeout: 5 * time.Minute}
 	}
 	if d.KEVURL == "" {
-		d.KEVURL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+		d.KEVURL = upstream.KEV
 	}
 	if d.EPSSURL == "" {
-		d.EPSSURL = "https://api.first.org/data/v1/epss"
+		d.EPSSURL = upstream.EPSS
 	}
 	if d.OSVURL == "" {
-		d.OSVURL = "https://api.osv.dev"
+		d.OSVURL = upstream.OSV
 	}
 	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1)}
 }

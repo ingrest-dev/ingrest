@@ -216,6 +216,7 @@ func TestMultiNode(t *testing.T) {
 	remote.Job(t, "POST", "/postgres", map[string]any{"name": "far"})
 
 	remote.nodeHook(t, a, nodeID, session.base)
+	a.nodePolicies(t, b)
 
 	unshape := b.shape(t, a.IP)
 	for i := range 5 {
@@ -249,6 +250,8 @@ func TestMultiNode(t *testing.T) {
 	a.waitAPI(t, time.Minute)
 	a.waitNode(t, &remote)
 
+	b.panelWhen(t, "window")
+	a.autoNodes(t, 1)
 	b.Run(t, "systemctl stop ingrest")
 	start = time.Now()
 	if status, _, err := remote.Request("GET", "/sites", nil); err != nil || status < 500 {
@@ -260,9 +263,52 @@ func TestMultiNode(t *testing.T) {
 	if res := b.Outside(t, "http://remote.test.lan/"); res.Status != http.StatusOK {
 		t.Fatalf("edge of a node with the panel down: %d", res.Status)
 	}
+	a.autoNodes(t, 0)
 	b.Run(t, "systemctl start ingrest")
 	a.waitNode(t, &remote)
+	a.autoNodes(t, 1)
+	b.panelWhen(t, "notify")
+	a.autoNodes(t, 0)
 	b.Run(t, "ingrest doctor")
+}
+
+func (h *Host) panelWhen(t *testing.T, when string) {
+	t.Helper()
+	var view struct {
+		Policy map[string]any `json:"policy"`
+	}
+	h.API(t, "GET", "/updates/policy", nil, &view)
+	view.Policy["panel"] = map[string]any{"what": "minor", "when": when}
+	h.Job(t, "PUT", "/updates/policy", view.Policy)
+}
+
+func (h *Host) autoNodes(t *testing.T, want int) {
+	t.Helper()
+	end := time.Now().Add(90 * time.Second)
+	for {
+		var view struct {
+			AutoNodes int `json:"auto_nodes"`
+		}
+		h.API(t, "GET", "/updates/policy", nil, &view)
+		if view.AutoNodes == want {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%d nodes with automatic panel updates, want %d", view.AutoNodes, want)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func (h *Host) nodePolicies(t *testing.T, node *Host) {
+	t.Helper()
+	for _, s := range []struct {
+		when string
+		want int
+	}{{"notify", 0}, {"window", 1}, {"now", 1}, {"notify", 0}} {
+		node.panelWhen(t, s.when)
+		h.autoNodes(t, s.want)
+	}
 }
 
 func (h *Host) waitNode(t *testing.T, remote *Host) {

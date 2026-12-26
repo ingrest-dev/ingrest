@@ -5,6 +5,7 @@ package vm
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,7 +30,7 @@ func (h *Host) createApp(t *testing.T, token, name, domain string, build map[str
 	return h.createAppWith(t, token, name, domain, build, "branch")
 }
 
-func (h *Host) createAppWith(t *testing.T, token, name, domain string, build map[string]any, trigger string) app {
+func (h *Host) createAppWith(t *testing.T, token, name, domain string, build map[string]any, trigger string, runs ...map[string]any) app {
 	t.Helper()
 	var key struct {
 		KeyID     string `json:"key_id"`
@@ -58,6 +59,9 @@ func (h *Host) createAppWith(t *testing.T, token, name, domain string, build map
 	run := map[string]any{"port": 8080, "domain": domain, "health": "/", "health_timeout": 20, "drain": 1}
 	if build["builder"] == "compose" {
 		run["service"] = "web"
+	}
+	for _, r := range runs {
+		maps.Copy(run, r)
 	}
 	h.API(t, "POST", "/apps", map[string]any{
 		"name":     name,
@@ -431,7 +435,7 @@ networks:
 `
 )
 
-func (h *Host) outsideApp(t *testing.T) string {
+func (h *Host) outsideApp(t *testing.T, named bool) string {
 	t.Helper()
 	t.Cleanup(func() {
 		_, _ = h.Try("docker volume rm outside-data outside-secret; docker network rm outside-net")
@@ -439,7 +443,11 @@ func (h *Host) outsideApp(t *testing.T) string {
 	h.Run(t, "docker network create outside-net >/dev/null; for v in data secret; do docker run --rm -v outside-$v:/v "+testImage+" sh -c \"echo outside-$v > /v/index.html\"; done")
 	token := h.Forgejo(t)
 	h.NewRepo(t, token, "outside", map[string]string{"compose.yml": fmt.Sprintf(outsideCompose, "outside-data")})
-	a := h.createAppWith(t, token, "outside", "outside.test.lan", map[string]any{"builder": "compose", "compose": "compose.yml"}, "manual")
+	run := map[string]any{}
+	if named {
+		run["external_volumes"], run["external_networks"] = []string{"outside-data"}, []string{"outside-net"}
+	}
+	a := h.createAppWith(t, token, "outside", "outside.test.lan", map[string]any{"builder": "compose", "compose": "compose.yml"}, "manual", run)
 	h.eventually(t, outsideSite, "outside-data")
 	return a.ID
 }

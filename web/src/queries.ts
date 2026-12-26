@@ -264,6 +264,7 @@ export const queries = {
     queryOptions({
       queryKey: ["engine-configs"],
       queryFn: async () => (await getEngineConfigs()).data.items,
+      refetchInterval: (q) => (q.state.data?.some((c) => c.restarting) ? 3000 : false),
     }),
   rootless: () =>
     queryOptions({

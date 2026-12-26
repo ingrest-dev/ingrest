@@ -97,6 +97,7 @@ const basePolicy: UpdatePolicy = {
 };
 let policy: UpdatePolicy = basePolicy;
 let osPending = false;
+let autoNodes = 0;
 let saved: UpdatePolicy[] = [];
 
 beforeEach(() => {
@@ -106,6 +107,7 @@ beforeEach(() => {
   posts = [];
   policy = structuredClone(basePolicy);
   osPending = false;
+  autoNodes = 0;
   saved = [];
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = new URL(input.url);
@@ -132,6 +134,7 @@ beforeEach(() => {
         os_supported: true,
         os_external: false,
         os_pending: osPending,
+        ...(autoNodes ? { auto_nodes: autoNodes } : {}),
         last_run: {
           window: at,
           step: 5,
@@ -376,6 +379,35 @@ describe("UpdatesPage", () => {
     }
   });
 
+  it("counts the servers that wait for this one", async () => {
+    const panel = items[0]!;
+    const held = { controller: "main", version: "0.1.0" };
+    const steps: [number | undefined, UpdateItem["held_by"], string | null][] = [
+      [undefined, undefined, null],
+      [1, undefined, "1 server waits for this one to update"],
+      [3, undefined, "3 servers wait for this one to update"],
+      [3, held, "3 servers wait for this one to update"],
+      [undefined, held, null],
+    ];
+    try {
+      for (const [count, by, want] of steps) {
+        panel.waiting_nodes = count;
+        panel.held_by = by;
+        const name = `${count} nodes, held ${!!by}`;
+        await using screen = await render(<UpdatesPage />, { path: "/updates" });
+        const root = screen.container;
+        await vi.waitFor(() => expect(root.querySelector("tr[data-key=panel]")).not.toBeNull());
+        const text = root.querySelector("tr[data-key=panel]")!.textContent;
+        if (want) expect(text, name).toContain(want);
+        else expect(text, name).not.toContain("for this one to update");
+        expect(text.includes("controller main (0.1.0)"), name).toBe(!!by);
+      }
+    } finally {
+      delete panel.waiting_nodes;
+      delete panel.held_by;
+    }
+  });
+
   it("pages history by time and id, so entries of the same second are not skipped", async () => {
     paged = true;
     await using screen = await render(<UpdatesPage />, { path: "/updates#history" });
@@ -421,6 +453,24 @@ describe("UpdatesPage", () => {
     await vi.waitFor(() => expect(kinds()).toBeDefined());
     return { screen, section, buttonIn, kinds, win, shows, choose, dirty };
   }
+
+  it("warns that servers wait while the panel only notifies here", async () => {
+    autoNodes = 3;
+    const { screen, buttonIn, kinds, shows, choose } = await renderPolicy();
+    await using _screen = screen;
+    const warned = () => !!kinds().textContent?.includes("3 connected servers install");
+    await shows("Install time for Panel", "Notify only");
+    expect(warned()).toBe(true);
+    await choose("Install time for Panel", "In the window");
+    await vi.waitFor(() => expect(warned()).toBe(false));
+    await act(() => buttonIn(kinds(), "Cancel")!.click());
+    await shows("Install time for Panel", "Notify only");
+    await vi.waitFor(() => expect(warned()).toBe(true));
+    await choose("Install time for Panel", "As soon as found");
+    await act(() => buttonIn(kinds(), "Save")!.click());
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    await vi.waitFor(() => expect(warned()).toBe(false));
+  });
 
   const savedOnce = { ...basePolicy, panel: { what: "all", when: "window" } } as UpdatePolicy;
   const savedTwice = { ...savedOnce, window: "23:30" };

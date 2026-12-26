@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -19,23 +19,24 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/jobs"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 const (
 	dockerDaemonFile = "/etc/docker/daemon.json"
-	pendingKey       = "runtimes.docker_restart"
+	outcomeKey       = "runtimes.docker_outcome"
 	socketKey        = "runtimes.socket"
 	backupSuffix     = ".ingrest-bak"
 	restartWait      = 60 * time.Second
 	maxDaemonFile    = 1 << 20
+	failureTTL       = time.Hour
 )
 
 var (
 	ErrInvalid = errors.New("invalid input")
 	logSizes   = []string{"10m", "20m", "50m", "100m", "500m"}
-	reloadable = []string{"live-restore", "registry-mirrors"}
 )
 
 func invalid(field, format string, args ...any) error {
@@ -65,6 +66,9 @@ type EngineConfig struct {
 	Extra           []string       `json:"extra" doc:"daemon.json keys the panel keeps as they are"`
 	Error           string         `json:"error,omitempty" doc:"Why the current file cannot be read"`
 	RestartRequired bool           `json:"restart_required,omitempty" doc:"Saved settings wait for a daemon restart"`
+	Restarting      bool           `json:"restarting,omitempty" doc:"Docker restarts to apply settings; it waits for running jobs and for containers to stop"`
+	JobID           string         `json:"job_id,omitempty" doc:"Job that applies settings and restarts Docker now"`
+	RestartError    string         `json:"restart_error,omitempty" doc:"Why the last restart to apply settings failed; kept for an hour or until the next change"`
 	Layout          EngineLayout   `json:"layout"`
 }
 
@@ -91,6 +95,7 @@ type EngineResult struct {
 	Changed   []string     `json:"changed" doc:"Changed settings"`
 	Reloaded  bool         `json:"reloaded,omitempty"`
 	Restarted bool         `json:"restarted,omitempty"`
+	JobID     string       `json:"job_id,omitempty" doc:"Job that writes the settings and restarts Docker"`
 }
 
 func (e *EngineSettings) normalize() error {
@@ -159,7 +164,19 @@ func emptySettings() EngineSettings {
 }
 
 func (s *Service) EngineConfigs(ctx context.Context) ([]EngineConfig, error) {
-	return []EngineConfig{s.dockerConfig(ctx)}, nil
+	last, active := s.lastSettings(ctx)
+	c := s.dockerConfig(ctx)
+	if active {
+		c.JobID = last.ID
+	}
+	c.Restarting = c.JobID != "" || s.restarts.Load() > 0 || s.stopping(ctx)
+	if !c.Restarting {
+		c.RestartError = s.restartFailure(ctx, last)
+		if c.RestartError == "" && c.RestartRequired && s.dockerFailed(ctx) {
+			c.RestartError = "docker did not start; " + retryHint
+		}
+	}
+	return []EngineConfig{c}, nil
 }
 
 func (s *Service) DaemonFile(ctx context.Context) string {
@@ -259,6 +276,37 @@ func daemonSettings(doc map[string]json.RawMessage) EngineSettings {
 	return e
 }
 
+var managedFlags = map[string]string{
+	"--dns": "dns", "--registry-mirror": "registry-mirrors", "--default-address-pool": "default-address-pools", "--live-restore": "live-restore", "--log-opt": "log-opts",
+}
+
+func pickFlags(lists ...[]string) []string {
+	var out []string
+	known := map[string]bool{}
+	for _, args := range lists {
+		seen := maps.Clone(known)
+		for i := 0; i < len(args); i++ {
+			name, _, inline := strings.Cut(args[i], "=")
+			key, ok := managedFlags[name]
+			if !ok {
+				continue
+			}
+			flag := args[i : i+1]
+			if !inline && name != "--live-restore" && i+1 < len(args) {
+				flag = args[i : i+2]
+				i++
+			}
+			known[key] = true
+			if !seen[key] && !slices.ContainsFunc(flag, unexpanded) {
+				out = append(out, flag...)
+			}
+		}
+	}
+	return out
+}
+
+func unexpanded(arg string) bool { return strings.ContainsAny(arg, "$\"'") }
+
 var managedKeys = []string{"dns", "registry-mirrors", "default-address-pools", "live-restore", "log-opts"}
 
 func (s *Service) engineLayout(ctx context.Context) EngineLayout {
@@ -295,37 +343,16 @@ func (s *Service) dockerConfig(ctx context.Context) EngineConfig {
 		}
 	}
 	slices.Sort(c.Extra)
-	c.RestartRequired = s.restartPending()
+	c.RestartRequired = !s.pendingSince(ctx).IsZero()
 	return c
 }
 
-func (s *Service) restartPending() bool {
-	raw, err := s.d.Store.Q.GetSetting(context.Background(), pendingKey)
+func (s *Service) dockerUnit(ctx context.Context) (map[string]string, error) {
+	out, err := s.d.Host.Output(ctx, "systemctl", "show", "docker.service", "--property=ActiveState,ExecMainStartTimestamp,ActiveEnterTimestamp", "--timestamp=unix")
 	if err != nil {
-		return false
+		return nil, err
 	}
-	since, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return false
-	}
-	out, err := s.d.Host.Output(context.Background(), "systemctl", "show", "docker.service", "--property=ActiveState,ActiveEnterTimestamp", "--timestamp=unix")
-	if err != nil {
-		return true
-	}
-	props := parseProps(string(out))
-	sec, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(props["ActiveEnterTimestamp"]), "@"), 10, 64)
-	if props["ActiveState"] != "active" || err != nil {
-		return true
-	}
-	return time.Unix(sec, 0).Before(since)
-}
-
-func (s *Service) setPending(ctx context.Context, on bool) error {
-	ctx = context.WithoutCancel(ctx)
-	if !on {
-		return s.d.Store.Q.DeleteSetting(ctx, pendingKey)
-	}
-	return s.d.Store.Q.SetSetting(ctx, db.SetSettingParams{Key: pendingKey, Value: s.now().UTC().Format(time.RFC3339Nano), UpdatedAt: store.Now()})
+	return parseProps(string(out)), nil
 }
 
 func parseProps(out string) map[string]string {
@@ -390,93 +417,332 @@ func changedSettings(a, b EngineSettings) []string {
 
 var ErrBusy = errors.New("a job is installing, updating or restarting Docker; try again when it finishes")
 
-func (s *Service) SaveDocker(ctx context.Context, in EngineUpdate, w io.Writer) (*EngineResult, error) {
-	if err := in.Settings.normalize(); err != nil {
-		return nil, err
-	}
+func (s *Service) busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if in.Restart && s.changing > 0 {
+	return s.changing > 0
+}
+
+var errNotApplied = errors.New("canceled: the settings were not applied")
+
+type settingsParams struct {
+	Settings EngineSettings `json:"settings"`
+	Changed  []string       `json:"changed"`
+}
+
+func overlay(cur EngineSettings, p settingsParams) EngineSettings {
+	for _, k := range p.Changed {
+		switch k {
+		case "dns":
+			cur.DNS = p.Settings.DNS
+		case "registry-mirrors":
+			cur.RegistryMirrors = p.Settings.RegistryMirrors
+		case "default-address-pools":
+			cur.AddressPools = p.Settings.AddressPools
+		case "live-restore":
+			cur.LiveRestore = p.Settings.LiveRestore
+		case "log-opts":
+			cur.LogMaxSize, cur.LogMaxFile = p.Settings.LogMaxSize, p.Settings.LogMaxFile
+		}
+	}
+	return cur
+}
+
+func (s *Service) lastSettings(ctx context.Context) (last *jobs.Job, active bool) {
+	if s.runner == nil {
+		return nil, false
+	}
+	list, err := s.runner.List(ctx, jobs.ListFilter{Kind: JobSettings, Limit: 1})
+	if err != nil || len(list) == 0 {
+		return nil, false
+	}
+	last = list[0]
+	if last.Status != jobs.StatusRunning || s.runner.Active(last.ID) {
+		return last, !last.Done()
+	}
+	if j, err := s.runner.Get(ctx, last.ID); err == nil {
+		last = j
+	}
+	return last, false
+}
+
+type settingsOutcome struct {
+	JobID string    `json:"job_id"`
+	Error string    `json:"error,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+func (s *Service) restartFailure(ctx context.Context, last *jobs.Job) string {
+	if last == nil || last.Status == jobs.StatusSucceeded {
+		return ""
+	}
+	var o settingsOutcome
+	if _, err := store.LoadJSON(ctx, s.d.Store.Q, outcomeKey, &o); err != nil || o.JobID != last.ID {
+		o = unrecorded(last)
+	}
+	if s.now().Sub(o.At) > failureTTL {
+		return ""
+	}
+	return o.Error
+}
+
+func unrecorded(j *jobs.Job) settingsOutcome {
+	o := settingsOutcome{JobID: j.ID, Error: j.Error, At: j.CreatedAt}
+	switch {
+	case !j.Done():
+		o.Error = errNoResult.Error()
+	case j.Status == jobs.StatusCanceled:
+		o.Error = errNotApplied.Error()
+	}
+	if j.StartedAt != nil {
+		o.At = *j.StartedAt
+	}
+	if j.FinishedAt != nil {
+		o.At = *j.FinishedAt
+	}
+	return o
+}
+
+func (s *Service) setOutcome(ctx context.Context, id string, err error) {
+	o := settingsOutcome{JobID: id, At: s.now().UTC()}
+	switch {
+	case err == nil:
+	case errors.Is(err, context.Canceled):
+		o.Error = errNotApplied.Error()
+	default:
+		o.Error = err.Error()
+	}
+	store.LogErr("store the Docker restart outcome", store.SaveJSON(context.WithoutCancel(ctx), s.d.Store.Q, outcomeKey, o))
+}
+
+func (s *Service) settle(ctx context.Context) {
+	if last, active := s.lastSettings(ctx); last != nil && !active && last.Status != jobs.StatusSucceeded {
+		s.setOutcome(ctx, last.ID, nil)
+	}
+}
+
+func (s *Service) stopping(ctx context.Context) bool {
+	props, err := s.dockerUnit(ctx)
+	return err == nil && props["ActiveState"] == "deactivating"
+}
+
+func (s *Service) UpdateDocker(ctx context.Context, in EngineUpdate, actor string, w io.Writer) (*EngineResult, error) {
+	s.accept.Lock()
+	defer s.accept.Unlock()
+	if _, active := s.lastSettings(ctx); active || s.restarts.Load() > 0 || s.stopping(ctx) || in.Restart && s.busy() {
 		return nil, ErrBusy
+	}
+	if !in.Restart {
+		return s.SaveDocker(ctx, in, w)
+	}
+	c, err := s.checkDocker(ctx, &in)
+	if err != nil {
+		return nil, err
+	}
+	if !c.restart {
+		in.Restart = false
+		return s.SaveDocker(ctx, in, w)
+	}
+	j, err := s.runner.Submit(ctx, jobs.Spec{Kind: JobSettings, Target: string(Docker), LockKey: "runtimes", Actor: actor, Params: settingsParams{Settings: in.Settings, Changed: c.changed}})
+	if err != nil {
+		return nil, err
+	}
+	res := &EngineResult{Changed: c.changed, JobID: j.ID, Config: s.dockerConfig(ctx)}
+	res.Config.Restarting, res.Config.JobID = true, j.ID
+	return res, nil
+}
+
+func (s *Service) checkDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
+	s.apply.Lock()
+	defer s.apply.Unlock()
+	c, err := s.planDocker(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if len(c.changed) > 0 {
+		if err := s.validateDaemon(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (s *Service) runSettings(ctx context.Context, run *jobs.Run) (err error) {
+	defer func() { s.setOutcome(ctx, run.ID(), err) }()
+	var p settingsParams
+	if err := run.Params(&p); err != nil {
+		return err
+	}
+	release, err := s.exclusive(ctx, run)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.apply.Lock()
+	defer s.apply.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	doc, _, err := s.readDaemon(ctx)
+	if err != nil {
+		return err
+	}
+	run.Log("restarting Docker; it waits for containers to stop, a cancel no longer stops it")
+	_, err = s.applyDocker(context.WithoutCancel(ctx), EngineUpdate{Settings: overlay(daemonSettings(doc), p), Restart: true}, run)
+	return err
+}
+
+func (s *Service) SaveDocker(ctx context.Context, in EngineUpdate, w io.Writer) (*EngineResult, error) {
+	s.apply.Lock()
+	defer s.apply.Unlock()
+	if in.Restart && s.busy() {
+		return nil, ErrBusy
+	}
+	return s.applyDocker(ctx, in, w)
+}
+
+type daemonChange struct {
+	file      string
+	access    fileAccess
+	flags     []string
+	old, next []byte
+	changed   []string
+	untaken   bool
+	restart   bool
+}
+
+func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
+	if err := in.Settings.normalize(); err != nil {
+		return nil, err
 	}
 	if !s.d.Host.LookPath("dockerd") {
 		return nil, invalid("kind", "Docker is not installed")
 	}
-	file := s.DaemonFile(ctx)
 	doc, old, err := s.readDaemon(ctx)
 	if err != nil {
 		return nil, invalid("settings", "%v; fix %s by hand first", err, dockerDaemonFile)
 	}
-	res := &EngineResult{Changed: changedSettings(daemonSettings(doc), in.Settings)}
-	if res.Changed == nil {
-		res.Changed = []string{}
+	c := &daemonChange{file: s.DaemonFile(ctx), access: accessOf(s.path(s.DaemonFile(ctx))), old: old, changed: changedSettings(daemonSettings(doc), in.Settings)}
+	if c.changed == nil {
+		c.changed = []string{}
 	}
-	if len(res.Changed) == 0 && !in.Restart {
-		res.Config = s.dockerConfig(ctx)
-		return res, nil
+	if in.Settings.LiveRestore && slices.Contains(c.changed, "live-restore") {
+		if s.d.Swarm != nil && s.d.Swarm(ctx) {
+			return nil, invalid("settings.live_restore", "Docker does not start with live restore while the server is in swarm mode; leave the swarm first")
+		}
+	}
+	c.untaken = needsRestart(c.changed, in.Settings)
+	c.restart = in.Restart && (c.untaken || s.awaitsRestart(ctx))
+	running, unit := s.d.DaemonArgs(ctx)
+	if c.restart {
+		c.flags = pickFlags(unit)
+	} else {
+		c.flags = pickFlags(running, unit)
 	}
 	applyDaemon(doc, in.Settings)
 	next, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	next = append(next, '\n')
-	if len(res.Changed) > 0 {
-		if err := s.writeDaemon(ctx, file, old, next); err != nil {
+	c.next = append(next, '\n')
+	return c, nil
+}
+
+func needsRestart(changed []string, next EngineSettings) bool {
+	return len(changed) == 0 || slices.ContainsFunc(changed, func(k string) bool {
+		switch k {
+		case "live-restore":
+			return !next.LiveRestore
+		case "registry-mirrors":
+			return len(next.RegistryMirrors) == 0
+		}
+		return true
+	})
+}
+
+func (s *Service) awaitsRestart(ctx context.Context) bool {
+	return !s.pendingSince(ctx).IsZero() || s.dockerFailed(ctx)
+}
+
+func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer) (*EngineResult, error) {
+	c, err := s.planDocker(ctx, &in)
+	if err != nil {
+		return nil, err
+	}
+	res := &EngineResult{Changed: c.changed}
+	if len(c.changed) == 0 && !in.Restart {
+		res.Config = s.dockerConfig(ctx)
+		return res, nil
+	}
+	if len(c.changed) > 0 {
+		if err := s.validateDaemon(ctx, c); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.activateDaemon(ctx, w, in.Restart, old, res); err != nil {
-		return nil, err
+	prior := s.pendingSince(ctx)
+	if c.restart || c.untaken {
+		if err := s.markPending(ctx, s.now()); err != nil {
+			return nil, err
+		}
 	}
+	if len(c.changed) > 0 {
+		if err := s.writeDaemon(c); err != nil {
+			if prior.IsZero() {
+				s.clearPending(ctx)
+			} else {
+				store.LogErr("restore the Docker restart mark", s.markPending(ctx, prior))
+			}
+			return nil, err
+		}
+	}
+	if c.restart {
+		if err := s.restartDocker(ctx, w, c); err != nil {
+			return nil, err
+		}
+		res.Restarted = true
+	} else {
+		if err := s.d.Host.Run(ctx, w, "systemctl", "reload", "docker"); err != nil {
+			store.LogErr("mark the Docker restart", s.markPending(ctx, s.now()))
+			return nil, err
+		}
+		res.Reloaded = true
+	}
+	s.settle(ctx)
 	res.Config = s.dockerConfig(ctx)
 	return res, nil
 }
 
-func (s *Service) writeDaemon(ctx context.Context, file string, old, next []byte) error {
-	tmp := s.path(filepath.Join(filepath.Dir(file), ".daemon.json.ingrest-check"))
-	if err := writeConfig(tmp, next); err != nil {
+func (s *Service) validateDaemon(ctx context.Context, c *daemonChange) error {
+	tmp := s.path(filepath.Join(filepath.Dir(c.file), ".daemon.json.ingrest-check"))
+	if err := writeConfig(tmp, c.next, rootFile); err != nil {
 		return err
 	}
-	out, verr := s.d.Host.Output(ctx, "dockerd", "--validate", "--config-file", tmp)
+	out, verr := s.d.Host.Output(ctx, "dockerd", slices.Concat([]string{"--validate"}, c.flags, []string{"--config-file", tmp})...)
 	_ = os.Remove(tmp)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if verr != nil {
-		return invalid("settings", "dockerd rejected the configuration: %s", strings.TrimSpace(string(out)+" "+verr.Error()))
-	}
-	if old != nil {
-		if err := writeConfig(s.path(file+backupSuffix), old); err != nil {
-			return err
+		msg := strings.TrimSpace(string(out) + " " + verr.Error())
+		if strings.Contains(msg, "as a flag and in the configuration file") {
+			msg += "; if the flag is already removed, restart Docker first"
 		}
-	} else {
-		_ = os.Remove(s.path(file + backupSuffix))
-	}
-	return writeConfig(s.path(file), next)
-}
-
-func (s *Service) activateDaemon(ctx context.Context, w io.Writer, restart bool, old []byte, res *EngineResult) error {
-	needRestart := slices.ContainsFunc(res.Changed, func(k string) bool { return !slices.Contains(reloadable, k) })
-	switch {
-	case restart && (needRestart || len(res.Changed) == 0):
-		if err := s.restartDocker(ctx, w, old); err != nil {
-			return err
-		}
-		res.Restarted = true
-		return s.setPending(ctx, false)
-	case len(res.Changed) > 0:
-		if err := s.d.Host.Run(ctx, w, "systemctl", "reload", "docker"); err != nil {
-			return err
-		}
-		res.Reloaded = true
-		if needRestart {
-			return s.setPending(ctx, true)
-		}
+		return invalid("settings", "dockerd rejected the configuration: %s", msg)
 	}
 	return nil
 }
 
+func (s *Service) writeDaemon(c *daemonChange) error {
+	backup := s.path(c.file + backupSuffix)
+	if c.old == nil {
+		_ = os.Remove(backup)
+	} else if err := writeConfig(backup, c.old, rootFile); err != nil {
+		return err
+	}
+	return writeConfig(s.path(c.file), c.next, c.access)
+}
+
 func (s *Service) DockerDNS(ctx context.Context) ([]string, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.d.Host.LookPath("dockerd") {
 		return nil, false, invalid("kind", "Docker is not installed")
 	}
@@ -489,35 +755,22 @@ func (s *Service) DockerDNS(ctx context.Context) ([]string, bool, error) {
 }
 
 func (s *Service) SetDockerDNS(ctx context.Context, dns []string, restart bool, w io.Writer) error {
+	if restart {
+		s.restarts.Add(1)
+		defer s.restarts.Add(-1)
+	}
+	s.apply.Lock()
+	defer s.apply.Unlock()
+	if restart && s.busy() {
+		return ErrBusy
+	}
 	cfg := s.dockerConfig(ctx)
 	if cfg.Error != "" {
 		return invalid("settings", "%s", cfg.Error)
 	}
 	cfg.Settings.DNS = dns
-	_, err := s.SaveDocker(ctx, EngineUpdate{Settings: cfg.Settings, Restart: restart}, w)
+	_, err := s.applyDocker(ctx, EngineUpdate{Settings: cfg.Settings, Restart: restart}, w)
 	return err
-}
-
-func (s *Service) restartDocker(ctx context.Context, w io.Writer, old []byte) error {
-	err := s.d.Host.Run(ctx, w, "systemctl", "restart", "docker")
-	if err == nil {
-		err = s.waitActive(ctx)
-	}
-	if err == nil {
-		return nil
-	}
-	file := s.path(s.DaemonFile(ctx))
-	var rerr error
-	if old != nil {
-		rerr = writeConfig(file, old)
-	} else if rerr = os.Remove(file); errors.Is(rerr, fs.ErrNotExist) {
-		rerr = nil
-	}
-	if rerr != nil {
-		return fmt.Errorf("docker did not start with the new configuration and the previous daemon.json was not restored (%w): %w", rerr, err)
-	}
-	_ = s.d.Host.Run(context.WithoutCancel(ctx), w, "systemctl", "restart", "docker")
-	return fmt.Errorf("docker did not start with the new configuration, the previous daemon.json is restored: %w", err)
 }
 
 func (s *Service) waitActive(ctx context.Context) error {

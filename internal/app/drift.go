@@ -45,6 +45,19 @@ func (a *App) dockerInfo(ctx context.Context) (engine.Info, error) {
 	return rt.Info(ctx)
 }
 
+func (a *App) dockerSwarm(ctx context.Context) bool {
+	rt, err := a.Engines.Runtime(ctx, engine.Docker)
+	if err != nil {
+		return false
+	}
+	m, ok := rt.(engine.SwarmMember)
+	if !ok {
+		return false
+	}
+	in, err := m.InSwarm(ctx)
+	return err == nil && in
+}
+
 func (a *App) volumesDir(ctx context.Context) string {
 	i, err := a.dockerInfo(ctx)
 	if err != nil || i.RootDir == "" {

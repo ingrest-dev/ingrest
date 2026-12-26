@@ -2899,6 +2899,7 @@ export default {
       postgres_replication_endpoint: "Replication endpoint",
       postgres_pitr_restore: "PostgreSQL point-in-time restore",
       runtimes_control: "Docker control",
+      runtimes_settings: "Docker settings and restart",
       host_swap: "Swap file",
       "host_swap-remove": "Swap file removal",
       runtimes_install: "Container runtime install",
@@ -4357,11 +4358,14 @@ export default {
       saved: "Settings saved",
       savedRestart: "Saved; some settings take effect after a daemon restart",
       restarted: "{{name}} restarted with the new settings",
+      restarting: "Docker is restarting",
+      restartingHint:
+        "The restart waits for running jobs, then for every container to stop. One that ignores the stop signal can hold it for minutes. You can leave this page.",
       pending: "Docker needs a restart",
       pendingHint:
-        "DNS, address pools and log limits apply after a restart. Running containers restart too.",
+        "DNS, address pools, log limits and turning off mirrors or live restore apply after a restart. Running containers restart too.",
       pendingLive:
-        "DNS, address pools and log limits apply after a restart. With live restore containers keep running.",
+        "DNS, address pools, log limits and turning off mirrors or live restore apply after a restart. With live restore containers keep running.",
       restartNow: "Restart now",
     },
   },
@@ -9324,6 +9328,8 @@ export default {
     held: "automatic updates skip this version: it failed or was rolled back here",
     heldByController:
       "automatic updates wait until controller {{controller}} ({{version}}) is updated; a manual update installs now",
+    waitingNodes_one: "{{count}} server waits for this one to update",
+    waitingNodes_other: "{{count}} servers wait for this one to update",
     olderRelease: "an older release",
     dockerRestart: "restarts every container",
     reboot: "reboot required",
@@ -9461,6 +9467,10 @@ export default {
       stepFailed_one: "{{failed}} of {{count}} job failed",
       stepFailed_other: "{{failed}} of {{count}} jobs failed",
       stepNothing: "nothing to install",
+      autoNodes_one:
+        "{{count}} connected server installs panel updates on its own, but never ahead of this one. With Notify only here, it waits until you update this server by hand.",
+      autoNodes_other:
+        "{{count}} connected servers install panel updates on their own, but never ahead of this one. With Notify only here, they wait until you update this server by hand.",
       osExternal:
         "unattended-upgrades runs with a configuration the panel did not write. Saving with OS packages installing on their own replaces it.",
       osPending:

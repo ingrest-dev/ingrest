@@ -30,6 +30,10 @@ function service(name: string, format: string) {
   );
 }
 
+function running(name: string) {
+  return onHost(`docker ps -q --filter label=com.docker.compose.project=${name}`);
+}
+
 async function openFile(page: Page, tab: string) {
   await page.getByRole("tab", { name: tab, exact: true }).click();
   await expect(page.locator(".cm-content")).toBeVisible();
@@ -119,7 +123,7 @@ test("stacks: plan, apply, edit compose and env, delete", async ({ page }) => {
   await ask.getByRole("button", { name: "Delete", exact: false }).click();
   await expect(ask).toBeHidden();
   await expect(page.getByRole("main").getByText(name)).toHaveCount(0, { timeout: 30_000 });
-  await expect.poll(() => service(name, "{{.Id}}"), { timeout: 30_000 }).toBe("");
+  await expect.poll(() => running(name), { timeout: 30_000 }).toBe("");
   await expect.poll(() => onHost(`ls /srv/stacks | grep -c ${name} || true`)).toBe("0");
 });
 
@@ -165,5 +169,5 @@ test("stacks: a volume folder belongs to the service user", async ({ page }) => 
   await ask.getByRole("checkbox").nth(1).click();
   allow(page, /^404 GET \/api\/v1\/stacks\/[0-9a-f-]+(\/.*)?$/);
   await ask.getByRole("button", { name: "Delete", exact: false }).click();
-  await expect.poll(() => service(name, "{{.Id}}"), { timeout: 30_000 }).toBe("");
+  await expect.poll(() => running(name), { timeout: 30_000 }).toBe("");
 });
