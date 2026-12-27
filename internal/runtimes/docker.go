@@ -113,6 +113,9 @@ func (s *Service) installDocker(ctx context.Context, w io.Writer, want string) e
 		}
 		fmt.Fprintf(w, "Wrote %s (container logs limited to 3 files of 10 MB)\n", file)
 	}
+	if err := s.settleLive(ctx, w); err != nil {
+		return err
+	}
 	f, err := os.CreateTemp("", "get-docker-*.sh")
 	if err != nil {
 		return err
@@ -157,8 +160,11 @@ func (s *Service) updateDocker(ctx context.Context, w io.Writer, fam Family, wan
 	if fam == FamilyApt {
 		s.dropDockerNuke(w)
 	}
+	err := s.settleLive(ctx, w)
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(w, "Updating %v; running containers restart with the daemon\n", have)
-	var err error
 	switch fam {
 	case FamilyApt:
 		if err = s.d.Host.RunUnit(ctx, w, "apt-get", "-o", "Dpkg::Use-Pty=0", "update", "-q"); err == nil {

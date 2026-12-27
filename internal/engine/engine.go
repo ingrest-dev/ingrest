@@ -47,6 +47,10 @@ type SwarmMember interface {
 	InSwarm(ctx context.Context) (bool, error)
 }
 
+type LiveRestorer interface {
+	LiveRestore(ctx context.Context) (bool, error)
+}
+
 type Runtime interface {
 	Kind() Kind
 	Name() string
@@ -253,6 +257,13 @@ func (r *engineRuntime) InSwarm(ctx context.Context) (bool, error) {
 	}
 	state := sys.Info.Swarm.LocalNodeState
 	return state != "" && state != swarm.LocalNodeStateInactive, nil
+}
+
+func (r *engineRuntime) LiveRestore(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, readWait)
+	defer cancel()
+	sys, err := r.cli.Info(ctx, client.InfoOptions{})
+	return sys.Info.LiveRestoreEnabled, err
 }
 
 func (r *engineRuntime) fullInfo(ctx context.Context) (Info, error) {

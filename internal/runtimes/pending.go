@@ -47,6 +47,14 @@ func (s *Service) clearPending(ctx context.Context) {
 	store.LogErr("clear the Docker restart mark", s.d.Store.Q.DeleteSetting(context.WithoutCancel(ctx), pendingKey))
 }
 
+func (s *Service) resetPending(ctx context.Context, since time.Time) {
+	if since.IsZero() {
+		s.clearPending(ctx)
+		return
+	}
+	store.LogErr("restore the Docker restart mark", s.markPending(ctx, since))
+}
+
 func (s *Service) startedSince(ctx context.Context, since time.Time) bool {
 	props, err := s.dockerUnit(ctx)
 	if err != nil {
@@ -90,6 +98,9 @@ func (s *Service) restartDocker(ctx context.Context, w io.Writer, c *daemonChang
 		return fmt.Errorf("docker did not start: %v; %s", err, retryHint) //nolint:errorlint
 	}
 	kept := "the previous daemon.json, which is restored"
+	if liveIn(c.next) && !liveIn(c.old) {
+		kept += " with live restore on"
+	}
 	rerr := s.rollBack(c)
 	switch {
 	case errors.Is(rerr, errEdited):
@@ -97,6 +108,7 @@ func (s *Service) restartDocker(ctx context.Context, w io.Writer, c *daemonChang
 	case rerr != nil:
 		return fmt.Errorf("docker did not start with the new configuration and the previous daemon.json was not restored (%w): %v", rerr, err) //nolint:errorlint
 	}
+	store.LogErr("mark the Docker restart", s.markPending(ctx, s.now()))
 	if berr := restart(context.WithoutCancel(ctx)); berr != nil {
 		return fmt.Errorf("docker did not start with the new configuration (%v) nor with %s: %v; %s", err, kept, berr, retryHint) //nolint:errorlint
 	}
@@ -113,8 +125,14 @@ func (s *Service) rollBack(c *daemonChange) error {
 	if !bytes.Equal(cur, c.next) {
 		return errEdited
 	}
-	if c.old != nil {
-		return writeConfig(file, c.old, c.access)
+	old := c.old
+	if liveIn(c.next) && !liveIn(old) {
+		if old, err = withLive(old); err != nil {
+			return err
+		}
+	}
+	if old != nil {
+		return writeConfig(file, old, c.access)
 	}
 	return os.Remove(file)
 }

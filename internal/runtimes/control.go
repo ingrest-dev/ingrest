@@ -74,6 +74,11 @@ func (s *Service) control(ctx context.Context, w io.Writer, name, action string)
 	if l := s.d.Layout(ctx); l.Source == "" || l.Source == engine.SourceDefault {
 		units = []string{"docker.socket", "docker.service"}
 	}
+	if action != "start" {
+		if err := s.settleLive(ctx, w); err != nil {
+			return err
+		}
+	}
 	switch action {
 	case "stop":
 		return s.d.Host.Run(ctx, w, "systemctl", append([]string{"stop"}, units...)...)

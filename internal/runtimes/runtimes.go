@@ -228,7 +228,8 @@ type Deps struct {
 	Layout        func(ctx context.Context) engine.Layout
 	DaemonArgs    func(ctx context.Context) (running, unit []string)
 	Info          func(ctx context.Context) (engine.Info, error)
-	Swarm         func(ctx context.Context) bool
+	Swarm         func(ctx context.Context) (bool, error)
+	LiveRestore   func(ctx context.Context) (bool, error)
 	Refresh       func()
 	History       updlog.Recorder
 }
@@ -279,6 +280,9 @@ func NewService(d Deps) *Service {
 	}
 	if d.Info == nil {
 		d.Info = func(context.Context) (engine.Info, error) { return engine.Info{}, engine.ErrNoRuntime }
+	}
+	if d.LiveRestore == nil {
+		d.LiveRestore = func(context.Context) (bool, error) { return false, nil }
 	}
 	if d.Refresh == nil {
 		d.Refresh = func() {}

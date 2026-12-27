@@ -250,6 +250,9 @@ func (s *Service) readDaemon(ctx context.Context) (map[string]json.RawMessage, [
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, raw, fmt.Errorf("daemon.json is not valid JSON: %w", err)
 	}
+	if doc == nil {
+		doc = map[string]json.RawMessage{}
+	}
 	return doc, raw, nil
 }
 
@@ -374,11 +377,11 @@ func setKey(doc map[string]json.RawMessage, key string, v any, empty bool) {
 	doc[key] = raw
 }
 
-func applyDaemon(doc map[string]json.RawMessage, e EngineSettings) {
+func applyDaemon(doc map[string]json.RawMessage, e EngineSettings, liveOff bool) {
 	setKey(doc, "dns", e.DNS, len(e.DNS) == 0)
 	setKey(doc, "registry-mirrors", e.RegistryMirrors, len(e.RegistryMirrors) == 0)
 	setKey(doc, "default-address-pools", e.AddressPools, len(e.AddressPools) == 0)
-	setKey(doc, "live-restore", true, !e.LiveRestore)
+	setKey(doc, "live-restore", e.LiveRestore, !e.LiveRestore && !liveOff)
 	opts := map[string]string{}
 	_ = json.Unmarshal(doc["log-opts"], &opts)
 	if opts == nil {
@@ -555,11 +558,11 @@ func (s *Service) UpdateDocker(ctx context.Context, in EngineUpdate, actor strin
 func (s *Service) checkDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
 	s.apply.Lock()
 	defer s.apply.Unlock()
-	c, err := s.planDocker(ctx, in)
+	c, err := s.planDocker(ctx, in, io.Discard)
 	if err != nil {
 		return nil, err
 	}
-	if len(c.changed) > 0 {
+	if c.write {
 		if err := s.validateDaemon(ctx, c); err != nil {
 			return nil, err
 		}
@@ -582,6 +585,12 @@ func (s *Service) runSettings(ctx context.Context, run *jobs.Run) (err error) {
 	defer s.apply.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !p.Settings.LiveRestore && slices.Contains(p.Changed, "live-restore") {
+		s.waitStarted(ctx)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	doc, _, err := s.readDaemon(ctx)
 	if err != nil {
@@ -609,9 +618,17 @@ type daemonChange struct {
 	changed   []string
 	untaken   bool
 	restart   bool
+	liveOff   bool
+	write     bool
 }
 
-func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChange, error) {
+func (c *daemonChange) render(doc map[string]json.RawMessage) error {
+	next, err := json.MarshalIndent(doc, "", "  ")
+	c.next = append(next, '\n')
+	return err
+}
+
+func (s *Service) planDocker(ctx context.Context, in *EngineUpdate, w io.Writer) (*daemonChange, error) {
 	if err := in.Settings.normalize(); err != nil {
 		return nil, err
 	}
@@ -622,37 +639,63 @@ func (s *Service) planDocker(ctx context.Context, in *EngineUpdate) (*daemonChan
 	if err != nil {
 		return nil, invalid("settings", "%v; fix %s by hand first", err, dockerDaemonFile)
 	}
-	c := &daemonChange{file: s.DaemonFile(ctx), access: accessOf(s.path(s.DaemonFile(ctx))), old: old, changed: changedSettings(daemonSettings(doc), in.Settings)}
+	cur := daemonSettings(doc)
+	c := &daemonChange{file: s.DaemonFile(ctx), access: accessOf(s.path(s.DaemonFile(ctx))), old: old, changed: changedSettings(cur, in.Settings)}
 	if c.changed == nil {
 		c.changed = []string{}
 	}
-	if in.Settings.LiveRestore && slices.Contains(c.changed, "live-restore") {
-		if s.d.Swarm != nil && s.d.Swarm(ctx) {
+	running, unit := s.d.DaemonArgs(ctx)
+	switched, stays := cur.LiveRestore != in.Settings.LiveRestore, flagStays(running, unit)
+	live, up := false, true
+	if switched || !in.Settings.LiveRestore && !stays {
+		if live, up, err = s.liveRestore(ctx); err != nil {
+			logLiveUnknown(w, err)
+		}
+	}
+	if cur.LiveRestore && switched && !stays && (err != nil || !up && s.survivors(old)) {
+		return nil, invalid("settings.live_restore", "Docker is down or does not answer while containers may still run; start or restart it first, else they would stay down. If live restore itself keeps it from starting, remove live-restore from daemon.json by hand; containers that still run then have to be started by hand too")
+	}
+	if in.Settings.LiveRestore && switched && stays {
+		return nil, invalid("settings.live_restore", "live restore is already set by the --live-restore flag of dockerd; Docker does not start with both, remove the flag first")
+	}
+	if in.Settings.LiveRestore && switched && !up {
+		return nil, invalid("settings.live_restore", "Docker is down; start it first, then turn live restore on")
+	}
+	if in.Settings.LiveRestore && switched && s.d.Swarm != nil {
+		swarm, err := answered(ctx, s.d.Swarm)
+		if err != nil {
+			return nil, invalid("settings.live_restore", "Docker does not answer, so swarm mode cannot be checked; try again when it answers")
+		}
+		if swarm {
 			return nil, invalid("settings.live_restore", "Docker does not start with live restore while the server is in swarm mode; leave the swarm first")
 		}
 	}
 	c.untaken = needsRestart(c.changed, in.Settings)
-	c.restart = in.Restart && (c.untaken || s.awaitsRestart(ctx))
-	running, unit := s.d.DaemonArgs(ctx)
-	if c.restart {
+	c.restart = in.Restart && (c.untaken || !up || s.awaitsRestart(ctx) || live && switched && in.Settings.LiveRestore)
+	if c.restart && stays {
+		logHiddenFlag(w, running, unit)
+	}
+	stale := live && !stays && !in.Settings.LiveRestore
+	c.liveOff = stale && (c.restart || switched)
+	if c.liveOff && liveFlag(running) {
+		return nil, errLiveStuck
+	}
+	if c.restart && !c.liveOff {
 		c.flags = pickFlags(unit)
 	} else {
 		c.flags = pickFlags(running, unit)
 	}
-	applyDaemon(doc, in.Settings)
-	next, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	c.next = append(next, '\n')
-	return c, nil
+	_, set := doc["live-restore"]
+	applyDaemon(doc, in.Settings, (set && up || stale) && !liveFlag(c.flags))
+	c.write = len(c.changed) > 0 || c.liveOff && !set
+	return c, c.render(doc)
 }
 
 func needsRestart(changed []string, next EngineSettings) bool {
 	return len(changed) == 0 || slices.ContainsFunc(changed, func(k string) bool {
 		switch k {
 		case "live-restore":
-			return !next.LiveRestore
+			return false
 		case "registry-mirrors":
 			return len(next.RegistryMirrors) == 0
 		}
@@ -665,7 +708,7 @@ func (s *Service) awaitsRestart(ctx context.Context) bool {
 }
 
 func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer) (*EngineResult, error) {
-	c, err := s.planDocker(ctx, &in)
+	c, err := s.planDocker(ctx, &in, w)
 	if err != nil {
 		return nil, err
 	}
@@ -674,7 +717,7 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 		res.Config = s.dockerConfig(ctx)
 		return res, nil
 	}
-	if len(c.changed) > 0 {
+	if c.write {
 		if err := s.validateDaemon(ctx, c); err != nil {
 			return nil, err
 		}
@@ -685,12 +728,18 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 			return nil, err
 		}
 	}
-	if len(c.changed) > 0 {
+	if c.write {
 		if err := s.writeDaemon(c); err != nil {
-			if prior.IsZero() {
-				s.clearPending(ctx)
+			s.resetPending(ctx, prior)
+			return nil, err
+		}
+	}
+	if c.liveOff {
+		if restored, err := s.turnLiveOff(ctx, w, c); err != nil {
+			if restored {
+				s.resetPending(ctx, prior)
 			} else {
-				store.LogErr("restore the Docker restart mark", s.markPending(ctx, prior))
+				store.LogErr("mark the Docker restart", s.markPending(ctx, s.now()))
 			}
 			return nil, err
 		}
@@ -700,6 +749,8 @@ func (s *Service) applyDocker(ctx context.Context, in EngineUpdate, w io.Writer)
 			return nil, err
 		}
 		res.Restarted = true
+	} else if c.liveOff {
+		res.Reloaded = true
 	} else {
 		if err := s.d.Host.Run(ctx, w, "systemctl", "reload", "docker"); err != nil {
 			store.LogErr("mark the Docker restart", s.markPending(ctx, s.now()))
