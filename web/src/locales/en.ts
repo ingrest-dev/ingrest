@@ -1164,7 +1164,7 @@ export default {
       hint: "Autoban and the browser check.",
       autoban: "Autoban",
       autobanHint:
-        "Adds an address to the firewall blocklist when a threshold is reached. Allowlisted addresses, localhost and IPs of active panel sessions are never banned.",
+        "Adds an address to the firewall blocklist when a threshold is reached. Allowlisted addresses, localhost, local networks (containers too) and IPs of active panel sessions are never banned.",
       firewallOff:
         "The Ingrest firewall is off: addresses go to the list but are not blocked. Turn the firewall on.",
       banFor: "Ban for",

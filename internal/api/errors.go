@@ -34,7 +34,7 @@ func init() {
 			}
 			var d *huma.ErrorDetail
 			if errors.As(err, &d) {
-				e.Errors = append(e.Errors, d)
+				e.Errors = append(e.Errors, &huma.ErrorDetail{Message: d.Message, Location: d.Location})
 				continue
 			}
 			e.Errors = append(e.Errors, &huma.ErrorDetail{Message: err.Error()})

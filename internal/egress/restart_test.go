@@ -140,3 +140,16 @@ func TestClearDataWaitsForARunningFlush(t *testing.T) {
 		t.Fatalf("rows taken before the clear came back: %v %v", err, ips)
 	}
 }
+
+func TestStopSavesTheLastConnections(t *testing.T) {
+	w := newWorld(t)
+	w.s.drainGap, w.s.flushGap = time.Hour, time.Hour
+	w.s.buf.addFlow(destKey{workload: "w", ip: netip.MustParseAddr("1.1.1.1"), proto: "tcp"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	w.s.active(ctx, stored{})
+	ips, err := w.s.d.Store.Q.ListEgressIPs(t.Context(), db.ListEgressIPsParams{NodeID: store.LocalNode, Workload: "w"})
+	if err != nil || len(ips) != 1 {
+		t.Fatalf("saved %v: %v", ips, err)
+	}
+}

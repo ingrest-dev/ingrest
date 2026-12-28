@@ -665,3 +665,15 @@ func TestDeleteKeepsOtherBinariesInAlertWindow(t *testing.T) {
 		t.Fatal("a new hit after a delete enters the alert window again")
 	}
 }
+
+func TestStopSavesTheLastFindings(t *testing.T) {
+	f := newFixture(t, fakeHost{})
+	ctx, cancel := context.WithCancel(t.Context())
+	f.s.record(ctx, hit{Rule: RuleWebShell, Severity: SeverityCritical, Binary: "/bin/sh", Target: "nginx → sh"}, time.Now())
+	cancel()
+	f.s.Run(ctx)
+	items, err := f.s.List(t.Context(), ListParams{Range: "all"})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("saved %+v: %v", items, err)
+	}
+}

@@ -949,7 +949,7 @@ func (a *App) Run(ctx context.Context) error {
 	})
 	go a.watchFirewallWorkloads(ctx)
 	go a.Guard.Watch(ctx)
-	go a.Guard.Run(ctx)
+	a.flushers.Go(func() { a.Guard.Run(ctx) })
 	go a.Sys.Loop(ctx, systasks.Task{Key: "housekeeping", Every: 24 * time.Hour, First: untilNight(time.Now()), Align: untilNight, Run: a.housekeeping})
 	go a.Sys.Loop(ctx, systasks.Task{Key: "panel.cert", Every: 24 * time.Hour, First: 10 * time.Minute, Run: a.renewPanelCert})
 	go a.Sys.Loop(ctx, a.announce(systasks.Task{Key: "backups.rclone_push", Every: backups.WalPushEvery, First: time.Minute, Run: a.Backups.PushWalStages}, "PostgreSQL", "postgres:read"))
@@ -967,7 +967,7 @@ func (a *App) Run(ctx context.Context) error {
 	}}, "Firewall", "firewall:read"))
 	go a.Sys.Loop(ctx, a.announce(a.Certs.Task(), "Certificates", "certificates:read"))
 	go a.Sys.Loop(ctx, a.GeoIP.Task())
-	a.flushers.Go(func() { a.Monitor.Run(ctx) })
+	a.watchTraffic(ctx)
 	go a.Shield.Run(ctx)
 	if err := a.SSH.Recover(ctx); err != nil {
 		slog.Error("restore SSH port", "err", err)
@@ -991,8 +991,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}()
 	go a.Metrics.Run(ctx)
-	go a.Analytics.Run(ctx)
-	go a.Egress.Run(ctx)
+	a.flushers.Go(func() { a.Egress.Run(ctx) })
 	go a.Alerts.Run(ctx)
 	go a.Logs.WatchLogins(ctx, a.sshLoginAlert)
 	go a.Reboot.Resume(ctx)
@@ -1033,6 +1032,11 @@ func (a *App) Run(ctx context.Context) error {
 	cancel()
 	a.Jobs.Wait()
 	return err
+}
+
+func (a *App) watchTraffic(ctx context.Context) {
+	a.flushers.Go(func() { a.Monitor.Run(ctx) })
+	a.flushers.Go(func() { a.Analytics.Run(ctx) })
 }
 
 func (a *App) meshAddrs(ctx context.Context, changed []string) {

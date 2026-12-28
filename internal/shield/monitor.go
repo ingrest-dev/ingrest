@@ -220,6 +220,11 @@ type banRequest struct {
 	escalate bool
 }
 
+var localNets = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("fe80::/10"),
+}
+
 func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monitor {
 	m := &Monitor{
 		st: st, broker: broker, deps: deps,
@@ -234,6 +239,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		scoped:   deps.Scopes == nil,
 		guarded:  deps.Protected == nil,
 	}
+	m.protected = localNets
 	if deps.Edge != nil {
 		deps.Edge.forget = m.Forget
 	}
@@ -729,7 +735,7 @@ func (m *Monitor) RefreshProtected(ctx context.Context) {
 			slog.Warn("shield autoban: protected addresses", "err", err)
 		} else {
 			m.mu.Lock()
-			m.protected, m.guarded = edgeProtected(p), true
+			m.protected, m.guarded = slices.Concat(localNets, edgeProtected(p)), true
 			m.mu.Unlock()
 		}
 	}

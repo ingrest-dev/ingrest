@@ -487,6 +487,7 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			slog.Warn("mcp call", "tool", t.def.Name, "err", xerr)
 			return errorResult("the call failed and its effect is unknown: " + xerr.Error()), nil
 		}
+		out = withoutSent(status, out)
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}

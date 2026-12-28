@@ -25,6 +25,7 @@ const (
 	laravelVersion = "13.11.0"
 	nucleiFPMPort  = 19901
 	browserUA      = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+	nucleiSource   = "203.0.113.9"
 	nucleiDir      = "/root/nu"
 )
 
@@ -213,6 +214,8 @@ func (s *Host) nucleiInstall(t *testing.T, target *Host, hosts []string) (string
 	for _, h := range hosts {
 		fmt.Fprintf(&targets, "http://%s\n", h)
 	}
+	s.Run(t, fmt.Sprintf("ip addr replace %[1]s/32 dev lo && ip route replace %[2]s/32 dev $(ip -o route get %[2]s | grep -oP 'dev \\K\\S+') src %[1]s", nucleiSource, target.IP))
+	target.Run(t, fmt.Sprintf("ip route replace %s/32 via %s", nucleiSource, s.IP))
 	s.WriteFile(t, nucleiDir+"/targets.txt", targets.String())
 	s.WriteFile(t, nucleiDir+"/targets-https.txt", strings.ReplaceAll(targets.String(), "http://", "https://"))
 	return tag, tplSHA
@@ -241,8 +244,8 @@ func (h *Host) nucleiHTTPS(t *testing.T, scanner *Host, ids, hosts []string) nuc
 	p := scanner.nuclei(t, "HTTPS, HSTS on, Shield off", "", "targets-https.txt", "tpl/http", "tpl/ssl")
 	p.took = h.clock(t).Sub(start)
 	h.shieldIdle(t)
-	p.ban = h.banDelay(t, scanner.IP, start)
-	h.unban(t, scanner.IP)
+	p.ban = h.banDelay(t, nucleiSource, start)
+	h.unban(t, nucleiSource)
 	nucleiCheck(t, p, nucleiLaravelAccepted)
 	return p
 }
@@ -250,13 +253,13 @@ func (h *Host) nucleiHTTPS(t *testing.T, scanner *Host, ids, hosts []string) nuc
 func (h *Host) nucleiModes(t *testing.T, scanner *Host, ids []string, wafHost string, presets []string, accepted func(nucleiFinding) (string, bool), alive func(t *testing.T, mode string)) []nucleiPass {
 	t.Helper()
 	var passes []nucleiPass
-	t.Cleanup(func() { h.unban(t, scanner.IP) })
+	t.Cleanup(func() { h.unban(t, nucleiSource) })
 	autoban := func(on bool) {
 		t.Helper()
 		h.API(t, "PUT", "/shield/autoban", map[string]any{"enabled": on, "ban_ttl": 3600, "window": 600, "blocks": 10, "limited": 30, "errors": 100, "escalate": false}, nil)
 	}
 	autoban(false)
-	h.unban(t, scanner.IP)
+	h.unban(t, nucleiSource)
 
 	pass := func(mode, ua string) {
 		t.Helper()
@@ -264,8 +267,8 @@ func (h *Host) nucleiModes(t *testing.T, scanner *Host, ids []string, wafHost st
 		p := scanner.nuclei(t, mode, ua, "targets.txt", "tpl/http")
 		p.took = h.clock(t).Sub(start)
 		h.shieldIdle(t)
-		p.ban = h.banDelay(t, scanner.IP, start)
-		h.unban(t, scanner.IP)
+		p.ban = h.banDelay(t, nucleiSource, start)
+		h.unban(t, nucleiSource)
 		passes = append(passes, p)
 		nucleiCheck(t, p, accepted)
 		if alive != nil {
@@ -285,7 +288,7 @@ func (h *Host) nucleiModes(t *testing.T, scanner *Host, ids []string, wafHost st
 	time.Sleep(5 * time.Second)
 	pass("Shield presets, browser UA", browserUA)
 	if p := passes[len(passes)-1]; p.ban == "" {
-		t.Errorf("Shield presets: the scanner %s was never banned", scanner.IP)
+		t.Errorf("Shield presets: the scanner %s was never banned", nucleiSource)
 	}
 	autoban(false)
 
@@ -453,22 +456,6 @@ func (h *Host) waitStatus(t *testing.T, host, target string, want int) {
 		}
 		time.Sleep(time.Second)
 	}
-}
-
-type blockEntry struct {
-	ID      string    `json:"id"`
-	CIDR    string    `json:"cidr"`
-	Comment string    `json:"comment"`
-	Created time.Time `json:"created_at"`
-}
-
-func (h *Host) blockEntries(t *testing.T, ip string) []blockEntry {
-	t.Helper()
-	var list struct {
-		Items []blockEntry `json:"items"`
-	}
-	h.API(t, "GET", "/firewall/sets/blocklist/entries", nil, &list)
-	return slices.DeleteFunc(list.Items, func(e blockEntry) bool { return strings.TrimSuffix(e.CIDR, "/32") != ip })
 }
 
 func (h *Host) banDelay(t *testing.T, ip string, start time.Time) string {

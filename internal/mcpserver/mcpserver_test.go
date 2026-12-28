@@ -988,6 +988,42 @@ func TestArgHints(t *testing.T) {
 	}
 }
 
+func TestOlderNodeErrorsLoseSentValues(t *testing.T) {
+	s, exec, _ := newTestServer(t)
+	p := &auth.Principal{Source: auth.SourceToken, Actor: "token:bot", TokenID: "t1", Scopes: []string{"*", auth.ScopeMCPDestructive}}
+	const secret = "MARK-3f9c-SECRET"
+	body := map[string]any{"password": secret}
+	sent := `{"title":"Unprocessable Entity","status":%d,"detail":"validation failed","errors":[{"message":"expected required property name to be present","location":"body","value":{"private_key":"` + secret + `"}},{"message":"expected length <= 3","location":"body.password","value":"` + secret + `"}]}`
+	for _, c := range []struct {
+		step   string
+		status int
+		reply  string
+		want   []string
+	}{
+		{"validation", 422, fmt.Sprintf(sent, 422), []string{"expected length <= 3", "body.password", `"hint"`}},
+		{"bad request", 400, fmt.Sprintf(sent, 400), []string{"expected length <= 3", "body.password"}},
+		{"cut reply", 422, fmt.Sprintf(sent, 422)[:260], []string{"validation failed"}},
+		{"nginx error", 422, `{"status":422,"code":"config_test_failed","detail":"rejected","errors":[{"message":"unknown directive","location":"body.text","value":"site.conf:12"}]}`, []string{"site.conf:12", "unknown directive"}},
+	} {
+		exec.status, exec.reply = c.status, c.reply
+		for _, tool := range []string{"wipeThing", "getThing"} {
+			args := map[string]any{"id": "a1"}
+			if tool == "wipeThing" {
+				args["body"] = body
+			}
+			out, isErr := call(t, s, p, tool, args)
+			if !isErr || strings.Contains(out, secret) {
+				t.Fatalf("%s %s: %s", c.step, tool, out)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(out, w) {
+					t.Fatalf("%s %s lost %q: %s", c.step, tool, w, out)
+				}
+			}
+		}
+	}
+}
+
 func TestListsPageByDefault(t *testing.T) {
 	s, exec, _ := newTestServer(t)
 	p := fullPrincipal()

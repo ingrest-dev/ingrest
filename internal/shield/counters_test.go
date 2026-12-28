@@ -13,15 +13,15 @@ import (
 func TestSlowAttackerSurvivesKeyFlood(t *testing.T) {
 	r := newEdgeRig(t.TempDir(), storetest.Open(t))
 	r.m.counters = newCounterSet(8)
-	slow := func() { r.hit(proxied("intranet", "10.1.2.3", "10.0.0.1", 403, "r2:block")) }
+	slow := func() { r.hit(proxied("intranet", "203.0.113.77", "10.0.0.1", 403, "r2:block")) }
 	slow()
 	slow()
 	for j := range 200 {
 		r.now = r.now.Add(time.Second)
-		r.hit(proxied("intranet", fmt.Sprintf("10.9.%d.%d", j/100, j%100), "10.0.0.1", 403, "r2:block"))
+		r.hit(proxied("intranet", fmt.Sprintf("198.18.%d.%d", j/100, j%100), "10.0.0.1", 403, "r2:block"))
 	}
 	slow()
-	if _, ok := r.snapshot(t).Bans["lan|0a010203"]; !ok {
+	if _, ok := r.snapshot(t).Bans["lan|cb00714d"]; !ok {
 		t.Fatalf("a flood of one-off addresses wiped the count of a repeat offender: %v", r.snapshot(t).Bans)
 	}
 	if len(r.m.counters.m) > 8 {

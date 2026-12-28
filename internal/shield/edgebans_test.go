@@ -204,9 +204,9 @@ func TestEdgeBanForProxiedAddresses(t *testing.T) {
 	r.check(t, "ipv6")
 
 	for range 3 {
-		r.hit(proxied("intranet", "10.1.2.3", "10.0.0.1", 403, "r2:block"))
+		r.hit(proxied("intranet", "203.0.113.77", "10.0.0.1", 403, "r2:block"))
 	}
-	if _, ok := r.snapshot(t).Bans["lan|0a010203"]; !ok || len(r.fwBans) != 0 {
+	if _, ok := r.snapshot(t).Bans["lan|cb00714d"]; !ok || len(r.fwBans) != 0 {
 		t.Fatalf("threshold ban behind a custom proxy: %v fw %v", r.snapshot(t).Bans, r.fwBans)
 	}
 	r.check(t, "blocks threshold")
@@ -566,7 +566,7 @@ func TestEdgeBanSkipsFirewallExceptions(t *testing.T) {
 func TestEdgeBanDropsChangedTrust(t *testing.T) {
 	r := newEdgeRig(t.TempDir(), storetest.Open(t))
 	for range 3 {
-		r.hit(proxied("intranet", "10.1.2.3", "10.0.0.1", 403, "r2:block"))
+		r.hit(proxied("intranet", "203.0.113.77", "10.0.0.1", 403, "r2:block"))
 	}
 	r.hit(proxied("landing", "34.38.127.224", "162.158.1.2", 444, "r1:ban"))
 	if len(r.active(t)) != 2 {
@@ -575,7 +575,7 @@ func TestEdgeBanDropsChangedTrust(t *testing.T) {
 	delete(r.scopes, "intranet")
 	r.m.housekeeping(t.Context())
 	snap := r.snapshot(t)
-	if _, ok := snap.Bans["lan|0a010203"]; ok || !slices.Contains(snap.Clear, "lan|0a010203") || len(snap.Bans) != 1 {
+	if _, ok := snap.Bans["lan|cb00714d"]; ok || !slices.Contains(snap.Clear, "lan|cb00714d") || len(snap.Bans) != 1 {
 		t.Fatalf("bans of a trust source no site uses must go: %+v", snap)
 	}
 	r.check(t, "trust changed")
@@ -705,4 +705,65 @@ func TestEdgeBanFoldsWideIPv6(t *testing.T) {
 		}
 	}
 	r.check(t, "protected /48")
+}
+
+func TestLocalNetworksAreNeverBanned(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	hosts := func(p netip.Prefix) []netip.Addr {
+		last := p.Addr().AsSlice()
+		for i := range last {
+			if n := p.Bits() - i*8; n <= 0 {
+				last[i] = 0xff
+			} else if n < 8 {
+				last[i] |= 0xff >> n
+			}
+		}
+		end, _ := netip.AddrFromSlice(last)
+		return []netip.Addr{p.Addr().Next(), end}
+	}
+	flood := func(ip string) {
+		for range 5 {
+			r.hit(proxied("shop", ip, ip, 404, ""))
+			r.hit(proxied("shop", ip, ip, 403, "r2:block"))
+			r.hit(proxied("shop", ip, ip, 429, "r3:limit"))
+			r.hit(proxied("shop", ip, ip, 444, "r1:ban"))
+			r.hit(proxied("intranet", ip, "10.0.0.1", 444, "r1:ban"))
+		}
+	}
+	for step, protected := range [][]netip.Prefix{nil, {netip.MustParsePrefix("192.0.2.0/24")}, nil} {
+		for _, p := range localNets {
+			for _, ip := range hosts(p) {
+				flood(ip.String())
+			}
+		}
+		if len(r.fwBans) != 0 || len(r.active(t)) != 0 {
+			t.Fatalf("step %d: local addresses banned: firewall %v, web server %v", step, r.fwBans, r.active(t))
+		}
+		r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return protected, nil }
+		r.m.RefreshProtected(t.Context())
+		r.check(t, fmt.Sprintf("step %d", step))
+	}
+	for _, ip := range []string{"9.255.255.255", "11.0.0.1", "172.15.255.255", "172.32.0.1", "192.167.255.255", "192.169.0.1", "2001:db8::1"} {
+		before := len(r.fwBans)
+		flood(ip)
+		if len(r.fwBans) == before {
+			t.Fatalf("%s is not local and must be banned", ip)
+		}
+	}
+}
+
+func TestOldBansOfLocalNetworksAreLifted(t *testing.T) {
+	r := newEdgeRig(t.TempDir(), storetest.Open(t))
+	r.m.protected = nil
+	r.m.syncEdge(t.Context())
+	r.hit(proxied("intranet", "172.18.0.5", "10.0.0.1", 444, "r1:ban"))
+	if len(r.active(t)) != 1 {
+		t.Fatalf("bans: %v", r.active(t))
+	}
+	r.m.deps.Protected = func(context.Context) ([]netip.Prefix, error) { return nil, nil }
+	r.m.housekeeping(t.Context())
+	if len(r.active(t)) != 0 {
+		t.Fatalf("a ban of a container address stays: %v", r.active(t))
+	}
+	r.check(t, "lifted")
 }

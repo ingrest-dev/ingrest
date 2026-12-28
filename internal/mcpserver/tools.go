@@ -454,11 +454,34 @@ func (t *tool) invalidBody(body []byte) []byte {
 	for _, e := range res.Errors {
 		var d *huma.ErrorDetail
 		if errors.As(e, &d) {
-			errs = append(errs, map[string]any{"location": d.Location, "message": d.Message, "value": d.Value})
+			errs = append(errs, map[string]any{"location": d.Location, "message": d.Message})
 		}
 	}
 	out := mustJSON(map[string]any{"status": http.StatusUnprocessableEntity, "title": "Unprocessable Entity", "detail": "validation failed; no plan was made", "errors": errs})
 	return t.invalidHint(out)
+}
+
+func withoutSent(status int, out []byte) []byte {
+	if status < http.StatusBadRequest {
+		return out
+	}
+	var doc map[string]any
+	if json.Unmarshal(out, &doc) != nil {
+		if status == http.StatusUnprocessableEntity {
+			return mustJSON(map[string]any{"status": status, "title": http.StatusText(status), "detail": "validation failed"})
+		}
+		return out
+	}
+	errs, _ := doc["errors"].([]any)
+	if len(errs) == 0 || doc["code"] == "config_test_failed" {
+		return out
+	}
+	for _, e := range errs {
+		if em, ok := e.(map[string]any); ok {
+			delete(em, "value")
+		}
+	}
+	return mustJSON(doc)
 }
 
 func (t *tool) invalidHint(out []byte) []byte {
