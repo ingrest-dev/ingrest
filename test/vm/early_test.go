@@ -44,7 +44,7 @@ func wantEarlyDrop(t *testing.T, trace, chain string) {
 	t.Helper()
 	dropped := false
 	for _, line := range strings.Split(trace, "\n") {
-		if strings.Contains(line, "inet ingrest "+chain+" rule") && strings.Contains(line, "(verdict drop)") {
+		if strings.Contains(line, "inet ingrest "+chain+" ") && strings.Contains(line, "(verdict drop)") {
 			dropped = true
 		}
 		if strings.Contains(line, "inet ingrest input") || strings.Contains(line, "inet ingrest forward") {

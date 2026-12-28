@@ -85,6 +85,32 @@ func TestProbeHungSocketKeepsHealthyOne(t *testing.T) {
 	}
 }
 
+func TestSlowStartIsSeenAsSoonAsItAnswers(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDiscovery([]string{sock})
+	defer d.Close()
+	d.probeLimit = 50 * time.Millisecond
+	if list, failed := d.Runtimes(t.Context()); len(list) != 0 || len(failed) != 1 {
+		t.Fatalf("a socket nobody serves: %d %v", len(list), failed)
+	}
+	serveEngine(t, ln, "Docker Engine - Community")
+	d.probeLimit = 5 * time.Second
+	deadline := time.Now().Add(aliveTTL / 2)
+	for {
+		if list, _ := d.Runtimes(t.Context()); len(list) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the answering socket is still treated as hung")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestProbeDoesNotHoldTheLock(t *testing.T) {
 	hung := hungSocket(t)
 	d := NewDiscovery([]string{hung})

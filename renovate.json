@@ -33,7 +33,7 @@
     {
       "customType": "regex",
       "description": "Images pinned by tag and digest in Go code",
-      "managerFilePatterns": ["/^internal/(postgres/(model|pooler)|apps/tools|vulns/trivy)\\.go$/"],
+      "managerFilePatterns": ["/^internal/upstream/images\\.go$/"],
       "matchStrings": [
         "\"(?<depName>(?:docker\\.io|ghcr\\.io)/[^:\"]+):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],

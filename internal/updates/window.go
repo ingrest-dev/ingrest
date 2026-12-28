@@ -385,6 +385,7 @@ type PolicyView struct {
 	OSSupported bool                   `json:"os_supported" doc:"Automatic OS updates work on this system"`
 	OSExternal  bool                   `json:"os_external" doc:"unattended-upgrades runs with a configuration the panel did not write"`
 	OSPending   bool                   `json:"os_pending" doc:"The unattended-upgrades configuration does not match the policy: saving the policy rewrites it"`
+	AutoNodes   int                    `json:"auto_nodes,omitempty" doc:"Connected nodes that install panel updates on their own; they never go ahead of this server, so with notify here they wait for a manual update"`
 }
 
 func (s *Service) PolicyView(ctx context.Context) (*PolicyView, error) {
@@ -393,7 +394,7 @@ func (s *Service) PolicyView(ctx context.Context) (*PolicyView, error) {
 		return nil, err
 	}
 	_, err = s.d.Store.Q.GetSetting(ctx, updpolicy.Key)
-	out := &PolicyView{Policy: p, Stored: err == nil, NextWindow: p.Win().Next(time.Now()), WindowEnd: p.Win().End()}
+	out := &PolicyView{Policy: p, Stored: err == nil, NextWindow: p.Win().Next(time.Now()), WindowEnd: p.Win().End(), AutoNodes: s.autoNodes()}
 	if out.LastRun, err = s.LastRun(ctx); err != nil {
 		return nil, err
 	}

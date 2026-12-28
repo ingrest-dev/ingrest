@@ -3,6 +3,8 @@ package version
 import (
 	"strconv"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 var Version = "dev"
@@ -19,10 +21,10 @@ func BuiltAt() time.Time {
 
 var UpdateKey = ""
 
-const UpdateURL = "https://github.com/ingrest-dev/ingrest/releases/download/channels"
+const UpdateURL = upstream.PanelChannels
 
 var EdgeKey = ""
 
-const EdgeURL = "https://github.com/ingrest-dev/edge/releases/download/channels"
+const EdgeURL = upstream.EdgeChannels
 
-const RepoURL = "https://github.com/ingrest-dev/ingrest"
+const RepoURL = upstream.PanelRepo

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/hostname"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 type Source string
@@ -58,11 +59,11 @@ type CA struct {
 }
 
 var CAs = []CA{
-	{Code: "letsencrypt", Name: "Let's Encrypt", DirectoryURL: "https://acme-v02.api.letsencrypt.org/directory"},
-	{Code: "letsencrypt-staging", Name: "Let's Encrypt (staging)", DirectoryURL: "https://acme-staging-v02.api.letsencrypt.org/directory", Staging: true},
-	{Code: "zerossl", Name: "ZeroSSL", DirectoryURL: "https://acme.zerossl.com/v2/DV90", NeedsEAB: true},
-	{Code: "googletrust", Name: "Google Trust Services", DirectoryURL: "https://dv.acme-v02.api.pki.goog/directory", NeedsEAB: true},
-	{Code: "googletrust-staging", Name: "Google Trust Services (staging)", DirectoryURL: "https://dv.acme-v02.test-api.pki.goog/directory", NeedsEAB: true, Staging: true},
+	{Code: "letsencrypt", Name: "Let's Encrypt", DirectoryURL: upstream.LetsEncrypt},
+	{Code: "letsencrypt-staging", Name: "Let's Encrypt (staging)", DirectoryURL: upstream.LetsEncryptStaging, Staging: true},
+	{Code: "zerossl", Name: "ZeroSSL", DirectoryURL: upstream.ZeroSSL, NeedsEAB: true},
+	{Code: "googletrust", Name: "Google Trust Services", DirectoryURL: upstream.GoogleTrust, NeedsEAB: true},
+	{Code: "googletrust-staging", Name: "Google Trust Services (staging)", DirectoryURL: upstream.GoogleTrustStaging, NeedsEAB: true, Staging: true},
 }
 
 func findCA(code string) (CA, bool) {

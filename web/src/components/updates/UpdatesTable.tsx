@@ -208,6 +208,11 @@ export default function UpdatesTable({ items, filtered }: Props) {
             {note}
           </span>
         ) : null}
+        {it.waiting_nodes ? (
+          <span className="text-muted-foreground">
+            {t("updatesPage.waitingNodes", { count: it.waiting_nodes })}
+          </span>
+        ) : null}
       </div>
     );
   }

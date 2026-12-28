@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/minisign"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
 	TrustedBotsURL = minisign.TrustedBotsBase + "trusted-bots.txt"
-	fireHOLBase    = "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/"
+	fireHOLBase    = upstream.FireHOL
 
 	trustedID  = "trusted-bots"
 	setTrusted = "trusted_bots"

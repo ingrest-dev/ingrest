@@ -163,6 +163,7 @@ func (m *Manager) render(ctx context.Context, s Settings, b Bundle) (map[string]
 	if _, ok := files[KnownLua]; !ok {
 		files[KnownLua] = []byte("return { http = {}, stream = {}, sites = {} }\n")
 	}
+	m.fitNames(files)
 	return files, main, nil
 }
 

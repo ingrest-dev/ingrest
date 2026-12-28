@@ -11,6 +11,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 var (
@@ -47,8 +48,8 @@ const (
 )
 
 var Images = map[int]string{
-	18: "docker.io/library/postgres:18.7-alpine3.25@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d",
-	19: "docker.io/library/postgres:19.0-alpine3.25@sha256:c11abae8b93955fd349fc6aa13cb13b950b8dd7a9317ed11d48f87446a2e641b",
+	18: upstream.Postgres18,
+	19: upstream.Postgres19,
 }
 
 var Extensions = []string{"pg_trgm", "uuid-ossp", "citext", "pg_stat_statements", "pgcrypto", "hstore", "btree_gin", "btree_gist", "unaccent", "fuzzystrmatch", "tablefunc", "ltree", "intarray", "pg_buffercache"}

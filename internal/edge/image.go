@@ -25,11 +25,12 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/relchan"
 	"github.com/ingrest-dev/ingrest/internal/updlog"
 	"github.com/ingrest-dev/ingrest/internal/updpolicy"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 	"github.com/ingrest-dev/ingrest/internal/version"
 )
 
 const (
-	ImageRepo     = "ghcr.io/ingrest-dev/edge"
+	ImageRepo     = upstream.EdgeRepo
 	builtRepo     = "localhost/ingrest/edge"
 	imageKey      = "edge.image"
 	imageChannel  = "stable"

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/components"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -16,7 +17,7 @@ const (
 	ContainerName = "ingrest-tetragon"
 	Component     = "tetragon"
 	Version       = "1.8.0"
-	Image         = "quay.io/cilium/tetragon:v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d"
+	Image         = upstream.Tetragon
 
 	specVersion    = "2"
 	labelSystem    = "dev.ingrest.system"

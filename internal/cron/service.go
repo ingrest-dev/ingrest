@@ -665,7 +665,7 @@ func (s *Service) missed(ctx context.Context) {
 				base = t
 			}
 		}
-		at := sched.Next(base)
+		at := sched.Next(base.In(time.Local))
 		if at.IsZero() || !at.Before(now.Add(-time.Minute)) {
 			continue
 		}

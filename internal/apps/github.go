@@ -27,6 +27,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/randutil"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -34,7 +35,7 @@ const (
 	AuthGitHubApp    = "github_app"
 	githubSetting    = "apps.github_app"
 	githubSealCtx    = "apps-github-app"
-	githubAPIBase    = "https://api.github.com"
+	githubAPIBase    = upstream.GitHubAPI
 	githubPendingKey = "apps.github_pending"
 	githubStateTTL   = 30 * time.Minute
 	githubTokenSkew  = 5 * time.Minute

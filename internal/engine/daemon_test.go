@@ -45,6 +45,7 @@ func TestDaemonCacheSequence(t *testing.T) {
 	link("self", "mnt:[1]")
 	proc1("100", "bash", "10", "mnt:[1]")
 	proc1("150", "dockerd", "20", "mnt:[9]", "-H", "unix:///other.sock")
+	proc1("160", "dockerd", "25", "mnt:[1]", "--validate", "--config-file", "/etc/docker/.daemon.json.ingrest-check")
 	proc1("200", "dockerd", "5000", "mnt:[1]", "-H", "unix:///run/a.sock")
 	proc1("1999", "dockerd", "30", "mnt:[1]", "--config-file=/dev/zero")
 	uids("1999", uid+"1", uid)

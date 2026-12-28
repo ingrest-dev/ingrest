@@ -238,6 +238,14 @@ export default function PolicySettings(_props: Props) {
             })}
           </TableBody>
         </Table>
+        {view.auto_nodes && draft.panel.when === "notify" ? (
+          <Alert variant="warning">
+            <CircleAlert />
+            <AlertDescription>
+              {t("updatesPage.policy.autoNodes", { count: view.auto_nodes })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <FormFooter
           bare
           dirty={dirty("kinds")}

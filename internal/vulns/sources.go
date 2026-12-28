@@ -15,6 +15,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/lazyre"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/textx"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -36,7 +37,7 @@ var (
 	repoRe         = lazyre.New(`^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?)/([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*):([A-Za-z0-9_][A-Za-z0-9._-]{0,127})$`)
 )
 
-var DefaultDBRepositories = []string{"ghcr.io/aquasecurity/trivy-db:2", "mirror.gcr.io/aquasec/trivy-db:2"}
+var DefaultDBRepositories = upstream.TrivyDB
 
 type VulnSources struct {
 	Engine         string   `json:"engine,omitempty" enum:"trivy,osv" doc:"trivy keeps the vulnerability database on this server; osv sends package names and versions to api.osv.dev and stores no database. Empty until chosen; nothing is scanned or downloaded before that"`

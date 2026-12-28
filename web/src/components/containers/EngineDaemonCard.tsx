@@ -14,6 +14,7 @@ import {
   AlertTitle,
   ErrorAlert,
 } from "@/components/kit/alert";
+import { LinkButton } from "@/components/kit/link-button";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FieldError } from "@/components/ui/field";
@@ -75,13 +76,27 @@ export default function EngineDaemonCard({ config }: Props) {
     };
   }
   const [draft, updateDraft] = useImmer<Draft>(toDraft(config.settings));
-  const [seenSettings, setSeenSettings] = useState(config.settings);
-  if (seenSettings !== config.settings) {
-    setSeenSettings(config.settings);
-    updateDraft(toDraft(config.settings));
+  const key = (d: Draft) => JSON.stringify(toSettings(d));
+  const [busy, setBusy] = useState<"" | "save" | "restart">("");
+  const restarting = !!config.restarting;
+  const locked = !!busy || restarting;
+  const current = key(toDraft(config.settings));
+  const [base, setBase] = useState(draft);
+  function rebase(from: Draft, next: Draft) {
+    setBase(next);
+    updateDraft((d) => {
+      const untouched = Object.entries(next).filter(
+        ([k]) => JSON.stringify(d[k as keyof Draft]) === JSON.stringify(from[k as keyof Draft]),
+      );
+      Object.assign(d, Object.fromEntries(untouched));
+    });
   }
-  const dirty =
-    JSON.stringify(toSettings(draft)) !== JSON.stringify(toSettings(toDraft(config.settings)));
+  const [submitted, setSubmitted] = useState(false);
+  if (!locked && (submitted || key(base) !== current)) {
+    setSubmitted(false);
+    rebase(submitted && !config.restart_error ? draft : base, toDraft(config.settings));
+  }
+  const dirty = key(draft) !== current;
   const sizeOptions = ["", "10m", "20m", "50m", "100m", "500m"].map((v) => ({
     value: v,
     label: v ? v.replace("m", " MB") : t("engine.daemon.unset"),
@@ -90,10 +105,10 @@ export default function EngineDaemonCard({ config }: Props) {
     value: String(v),
     label: v ? String(v) : t("engine.daemon.unset"),
   }));
-  const [busy, setBusy] = useState<"" | "save" | "restart">("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   async function save(restart: boolean) {
+    const sent = draft;
     setBusy(restart ? "restart" : "save");
     setErrors({});
     setMessage("");
@@ -104,7 +119,7 @@ export default function EngineDaemonCard({ config }: Props) {
             kind: config.kind,
           },
           body: {
-            settings: toSettings(draft),
+            settings: toSettings(sent),
             restart: restart || undefined,
           },
         }),
@@ -112,6 +127,11 @@ export default function EngineDaemonCard({ config }: Props) {
       qc.setQueryData<EngineConfig[]>(["engine-configs"], (old) =>
         old?.map((c) => (c.kind === data.config.kind ? data.config : c)),
       );
+      if (data.job_id) {
+        setSubmitted(true);
+        return;
+      }
+      rebase(sent, toDraft(data.config.settings));
       if (data.restarted)
         notifySuccess(
           t("engine.daemon.restarted", {
@@ -129,6 +149,7 @@ export default function EngineDaemonCard({ config }: Props) {
       );
       setMessage(fe.message || Object.values(fe.fields).join("\n"));
     } finally {
+      await qc.invalidateQueries({ queryKey: ["engine-configs"] });
       setBusy("");
     }
   }
@@ -152,160 +173,184 @@ export default function EngineDaemonCard({ config }: Props) {
     >
       <div className="flex flex-col gap-4 p-4">
         {config.error && <ErrorAlert>{config.error}</ErrorAlert>}
-        {config.restart_required && (
-          <Alert variant="warning">
-            <TriangleAlert />
-            <AlertTitle>{t("engine.daemon.pending")}</AlertTitle>
-            <AlertDescription>
-              {draft.liveRestore ? t("engine.daemon.pendingLive") : t("engine.daemon.pendingHint")}
-            </AlertDescription>
-            <AlertAction>
-              <Button
-                variant="outline"
-                disabled={!!busy || dirty}
-                onClick={() => {
-                  void save(true);
-                }}
-              >
-                {busy === "restart" ? <Spinner swap /> : <RotateCw />}
-                {t("engine.daemon.restartNow")}
-              </Button>
-            </AlertAction>
+        {config.restart_error && <ErrorAlert>{config.restart_error}</ErrorAlert>}
+        {restarting ? (
+          <Alert>
+            <Spinner />
+            <AlertTitle>{t("engine.daemon.restarting")}</AlertTitle>
+            <AlertDescription>{t("engine.daemon.restartingHint")}</AlertDescription>
+            {config.job_id && (
+              <AlertAction>
+                <LinkButton variant="outline" to={`/jobs/${config.job_id}`}>
+                  {t("jobs.open")}
+                </LinkButton>
+              </AlertAction>
+            )}
           </Alert>
+        ) : (
+          config.restart_required && (
+            <Alert variant="warning">
+              <TriangleAlert />
+              <AlertTitle>{t("engine.daemon.pending")}</AlertTitle>
+              <AlertDescription>
+                {draft.liveRestore
+                  ? t("engine.daemon.pendingLive")
+                  : t("engine.daemon.pendingHint")}
+              </AlertDescription>
+              <AlertAction>
+                <Button
+                  variant="outline"
+                  disabled={locked || dirty}
+                  onClick={() => {
+                    void save(true);
+                  }}
+                >
+                  {busy === "restart" ? <Spinner swap /> : <RotateCw />}
+                  {t("engine.daemon.restartNow")}
+                </Button>
+              </AlertAction>
+            </Alert>
+          )
         )}
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("engine.daemon.dns")}</span>
-            <Input
-              className="font-mono"
-              value={draft.dns}
-              onChange={(e) =>
-                updateDraft((d) => {
-                  d.dns = e.target.value;
-                })
-              }
-              placeholder="1.1.1.1, 9.9.9.9"
-              aria-invalid={Object.keys(errors).some((k) => k.startsWith("dns"))}
-            />
-            <span className="text-muted-foreground text-sm">{t("engine.daemon.dnsHint")}</span>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("engine.daemon.mirrors")}</span>
-            <Textarea
-              value={draft.mirrors}
-              onChange={(e) =>
-                updateDraft((d) => {
-                  d.mirrors = e.target.value;
-                })
-              }
-              rows={2}
-              placeholder="https://mirror.gcr.io"
-              aria-invalid={Object.keys(errors).some((k) => k.startsWith("registry_mirrors"))}
-              className="min-h-9 font-mono"
-            />
-            <span className="text-muted-foreground text-sm">{t("engine.daemon.mirrorsHint")}</span>
-          </label>
-        </div>
-        <div className="flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-2">
-            <span className="flex flex-col">
-              <span className="text-sm font-medium">{t("engine.daemon.pools")}</span>
-              <span className="text-muted-foreground text-sm">{t("engine.daemon.poolsHint")}</span>
-            </span>
-            <Button variant="outline" disabled={draft.pools.length >= 8} onClick={addPool}>
-              <Plus />
-              {t("engine.daemon.addPool")}
-            </Button>
-          </div>
-          {draft.pools.map((p, i) => (
-            <div key={i} className="flex items-center gap-2">
+        <div inert={locked} className="flex flex-col gap-4 transition-opacity inert:opacity-60">
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium">{t("engine.daemon.dns")}</span>
               <Input
-                value={p.base}
+                className="font-mono"
+                value={draft.dns}
                 onChange={(e) =>
                   updateDraft((d) => {
-                    d.pools[i].base = e.target.value;
+                    d.dns = e.target.value;
                   })
                 }
-                placeholder="10.200.0.0/16"
-                aria-invalid={!!errors[`address_pools[${i}].base`]}
-                className="flex-1 font-mono"
+                placeholder="1.1.1.1, 9.9.9.9"
+                aria-invalid={Object.keys(errors).some((k) => k.startsWith("dns"))}
+              />
+              <span className="text-muted-foreground text-sm">{t("engine.daemon.dnsHint")}</span>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium">{t("engine.daemon.mirrors")}</span>
+              <Textarea
+                value={draft.mirrors}
+                onChange={(e) =>
+                  updateDraft((d) => {
+                    d.mirrors = e.target.value;
+                  })
+                }
+                rows={2}
+                placeholder="https://mirror.gcr.io"
+                aria-invalid={Object.keys(errors).some((k) => k.startsWith("registry_mirrors"))}
+                className="min-h-9 font-mono"
               />
               <span className="text-muted-foreground text-sm">
-                {t("engine.daemon.poolSize")}
-                {" /"}
+                {t("engine.daemon.mirrorsHint")}
               </span>
-              <Input
-                value={p.size}
-                onChange={(e) =>
-                  updateDraft((d) => {
-                    d.pools[i].size = Number(e.target.value);
-                  })
-                }
-                type="number"
-                min={8}
-                max={120}
-                aria-invalid={!!errors[`address_pools[${i}].size`]}
-                className="w-20"
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("common.delete")}
-                onClick={() => {
-                  updateDraft((d) => {
-                    d.pools.splice(i, 1);
-                  });
-                }}
-              >
-                <Trash2 />
+            </label>
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <span className="flex flex-col">
+                <span className="text-sm font-medium">{t("engine.daemon.pools")}</span>
+                <span className="text-muted-foreground text-sm">
+                  {t("engine.daemon.poolsHint")}
+                </span>
+              </span>
+              <Button variant="outline" disabled={draft.pools.length >= 8} onClick={addPool}>
+                <Plus />
+                {t("engine.daemon.addPool")}
               </Button>
             </div>
-          ))}
-        </div>
-        <div data-slot="log-limits" className="flex flex-wrap gap-x-6 gap-y-4">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("engine.daemon.logSize")}</span>
-            <SegmentedControl
-              value={draft.logMaxSize}
-              onValueChange={(v) =>
-                updateDraft((d) => {
-                  d.logMaxSize = v;
-                })
-              }
-              options={sizeOptions}
-            />
+            {draft.pools.map((p, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <Input
+                  value={p.base}
+                  onChange={(e) =>
+                    updateDraft((d) => {
+                      d.pools[i].base = e.target.value;
+                    })
+                  }
+                  placeholder="10.200.0.0/16"
+                  aria-invalid={!!errors[`address_pools[${i}].base`]}
+                  className="flex-1 font-mono"
+                />
+                <span className="text-muted-foreground text-sm">
+                  {t("engine.daemon.poolSize")}
+                  {" /"}
+                </span>
+                <Input
+                  value={p.size}
+                  onChange={(e) =>
+                    updateDraft((d) => {
+                      d.pools[i].size = Number(e.target.value);
+                    })
+                  }
+                  type="number"
+                  min={8}
+                  max={120}
+                  aria-invalid={!!errors[`address_pools[${i}].size`]}
+                  className="w-20"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("common.delete")}
+                  onClick={() => {
+                    updateDraft((d) => {
+                      d.pools.splice(i, 1);
+                    });
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
           </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("engine.daemon.logFiles")}</span>
-            <SegmentedControl
-              value={String(draft.logMaxFile)}
-              onValueChange={(v) =>
-                updateDraft((d) => {
-                  d.logMaxFile = Number(v);
-                })
-              }
-              options={fileOptions}
-            />
+          <div data-slot="log-limits" className="flex flex-wrap gap-x-6 gap-y-4">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-sm font-medium">{t("engine.daemon.logSize")}</span>
+              <SegmentedControl
+                value={draft.logMaxSize}
+                onValueChange={(v) =>
+                  updateDraft((d) => {
+                    d.logMaxSize = v;
+                  })
+                }
+                options={sizeOptions}
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-sm font-medium">{t("engine.daemon.logFiles")}</span>
+              <SegmentedControl
+                value={String(draft.logMaxFile)}
+                onValueChange={(v) =>
+                  updateDraft((d) => {
+                    d.logMaxFile = Number(v);
+                  })
+                }
+                options={fileOptions}
+              />
+            </div>
           </div>
-        </div>
-        <span className="text-muted-foreground -mt-2 text-sm">{t("engine.daemon.logHint")}</span>
-        <label className="flex cursor-pointer items-start justify-between gap-4">
-          <span className="flex flex-col">
-            <span className="text-sm font-medium">Live restore</span>
-            <span className="text-muted-foreground text-sm">
-              {t("engine.daemon.liveRestoreHint")}
+          <span className="text-muted-foreground -mt-2 text-sm">{t("engine.daemon.logHint")}</span>
+          <label className="flex cursor-pointer items-start justify-between gap-4">
+            <span className="flex flex-col">
+              <span className="text-sm font-medium">Live restore</span>
+              <span className="text-muted-foreground text-sm">
+                {t("engine.daemon.liveRestoreHint")}
+              </span>
             </span>
-          </span>
-          <Switch
-            checked={draft.liveRestore}
-            onCheckedChange={(v) =>
-              updateDraft((d) => {
-                d.liveRestore = v;
-              })
-            }
-            className="mt-px"
-          />
-        </label>
+            <Switch
+              checked={draft.liveRestore}
+              onCheckedChange={(v) =>
+                updateDraft((d) => {
+                  d.liveRestore = v;
+                })
+              }
+              className="mt-px"
+            />
+          </label>
+        </div>
         {(!!config.content || config.extra.length > 0) && (
           <Collapsible>
             <CollapsibleTrigger className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline">
@@ -336,7 +381,7 @@ export default function EngineDaemonCard({ config }: Props) {
         )}
         <Button
           variant="ghost"
-          disabled={!dirty || !!busy}
+          disabled={!dirty || locked}
           onClick={() => {
             updateDraft(toDraft(config.settings));
           }}
@@ -345,7 +390,7 @@ export default function EngineDaemonCard({ config }: Props) {
         </Button>
         <Button
           variant="outline"
-          disabled={!dirty || !!busy || !!config.error}
+          disabled={!dirty || locked || !!config.error}
           onClick={() => {
             void save(true);
           }}
@@ -354,7 +399,7 @@ export default function EngineDaemonCard({ config }: Props) {
           {t("engine.daemon.saveRestart")}
         </Button>
         <Button
-          disabled={!dirty || !!busy || !!config.error}
+          disabled={!dirty || locked || !!config.error}
           onClick={() => {
             void save(false);
           }}

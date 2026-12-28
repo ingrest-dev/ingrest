@@ -8,10 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
-	TrustedBotsBase = "https://github.com/ingrest-dev/trusted-bots/releases/download/bots/"
+	TrustedBotsBase = upstream.TrustedBots
 	TrustedBotsKey  = "RWTL/AmYyVkstBnn2TyPujxju9+AjhF7C/NxS4rnLh2IDsUm5xKXurJX"
 	FeedSigMax      = 4096
 	feedMaxAge      = 14 * 24 * time.Hour

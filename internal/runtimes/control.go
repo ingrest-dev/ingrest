@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	JobControl = "runtimes.control"
-	AllEngines = "all"
+	JobControl  = "runtimes.control"
+	JobSettings = "runtimes.settings"
+	AllEngines  = "all"
 )
 
 type ControlInput struct {
@@ -72,6 +73,11 @@ func (s *Service) control(ctx context.Context, w io.Writer, name, action string)
 	units := []string{"docker.service"}
 	if l := s.d.Layout(ctx); l.Source == "" || l.Source == engine.SourceDefault {
 		units = []string{"docker.socket", "docker.service"}
+	}
+	if action != "start" {
+		if err := s.settleLive(ctx, w); err != nil {
+			return err
+		}
 	}
 	switch action {
 	case "stop":

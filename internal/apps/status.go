@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/textx"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 type statusReporter struct {
@@ -46,7 +47,11 @@ func apiHost(raw, host string) string {
 }
 
 func bitbucketCloud(host string) bool {
-	return strings.EqualFold(host, "bitbucket.org") || strings.EqualFold(host, "altssh.bitbucket.org")
+	switch strings.ToLower(host) {
+	case "bitbucket.org", "www.bitbucket.org", "altssh.bitbucket.org":
+		return true
+	}
+	return false
 }
 
 func newStatusReporter(src AppSource, token, sha, app, target string, warn func(string, ...any)) *statusReporter {
@@ -61,7 +66,7 @@ func newStatusReporter(src AppSource, token, sha, app, target string, warn func(
 	host = apiHost(src.URL, host)
 	switch src.Provider {
 	case "github":
-		r.api = "https://api.github.com"
+		r.api = upstream.GitHubAPI
 		if host != "github.com" {
 			r.api = "https://" + host + "/api/v3"
 		}
@@ -70,7 +75,7 @@ func newStatusReporter(src AppSource, token, sha, app, target string, warn func(
 	case "gitea":
 		r.api = "https://" + host + "/api/v1"
 	case "bitbucket":
-		r.api = "https://api.bitbucket.org/2.0"
+		r.api = upstream.BitbucketAPI
 		if r.target == "" {
 			r.target = "https://bitbucket.org/" + repo + "/commits/" + sha
 		}

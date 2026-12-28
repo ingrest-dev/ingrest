@@ -2,17 +2,20 @@ package cron
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/user"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/envvars"
 	"github.com/ingrest-dev/ingrest/internal/secrets"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
 )
 
@@ -275,6 +278,43 @@ func TestMissedAndSchedule(t *testing.T) {
 	}
 	if _, err := s.Get(ctx, j.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestMissedFollowsTheHostZone(t *testing.T) {
+	old := time.Local
+	t.Cleanup(func() { time.Local = old })
+	for _, hours := range []int{-7, 0, 1, 3} {
+		time.Local = time.FixedZone("test", hours*3600)
+		s := newTestService(t)
+		ctx := t.Context()
+		created := time.Now().In(time.Local)
+		j, err := s.Create(ctx, CronInput{Name: "daily", Spec: CronSpec{Kind: "shell", Schedule: "0 4 * * *", Command: "true", User: me(t)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(created.Year(), created.Month(), created.Day()+2, 4, 0, 0, 0, time.Local)
+		ran := db.InsertFinishedCronRunParams{ID: "0192d5c4-7a50-7000-8000-0000000000aa", JobID: j.ID, Trigger: "schedule", Status: "succeeded", ScheduledAt: sql.NullTime{Time: at.UTC(), Valid: true}, StartedAt: at.UTC(), FinishedAt: sql.NullTime{Time: at.UTC(), Valid: true}}
+		if err := s.deps.Store.Q.InsertFinishedCronRun(ctx, ran); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			after time.Duration
+			want  int
+		}{{time.Hour, 1}, {8 * time.Hour, 1}, {23 * time.Hour, 1}, {24*time.Hour + 5*time.Minute, 2}} {
+			s.now = func() time.Time { return at.Add(step.after) }
+			s.missed(ctx)
+			runs, err := s.Runs(ctx, j.ID, 10)
+			if err != nil || len(runs) != step.want {
+				t.Fatalf("UTC%+d, %s after the run: %d runs, want %d (%v)", hours, step.after, len(runs), step.want, err)
+			}
+		}
+		runs, _ := s.Runs(ctx, j.ID, 10)
+		if !slices.ContainsFunc(runs, func(r CronRun) bool {
+			return r.Status == "missed" && r.ScheduledAt != nil && r.ScheduledAt.Equal(at.AddDate(0, 0, 1))
+		}) {
+			t.Fatalf("UTC%+d: the missed run is not at 04:00 local: %+v", hours, runs)
+		}
 	}
 }
 

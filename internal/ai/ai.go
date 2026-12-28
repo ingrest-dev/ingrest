@@ -17,6 +17,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/textx"
+	"github.com/ingrest-dev/ingrest/internal/upstream"
 )
 
 const (
@@ -33,9 +34,9 @@ const (
 
 	settingKey     = "ai"
 	maxConnections = 20
-	openRouter     = "https://openrouter.ai/api/v1"
-	anthropicBase  = "https://api.anthropic.com"
-	decisionsURL   = "https://openrouter.ai/api/alpha/decisions"
+	openRouter     = upstream.OpenRouter
+	anthropicBase  = upstream.Anthropic
+	decisionsURL   = upstream.OpenRouterDecisions
 )
 
 var (
@@ -178,7 +179,7 @@ func (c *storedConn) upgrade() {
 	case "typesafe":
 		c.Protocol = ProtocolDecisions
 		if c.BaseURL == "" {
-			c.BaseURL = "https://api.typesafe.ai/v1"
+			c.BaseURL = upstream.Typesafe
 		}
 		c.BaseURL += "/systemone"
 		if c.Model == "" {

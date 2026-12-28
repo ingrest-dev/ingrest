@@ -808,6 +808,7 @@ func TestBitbucketStatusStaysOnItsCloud(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://bitbucket.org/acme/shop.git":                true,
 		"https://Bitbucket.org/acme/shop.git":                true,
+		"https://www.bitbucket.org/acme/shop.git":            true,
 		"git@bitbucket.org:acme/shop.git":                    true,
 		"ssh://git@altssh.bitbucket.org:443/acme/shop.git":   true,
 		"https://bitbucket.example.com/scm/acme/shop.git":    false,

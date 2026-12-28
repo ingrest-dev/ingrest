@@ -62,6 +62,7 @@ type AgentDeps struct {
 	Dir      string
 	Inner    http.Handler
 	Info     func(ctx context.Context) (any, error)
+	Panel    func(ctx context.Context) (PanelPolicy, error)
 	Version  string
 	Name     func() string
 	Self     func() string
@@ -452,9 +453,10 @@ func (a *Agent) drop(id string) {
 }
 
 type healthResponse struct {
-	Version  string `json:"version"`
-	APILevel int    `json:"api_level"`
-	Node     any    `json:"node"`
+	Version     string       `json:"version"`
+	APILevel    int          `json:"api_level"`
+	Node        any          `json:"node"`
+	PanelUpdate *PanelPolicy `json:"panel_update,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -500,6 +502,13 @@ func (a *Agent) handler(ctl db.AgentController, peer netip.Addr) http.Handler {
 			res := healthResponse{Version: a.deps.Version, APILevel: APILevel}
 			if a.deps.Info != nil {
 				res.Node, _ = a.deps.Info(ctx)
+			}
+			if a.deps.Panel != nil {
+				if p, err := a.deps.Panel(ctx); err != nil {
+					slog.Warn("read the panel update policy", "err", err)
+				} else {
+					res.PanelUpdate = &p
+				}
 			}
 			writeJSON(w, http.StatusOK, res)
 			return
