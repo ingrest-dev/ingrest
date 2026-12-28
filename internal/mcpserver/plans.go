@@ -196,6 +196,7 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 		if err != nil {
 			return errorResult("the preview failed: " + err.Error())
 		}
+		out = withoutSent(status, out)
 		if status == http.StatusUnprocessableEntity {
 			out = t.invalidHint(out)
 		}

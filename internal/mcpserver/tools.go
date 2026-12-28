@@ -461,6 +461,29 @@ func (t *tool) invalidBody(body []byte) []byte {
 	return t.invalidHint(out)
 }
 
+func withoutSent(status int, out []byte) []byte {
+	if status < http.StatusBadRequest {
+		return out
+	}
+	var doc map[string]any
+	if json.Unmarshal(out, &doc) != nil {
+		if status == http.StatusUnprocessableEntity {
+			return mustJSON(map[string]any{"status": status, "title": http.StatusText(status), "detail": "validation failed"})
+		}
+		return out
+	}
+	errs, _ := doc["errors"].([]any)
+	if len(errs) == 0 || doc["code"] == "config_test_failed" {
+		return out
+	}
+	for _, e := range errs {
+		if em, ok := e.(map[string]any); ok {
+			delete(em, "value")
+		}
+	}
+	return mustJSON(doc)
+}
+
 func (t *tool) invalidHint(out []byte) []byte {
 	var doc map[string]any
 	if json.Unmarshal(out, &doc) != nil {
