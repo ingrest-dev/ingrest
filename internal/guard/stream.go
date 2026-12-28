@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
@@ -245,7 +246,9 @@ func (s *Service) consume(ctx context.Context) error {
 }
 
 func (s *Service) Run(ctx context.Context) {
-	go s.flushLoop(ctx)
+	var saves sync.WaitGroup
+	saves.Go(func() { s.flushLoop(ctx) })
+	defer saves.Wait()
 	retry := retryMin
 	for {
 		if s.Enabled(ctx) {

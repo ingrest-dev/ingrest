@@ -27,6 +27,7 @@ import (
 const (
 	dnsDrainEvery  = 30 * time.Second
 	flushEvery     = time.Minute
+	lastFlushWait  = 5 * time.Second
 	pruneEvery     = time.Hour
 	passthroughChk = 5 * time.Minute
 	mapDebounce    = 200 * time.Millisecond
@@ -267,6 +268,9 @@ func (s *Service) active(parent context.Context, st stored) {
 	for {
 		select {
 		case <-ctx.Done():
+			last, stop := context.WithTimeout(context.WithoutCancel(parent), lastFlushWait)
+			s.flush(last, st)
+			stop()
 			return
 		case <-s.wake:
 			s.flush(parent, st)
