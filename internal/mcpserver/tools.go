@@ -454,7 +454,7 @@ func (t *tool) invalidBody(body []byte) []byte {
 	for _, e := range res.Errors {
 		var d *huma.ErrorDetail
 		if errors.As(e, &d) {
-			errs = append(errs, map[string]any{"location": d.Location, "message": d.Message, "value": d.Value})
+			errs = append(errs, map[string]any{"location": d.Location, "message": d.Message})
 		}
 	}
 	out := mustJSON(map[string]any{"status": http.StatusUnprocessableEntity, "title": "Unprocessable Entity", "detail": "validation failed; no plan was made", "errors": errs})

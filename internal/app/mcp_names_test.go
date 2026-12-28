@@ -211,6 +211,7 @@ func TestMCPBodyFieldsTakeNames(t *testing.T) {
 	add := func(body map[string]any) (map[string]any, bool) {
 		return callTool(t, s, "ingrest_destroy", map[string]any{"tool": "postgres_add_replica", "arguments": body})
 	}
+	const secret = "MARK-3f9c-SECRET"
 	steps := []struct {
 		body map[string]any
 		want string
@@ -219,10 +220,12 @@ func TestMCPBodyFieldsTakeNames(t *testing.T) {
 		{map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hle"}, `"hle" is no id or name`},
 		{map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hel", "extra_sources": "192.0.2.1"}, "no plan was made"},
 		{map[string]any{"primary_instance": "main", "primary_node": "local", "replica_node": "hel"}, "no plan was made"},
+		{map[string]any{"primary_instance": "main", "primary_node": "local", "replica_node": "hel", "extra_sources": []any{secret}}, "no plan was made"},
+		{map[string]any{"name": "main-hel", "primary_instance": "main", "primary_node": "local", "replica_node": "hel", "extra_sources": secret}, "no plan was made"},
 	}
 	for i, st := range steps {
 		out, isErr := add(st.body)
-		if !isErr || !strings.Contains(fmt.Sprint(out), st.want) {
+		if !isErr || !strings.Contains(fmt.Sprint(out), st.want) || strings.Contains(fmt.Sprint(out), secret) {
 			t.Fatalf("step %d: %v", i, out)
 		}
 	}
