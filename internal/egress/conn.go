@@ -152,7 +152,7 @@ func nftScript(sets, rules string) string {
 func (s *Service) nftPath() string { return s.d.Data + "/dns/egress.nft" }
 
 func (s *Service) leftoverSets(ctx context.Context, keep []string) string {
-	data, err := s.d.Host.NftOutput(ctx, "-j", "list", "sets", "inet", resolver.NftTable)
+	data, err := s.d.Host.NftOutput(ctx, "-j", "-t", "list", "sets", "inet", resolver.NftTable)
 	if err != nil {
 		return ""
 	}

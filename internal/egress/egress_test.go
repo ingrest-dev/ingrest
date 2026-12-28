@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -274,7 +275,7 @@ func (f *fakeHost) Nft(_ context.Context, s string) error {
 func (f *fakeHost) NftOutput(_ context.Context, a ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(a) > 2 && a[1] == "list" && a[2] == "sets" {
+	if slices.Equal(a, []string{"-j", "-t", "list", "sets", "inet", resolver.NftTable}) {
 		return []byte(f.sets), nil
 	}
 	return nil, nil
