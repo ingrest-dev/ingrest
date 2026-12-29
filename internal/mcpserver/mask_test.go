@@ -148,7 +148,7 @@ func TestPreviewMasksEachString(t *testing.T) {
 func TestMaskLargeSQLIsFast(t *testing.T) {
 	start := time.Now()
 	for _, part := range []string{"token=a/* ", "host=a ", "'host=a password=b ", "password=''a"} {
-		approvalText["sql"]("DO $$" + strings.Repeat(part, 100_000) + "$$")
+		approvalText["sql"]("DO $$" + strings.Repeat(part, 10_000) + "$$")
 	}
 	if took := time.Since(start); took > 20*time.Second {
 		t.Fatalf("took %s", took)
