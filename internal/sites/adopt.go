@@ -755,7 +755,7 @@ func (r Renderer) readLocation(f *nginxconf.File, s *Site, i int) bool {
 
 func routeLocation(s *Site, n *node) bool {
 	vals := n.Values()
-	if slices.Equal(vals, []string{"/"}) || slices.ContainsFunc(vals, reservedRe.MatchString) {
+	if slices.Equal(vals, []string{"/"}) || slices.ContainsFunc(vals, reservedRe.MatchString) || frontLocation(s, n) {
 		return true
 	}
 	m, p, ok := parseLocation(n)
