@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import { useEventListener, useNow } from "@/lib/hooks";
 import { Toggle } from "@/components/kit/toggle";
 import { useTranslation } from "react-i18next";
@@ -50,7 +51,6 @@ import { formatDate, formatTime } from "@/composables/datetime";
 import { describeError, notifyError } from "@/composables/feedback";
 import { subscribe } from "@/composables/realtime";
 import { withSudo } from "@/composables/sudo";
-import { withNode } from "@/composables/node";
 import {
   appendFresh,
   EDGE_CONTAINER,
@@ -553,12 +553,12 @@ export default function ContainerSheet({
   const downloadHref = (() => {
     if (!id) return "";
     const from = new Date(Date.now() - RANGES[range] * 1000).toISOString();
-    if (fileSource) return withNode(edgeDownload(fileSource, from));
+    if (fileSource) return edgeDownload(fileSource, from);
     const p = new URLSearchParams({
       since: from,
     });
     if (stream !== "all") p.set("stream", stream);
-    return withNode(`/api/v1/containers/${encodeURIComponent(id)}/logs?${p}`);
+    return `/api/v1/containers/${encodeURIComponent(id)}/logs?${p}`;
   })();
   const streamOptions = [
     {
@@ -887,8 +887,7 @@ export default function ContainerSheet({
                     size="icon"
                     variant="outline"
                     title={t("containers.logs.download")}
-                    render={<a href={downloadHref} download />}
-                    nativeButton={false}
+                    onClick={() => void startDownload(downloadHref).catch(notifyError)}
                   >
                     <Download />
                   </Button>

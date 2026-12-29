@@ -28,8 +28,11 @@ export default async function setup() {
     await page.keyboard.type(totp(process.env.INGREST_TOTP));
   }
   await page.waitForURL((url) => url.pathname !== "/login");
+  const headers = {
+    "X-CSRF-Token": (await page.evaluate(() => localStorage.getItem("ingrest.session"))) ?? "",
+  };
   const first = async (path: string) => {
-    const response = await context.request.get(`/api/v1${path}`);
+    const response = await context.request.get(`/api/v1${path}`, { headers });
     const body = await response.json();
     return (body.items ?? body)?.[0]?.id as string | undefined;
   };

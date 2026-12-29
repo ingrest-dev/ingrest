@@ -1,3 +1,4 @@
+import { signedFetch } from "./csrf";
 import type { HostInterface, NodeItem } from "./gen";
 import { toFamily } from "@/lib/family";
 
@@ -25,7 +26,7 @@ export function forgetNodes() {
 
 async function compatOf(node: string): Promise<NodeCompat> {
   if (!known.has(node)) {
-    loading ??= fetch(new Request("/api/v1/nodes", { credentials: "same-origin" }))
+    loading ??= signedFetch("/api/v1/nodes", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : { items: [] }))
       .then((b: { items?: NodeItem[] }) => rememberNodes(b.items ?? []))
       .catch(() => undefined)

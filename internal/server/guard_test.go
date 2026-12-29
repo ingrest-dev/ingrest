@@ -98,7 +98,10 @@ func TestStoreOutageIsNotDenied(t *testing.T) {
 	if w := do(func(r *http.Request) { r.Header.Set("Authorization", "Bearer igt_any") }); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("token with a closed store: %d", w.Code)
 	}
-	if w := do(func(r *http.Request) { r.AddCookie(&http.Cookie{Name: SessionCookie, Value: "any"}) }); w.Code != http.StatusServiceUnavailable {
+	if w := do(func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: "any"})
+		r.Header.Set(api.CSRFHeader, "any")
+	}); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("session with a closed store: %d", w.Code)
 	}
 }

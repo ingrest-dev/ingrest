@@ -51,7 +51,7 @@ func (s *Service) createSession(ctx context.Context, q *db.Queries, ip, userAgen
 	return &NewSession{Token: raw, Session: sess, NewIP: first.Equal(now)}, nil
 }
 
-func (s *Service) SessionPrincipal(ctx context.Context, raw, ip string) (*Principal, error) {
+func (s *Service) SessionPrincipal(ctx context.Context, raw string, bound Binding, ip string) (*Principal, error) {
 	if raw == "" {
 		return nil, ErrSessionInvalid
 	}
@@ -61,6 +61,9 @@ func (s *Service) SessionPrincipal(ctx context.Context, raw, ip string) (*Princi
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !bound(sess.CsrfToken) {
+		return nil, ErrSessionInvalid
 	}
 	now := store.Now()
 	t := s.Timeouts(ctx)

@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import type {
   MetricsSeries,
   PgInstance,
@@ -9,7 +10,6 @@ import type {
 import type { StatusTone } from "@/components/status";
 import { formatBytes } from "@/components/containers/ctr";
 import { notifyError } from "@/composables/feedback";
-import { withNode } from "@/composables/node";
 import { requestSudo } from "@/composables/sudo";
 import { currentLocale } from "@/i18n";
 import { session } from "@/session";
@@ -62,12 +62,7 @@ export function psqlCommand(url: string): string {
 export async function downloadDump(id: string) {
   try {
     if (session().sudoUntil <= Date.now()) await requestSudo();
-    const a = document.createElement("a");
-    a.href = withNode(`/api/v1/postgres/dumps/${id}/download`);
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    await startDownload(`/api/v1/postgres/dumps/${id}/download`);
   } catch (err) {
     notifyError(err);
   }

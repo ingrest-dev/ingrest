@@ -1,4 +1,4 @@
-import { setCsrfToken } from "@/api/http";
+import { setCsrfToken } from "@/api/csrf";
 import { getAuthStatus } from "@/api/gen";
 import { clearPersisted } from "@/composables/persist";
 import { createStore, useStore } from "@/lib/store";
@@ -51,7 +51,6 @@ export function onPasskeyOrigin(origins: string[] | undefined, origin = location
 export async function refreshSession() {
   const { data } = await getAuthStatus();
   if (!data.authenticated) clearPersisted();
-  setCsrfToken(data.csrf_token ?? "");
   updateSession({
     setupRequired: data.setup_required,
     authenticated: data.authenticated,

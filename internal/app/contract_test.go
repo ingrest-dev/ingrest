@@ -26,7 +26,7 @@ import (
 
 var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "setup"}
 
-var denialCodes = []string{"unauthorized", "scope", "sudo_required", "session_required", "csrf"}
+var denialCodes = []string{"unauthorized", "scope", "sudo_required", "session_required"}
 
 type contract struct {
 	t       *testing.T
@@ -196,9 +196,7 @@ func TestEveryOperationKeepsItsAuthContract(t *testing.T) {
 				}
 			}
 		}
-		if !api.SafeMethod(op.Method) {
-			check("a session without CSRF", k.call(ctx, op, "", true), http.StatusForbidden, "csrf")
-		}
+		check("a session cookie without its secret", k.call(ctx, op, "", true), http.StatusUnauthorized, "unauthorized")
 		cancel()
 	}
 }

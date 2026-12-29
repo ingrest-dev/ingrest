@@ -32,7 +32,6 @@ type statusOut struct {
 		PasskeyDomain   string     `json:"passkey_domain,omitempty" doc:"Passkeys work only when the panel is opened at this domain"`
 		PasskeyOrigins  []string   `json:"passkey_origins,omitempty" doc:"Exact origins where passkeys work"`
 		Authenticated   bool       `json:"authenticated"`
-		CSRFToken       string     `json:"csrf_token,omitempty"`
 		SudoUntil       *time.Time `json:"sudo_until,omitempty"`
 		Insecure2FA     bool       `json:"insecure_skip_2fa,omitempty" doc:"Second factor is switched off by dev.insecure_skip_2fa"`
 		TOTPEnabled     bool       `json:"totp_enabled,omitempty" doc:"Two-factor authentication is on: sudo needs a code or a passkey, not the password"`
@@ -85,7 +84,7 @@ type totpIn struct {
 type sessionOut struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 	Body      struct {
-		CSRFToken string `json:"csrf_token"`
+		CSRFToken string `json:"csrf_token" doc:"Secret of the session: send it as X-CSRF-Token with every request, the cookie alone is refused. It is shown only here"`
 	}
 }
 
@@ -132,7 +131,6 @@ func registerAuth(r *api.Registry, d Deps) {
 			out.Body.PasskeyOrigins = d.Auth.PasskeyOrigins(ctx)
 			if p := auth.PrincipalFrom(ctx); p != nil && p.IsSession() {
 				out.Body.Authenticated = true
-				out.Body.CSRFToken = p.CSRFToken
 				out.Body.Insecure2FA = d.Auth.Insecure2FA()
 				if out.Body.TOTPEnabled, err = d.Auth.TOTPEnabled(ctx); err != nil {
 					return nil, err

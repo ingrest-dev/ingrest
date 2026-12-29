@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { createOutboundRule, deleteOutboundRule, getAuthStatus, listNodes } from "@/api/gen";
 import { client } from "@/api/gen/client.gen";
-import { ApiError, isNetworkError, setCsrfToken } from "@/api/http";
+import { setCsrfToken } from "@/api/csrf";
+import { ApiError, isNetworkError } from "@/api/http";
 import { atNode, LOCAL_NODE, NODE_HEADER, setCurrentNode } from "@/composables/node";
 import { isSudoCanceled, sudoDone, sudoOpen, withSudo } from "@/composables/sudo";
 import { describeError } from "@/composables/feedback";

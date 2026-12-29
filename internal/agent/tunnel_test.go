@@ -29,7 +29,7 @@ import (
 func echoInner() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := auth.PrincipalFrom(r.Context())
-		if p == nil || r.Header.Get(HeaderPrincipal) != "" || r.Header.Get("Cookie") != "" {
+		if p == nil || r.Header.Get(HeaderPrincipal) != "" || r.Header.Get("Cookie") != "" || strings.Contains(r.Header.Get(HeaderCSRF), "secret") {
 			http.Error(w, "bad", http.StatusTeapot)
 			return
 		}
@@ -89,6 +89,7 @@ func TestTunnelProxiesThroughTheAgent(t *testing.T) {
 	h, _ := p.ctl.Proxy(p.node)
 	req := asAdmin(httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/sites?node="+p.node+"&q=x", nil))
 	req.Header.Set("Cookie", "s=secret")
+	req.Header.Set(HeaderCSRF, "secret")
 	req.Header.Set(HeaderNode, p.node)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -125,7 +126,10 @@ func TestTunnelProxiesThroughTheAgent(t *testing.T) {
 func TestWebSocketThroughTheTunnel(t *testing.T) {
 	p := newPair(t, echoInner())
 	h, _ := p.ctl.Proxy(p.node)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, asAdmin(r)) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Sec-WebSocket-Protocol", "ingrest")
+		h.ServeHTTP(w, asAdmin(r))
+	}))
 	defer srv.Close()
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 	if err != nil {
@@ -140,8 +144,8 @@ func TestWebSocketThroughTheTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
-	if res.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("upgrade %d", res.StatusCode)
+	if res.StatusCode != http.StatusSwitchingProtocols || res.Header.Get("Sec-WebSocket-Protocol") != "ingrest" {
+		t.Fatalf("upgrade %d %v", res.StatusCode, res.Header)
 	}
 	_, _ = io.WriteString(conn, "hello\n")
 	line, err := br.ReadString('\n')

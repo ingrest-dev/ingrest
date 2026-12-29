@@ -334,6 +334,9 @@ func (c *Controller) newRemote(row db.Node) *remote {
 			}
 			if p := auth.PrincipalFrom(pr.In.Context()); p != nil {
 				pr.Out.Header.Set(HeaderPrincipal, encodePrincipal(p))
+				if pr.Out.Header.Get(HeaderCSRF) != "" {
+					pr.Out.Header.Set(HeaderCSRF, nodeCSRF)
+				}
 			}
 			setPeerHeaders(pr.Out.Header, c.deps.Version)
 		},

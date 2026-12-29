@@ -1,5 +1,5 @@
 import { Upload } from "tus-js-client";
-import { getCsrfToken } from "@/api/http";
+import { CSRF_HEADER, getCsrfToken } from "@/api/csrf";
 import { tarBlob, type TarEntry } from "@/components/files/tar";
 import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { requestSudo } from "@/composables/sudo";
@@ -95,7 +95,7 @@ type TusRequest = {
 function authorizeFor(node: string) {
   return (req: TusRequest) => {
     (req.getUnderlyingObject() as XMLHttpRequest).withCredentials = true;
-    req.setHeader("X-CSRF-Token", getCsrfToken());
+    req.setHeader(CSRF_HEADER, getCsrfToken());
     if (node !== LOCAL_NODE) req.setHeader(NODE_HEADER, node);
   };
 }

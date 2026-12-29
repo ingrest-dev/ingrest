@@ -53,7 +53,7 @@ func TestShorterLifetimeEndsSessions(t *testing.T) {
 	if _, err := s.st.DB.ExecContext(ctx, "UPDATE sessions SET created_at = ? WHERE id = ?", old, ns.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SessionPrincipal(ctx, ns.Token, "127.0.0.1"); err != nil {
+	if _, err := s.SessionPrincipal(ctx, ns.Token, anySecret, "127.0.0.1"); err != nil {
 		t.Fatalf("session within 12 h: %v", err)
 	}
 	if err := s.SetTimeouts(ctx, Timeouts{Idle: 30 * time.Minute, Absolute: time.Hour, Sudo: 15 * time.Minute}); err != nil {
@@ -62,7 +62,7 @@ func TestShorterLifetimeEndsSessions(t *testing.T) {
 	if s.SessionActive(ctx, ns.Session.ID) {
 		t.Fatal("session older than the new lifetime is still active")
 	}
-	if _, err := s.SessionPrincipal(ctx, ns.Token, "127.0.0.1"); err == nil {
+	if _, err := s.SessionPrincipal(ctx, ns.Token, anySecret, "127.0.0.1"); err == nil {
 		t.Fatal("session older than the new lifetime still signs in")
 	}
 }
@@ -124,7 +124,7 @@ func TestSessionTouch(t *testing.T) {
 	id := ns.Session.ID
 	recent := store.Now().Add(-s.touchGap / 2)
 	setLastSeen(t, s, id, recent)
-	if _, err := s.SessionPrincipal(ctx, ns.Token, "10.0.0.1"); err != nil {
+	if _, err := s.SessionPrincipal(ctx, ns.Token, anySecret, "10.0.0.1"); err != nil {
 		t.Fatal(err)
 	}
 	row, err := s.st.Q.GetSession(ctx, id)
@@ -134,7 +134,7 @@ func TestSessionTouch(t *testing.T) {
 	if !row.LastSeenAt.Equal(recent) {
 		t.Fatalf("touched inside the gap: %v, set %v", row.LastSeenAt, recent)
 	}
-	if _, err := s.SessionPrincipal(ctx, ns.Token, "10.0.0.2"); err != nil {
+	if _, err := s.SessionPrincipal(ctx, ns.Token, anySecret, "10.0.0.2"); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ = s.st.Q.GetSession(ctx, id); row.IP != "10.0.0.2" {
@@ -142,7 +142,7 @@ func TestSessionTouch(t *testing.T) {
 	}
 	stale := store.Now().Add(-2 * s.touchGap)
 	setLastSeen(t, s, id, stale)
-	if _, err := s.SessionPrincipal(ctx, ns.Token, "10.0.0.2"); err != nil {
+	if _, err := s.SessionPrincipal(ctx, ns.Token, anySecret, "10.0.0.2"); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ = s.st.Q.GetSession(ctx, id); !row.LastSeenAt.After(stale) {

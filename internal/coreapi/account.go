@@ -5,12 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/auth"
 )
+
+type downloadLinkIn struct {
+	Body struct {
+		Path string `json:"path" minLength:"1" maxLength:"8192" doc:"Address of the GET operation with its query, as the browser sends it: /api/v1/files/download?path=…"`
+	}
+}
+
+type downloadLinkOut struct {
+	Body struct {
+		URL string `json:"url" doc:"The same address with a ticket. It works for a minute, only for this address and only with the session cookie"`
+	}
+}
 
 type accountOut struct {
 	Body struct {
@@ -166,6 +179,7 @@ type devicesOut struct {
 }
 
 func registerAccount(r *api.Registry, d Deps) {
+	registerDownloadLink(r)
 	tag := "Account"
 	api.Register(r, api.Op{
 		ID: "getAccount", Method: http.MethodGet, Path: "/account", Tag: tag, SessionOnly: true, ReadOnly: true,
@@ -494,5 +508,20 @@ func registerAccount(r *api.Registry, d Deps) {
 	},
 		func(ctx context.Context, _ *empty) (*empty, error) {
 			return nil, d.Auth.ForgetAllTrustedDevices(ctx)
+		})
+}
+
+func registerDownloadLink(r *api.Registry) {
+	api.Register(r, api.Op{
+		ID: "createDownloadLink", Method: http.MethodPost, Path: "/account/download-link", Tag: "Account", SessionOnly: true, NoAudit: true,
+		Summary: "Sign an address for a download the browser makes itself",
+	},
+		func(ctx context.Context, in *downloadLinkIn) (*downloadLinkOut, error) {
+			if !strings.HasPrefix(in.Body.Path, "/api/") {
+				return nil, api.Invalid("invalid_path", "body.path", "must start with /api/", "the address is not an API address")
+			}
+			out := &downloadLinkOut{}
+			out.Body.URL = auth.PrincipalFrom(ctx).SignLink(in.Body.Path, time.Now())
+			return out, nil
 		})
 }

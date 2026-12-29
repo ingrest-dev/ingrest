@@ -221,11 +221,11 @@ func TestPasskeySequences(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: sudo by passkey: %v", step, err)
 		}
-		p, err := s.SessionPrincipal(ctx, res.Session.Token, ip)
+		p, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, ip)
 		if err != nil || !p.SudoUntil.Equal(until) || !until.After(time.Now()) {
 			t.Fatalf("%s: sudo until %v, session %v %v", step, until, p, err)
 		}
-		if p, _ := s.SessionPrincipal(ctx, second.Session.Token, ip); !p.SudoUntil.IsZero() {
+		if p, _ := s.SessionPrincipal(ctx, second.Session.Token, anySecret, ip); !p.SudoUntil.IsZero() {
 			t.Fatalf("%s: sudo leaked to another session", step)
 		}
 	}

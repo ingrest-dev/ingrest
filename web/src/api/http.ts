@@ -1,5 +1,6 @@
 import { currentNode, LOCAL_NODE, NODE_HEADER, whileOn } from "@/composables/node";
 import { adaptRequest, adaptResponse } from "./compat";
+import { sign } from "./csrf";
 import { mergeHeaders } from "./gen/client";
 import { client } from "./gen/client.gen";
 import { requestSudo } from "@/composables/sudo";
@@ -27,16 +28,6 @@ export class ApiError extends Error {
   }
 }
 
-let csrfToken = "";
-
-export function setCsrfToken(token: string) {
-  csrfToken = token;
-}
-
-export function getCsrfToken() {
-  return csrfToken;
-}
-
 const unsafe = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 client.setConfig({ baseUrl: "/api/v1", credentials: "same-origin", throwOnError: true });
@@ -60,9 +51,7 @@ function leftNode(opts: Bound) {
 }
 
 client.interceptors.request.use(async (req, opts) => {
-  if (csrfToken && unsafe.has(req.method)) {
-    req.headers.set("X-CSRF-Token", csrfToken);
-  }
+  sign(req.headers);
   const node = (opts as Bound).boundNode ?? currentNode.get();
   if (node !== LOCAL_NODE && !req.headers.has(NODE_HEADER)) req.headers.set(NODE_HEADER, node);
   const request = await adaptRequest(req, req.headers.get(NODE_HEADER));
@@ -87,8 +76,7 @@ client.interceptors.response.use(async (response, request, opts) => {
   retries.delete(request);
   if (!again || leftNode(opts as Bound) || !(await sudoRequired(response))) return response;
   await requestSudo();
-  if (csrfToken) again.headers.set("X-CSRF-Token", csrfToken);
-  else again.headers.delete("X-CSRF-Token");
+  sign(again.headers);
   confirmed.add(request);
   return (opts.fetch ?? fetch)(again);
 });

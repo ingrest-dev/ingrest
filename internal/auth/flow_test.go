@@ -70,7 +70,7 @@ func TestSetupLoginFlow(t *testing.T) {
 	sessID := s.mustSession(t, first.Session.Token, ip)
 	secret, used, codes := s.enableTOTP(t, sessID, ip)
 	res := &LoginResult{Session: first.Session}
-	p, err := s.SessionPrincipal(ctx, res.Session.Token, ip)
+	p, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, ip)
 	if err != nil || p.SessionID == "" {
 		t.Fatalf("session principal: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestSetupLoginFlow(t *testing.T) {
 	if err != nil || dev.DeviceToken == "" {
 		t.Fatalf("dev skip login: %v", err)
 	}
-	if p, err := s.SessionPrincipal(ctx, dev.Session.Token, ip); err != nil || !p.InSudo(time.Now()) {
+	if p, err := s.SessionPrincipal(ctx, dev.Session.Token, anySecret, ip); err != nil || !p.InSudo(time.Now()) {
 		t.Fatalf("dev skip sudo: %v %+v", err, p)
 	}
 	s.cfg.Dev.InsecureSkip2FA = false
@@ -135,7 +135,7 @@ func TestSetupLoginFlow(t *testing.T) {
 	if err := s.ResetSecondFactors(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SessionPrincipal(ctx, res.Session.Token, ip); err == nil {
+	if _, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, ip); err == nil {
 		t.Fatal("session survived 2FA reset")
 	}
 	if list, _ := s.ListTrustedDevices(ctx); len(list) != 0 {
@@ -149,7 +149,7 @@ func TestSetupLoginFlow(t *testing.T) {
 
 func (s *Service) mustSession(t *testing.T, token, ip string) string {
 	t.Helper()
-	p, err := s.SessionPrincipal(context.Background(), token, ip)
+	p, err := s.SessionPrincipal(context.Background(), token, anySecret, ip)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,14 +227,14 @@ func TestStoreOutageIsNotInvalidCredentials(t *testing.T) {
 	if _, err := s.TokenPrincipal(ctx, "igt_unknown", netip.MustParseAddr("10.1.2.3")); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("unknown token: %v", err)
 	}
-	if _, err := s.SessionPrincipal(ctx, "unknown", "10.1.2.3"); !errors.Is(err, ErrSessionInvalid) {
+	if _, err := s.SessionPrincipal(ctx, "unknown", anySecret, "10.1.2.3"); !errors.Is(err, ErrSessionInvalid) {
 		t.Fatalf("unknown session: %v", err)
 	}
 	s.st.Close()
 	if _, err := s.TokenPrincipal(ctx, raw, netip.MustParseAddr("10.1.2.3")); err == nil || errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("token with a closed store: %v", err)
 	}
-	if _, err := s.SessionPrincipal(ctx, "any", "10.1.2.3"); err == nil || errors.Is(err, ErrSessionInvalid) {
+	if _, err := s.SessionPrincipal(ctx, "any", anySecret, "10.1.2.3"); err == nil || errors.Is(err, ErrSessionInvalid) {
 		t.Fatalf("session with a closed store: %v", err)
 	}
 }
@@ -435,3 +435,5 @@ func TestSecondFactorToggleSequence(t *testing.T) {
 	check("on again", true)
 	_ = secret
 }
+
+func anySecret(string) bool { return true }

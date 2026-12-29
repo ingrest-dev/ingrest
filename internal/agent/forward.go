@@ -14,6 +14,7 @@ const (
 	HeaderNode      = "X-Ingrest-Node"
 	HeaderPrincipal = "X-Ingrest-Principal"
 	HeaderCSRF      = "X-CSRF-Token"
+	nodeCSRF        = "checked-by-controller"
 )
 
 type forwarded struct {

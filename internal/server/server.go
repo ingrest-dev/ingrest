@@ -504,11 +504,15 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(ctx, p)))
 			return
 		}
-		if c, err := r.Cookie(SessionCookie); err == nil {
-			p, err := s.auth.SessionPrincipal(ctx, c.Value, ip.String())
+		bound, req := sessionBinding(r)
+		if c, err := r.Cookie(SessionCookie); err == nil && bound != nil {
+			p, err := s.auth.SessionPrincipal(ctx, c.Value, bound, ip.String())
 			if err == nil {
 				p.IP = ip
-				ctx = auth.WithPrincipal(ctx, p)
+				ctx, r = auth.WithPrincipal(ctx, p), req
+				if isWebSocket(r) {
+					w.Header().Set(wsProtocolHeader, wsProtocol)
+				}
 				authenticated(w, r)
 			} else if !errors.Is(err, auth.ErrSessionInvalid) {
 				authUnavailable(w, r, ctxEntered(ctx), err)
@@ -545,7 +549,7 @@ func (s *Server) openAPI(w http.ResponseWriter, r *http.Request) {
 
 const apiDescription = `Every action of the panel is an operation of this API; the web UI and the MCP server use the same operations, permissions and audit log.
 
-**Authentication.** Send an API token as ` + "`Authorization: Bearer igt_…`" + `. Tokens are created on the API & MCP page and carry per-area scopes (` + "`<area>:read`, `<area>:write`" + `); the scope an operation needs is listed in ` + "`x-ingrest-scope`" + `. Signed-in browsers use the session cookie and must send ` + "`X-CSRF-Token`" + ` with every request that changes data.
+**Authentication.** Send an API token as ` + "`Authorization: Bearer igt_…`" + `. Tokens are created on the API & MCP page and carry per-area scopes (` + "`<area>:read`, `<area>:write`" + `); the scope an operation needs is listed in ` + "`x-ingrest-scope`" + `. Signed-in browsers use the session cookie and must send ` + "`X-CSRF-Token`" + ` (the ` + "`csrf_token`" + ` of the sign-in reply) with every request: the cookie alone is refused.
 
 **Extensions.** ` + "`x-ingrest-sudo`" + ` operations ask a signed-in user for a recent second factor and need the ` + "`sudo`" + ` scope on a token; ` + "`x-ingrest-session`" + ` operations are available only to signed-in users; ` + "`x-ingrest-destructive`" + ` marks operations that can lose data, stop services, weaken protection or run code. A token calling them over REST needs the ` + "`sudo`" + ` scope: REST calls are not covered by the plan approval of MCP. Tokens issued through OAuth work only on the MCP endpoint.
 

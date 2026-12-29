@@ -151,13 +151,10 @@ func TestPanelFlow(t *testing.T) {
 		t.Fatalf("password-only login: %d %v", code, sess)
 	}
 
+	c.csrf = sess["csrf_token"].(string)
 	if code, _ := c.do("GET", "/api/v1/account", nil); code != 200 {
 		t.Fatalf("account: %d", code)
 	}
-	if code, body := c.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{"audit:read"}}); code != 403 || body["code"] != "csrf" {
-		t.Fatalf("token create without csrf: %d %v", code, body)
-	}
-	c.csrf = sess["csrf_token"].(string)
 	if code, body := c.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{"audit:read"}}); code != 403 || body["code"] != "sudo_required" {
 		t.Fatalf("token create without sudo: %d %v", code, body)
 	}

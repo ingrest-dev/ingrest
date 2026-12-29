@@ -124,8 +124,9 @@ An operation without a body there skips the request body: the call works as befo
 
 ## Not forwarded
 
-`/agent`, `/mcp`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
+`/account`, `/agent`, `/mcp`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
 
+- POST /account/download-link API path removed without deprecation
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
 - GET /mcp/calls API path removed without deprecation
