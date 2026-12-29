@@ -3,6 +3,7 @@ package firewall
 import (
 	"net/netip"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -40,5 +41,23 @@ func TestExceptionListsAreParsedOnce(t *testing.T) {
 	cfg.Exceptions = nil
 	if got := s.exceptionLists(t.Context(), cfg); len(got) != 0 || len(s.parsed) != 0 {
 		t.Fatalf("unused list kept: %v %v", got, s.parsed)
+	}
+}
+
+func TestOverlapping(t *testing.T) {
+	var used []netip.Prefix
+	for _, p := range []string{"198.51.100.0/24", "203.0.113.7/32", "203.0.113.64/26", "2001:db8::/48", "2001:db8:1:1::5/128"} {
+		used = append(used, netip.MustParsePrefix(p))
+	}
+	slices.SortFunc(used, netip.Prefix.Compare)
+	for _, c := range []string{
+		"198.51.100.0/32", "198.51.100.255/32", "198.51.101.0/32", "198.51.99.255/32", "198.51.0.0/16", "203.0.113.0/24", "203.0.113.7/32", "203.0.113.8/32",
+		"203.0.113.127/32", "203.0.113.128/32", "0.0.0.0/8", "255.255.255.255/32", "2001:db8:0:ffff::/64", "2001:db8:1::/64", "2001:db8:1:1::/64", "::/64", "ffff::/64",
+	} {
+		p := netip.MustParsePrefix(c)
+		_, got := overlapping(used, p)
+		if want := slices.ContainsFunc(used, p.Overlaps); got != want {
+			t.Errorf("%s: %v, want %v", c, got, want)
+		}
 	}
 }

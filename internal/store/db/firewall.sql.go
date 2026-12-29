@@ -181,7 +181,7 @@ func (q *Queries) InsertFirewallEntry(ctx context.Context, arg InsertFirewallEnt
 }
 
 const listActiveFirewallEntries = `-- name: ListActiveFirewallEntries :many
-SELECT id, node_id, set_name, cidr, comment, source, expires_at, created_at FROM firewall_entries
+SELECT set_name, cidr, expires_at FROM firewall_entries
 WHERE node_id = ? AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY set_name, cidr
 `
@@ -191,25 +191,22 @@ type ListActiveFirewallEntriesParams struct {
 	ExpiresAt sql.NullTime
 }
 
-func (q *Queries) ListActiveFirewallEntries(ctx context.Context, arg ListActiveFirewallEntriesParams) ([]FirewallEntry, error) {
+type ListActiveFirewallEntriesRow struct {
+	SetName   string
+	Cidr      string
+	ExpiresAt sql.NullTime
+}
+
+func (q *Queries) ListActiveFirewallEntries(ctx context.Context, arg ListActiveFirewallEntriesParams) ([]ListActiveFirewallEntriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listActiveFirewallEntries, arg.NodeID, arg.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FirewallEntry{}
+	items := []ListActiveFirewallEntriesRow{}
 	for rows.Next() {
-		var i FirewallEntry
-		if err := rows.Scan(
-			&i.ID,
-			&i.NodeID,
-			&i.SetName,
-			&i.Cidr,
-			&i.Comment,
-			&i.Source,
-			&i.ExpiresAt,
-			&i.CreatedAt,
-		); err != nil {
+		var i ListActiveFirewallEntriesRow
+		if err := rows.Scan(&i.SetName, &i.Cidr, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -250,6 +247,40 @@ func (q *Queries) ListFirewallBans(ctx context.Context, arg ListFirewallBansPara
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFirewallCIDRs = `-- name: ListFirewallCIDRs :many
+SELECT cidr FROM firewall_entries
+WHERE node_id = ? AND set_name = ? AND (expires_at IS NULL OR expires_at > ?)
+`
+
+type ListFirewallCIDRsParams struct {
+	NodeID    string
+	SetName   string
+	ExpiresAt sql.NullTime
+}
+
+func (q *Queries) ListFirewallCIDRs(ctx context.Context, arg ListFirewallCIDRsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listFirewallCIDRs, arg.NodeID, arg.SetName, arg.ExpiresAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cidr string
+		if err := rows.Scan(&cidr); err != nil {
+			return nil, err
+		}
+		items = append(items, cidr)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

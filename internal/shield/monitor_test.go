@@ -11,11 +11,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
@@ -210,8 +213,8 @@ func TestMonitorDisabled(t *testing.T) {
 
 func TestMonitorRecordsNothingWithoutABan(t *testing.T) {
 	m := newMonitor(t)
-	m.deps.Ban = func(context.Context, string, time.Duration, string, bool) (time.Duration, int, error) {
-		return 0, 0, nil
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		return make([]firewall.BanResult, len(list)), nil
 	}
 	m.ban(t.Context(), banRequest{ip: "198.51.100.1", reason: "rule r1", ttl: time.Hour})
 	if len(m.pending) != 0 {
@@ -222,9 +225,11 @@ func TestMonitorRecordsNothingWithoutABan(t *testing.T) {
 func TestMonitorBanDeps(t *testing.T) {
 	m := newMonitor(t)
 	var calls []string
-	m.deps.Ban = func(_ context.Context, ip string, ttl time.Duration, reason string, _ bool) (time.Duration, int, error) {
-		calls = append(calls, fmt.Sprintf("%s %s %s", ip, ttl, reason))
-		return ttl, 1, io.ErrUnexpectedEOF
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		for _, b := range list {
+			calls = append(calls, fmt.Sprintf("%s %s %s", b.IP, b.TTL, b.Reason))
+		}
+		return nil, io.ErrUnexpectedEOF
 	}
 	m.ban(t.Context(), banRequest{ip: "198.51.100.1", reason: "rule r1", ttl: time.Hour})
 	if len(calls) != 1 || calls[0] != "198.51.100.1 1h0m0s shield: rule r1" {
@@ -314,12 +319,12 @@ func TestFailedAutobanIsRetried(t *testing.T) {
 	m := newMonitor(t)
 	fail := true
 	var calls int
-	m.deps.Ban = func(_ context.Context, _ string, ttl time.Duration, _ string, _ bool) (time.Duration, int, error) {
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
 		calls++
 		if fail {
-			return 0, 0, errors.New("database is locked")
+			return nil, errors.New("database is locked")
 		}
-		return ttl, 1, nil
+		return []firewall.BanResult{{TTL: list[0].TTL, Repeat: 1}}, nil
 	}
 	hit := func() {
 		m.handleAccess(access("198.51.100.7", "/.env", 444, "r1:ban"))
@@ -895,4 +900,57 @@ func TestBlockDecisionOfABanRuleCountsToTheThreshold(t *testing.T) {
 	if len(m.bans) != 2 {
 		t.Fatalf("%d bans, want the ban rule to act at once", len(m.bans))
 	}
+}
+
+func TestBansAreSentTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const slow = 100 * time.Millisecond
+		m := NewMonitor(nil, nil, MonitorDeps{})
+		m.settings = Autoban{Enabled: true, BanTTL: 3600, Window: 600, Blocks: 1}
+		var sizes []int
+		var gaps []time.Duration
+		var last time.Time
+		seen := map[string]int{}
+		m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+			if !last.IsZero() {
+				gaps = append(gaps, time.Since(last))
+			}
+			sizes = append(sizes, len(list))
+			out := make([]firewall.BanResult, len(list))
+			for i, b := range list {
+				seen[b.IP]++
+				out[i] = firewall.BanResult{TTL: b.TTL, Repeat: 1}
+			}
+			time.Sleep(slow)
+			last = time.Now()
+			return out, nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			m.banLoop(ctx)
+			close(done)
+		}()
+		hit := func(from, n int) {
+			for i := range n {
+				m.handleAccess(access(fmt.Sprintf("198.51.%d.%d", 100+(from+i)>>8, (from+i)&255), "/.env", 444, "r1:block"))
+			}
+		}
+		hit(0, 1)
+		synctest.Wait()
+		if len(sizes) != 1 {
+			t.Fatalf("the first ban waits: %v", sizes)
+		}
+		hit(1, 700)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !slices.Equal(sizes, []int{1, 700}) || len(seen) != 701 {
+			t.Fatalf("batches %v, addresses %d", sizes, len(seen))
+		}
+		if gaps[0] != banRest*slow {
+			t.Fatalf("rest %s after a batch of %s", gaps[0], slow)
+		}
+		cancel()
+		<-done
+	})
 }

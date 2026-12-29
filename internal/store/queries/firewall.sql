@@ -15,8 +15,12 @@ SELECT * FROM firewall_entries
 WHERE node_id = ? AND set_name = ? AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY created_at DESC;
 
+-- name: ListFirewallCIDRs :many
+SELECT cidr FROM firewall_entries
+WHERE node_id = ? AND set_name = ? AND (expires_at IS NULL OR expires_at > ?);
+
 -- name: ListActiveFirewallEntries :many
-SELECT * FROM firewall_entries
+SELECT set_name, cidr, expires_at FROM firewall_entries
 WHERE node_id = ? AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY set_name, cidr;
 

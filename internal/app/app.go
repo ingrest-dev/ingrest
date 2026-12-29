@@ -1317,12 +1317,12 @@ func proxyRanges(list []sites.Site) []netip.Prefix {
 	return slices.Compact(out)
 }
 
-func (a *App) ban(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error) {
-	res, err := a.FW.Ban(ctx, firewall.BanInput{IP: ip, TTL: ttl, Reason: reason, Source: "shield", Escalate: escalate})
+func (a *App) ban(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+	res, err := a.FW.BanAll(ctx, list)
 	if err == nil {
 		a.bans.Publish()
 	}
-	return res.TTL, res.Repeat, err
+	return res, err
 }
 
 func (a *App) announce(t systasks.Task, tag, scope string) systasks.Task {

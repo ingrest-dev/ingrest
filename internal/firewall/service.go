@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -1383,74 +1384,191 @@ func setName(set, cidr string) string {
 	return set + "4"
 }
 
-func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, caller netip.Addr) (_ *Entry, err error) {
+const sourceManual = "manual"
+
+func checkEntry(in *EntryInput) error {
+	cidr, err := normalizeCIDR(strings.TrimSpace(in.CIDR))
+	if err != nil {
+		return invalid("cidr", "%v", err)
+	}
+	in.CIDR = cidr
+	in.Comment = cleanComment(in.Comment)
+	if utf8.RuneCountInString(in.Comment) > 128 {
+		return invalid("comment", "at most 128 characters")
+	}
+	if in.TTL < 0 || in.TTL > 365*24*time.Hour {
+		return invalid("ttl", "must be between 0 and one year")
+	}
+	if in.Source == "" {
+		in.Source = sourceManual
+	}
+	return nil
+}
+
+func (s *Service) AddEntry(ctx context.Context, set string, in EntryInput, caller netip.Addr) (*Entry, error) {
 	if err := validSet(set); err != nil {
 		return nil, err
 	}
-	cidr, err := normalizeCIDR(strings.TrimSpace(in.CIDR))
+	if err := checkEntry(&in); err != nil {
+		return nil, err
+	}
+	if set == SetBlock && caller.IsValid() && prefixOf(in.CIDR).Contains(caller.Unmap()) {
+		return nil, invalid("cidr", "%s would block your own address %s", in.CIDR, caller.Unmap())
+	}
+	added, err := s.addEntries(ctx, set, []EntryInput{in})
 	if err != nil {
-		return nil, invalid("cidr", "%v", err)
+		return nil, err
 	}
-	in.Comment = cleanComment(in.Comment)
-	if utf8.RuneCountInString(in.Comment) > 128 {
-		return nil, invalid("comment", "at most 128 characters")
-	}
-	if in.TTL < 0 || in.TTL > 365*24*time.Hour {
-		return nil, invalid("ttl", "must be between 0 and one year")
-	}
-	if in.Source == "" {
-		in.Source = "manual"
-	}
-	p := prefixOf(cidr)
-	if set == SetBlock && caller.IsValid() && p.Contains(caller.Unmap()) {
-		return nil, invalid("cidr", "%s would block your own address %s", cidr, caller.Unmap())
-	}
-	defer s.notifyEntries(ctx, set, &err)
+	return added[0].entry, added[0].refused
+}
+
+type addedEntry struct {
+	entry   *Entry
+	refused error
+}
+
+func (s *Service) addEntries(ctx context.Context, set string, list []EntryInput) ([]addedEntry, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	defer s.entriesToBoot(ctx, &err)
+	out, err := s.addEntriesLocked(ctx, set, list)
+	changed := err == nil && slices.ContainsFunc(out, func(a addedEntry) bool { return a.entry != nil })
+	if changed {
+		s.entriesToBoot(ctx)
+	}
+	s.mu.Unlock()
+	if changed {
+		s.notifyEntries(ctx, set, &err)
+	}
+	return out, err
+}
+
+func (s *Service) addEntriesLocked(ctx context.Context, set string, list []EntryInput) (out []addedEntry, err error) {
 	now := s.now()
 	if _, err := s.st.Q.PurgeExpiredFirewallEntries(ctx, store.NullTime(now)); err != nil {
 		return nil, err
 	}
-	existing, err := s.st.Q.ListFirewallEntries(ctx, db.ListFirewallEntriesParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(now)})
+	used, err := s.usedPrefixes(ctx, set, now)
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range existing {
-		if prefixOf(e.Cidr).Overlaps(p) {
-			return nil, listed("overlaps %s already in the %s", e.Cidr, set)
+	out = make([]addedEntry, len(list))
+	var rows []db.InsertFirewallEntryParams
+	var fresh []netip.Prefix
+	for i, in := range list {
+		p := prefixOf(in.CIDR)
+		hit, ok := overlapping(used, p)
+		if !ok {
+			if k := slices.IndexFunc(fresh, p.Overlaps); k >= 0 {
+				hit, ok = fresh[k], true
+			}
 		}
+		if ok {
+			out[i].refused = listed("overlaps %s already in the %s", cidrOf(hit), set)
+			continue
+		}
+		fresh = append(fresh, p)
+		row := db.InsertFirewallEntryParams{
+			ID: uuid.Must(uuid.NewV7()).String(), NodeID: store.LocalNode, SetName: set, Cidr: in.CIDR,
+			Comment: in.Comment, Source: in.Source, CreatedAt: store.Now(),
+		}
+		if in.TTL > 0 {
+			row.ExpiresAt = store.NullTime(now.Add(in.TTL).UTC().Truncate(time.Second))
+		}
+		rows = append(rows, row)
+		e := entryOut(db.FirewallEntry(row))
+		out[i].entry = &e
 	}
-	row := db.InsertFirewallEntryParams{
-		ID: uuid.Must(uuid.NewV7()).String(), NodeID: store.LocalNode, SetName: set, Cidr: cidr,
-		Comment: in.Comment, Source: in.Source, CreatedAt: store.Now(),
+	if len(rows) == 0 {
+		return out, nil
 	}
-	elem := cidr
-	if in.TTL > 0 {
-		row.ExpiresAt = store.NullTime(now.Add(in.TTL).UTC().Truncate(time.Second))
-		elem = fmt.Sprintf("%s timeout %ds", cidr, int(in.TTL.Seconds()))
+	added, touched := make([]string, 0, len(rows)), make([]string, 0, len(rows))
+	for _, r := range rows {
+		added, touched = append(added, r.ID), append(touched, r.Cidr)
 	}
 	live := s.liveLocked(context.WithoutCancel(ctx))
-	if err := s.st.Q.InsertFirewallEntry(ctx, row); err != nil {
-		if store.IsUniqueViolation(err) {
-			return nil, listed("already in the %s", set)
+	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		for _, r := range rows {
+			if err := q.InsertFirewallEntry(ctx, r); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	if live {
-		s.markDirty(setName(set, cidr))
-		if _, err := s.nft.Run(ctx, "", "add", "element", "inet", Table, setName(set, cidr), "{ "+elem+" }"); err != nil {
-			_, derr := s.st.Q.DeleteFirewallEntry(context.WithoutCancel(ctx), db.DeleteFirewallEntryParams{ID: row.ID, NodeID: store.LocalNode})
-			serr := s.syncSet(ctx, set, cidr)
-			if derr == nil {
-				return nil, errors.Join(err, serr)
-			}
-			slog.Error("firewall entry kept after a failed nft add", "set", set, "cidr", cidr, "err", errors.Join(err, derr))
+	if !live {
+		return out, nil
+	}
+	if err = s.addElements(ctx, set, rows, now); err == nil {
+		return out, nil
+	}
+	derr := s.st.Tx(context.WithoutCancel(ctx), func(q *db.Queries) error {
+		return deleteEntries(context.WithoutCancel(ctx), q, added)
+	})
+	serr := s.syncSets(ctx, set, touched)
+	if derr == nil {
+		return nil, errors.Join(err, serr)
+	}
+	slog.Error("firewall entries kept after a failed nft add", "set", set, "entries", len(rows), "err", errors.Join(err, derr))
+	return out, nil
+}
+
+func (s *Service) usedPrefixes(ctx context.Context, set string, now time.Time) ([]netip.Prefix, error) {
+	cidrs, err := s.st.Q.ListFirewallCIDRs(ctx, db.ListFirewallCIDRsParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(now)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netip.Prefix, 0, len(cidrs))
+	for _, c := range cidrs {
+		out = append(out, prefixOf(c))
+	}
+	slices.SortFunc(out, netip.Prefix.Compare)
+	return out, nil
+}
+
+func overlapping(sorted []netip.Prefix, p netip.Prefix) (netip.Prefix, bool) {
+	i, _ := slices.BinarySearchFunc(sorted, p, netip.Prefix.Compare)
+	for _, k := range []int{i - 1, i} {
+		if k >= 0 && k < len(sorted) && sorted[k].Overlaps(p) {
+			return sorted[k], true
 		}
 	}
-	e := entryOut(db.FirewallEntry(row))
-	return &e, nil
+	return netip.Prefix{}, false
+}
+
+func cidrOf(p netip.Prefix) string {
+	if p.IsSingleIP() {
+		return p.Addr().String()
+	}
+	return p.String()
+}
+
+func deleteEntries(ctx context.Context, q *db.Queries, ids []string) error {
+	for _, id := range ids {
+		if _, err := q.DeleteFirewallEntry(ctx, db.DeleteFirewallEntryParams{ID: id, NodeID: store.LocalNode}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) addElements(ctx context.Context, set string, rows []db.InsertFirewallEntryParams, now time.Time) error {
+	elems := map[string][]string{}
+	for _, r := range rows {
+		elem := r.Cidr
+		if r.ExpiresAt.Valid {
+			elem += fmt.Sprintf(" timeout %ds", int(r.ExpiresAt.Time.Sub(now.Truncate(time.Second)).Seconds()))
+		}
+		name := setName(set, r.Cidr)
+		elems[name] = append(elems[name], elem)
+	}
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(elems)) {
+		s.markDirty(name)
+		fmt.Fprintf(&b, "add element inet %s %s { %s }\n", Table, name, strings.Join(elems[name], ", "))
+	}
+	_, err := s.nft.Run(ctx, b.String(), "-f", "-")
+	return err
 }
 
 type EntryUpdate struct {
@@ -1477,7 +1595,11 @@ func (s *Service) UpdateEntry(ctx context.Context, set, id string, in EntryUpdat
 	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.entriesToBoot(ctx, &err)
+	defer func() {
+		if err == nil {
+			s.entriesToBoot(ctx)
+		}
+	}()
 	r, err := s.entryIn(ctx, set, id)
 	if err != nil {
 		return nil, err
@@ -1557,7 +1679,11 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 	defer s.notifyLifted(ctx, set, &lifted, &err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.entriesToBoot(ctx, &err)
+	defer func() {
+		if err == nil {
+			s.entriesToBoot(ctx)
+		}
+	}()
 	r, err := s.entryIn(ctx, set, id)
 	if err != nil {
 		return err
@@ -1579,6 +1705,48 @@ func (s *Service) DeleteEntry(ctx context.Context, set, id string, caller Caller
 	}
 	lifted = r.Cidr
 	return nil
+}
+
+func (s *Service) dropEntries(ctx context.Context, set string, list []Entry) error {
+	if len(list) == 0 {
+		return nil
+	}
+	ids, cidrs := make([]string, 0, len(list)), make([]string, 0, len(list))
+	for _, e := range list {
+		ids, cidrs = append(ids, e.ID), append(cidrs, e.CIDR)
+	}
+	err := s.dropRows(ctx, set, ids, cidrs)
+	if err != nil {
+		return err
+	}
+	for _, cidr := range cidrs {
+		s.notifyLifted(ctx, set, &cidr, &err)
+	}
+	s.notifyEntries(ctx, set, &err)
+	return nil
+}
+
+func (s *Service) dropRows(ctx context.Context, set string, ids, cidrs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.st.Tx(ctx, func(q *db.Queries) error { return deleteEntries(ctx, q, ids) }); err != nil {
+		return err
+	}
+	s.entriesToBoot(ctx)
+	if !s.liveLocked(context.WithoutCancel(ctx)) {
+		return nil
+	}
+	return s.syncSets(ctx, set, cidrs)
+}
+
+func (s *Service) syncSets(ctx context.Context, set string, cidrs []string) error {
+	var errs []error
+	for _, v6 := range []bool{false, true} {
+		if i := slices.IndexFunc(cidrs, func(c string) bool { return isV6(c) == v6 }); i >= 0 {
+			errs = append(errs, s.syncSet(ctx, set, cidrs[i]))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Service) syncSet(ctx context.Context, set, cidr string) error {

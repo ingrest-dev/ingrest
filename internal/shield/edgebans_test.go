@@ -62,9 +62,13 @@ func newEdgeRig(dir string, st *store.Store) *edgeRig {
 	r.m = NewMonitor(st, events.NewBroker(), MonitorDeps{
 		Scopes: scopes,
 		Edge:   r.e,
-		Ban: func(_ context.Context, ip string, ttl time.Duration, _ string, _ bool) (time.Duration, int, error) {
-			r.fwBans = append(r.fwBans, ip)
-			return ttl, 1, nil
+		Ban: func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+			var out []firewall.BanResult
+			for _, b := range list {
+				r.fwBans = append(r.fwBans, b.IP)
+				out = append(out, firewall.BanResult{TTL: b.TTL, Repeat: 1})
+			}
+			return out, nil
 		},
 	})
 	r.m.now = func() time.Time { return r.now }

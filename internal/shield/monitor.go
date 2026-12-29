@@ -15,6 +15,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/accesslog"
 	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/textx"
@@ -34,6 +35,8 @@ const (
 	eventsMax     = 200000
 	eventsTrim    = 10000
 	statsKeep     = 60 * 24 * time.Hour
+	banQueue      = 4096
+	banRest       = 3
 
 	SourceWeb = "web"
 )
@@ -107,7 +110,7 @@ type MonitorDeps struct {
 	WAFLog    string
 	Geo       func(ip netip.Addr) (country string, asn uint32, org string)
 	Lists     func(ctx context.Context) ([]ListEntry, error)
-	Ban       func(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error)
+	Ban       func(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error)
 	Protected func(ctx context.Context) ([]netip.Prefix, error)
 	Scopes    func(ctx context.Context) (map[string]string, error)
 	Edge      *EdgeBans
@@ -246,7 +249,7 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		hits:     map[hitKey]int64{},
 		counters: newCounterSet(maxCounters),
 		banned:   map[string]time.Time{},
-		bans:     make(chan banRequest, 256),
+		bans:     make(chan banRequest, banQueue),
 		scopes:   map[string]string{},
 		scoped:   deps.Scopes == nil,
 		guarded:  deps.Protected == nil,
@@ -634,46 +637,92 @@ func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reas
 	}
 }
 
-func (m *Monitor) ban(ctx context.Context, b banRequest) {
-	var (
-		ttl    time.Duration
-		repeat int
-		err    error
-	)
-	switch {
-	case b.scope != "" && m.deps.Edge != nil:
-		ttl, repeat, err = m.deps.Edge.Ban(ctx, b.scope, b.ip, b.ttl, b.reason, b.escalate)
-	case b.scope == "" && m.deps.Ban != nil:
-		ttl, repeat, err = m.deps.Ban(ctx, b.ip, b.ttl, "shield: "+b.reason, b.escalate)
-	default:
+func (m *Monitor) banLoop(ctx context.Context) {
+	rest := time.NewTimer(0)
+	defer rest.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-rest.C:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case b := <-m.bans:
+			start := time.Now()
+			m.ban(ctx, m.queued(b)...)
+			rest.Reset(banRest * time.Since(start))
+		}
+	}
+}
+
+func (m *Monitor) queued(first banRequest) []banRequest {
+	list := []banRequest{first}
+	for len(list) < banQueue {
+		select {
+		case b := <-m.bans:
+			list = append(list, b)
+		default:
+			return list
+		}
+	}
+	return list
+}
+
+func (m *Monitor) ban(ctx context.Context, list ...banRequest) {
+	var direct []banRequest
+	for _, b := range list {
+		switch {
+		case b.scope == "":
+			direct = append(direct, b)
+		case m.deps.Edge != nil:
+			ttl, repeat, err := m.deps.Edge.Ban(ctx, b.scope, b.ip, b.ttl, b.reason, b.escalate)
+			if err != nil && !errors.Is(err, errEdgeExempt) {
+				slog.Warn("shield autoban", "ip", b.ip, "err", err)
+			}
+			m.banDone(b, firewall.BanResult{TTL: ttl, Repeat: repeat}, err)
+		}
+	}
+	if len(direct) == 0 || m.deps.Ban == nil {
 		return
 	}
+	in := make([]firewall.BanInput, 0, len(direct))
+	for _, b := range direct {
+		in = append(in, firewall.BanInput{IP: b.ip, TTL: b.ttl, Reason: "shield: " + b.reason, Source: "shield", Escalate: b.escalate})
+	}
+	res, err := m.deps.Ban(ctx, in)
+	if err != nil {
+		slog.Warn("shield autoban", "addresses", len(direct), "first", direct[0].ip, "err", err)
+		res = make([]firewall.BanResult, len(direct))
+	}
+	for i, b := range direct {
+		m.banDone(b, res[i], err)
+	}
+}
+
+func (m *Monitor) banDone(b banRequest, res firewall.BanResult, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if errors.Is(err, errEdgeExempt) {
-		m.mu.Lock()
 		m.banned[b.key] = m.now().Add(time.Minute)
-		m.mu.Unlock()
 		return
 	}
-	if err == nil && repeat == 0 {
+	if err == nil && res.Repeat == 0 {
 		return
 	}
 	detail := b.reason
 	if b.scope != "" {
 		detail += " · edge"
 	}
-	if repeat > 1 {
-		detail += fmt.Sprintf(" · repeat ×%d, %s", repeat, ttl)
+	if res.Repeat > 1 {
+		detail += fmt.Sprintf(" · repeat ×%d, %s", res.Repeat, res.TTL)
 	}
 	if err != nil {
-		slog.Warn("shield autoban", "ip", b.ip, "err", err)
 		detail += ": " + err.Error()
-	}
-	m.mu.Lock()
-	if err != nil {
 		delete(m.banned, b.key)
 	}
 	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
-	m.mu.Unlock()
 }
 
 func (m *Monitor) flush(ctx context.Context) error {
@@ -834,16 +883,7 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 	m.housekeeping(ctx)
 	m.purge(ctx)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case b := <-m.bans:
-				m.ban(ctx, b)
-			}
-		}
-	}()
+	go m.banLoop(ctx)
 	tail := &tailer{path: m.deps.AccessLog}
 	defer tail.close()
 	wafTail := &tailer{path: m.deps.WAFLog}
