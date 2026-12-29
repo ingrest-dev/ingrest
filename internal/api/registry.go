@@ -52,6 +52,7 @@ type Op struct {
 	MaxBody      int64
 	ProxyTimeout time.Duration
 	Produces     []string
+	PlanBind     string
 }
 
 func (o *Op) MCP() bool { return !o.NoMCP && !o.Public && !o.SessionOnly }

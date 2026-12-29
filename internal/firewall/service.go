@@ -33,6 +33,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
@@ -142,6 +143,12 @@ type Change struct {
 	Diff     string            `json:"diff" doc:"Unified diff of the nftables script"`
 	Deadline *time.Time        `json:"deadline,omitempty" doc:"Confirm before this time or the previous rules come back"`
 	Lockouts []FirewallLockout `json:"lockouts,omitempty" doc:"Settings in this change that block your own address; the change is applied anyway"`
+}
+
+type PendingChange struct {
+	DryRun bool   `json:"dry_run,omitempty" doc:"True when nothing was confirmed"`
+	Change string `json:"change,omitempty" doc:"Id of the pending change, returned by dry_run"`
+	Diff   string `json:"diff,omitempty" doc:"What confirming makes permanent, returned by dry_run: unified diff of the nftables script"`
 }
 
 type TestError struct {
@@ -1052,8 +1059,39 @@ func (s *Service) revert(ctx context.Context, confirmed Config) error {
 	return errors.Join(rerr, serr)
 }
 
-func (s *Service) Confirm(ctx context.Context) error {
-	cfg, err := s.confirm(ctx)
+func (c Config) changeID() string {
+	raw, _ := json.Marshal(c)
+	return textx.SHA256Hex(raw)
+}
+
+func (s *Service) PendingChange(ctx context.Context) (*PendingChange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	confirmed, pending, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if pending == nil {
+		return nil, ErrNoChange
+	}
+	now := s.now()
+	if !now.Before(pending.Deadline) {
+		return nil, ErrExpired
+	}
+	defer s.setRenderState(s.renderState())
+	before, err := s.scriptAt(ctx, confirmed, now)
+	if err != nil {
+		return nil, err
+	}
+	after, err := s.scriptAt(ctx, pending.Config, now)
+	if err != nil {
+		return nil, err
+	}
+	return &PendingChange{DryRun: true, Change: pending.Config.changeID(), Diff: diff(before, after) + panelDiff(confirmed, pending.Config)}, nil
+}
+
+func (s *Service) Confirm(ctx context.Context, change string) error {
+	cfg, err := s.confirm(ctx, change)
 	if cfg == nil {
 		return err
 	}
@@ -1063,7 +1101,7 @@ func (s *Service) Confirm(ctx context.Context) error {
 	return errors.Join(err, s.liftExcepted(ctx, *cfg))
 }
 
-func (s *Service) confirm(ctx context.Context) (*Config, error) {
+func (s *Service) confirm(ctx context.Context, change string) (*Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	confirmed, pending, err := s.load(ctx)
@@ -1075,6 +1113,9 @@ func (s *Service) confirm(ctx context.Context) (*Config, error) {
 	}
 	if !s.now().Before(pending.Deadline) {
 		return nil, errors.Join(ErrExpired, s.revertExpired(ctx, confirmed))
+	}
+	if change != "" && change != pending.Config.changeID() {
+		return nil, ErrOtherChange
 	}
 	if err := s.save(ctx, pending.Config, nil); err != nil {
 		return nil, err

@@ -209,11 +209,31 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 			preview = bytes.TrimSpace(out)
 		}
 	}
+	if bound, ok := t.bindPlan(args, preview); ok {
+		canonical = bound
+	}
 	view := t.previewView(preview, args)
 	if view != nil && g.closed() && needsSudo(t) {
 		view = "shown to the person who approves this plan: it can hold data that needs sudo"
 	}
 	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, view)
+}
+
+func (t *tool) bindPlan(args map[string]any, preview []byte) (string, bool) {
+	if t.op.PlanBind == "" {
+		return "", false
+	}
+	v, _ := decodeJSON(preview)
+	doc, _ := v.(map[string]any)
+	id, _ := doc[t.op.PlanBind].(string)
+	if id == "" {
+		return "", false
+	}
+	bound := maps.Clone(args)
+	delete(bound, detailArg)
+	bound[t.op.PlanBind] = id
+	raw, _ := json.Marshal(bound)
+	return string(raw), true
 }
 
 func cutPreview(preview []byte) []byte {

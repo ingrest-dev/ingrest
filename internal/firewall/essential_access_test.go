@@ -73,7 +73,7 @@ func (r *accessRig) apply(cfg Config) error {
 	if _, err := r.s.Apply(r.t.Context(), cfg, false); err != nil {
 		return err
 	}
-	return r.s.Confirm(r.t.Context())
+	return r.s.Confirm(r.t.Context(), "")
 }
 
 func (r *accessRig) allowed(ip string, port int, proto string) bool {
@@ -319,7 +319,7 @@ func TestStoredOnlyRulesOnEssentialPorts(t *testing.T) {
 		t.Helper()
 		_, err := r.s.Apply(ctx, c, false)
 		if err == nil {
-			if err := r.s.Confirm(ctx); err != nil {
+			if err := r.s.Confirm(ctx, ""); err != nil {
 				t.Fatal(err)
 			}
 			return ""
@@ -457,7 +457,7 @@ func TestHeldPanelSourceShowsWithTheFirewallOff(t *testing.T) {
 	if _, err := r.s.AcceptData(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.Confirm(ctx); err != nil {
+	if err := r.s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	held("accepted", false)
@@ -726,7 +726,7 @@ func TestPanelSourcesWithoutNFT(t *testing.T) {
 	if st, _ := s.State(ctx); st.Pending == nil {
 		t.Fatal("no confirmation window")
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	check("confirmed", false, me)
@@ -773,7 +773,7 @@ func TestPanelSourcesWithoutNFT(t *testing.T) {
 	if err := apply("open", DefaultConfig(), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	check("opened", true)
@@ -794,7 +794,7 @@ func TestNFTRemovedAfterSetup(t *testing.T) {
 		if _, err := s.Apply(ctx, cfg, false); err != nil {
 			t.Fatalf("%s: %v", step, err)
 		}
-		if err := s.Confirm(ctx); err != nil {
+		if err := s.Confirm(ctx, ""); err != nil {
 			t.Fatalf("%s: confirm %v", step, err)
 		}
 	}

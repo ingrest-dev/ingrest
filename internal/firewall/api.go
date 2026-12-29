@@ -42,6 +42,18 @@ type fwChangeOut struct {
 	Body Change
 }
 
+type fwConfirmIn struct {
+	DryRun bool   `query:"dry_run" doc:"Return the id and the diff of the pending change without confirming it"`
+	Change string `query:"change" maxLength:"64" doc:"Id from dry_run: confirm only this change, refuse when another one is pending"`
+}
+
+type fwConfirmOut struct {
+	Body struct {
+		PendingChange
+		State
+	}
+}
+
 type fwSetIn struct {
 	Set string `path:"set" enum:"allowlist,blocklist"`
 }
@@ -120,6 +132,8 @@ func apiErr(err error) error {
 		return api.NotFound()
 	case errors.Is(err, ErrNoChange):
 		return api.Conflict("no_pending_change", err.Error())
+	case errors.Is(err, ErrOtherChange):
+		return api.Conflict("other_change", err.Error())
 	case errors.Is(err, ErrExpired):
 		return api.Conflict("expired", err.Error())
 	case errors.Is(err, errNoNFT):
@@ -166,16 +180,26 @@ func Register(r *api.Registry, s *Service) {
 
 	api.Register(r, api.Op{
 		ID: "confirmFirewall", Method: http.MethodPost, Path: "/firewall/confirm", Tag: tag, Scope: "firewall:write", Sudo: true, Idempotent: true, Destructive: true,
-		Summary: "Confirm the pending firewall change",
-	}, func(ctx context.Context, _ *fwEmpty) (*fwStateOut, error) {
-		if err := s.Confirm(ctx); err != nil {
+		Summary:     "Confirm the pending firewall change",
+		Description: "Makes the change of applyFirewall permanent. Apply it first: with nothing pending there is nothing to confirm.",
+		PlanBind:    "change",
+	}, func(ctx context.Context, in *fwConfirmIn) (*fwConfirmOut, error) {
+		out := &fwConfirmOut{}
+		if in.DryRun {
+			ch, err := s.PendingChange(ctx)
+			if err != nil {
+				return nil, apiErr(err)
+			}
+			out.Body.PendingChange = *ch
+		} else if err := s.Confirm(ctx, in.Change); err != nil {
 			return nil, apiErr(err)
 		}
 		st, err := s.State(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return &fwStateOut{Body: *st}, nil
+		out.Body.State = *st
+		return out, nil
 	})
 
 	api.Register(r, api.Op{

@@ -38,11 +38,12 @@ var (
 	countryRe = regexp.MustCompile(`^[A-Z]{2}$`)
 	ifaceRe   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 
-	ErrInvalid   = errors.New("invalid firewall configuration")
-	ErrNotFound  = errors.New("not found")
-	ErrNoChange  = errors.New("no pending change")
-	ErrListsBusy = errors.New("the lists are already being updated")
-	ErrExpired   = errors.New("the change was not confirmed in time and has been reverted")
+	ErrInvalid     = errors.New("invalid firewall configuration")
+	ErrNotFound    = errors.New("not found")
+	ErrNoChange    = errors.New("no pending change")
+	ErrOtherChange = errors.New("another change is pending now: look at it and confirm that one")
+	ErrListsBusy   = errors.New("the lists are already being updated")
+	ErrExpired     = errors.New("the change was not confirmed in time and has been reverted")
 
 	errListed = errors.New("the address is already listed")
 )

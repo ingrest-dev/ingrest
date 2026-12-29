@@ -431,12 +431,17 @@ func (s *Server) handler(t *tool, p *auth.Principal) mcp.ToolHandler {
 			delete(args, planIDArg)
 			delete(args, dryRunArg)
 			delete(args, detailArg)
-			if planID != "" && len(args) == 0 {
+			unbound := t.op.PlanBind != "" && args[t.op.PlanBind] == nil
+			if planID != "" && (len(args) == 0 || unbound) {
 				stored, err := s.planArgs(ctx, planID, t, &caller)
 				if err != nil {
 					return errorResult(err.Error()), nil
 				}
-				args = stored
+				if len(args) == 0 {
+					args = stored
+				} else if id, ok := stored[t.op.PlanBind]; ok {
+					args[t.op.PlanBind] = id
+				}
 			}
 			canonical, _ := json.Marshal(args)
 			if hasDetail {

@@ -147,7 +147,7 @@ func TestOwnLockoutWarnsAndApplies(t *testing.T) {
 			t.Fatalf("%s: apply refused: %v", step.name, err)
 		}
 		if st, _ := s.State(ctx); st.Pending != nil {
-			if err := s.Confirm(ctx); err != nil {
+			if err := s.Confirm(ctx, ""); err != nil {
 				t.Fatalf("%s: confirm refused: %v", step.name, err)
 			}
 		}
@@ -168,7 +168,7 @@ func TestConfirmAfterDeadline(t *testing.T) {
 	s.disarm()
 	s.mu.Unlock()
 	s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
-	if err := s.Confirm(ctx); !errors.Is(err, ErrExpired) {
+	if err := s.Confirm(ctx, ""); !errors.Is(err, ErrExpired) {
 		t.Fatalf("got %v", err)
 	}
 	if strings.Contains(nft.script(), "9000") {
@@ -564,7 +564,7 @@ func TestFailedConfirmKeepsTheTimer(t *testing.T) {
 	if _, err := s.st.DB.ExecContext(ctx, `CREATE TRIGGER no_save BEFORE UPDATE ON firewall_state BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err == nil {
+	if err := s.Confirm(ctx, ""); err == nil {
 		t.Fatal("confirm succeeded without saving")
 	}
 	s.mu.Lock()
@@ -638,7 +638,7 @@ func TestListFileSurvivesARevertedRemoval(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	update("subscribed")
@@ -662,7 +662,7 @@ func TestListFileSurvivesARevertedRemoval(t *testing.T) {
 	if _, err := s.Apply(ctx, without, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	update("removal confirmed")
@@ -683,7 +683,7 @@ func TestDryRunKeepsTheRenderedWorkloads(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(nft.script(), "172.17.0.2") {
@@ -774,7 +774,7 @@ func TestFailedRefreshKeepsTheRenderedWorkloads(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	w.Bridges = map[string]string{"web": "br-bbb"}
@@ -842,7 +842,7 @@ func TestListsRefreshOnEveryLoopRun(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -888,7 +888,7 @@ func TestHostSyncFailureKeepsTheLoadedState(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.env.Cmd = func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -925,7 +925,7 @@ func TestHostSyncFailureNeverWipesTheTable(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.env.Cmd = func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -1020,7 +1020,7 @@ func TestWorkloadsLookupErrorKeepsTheDenies(t *testing.T) {
 	if _, err := s.Apply(ctx, cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := func(step string) {

@@ -105,7 +105,7 @@ func (m *fwMachine) drawConcurrent(t *rapid.T, acts map[string]func(*rapid.T)) (
 			return allowed(err, ErrInvalid)
 		}
 	case "confirm":
-		return op, func() error { return allowed(m.s.Confirm(m.ctx), ErrNoChange, ErrExpired) }
+		return op, func() error { return allowed(m.s.Confirm(m.ctx, ""), ErrNoChange, ErrExpired) }
 	case "revert":
 		return op, func() error { return allowed(m.s.Revert(m.ctx), ErrNoChange) }
 	case "addEntry":
