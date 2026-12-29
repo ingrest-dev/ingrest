@@ -77,7 +77,7 @@ func TestSlowExportEnds(t *testing.T) {
 }
 
 func TestReserveFollowsTheDisk(t *testing.T) {
-	for total, want := range map[uint64]uint64{5 << 30: minFree, 40 << 30: 2 << 30, 4 << 40: maxReserve} {
+	for total, want := range map[uint64]uint64{5 << 30: minFree, 15 << 30: 768 << 20, 4 << 40: maxReserve} {
 		if got := reserveOf(total); got != want {
 			t.Errorf("%d: %d, want %d", total, got, want)
 		}

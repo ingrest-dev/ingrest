@@ -24,7 +24,7 @@ const (
 	minFree    = 512 << 20
 	keepFree   = 256 << 20
 	spaceCheck = 64 << 20
-	maxReserve = 5 << 30
+	maxReserve = 1 << 30
 )
 
 var (
