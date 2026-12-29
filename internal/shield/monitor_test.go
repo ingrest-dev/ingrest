@@ -956,6 +956,13 @@ func TestBansAreSentTogether(t *testing.T) {
 }
 
 func TestABigBatchOfBansIsAllInTheJournal(t *testing.T) {
+	for name, scope := range map[string]string{"direct": "", "behind a proxy": "s1"} {
+		t.Run(name, func(t *testing.T) { bigBatch(t, scope) })
+	}
+}
+
+func bigBatch(t *testing.T, scope string) {
+	t.Helper()
 	m := newMonitor(t)
 	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
 		out := make([]firewall.BanResult, len(list))
@@ -964,9 +971,13 @@ func TestABigBatchOfBansIsAllInTheJournal(t *testing.T) {
 		}
 		return out, nil
 	}
+	m.deps.Edge = &EdgeBans{}
 	list := make([]banRequest, banQueue)
 	for i := range list {
-		list[i] = banRequest{ip: fmt.Sprintf("198.51.%d.%d", 100+i>>8, i&255), reason: "rule r1", ttl: time.Hour}
+		list[i] = banRequest{scope: scope, ip: fmt.Sprintf("198.51.%d.%d", 100+i>>8, i&255), reason: "rule r1", ttl: time.Hour}
+		if scope != "" {
+			list[i].ip = "refused"
+		}
 	}
 	m.pending = make([]ShieldEvent, maxPending-1)
 	for i := range m.pending {
@@ -981,5 +992,30 @@ func TestABigBatchOfBansIsAllInTheJournal(t *testing.T) {
 	var n int
 	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM shield_events WHERE action = 'autoban'").Scan(&n); err != nil || n != 2*banQueue {
 		t.Fatalf("%d bans in the journal of %d: %v", n, 2*banQueue, err)
+	}
+}
+
+func TestABanDuringShutdownIsInTheJournal(t *testing.T) {
+	m := newMonitor(t)
+	started := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	m.deps.Ban = func(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		return []firewall.BanResult{{TTL: time.Hour, Repeat: 1}}, nil
+	}
+	m.bans <- banRequest{ip: "198.51.100.7", reason: "rule r1", ttl: time.Hour}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Run(ctx)
+	}()
+	<-started
+	cancel()
+	<-done
+	var n int
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM shield_events WHERE action = 'autoban'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d bans in the journal: %v", n, err)
 	}
 }

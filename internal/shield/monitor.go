@@ -689,6 +689,19 @@ func (m *Monitor) ban(ctx context.Context, list ...banRequest) {
 			m.banDone(b, firewall.BanResult{TTL: ttl, Repeat: repeat}, err)
 		}
 	}
+	m.banDirect(ctx, direct)
+	m.mu.Lock()
+	full := len(m.pending) >= maxPending
+	m.mu.Unlock()
+	if !full {
+		return
+	}
+	if err := m.flush(context.WithoutCancel(ctx)); err != nil {
+		slog.Warn("shield events", "err", err)
+	}
+}
+
+func (m *Monitor) banDirect(ctx context.Context, direct []banRequest) {
 	if len(direct) == 0 || m.deps.Ban == nil {
 		return
 	}
@@ -703,15 +716,6 @@ func (m *Monitor) ban(ctx context.Context, list ...banRequest) {
 	}
 	for i, b := range direct {
 		m.banDone(b, res[i], err)
-	}
-	m.mu.Lock()
-	full := len(m.pending) >= maxPending
-	m.mu.Unlock()
-	if !full {
-		return
-	}
-	if err := m.flush(ctx); err != nil {
-		slog.Warn("shield events", "err", err)
 	}
 }
 
@@ -897,7 +901,8 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 	m.housekeeping(ctx)
 	m.purge(ctx)
-	go m.banLoop(ctx)
+	var bans sync.WaitGroup
+	bans.Go(func() { m.banLoop(ctx) })
 	tail := &tailer{path: m.deps.AccessLog}
 	defer tail.close()
 	wafTail := &tailer{path: m.deps.WAFLog}
@@ -908,7 +913,10 @@ func (m *Monitor) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			if err := m.flush(context.WithoutCancel(ctx)); err != nil {
+			last := context.WithoutCancel(ctx)
+			err := m.flush(last)
+			bans.Wait()
+			if err := errors.Join(err, m.flush(last)); err != nil {
 				slog.Error("flush shield events", "err", err)
 			}
 			return
