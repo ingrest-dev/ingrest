@@ -232,17 +232,18 @@ func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root boo
 	if !ok {
 		return false, nil
 	}
+	keyed := true
 	switch {
 	case info.Mode().IsRegular() && (id == h.key || tree.holds(p, info, h.secret)):
 		h.hits++
 	case h.live[id] || h.names[p] || root && h.insideLive(p):
-		h.own = append(h.own, p)
+		h.own, keyed = append(h.own, p), false
 	case h.paths[id] != "":
 		h.left = append(h.left, p)
 	default:
 		return false, nil
 	}
-	if root {
+	if root && keyed {
 		h.roots = append(h.roots, p)
 	}
 	if info.IsDir() {

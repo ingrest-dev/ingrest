@@ -194,7 +194,7 @@ func TestPlainArchiveOfASecretItself(t *testing.T) {
 		if got := r.stored(snap, it); len(got) != 0 {
 			t.Errorf("%s: stored %v", src, got)
 		}
-		if len(out.incomplete) != 1 || len(out.warnings) != 1 || !strings.Contains(out.warnings[0], src) || strings.Contains(out.warnings[0], "master key") {
+		if len(out.incomplete) != 0 || len(out.warnings) != 1 || !strings.Contains(out.warnings[0], src) || strings.Contains(out.warnings[0], "master key") {
 			t.Errorf("%s: incomplete %v, warnings %v", src, out.incomplete, out.warnings)
 		}
 	}
