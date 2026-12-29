@@ -242,6 +242,8 @@ func apiErr(err error, prefix, site string) error {
 		return e
 	case errors.Is(err, edge.ErrActivation):
 		return api.Conflict("activation_failed", err.Error())
+	case errors.Is(err, edge.ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	}
 	return err
 }

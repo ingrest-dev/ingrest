@@ -150,6 +150,8 @@ func apiErr(err error) error {
 		return api.NewError(http.StatusUnprocessableEntity, "config_test_failed", "The web server rejected the configuration: "+te.Output)
 	case errors.Is(err, ErrActivation):
 		return api.Conflict("activation_failed", err.Error())
+	case errors.Is(err, ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	case errors.Is(err, ErrInvalid):
 		return api.BadRequest("invalid", err.Error())
 	case errors.Is(err, ErrNotDeployed):

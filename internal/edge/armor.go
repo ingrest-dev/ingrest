@@ -33,7 +33,12 @@ const (
 	driftArmor = "edge.apparmor"
 	armorWait  = 2 * time.Minute
 	armorHint  = "turn the web server kernel rules off to run without them"
+
+	parserNoMemory = 244
+	armorTries     = 3
 )
+
+var ErrKernelRules = errors.New("web server kernel rules")
 
 type EdgeKernel struct {
 	State   string   `json:"state" enum:"active,pending,unavailable,error,off" doc:"pending: the rules are loaded, the running container starts under them at its next deploy"`
@@ -108,7 +113,7 @@ func (m *Manager) syncArmor(ctx context.Context, s Settings, reads []SiteRead) (
 	in := armorInput{hidden: s.Hidden, reads: reads}
 	changed, err := m.loadInput(ctx, in)
 	if err != nil {
-		return false, fmt.Errorf("web server kernel rules: %w (%s)", err, armorHint)
+		return false, fmt.Errorf("%w: %w (%s)", ErrKernelRules, err, armorHint)
 	}
 	m.aa.last.Store(&in)
 	m.drift.Clear(driftArmor)
@@ -299,10 +304,11 @@ func isDir(path string) bool {
 type HostArmor struct {
 	Dir      string
 	Securefs string
+	Compact  string
 }
 
 func NewHostArmor() HostArmor {
-	return HostArmor{Dir: "/etc/apparmor.d", Securefs: "/sys/kernel/security/apparmor"}
+	return HostArmor{Dir: "/etc/apparmor.d", Securefs: "/sys/kernel/security/apparmor", Compact: "/proc/sys/vm/compact_memory"}
 }
 
 func (h HostArmor) file() string { return filepath.Join(h.Dir, ProfileName) }
@@ -357,11 +363,28 @@ func (h HostArmor) Load(ctx context.Context, profile []byte) error {
 	if err := os.WriteFile(tmp, profile, 0o600); err != nil {
 		return err
 	}
-	if out, err := exec.CommandContext(ctx, bin, "-r", tmp).CombinedOutput(); err != nil {
+	if err := h.replace(ctx, bin, tmp); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("apparmor_parser: %w: %s", err, textx.Clip(strings.TrimSpace(string(out)), 500))
+		return err
 	}
 	return os.Rename(tmp, h.file())
+}
+
+func (h HostArmor) replace(ctx context.Context, bin, file string) error {
+	for try := 1; ; try++ {
+		out, err := exec.CommandContext(ctx, bin, "-r", file).CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		err = fmt.Errorf("apparmor_parser: %w: %s", err, textx.Clip(strings.TrimSpace(string(out)), 500))
+		var exit *exec.ExitError
+		if try == armorTries || !errors.As(err, &exit) || exit.ExitCode() != parserNoMemory {
+			return err
+		}
+		if cerr := os.WriteFile(h.Compact, []byte("1"), 0o200); cerr != nil {
+			slog.Debug("compact the memory for the web server kernel rules", "err", cerr)
+		}
+	}
 }
 
 func (h HostArmor) Loaded() bool {

@@ -223,6 +223,8 @@ func apiErr(err error) error {
 		return api.Forbidden("sudo_required", "confirm with a second factor: the change can ban visitors in the firewall")
 	case errors.Is(err, edge.ErrActivation):
 		return api.NewError(http.StatusBadGateway, "activation_failed", err.Error())
+	case errors.Is(err, edge.ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	}
 	return err
 }
