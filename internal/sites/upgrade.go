@@ -200,6 +200,11 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 	return db.UpsertSiteFileParams{SiteID: f.SiteID, Conf: up(f.Conf), Base: up(f.Base), Gen: f.Gen, GenFrom: up(f.GenFrom)}
 }
 
+func upgradeStored(f SiteFile) SiteFile {
+	up := upgradeFile(db.SiteFile{Conf: f.Conf, Base: f.Base, Gen: f.Gen, GenFrom: f.GenFrom})
+	return SiteFile{Conf: up.Conf, Base: up.Base, Gen: up.Gen, GenFrom: up.GenFrom}
+}
+
 func (s *Service) upgradeFiles(ctx context.Context) error {
 	rows, err := s.st.Q.ListSiteFiles(ctx, store.LocalNode)
 	if err != nil {

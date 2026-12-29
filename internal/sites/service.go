@@ -1130,6 +1130,11 @@ func (s *Service) rollbackLocked(ctx context.Context, versionID, raw string, sna
 	if err != nil {
 		return nil, err
 	}
+	for i := range snap {
+		if snap[i].File != nil {
+			snap[i].File = new(upgradeStored(*snap[i].File))
+		}
+	}
 	legacySnap(r, raw, snap)
 	snapshot, files, notes, err := s.restoreSet(ctx, r, snap)
 	if err != nil {
@@ -1243,7 +1248,7 @@ func (s *Service) restoreSet(ctx context.Context, r Renderer, snap []snapSite) (
 		}
 		snapshot = append(snapshot, site)
 		if x.File != nil {
-			files[x.ID] = *x.File
+			files[x.ID] = wrapFile(*x.File, shellRoutes(site))
 		}
 	}
 	return snapshot, files, notes, nil
