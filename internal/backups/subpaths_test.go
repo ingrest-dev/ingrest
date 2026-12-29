@@ -467,23 +467,47 @@ func TestRestoreKeepsBackupFolders(t *testing.T) {
 	if _, err := r.s.CreateStorage(t.Context(), BackupStorageInput{Name: "disk", Kind: KindLocal, Path: disk}); err != nil {
 		t.Fatal(err)
 	}
+	put(t, src, map[string]string{"data/disk/index": "old", "data/disk/gone": "old"})
 	backup, err := r.run("backup", nil)
 	if err != nil || backup.Status != "succeeded" {
 		t.Fatalf("backup %+v %v", backup, err)
 	}
-	put(t, src, map[string]string{"etc/config.yaml": "two", "data/state": "two", "data/stray": "x", "data/disk/pack": "copy", "data/backups/safety/pack": "copy"})
+	put(t, src, map[string]string{"etc/config.yaml": "two", "data/state": "two", "data/stray": "x", "data/disk/pack": "copy", "data/disk/index": "new", "data/backups/safety/pack": "copy"})
+	if err := os.Remove(filepath.Join(disk, "gone")); err != nil {
+		t.Fatal(err)
+	}
 	key := "path:" + src
 	run, err := r.run("restore", &BackupRestoreInput{Snapshot: backup.Snapshot, Mode: "original", Items: []string{key}})
 	if err != nil || run.Status != "succeeded" {
 		t.Fatalf("restore %+v %v", run, err)
 	}
 	got := tree(t, src)
-	for name, want := range map[string]string{"etc/config.yaml": "one", "data/state": "one", "data/disk/pack": "copy", "data/backups/safety/pack": "copy"} {
+	for name, want := range map[string]string{"etc/config.yaml": "one", "data/state": "one", "data/disk/pack": "copy", "data/disk/index": "new", "data/disk/gone": "", "data/backups/safety/pack": "copy"} {
 		if got[name] != want {
 			t.Errorf("%s = %q, want %q", name, got[name], want)
 		}
 	}
 	if _, ok := got["data/stray"]; ok {
 		t.Error("a file the snapshot lacks is still there")
+	}
+}
+
+func TestRoomInPlaceSkipsKeptFolders(t *testing.T) {
+	s := newTestService(t)
+	src := t.TempDir()
+	put(t, src, map[string]string{"a": strings.Repeat("x", 64<<10), "disk/pack": strings.Repeat("x", 1<<20)})
+	s.room = func(int) (int64, bool) { return 0, true }
+	pin, err := pinDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pin.Close() }()
+	keep := keyChain(filepath.Join(src, "disk"))
+	need := sizeCount{data: 512 << 10}
+	if err := s.roomInPlace(need, src, pin, nil); err != nil {
+		t.Fatalf("without kept folders: %v", err)
+	}
+	if err := s.roomInPlace(need, src, pin, keep); !errors.Is(err, errUnchanged) {
+		t.Fatalf("a kept folder counted as free space: %v", err)
 	}
 }

@@ -214,7 +214,7 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 			}
 		}
 		if clear {
-			if err := s.roomInPlace(size, src, pin); err != nil {
+			if err := s.roomInPlace(size, src, pin, keep); err != nil {
 				return err
 			}
 		}
@@ -237,7 +237,7 @@ const (
 	stageBlock    = 4096
 )
 
-func (s *Service) roomInPlace(c sizeCount, src string, pin *pinnedDir) error {
+func (s *Service) roomInPlace(c sizeCount, src string, pin *pinnedDir, keep keepSet) error {
 	free, ok := s.room(pin.fd())
 	if !ok || c.data <= free {
 		return nil
@@ -255,6 +255,12 @@ func (s *Service) roomInPlace(c sizeCount, src string, pin *pinnedDir) error {
 		fi, err := d.Info()
 		if err != nil {
 			return err
+		}
+		if id, ok := idOf(fi); ok && keep.has(id) {
+			if d.IsDir() && keep[id] {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 			have += st.Blocks * 512
@@ -496,10 +502,11 @@ func moveOver(from, to int, n string, keep keepSet, log Logger) error {
 		return err
 	}
 	aDir, bDir := a.Mode&unix.S_IFMT == unix.S_IFDIR, b.Mode&unix.S_IFMT == unix.S_IFDIR
+	id := fileID{dev: b.Dev, ino: b.Ino}
 	switch {
-	case aDir && bDir:
+	case aDir && bDir && !keep[id]:
 		return moveDirs(from, to, n, keep, log)
-	case keep.has(fileID{dev: b.Dev, ino: b.Ino}):
+	case keep.has(id):
 		if log != nil {
 			log.Logf("Kept the live %s", n)
 		}
