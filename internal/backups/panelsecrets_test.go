@@ -294,5 +294,6 @@ func TestEarlierPlainArchiveRestore(t *testing.T) {
 	}
 	want = generation("old", "old")
 	want["etc/master.key"] = "live etc/master.key"
+	want["data/backups/safety/pack"] = "live data/backups/safety/pack"
 	r.check("a local storage puts everything back", want)
 }

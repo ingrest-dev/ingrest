@@ -1433,17 +1433,17 @@ func (k keepSet) add(more keepSet) {
 
 func (s *Service) keepLive(ctx context.Context, t target, lives ...string) (keepSet, error) {
 	keep := keyChain(s.deps.MasterKey)
-	if t.obj == nil || keepsKey(t.view) {
-		return keep, nil
-	}
-	dirs, err := s.keyDirs(ctx)
+	paths, err := s.keyDirs(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if t.obj != nil && !keepsKey(t.view) {
+		paths = append(paths, s.liveSecrets()...)
 	}
 	if keep == nil {
 		keep = keepSet{}
 	}
-	for _, p := range append(dirs, s.liveSecrets()...) {
+	for _, p := range paths {
 		if !slices.ContainsFunc(lives, func(live string) bool { return fsutil.Within(resolved(p), resolved(live)) }) {
 			keep.add(keyChain(p))
 		}

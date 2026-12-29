@@ -444,3 +444,46 @@ func TestForeignRestoreStaysInsideItsRoots(t *testing.T) {
 		t.Fatalf("root made by the restore: %v %v", fi.Mode(), err)
 	}
 }
+
+func TestRestoreKeepsBackupFolders(t *testing.T) {
+	bin := os.Getenv("INGREST_TEST_RESTIC")
+	if bin == "" {
+		t.Skip("set INGREST_TEST_RESTIC to a restic binary")
+	}
+	src := t.TempDir()
+	put(t, src, map[string]string{"etc/config.yaml": "one", "data/state": "one"})
+	r := newResticRig(t, []BackupSource{{Kind: SourcePath, Path: src}}, BackupKeep{Daily: 1})
+	r.s.deps.Data = filepath.Join(src, "data")
+	if err := os.Remove(r.s.deps.Tools.Path(Restic)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bin, r.s.deps.Tools.Path(Restic)); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(src, "data", "disk")
+	if err := os.MkdirAll(disk, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.CreateStorage(t.Context(), BackupStorageInput{Name: "disk", Kind: KindLocal, Path: disk}); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := r.run("backup", nil)
+	if err != nil || backup.Status != "succeeded" {
+		t.Fatalf("backup %+v %v", backup, err)
+	}
+	put(t, src, map[string]string{"etc/config.yaml": "two", "data/state": "two", "data/stray": "x", "data/disk/pack": "copy", "data/backups/safety/pack": "copy"})
+	key := "path:" + src
+	run, err := r.run("restore", &BackupRestoreInput{Snapshot: backup.Snapshot, Mode: "original", Items: []string{key}})
+	if err != nil || run.Status != "succeeded" {
+		t.Fatalf("restore %+v %v", run, err)
+	}
+	got := tree(t, src)
+	for name, want := range map[string]string{"etc/config.yaml": "one", "data/state": "one", "data/disk/pack": "copy", "data/backups/safety/pack": "copy"} {
+		if got[name] != want {
+			t.Errorf("%s = %q, want %q", name, got[name], want)
+		}
+	}
+	if _, ok := got["data/stray"]; ok {
+		t.Error("a file the snapshot lacks is still there")
+	}
+}
