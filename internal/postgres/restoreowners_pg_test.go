@@ -65,7 +65,8 @@ const ownersOf = `SELECT string_agg(o, ' ' ORDER BY o) FROM (
 func TestRestoreKeepsOrdinaryOwnersLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)
-	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_shared": "LOGIN", "zz_boss": "SUPERUSER", "zz_far": "LOGIN"})
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_shared": "LOGIN", "zz_boss": "SUPERUSER", "zz_far": "LOGIN", "zz_member": "LOGIN"})
+	l.exec(t, "GRANT "+ident(l.db)+" TO zz_member")
 	l.exec(t, "GRANT zz_far TO postgres")
 	r, err := l.svc.row(t.Context(), l.id)
 	if err != nil {
@@ -84,7 +85,7 @@ func TestRestoreKeepsOrdinaryOwnersLive(t *testing.T) {
 	defer func() { _, _ = other.Exec(context.Background(), "DROP SCHEMA zz_elsewhere") }()
 	l.exec(t, `CREATE SCHEMA shop AUTHORIZATION zz_app;
 CREATE TABLE shop.orders (id serial PRIMARY KEY); INSERT INTO shop.orders DEFAULT VALUES;
-CREATE TABLE public.items (id int); CREATE TABLE public.shared (id int); CREATE TABLE public.boss (id int); CREATE TABLE public.far (id int); CREATE TABLE public.mine (id int);
+CREATE TABLE public.items (id int); CREATE TABLE public.shared (id int); CREATE TABLE public.boss (id int); CREATE TABLE public.far (id int); CREATE TABLE public.mine (id int); CREATE TABLE public.team (id int); ALTER TABLE public.team OWNER TO zz_member;
 CREATE VIEW public.seen AS SELECT id FROM public.items;
 CREATE FUNCTION public.plain(a int, OUT b numeric) LANGUAGE sql AS 'SELECT 1.0';
 CREATE FUNCTION public.definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
@@ -94,7 +95,7 @@ ALTER TABLE public.shared OWNER TO zz_shared; ALTER FUNCTION public.plain(int) O
 ALTER TABLE public.boss OWNER TO zz_boss; ALTER TABLE public.mine OWNER TO `+ident(l.db))
 	path := l.dumpFile(t, "plain")
 	mine := "=" + l.db
-	want := strings.Join([]string{"boss" + mine, "definer" + mine, "definer_app=zz_app", "far" + mine, "items=zz_app", "mine" + mine, "orders=zz_app", "orders_id_seq=zz_app", "plain=zz_shared", "seen=zz_app", "shared=zz_shared", "shop=zz_app"}, " ")
+	want := strings.Join([]string{"boss" + mine, "definer" + mine, "definer_app=zz_app", "far" + mine, "items=zz_app", "mine" + mine, "orders=zz_app", "orders_id_seq=zz_app", "plain=zz_shared", "seen=zz_app", "shared=zz_shared", "shop=zz_app", "team=zz_member"}, " ")
 	for _, step := range []string{"first", "again"} {
 		log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
 		if err != nil {

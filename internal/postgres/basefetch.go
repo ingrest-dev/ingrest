@@ -165,15 +165,11 @@ func copySize(w *walg, name string) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = root.Close() }()
-	if !onFuse(root) {
+	entries := backupEntries(name)
+	if openToAll(root, entries) {
 		return 0, nil
 	}
-	return backupSize(root, backupEntries(name))
-}
-
-func onFuse(root *os.Root) bool {
-	var st syscall.Statfs_t
-	return syscall.Statfs(root.Name(), &st) != nil || st.Type == fuseMagic
+	return backupSize(root, entries)
 }
 
 func shareBackup(dir, name, tmp string) ([]mount.Mount, error) {
@@ -205,7 +201,8 @@ func modeForAll(fi fs.FileInfo) fs.FileMode {
 }
 
 func openToAll(root *os.Root, entries []string) bool {
-	if onFuse(root) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(root.Name(), &st); err != nil || st.Type == fuseMagic {
 		return false
 	}
 	for _, e := range entries {

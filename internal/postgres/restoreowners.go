@@ -24,7 +24,7 @@ const ownerFacts = `WITH known AS (SELECT oid, datdba, datname = $2 AS live FROM
 	named AS (SELECT oid, rolname FROM pg_roles WHERE rolname = ANY($1)),
 	uses AS (SELECT refobjid AS role, dbid, classid, objid, deptype FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass)
 SELECT o.rolname::text,
-	EXISTS (SELECT 1 FROM pg_roles m WHERE pg_has_role(o.oid, m.oid, 'MEMBER') AND (m.rolsuper OR m.rolcreaterole OR m.rolreplication OR m.rolbypassrls OR m.rolname ~ '^pg_')),
+	EXISTS (SELECT 1 FROM pg_roles m WHERE pg_has_role(o.oid, m.oid, 'MEMBER') AND (m.rolsuper OR m.rolcreaterole OR m.rolreplication OR m.rolbypassrls OR m.rolname ~ '^pg_' AND m.rolname <> 'pg_database_owner')),
 	EXISTS (SELECT 1 FROM known k WHERE k.live AND (k.datdba = o.oid OR EXISTS (SELECT 1 FROM uses u WHERE u.role = o.oid AND u.dbid = k.oid AND u.deptype = 'o'))),
 	EXISTS (SELECT 1 FROM pg_roles m JOIN uses u ON u.role = m.oid WHERE pg_has_role(o.oid, m.oid, 'MEMBER')
 		AND NOT EXISTS (SELECT 1 FROM known k WHERE u.dbid = k.oid OR u.dbid = 0 AND u.classid = 'pg_database'::regclass AND u.objid = k.oid))
