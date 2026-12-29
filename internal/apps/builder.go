@@ -259,6 +259,7 @@ type buildRequest struct {
 	mask    func([]byte) []byte
 	salt    []byte
 	cache   string
+	fork    bool
 	service *composeService
 	roots   []string
 }
@@ -369,11 +370,17 @@ func (s *Service) build(ctx context.Context, b *builder, req buildRequest, load 
 	if req.cache != "" && req.spec.Build.Builder != "railpack" {
 		args = append(args, "--opt", "build-arg:BUILDKIT_CACHE_MOUNT_NS="+req.cache)
 	}
-	config, cleanup, err := s.registryConfig(ctx, req.workdir)
-	if err != nil {
-		return err
+	config := ""
+	if req.fork {
+		req.logf("Building without registry logins: the pull request comes from a fork")
+	} else {
+		dir, cleanup, err := s.registryConfig(ctx, req.workdir)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		config = dir
 	}
-	defer cleanup()
 	env = append(env, "BUILDKIT_COLORS=", "NO_COLOR=1")
 	if config != "" {
 		env = append(env, "DOCKER_CONFIG="+config)
@@ -391,7 +398,7 @@ func (s *Service) build(ctx context.Context, b *builder, req buildRequest, load 
 		_, _ = io.Copy(io.Discard, pr)
 		done <- err
 	}()
-	err = b.exec(ctx, buildctlCall{Args: args, Env: env, Stdout: pw, Stderr: out})
+	err := b.exec(ctx, buildctlCall{Args: args, Env: env, Stdout: pw, Stderr: out})
 	_ = pw.CloseWithError(err)
 	consumeErr := <-done
 	out.Flush()

@@ -831,7 +831,7 @@ func publishTree(tmp, final string) error {
 
 func (d *deployRun) buildRequest(dir string) buildRequest {
 	box := d.s.deps.Box
-	return buildRequest{spec: d.spec, workdir: d.workdir, context: dir, logf: d.logf, log: d.log, mask: d.mask, salt: box.Derive("app-build-salt:"+d.src.ID, 16), cache: hex.EncodeToString(box.Derive("app-build-cache:"+d.app.ID, 16))}
+	return buildRequest{spec: d.spec, workdir: d.workdir, context: dir, logf: d.logf, log: d.log, mask: d.mask, salt: box.Derive("app-build-salt:"+d.src.ID, 16), cache: hex.EncodeToString(box.Derive("app-build-cache:"+d.app.ID, 16)), fork: d.preview != nil && d.preview.Fork}
 }
 
 func (d *deployRun) runBuild(ctx context.Context, ctxDir string) error {

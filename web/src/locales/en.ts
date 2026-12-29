@@ -4478,7 +4478,7 @@ export default {
       limit: "At most at once",
       forks: "Build pull requests from forks",
       forksHint:
-        "Their code runs on this server with this app’s environment and the secrets marked for previews. Leave off for public repositories.",
+        "Their code runs on this server with this app’s environment and the secrets marked for previews, but without registry logins. Leave off for public repositories.",
       database: "Connect previews to the app database",
       databaseHint:
         "On: pull request code can change production data. Off: previews get no DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO* or PG* variables (PGID and PGP_* pass) and do not join an ingrest-pg-* network. Release commands never run in previews.",

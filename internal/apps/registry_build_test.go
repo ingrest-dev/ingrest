@@ -43,6 +43,14 @@ func scriptExec(bin string) func(context.Context, buildctlCall) error {
 
 func runFakeBuild(t *testing.T, s *Service, dir string, env []EnvVar) error {
 	t.Helper()
+	return runFakeBuildFor(t, s, dir, env, nil)
+}
+
+func runFakeBuildFor(t *testing.T, s *Service, dir string, env []EnvVar, preview *PreviewInfo) error {
+	t.Helper()
+	if s.deps.Box == nil {
+		s.deps.Box = newTestService(t).deps.Box
+	}
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,10 +59,9 @@ func runFakeBuild(t *testing.T, s *Service, dir string, env []EnvVar) error {
 	}
 	b := &builder{exec: scriptExec(fakeBuildctl(t, dir))}
 	spec := AppSpec{Build: AppBuild{Builder: "dockerfile"}}
-	return s.build(t.Context(), b, buildRequest{
-		spec: spec, env: env, workdir: dir, context: dir, output: filepath.Join(dir, "out"),
-		logf: func(string, ...any) {}, log: io.Discard, mask: func(b []byte) []byte { return b },
-	}, nil)
+	req := (&deployRun{s: s, spec: spec, workdir: dir, preview: preview, log: io.Discard}).buildRequest(dir)
+	req.env, req.output, req.logf = env, filepath.Join(dir, "out"), func(string, ...any) {}
+	return s.build(t.Context(), b, req, nil)
 }
 
 func TestBuildGetsRegistryCredentials(t *testing.T) {
@@ -82,6 +89,31 @@ func TestBuildGetsRegistryCredentials(t *testing.T) {
 	for _, d := range []string{data, dir} {
 		if left, _ := filepath.Glob(filepath.Join(d, ".auth-*")); len(left) != 0 {
 			t.Fatalf("credentials left behind: %v", left)
+		}
+	}
+}
+
+func TestForkPreviewBuildsWithoutRegistryLogins(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		preview *PreviewInfo
+		logins  bool
+	}{
+		{"app", nil, true},
+		{"preview of the repository", &PreviewInfo{Number: 1}, true},
+		{"preview of a fork", &PreviewInfo{Number: 2, Fork: true}, false},
+	} {
+		dir := t.TempDir()
+		s := newTestService(t)
+		s.deps.Registries = func(context.Context) ([]registries.Auth, error) {
+			return []registries.Auth{{Host: "r.example.com", Username: "u", Password: "p"}}, nil
+		}
+		if err := runFakeBuildFor(t, s, dir, nil, c.preview); err != nil {
+			t.Fatal(err)
+		}
+		used, _ := os.ReadFile(filepath.Join(dir, "used"))
+		if (strings.TrimSpace(string(used)) != "") != c.logins {
+			t.Errorf("%s: DOCKER_CONFIG %q", c.name, used)
 		}
 	}
 }
