@@ -72,6 +72,13 @@ func TestAnonymousRefusalsSkipAudit(t *testing.T) {
 	step("signed-in lockout", http.StatusTooManyRequests, true, true)
 	step("anonymous success", http.StatusOK, false, true)
 	step("anonymous bad request", http.StatusUnprocessableEntity, false, true)
+	for range 8 {
+		step("anonymous failure up to the limit", http.StatusUnauthorized, false, true)
+	}
+	step("anonymous failure over the limit", http.StatusUnauthorized, false, false)
+	step("anonymous bad request over the limit", http.StatusUnprocessableEntity, false, false)
+	step("signed-in failure", http.StatusUnauthorized, true, true)
+	step("anonymous success after refusals", http.StatusOK, false, true)
 	if v, err := audit.Verify(t.Context(), st); err != nil || !v.OK || v.Checked != rows {
 		t.Fatalf("chain after skipped rows: %+v %v", v, err)
 	}

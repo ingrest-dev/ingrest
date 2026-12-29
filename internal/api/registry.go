@@ -96,12 +96,13 @@ type Registry struct {
 	audit    *audit.Recorder
 	ops      []*Op
 	onChange func(Change)
+	refused  *refusals
 }
 
 func (r *Registry) OnChange(fn func(Change)) { r.onChange = fn }
 
 func NewRegistry(humaAPI huma.API, rec *audit.Recorder) *Registry {
-	return &Registry{API: humaAPI, audit: rec}
+	return &Registry{API: humaAPI, audit: rec, refused: newRefusals()}
 }
 
 func (r *Registry) Ops() []*Op { return r.ops }
@@ -230,7 +231,7 @@ func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {
 			ctx = huma.WithContext(ctx, audit.WithCollector(ctx.Context()))
 		}
 		next(ctx)
-		if op.Public && p == nil && ctx.Status() == http.StatusTooManyRequests {
+		if op.Public && p == nil && ctx.Status() >= http.StatusBadRequest && !r.recordsRefusal(ctx) {
 			return
 		}
 		if logged || !op.NoAudit && audit.Forced(ctx.Context()) {
@@ -240,6 +241,17 @@ func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {
 			}
 		}
 	}
+}
+
+func (r *Registry) recordsRefusal(ctx huma.Context) bool {
+	if ctx.Status() == http.StatusTooManyRequests {
+		return false
+	}
+	skipped, ok := r.refused.record(httpx.ClientIP(ctx.Context()), time.Now())
+	if skipped > 0 {
+		audit.Detail(ctx.Context(), "skipped_refusals", skipped)
+	}
+	return ok
 }
 
 func CSRFValid(got, want string) bool {
