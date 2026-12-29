@@ -355,7 +355,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true, SudoIf: "the rule starts to ban visitors, or its conditions or sites cover more than before, or an allow rule above a rule that bans visitors covers less",
+		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true, SudoIf: "the rule starts to ban visitors, or its conditions or sites cover more than before, or a rule above one that bans visitors covers less",
 		Summary:     "Replace a Shield rule",
 		Description: "Preset rules accept only disabled, log_only and sites.",
 	}, func(ctx context.Context, in *shieldUpdateIn) (*shieldChangeOut, error) {
@@ -366,7 +366,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on a rule that bans visitors, or turns off an allow rule above one",
+		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on a rule that bans visitors, or turns off a rule above one",
 		Summary:     "Turn a Shield rule on or off",
 		Description: "Changes only this flag, so it cannot overwrite a concurrent edit of the rule.",
 	}, func(ctx context.Context, in *shieldRuleEnabledIn) (*shieldChangeOut, error) {
@@ -377,7 +377,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "deleteShieldRule", Method: http.MethodDelete, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it is an allow rule above a rule that bans visitors",
+		ID: "deleteShieldRule", Method: http.MethodDelete, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "the rule is above one that bans visitors",
 		Summary: "Delete a Shield rule",
 	}, func(ctx context.Context, in *shieldIDIn) (*shieldChangeOut, error) {
 		auditRule(ctx, s, in.ID)
@@ -386,7 +386,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "orderShieldRules", Method: http.MethodPut, Path: "/shield/rules/order", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "a rule that bans visitors moves above an allow rule",
+		ID: "orderShieldRules", Method: http.MethodPut, Path: "/shield/rules/order", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "a rule that bans visitors moves above another rule",
 		Summary: "Reorder Shield rules",
 	}, func(ctx context.Context, in *shieldOrderIn) (*shieldChangeOut, error) {
 		res, err := s.OrderRules(ctx, opts(ctx, in.DryRun), in.Body.IDs)
@@ -404,7 +404,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on rules that ban visitors, adds sites to them or moves them above an allow rule",
+		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on rules that ban visitors, adds sites to them, or removes or moves rules above one",
 		Summary:     "Enable or disable a preset",
 		Description: "Enabling adds the preset rules at the top of the list for the chosen sites; disabling removes them.",
 	}, func(ctx context.Context, in *shieldPresetIn) (*shieldChangeOut, error) {
@@ -435,7 +435,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldAttack", Method: http.MethodPut, Path: "/shield/attack", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "a rule starts to ban visitors of a site where Shield is off or only logs",
+		ID: "setShieldAttack", Method: http.MethodPut, Path: "/shield/attack", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "attack mode starts or ends later and a rule bans visitors of a site where Shield is off or only logs",
 		Summary:     "Turn attack mode on or off",
 		Description: "Attack mode sends every visitor of every enabled HTTP site without a solved check through the browser check and turns itself off after the given minutes. Sites with a custom configuration are not covered.",
 	}, func(ctx context.Context, in *shieldAttackIn) (*shieldChangeOut, error) {

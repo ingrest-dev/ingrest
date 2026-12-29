@@ -74,10 +74,11 @@ func TestExposingVisitorsToBansNeedsSudo(t *testing.T) {
 			step("off", false, "PUT", shop, mode("off"))
 			step("log only after off", false, "PUT", shop, mode("log"))
 			step("attack over log only", true, "PUT", attack, map[string]any{"minutes": 5})
-			step("longer attack", false, "PUT", attack, map[string]any{"minutes": 50})
-			step("mode during an attack", false, "PUT", shop, mode("on"))
+			step("longer attack", true, "PUT", attack, map[string]any{"minutes": 50})
+			step("mode during an attack", true, "PUT", shop, mode("on"))
+			step("shorter attack", false, "PUT", attack, map[string]any{"minutes": 5})
 			step("attack ends", false, "PUT", attack, map[string]any{"minutes": 0})
-			step("attack over on", false, "PUT", attack, map[string]any{"minutes": 5})
+			step("attack again", false, "PUT", attack, map[string]any{"minutes": 5})
 			step("attack ends again", false, "PUT", attack, map[string]any{"minutes": 0})
 
 			rule := "/shield/rules/" + office
@@ -87,7 +88,7 @@ func TestExposingVisitorsToBansNeedsSudo(t *testing.T) {
 			step("only the other site", true, "PUT", rule, allow(map[string]any{"sites": []string{siteB}}, "192.0.2.2"))
 			step("all sites", false, "PUT", rule, allow(nil, "192.0.2.2"))
 			step("only the site with bans", false, "PUT", rule, allow(map[string]any{"sites": []string{siteA}}, "192.0.2.2"))
-			step("allow becomes block", true, "PUT", rule, allow(map[string]any{"action": "block"}, "192.0.2.2"))
+			step("allow becomes block", false, "PUT", rule, allow(map[string]any{"action": "block"}, "192.0.2.2"))
 			step("allow again", false, "PUT", rule, allow(nil, "192.0.2.2"))
 			step("ban above allow", true, "PUT", "/shield/rules/order", order(ban, office))
 			step("allow rule below off", false, "PUT", rule+"/enabled", off)
@@ -97,6 +98,13 @@ func TestExposingVisitorsToBansNeedsSudo(t *testing.T) {
 			step("allow off", true, "PUT", rule+"/enabled", off)
 			step("allow on", false, "PUT", rule+"/enabled", on)
 			step("delete allow", true, "DELETE", rule, nil)
+
+			slow := step("limit rule", false, "POST", "/shield/rules", ruleBody(map[string]any{"name": "limit", "action": "limit", "limit": map[string]any{"requests": 5, "per": "minute"}}))
+			step("limit above ban", false, "PUT", "/shield/rules/order", order(slow, ban))
+			step("limit that only logs", false, "PUT", "/shield/rules/"+slow, ruleBody(map[string]any{"name": "limit", "action": "limit", "log_only": true, "limit": map[string]any{"requests": 5, "per": "minute"}}))
+			step("limit off", true, "PUT", "/shield/rules/"+slow+"/enabled", off)
+			step("limit on", false, "PUT", "/shield/rules/"+slow+"/enabled", on)
+			step("delete limit", true, "DELETE", "/shield/rules/"+slow, nil)
 
 			office = step("allow at the end", false, "POST", "/shield/rules", allow(nil, "192.0.2.1"))
 			step("allow to the top", false, "PUT", "/shield/rules/order", order(office, ban))
@@ -167,9 +175,9 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 			return slices.Contains(c.Values, v) == c.negated()
 		})
 	}
-	decide := func(c Config, site, method, country string) string {
-		if !c.actsOn(site, now) {
-			return ActionAllow
+	decide := func(c Config, at time.Time, site, method, country string) string {
+		if !c.actsOn(site, at) {
+			return ""
 		}
 		for _, r := range c.Rules {
 			if !r.Disabled && r.covers(site) && matches(r, method, country) {
@@ -193,13 +201,21 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 		return out
 	})
 	scope := rapid.SampledFrom([][]string{nil, {siteA}, {siteB}, {siteA, siteB}})
+	ends := rapid.Custom(func(t *rapid.T) *time.Time {
+		n := rapid.IntRange(-1, 3).Draw(t, "attack minutes")
+		if n == 0 {
+			return nil
+		}
+		end := now.Add(time.Duration(n) * time.Minute)
+		return &end
+	})
 	modes := rapid.SampledFrom([]string{ModeOff, ModeLog, ModeOn, ModeChallenge})
 	asked, quiet := 0, 0
 	rapid.Check(t, func(t *rapid.T) {
-		cur := Config{Sites: map[string]string{siteA: modes.Draw(t, "mode"), siteB: modes.Draw(t, "mode")}}
+		cur := Config{Sites: map[string]string{siteA: modes.Draw(t, "mode"), siteB: modes.Draw(t, "mode")}, Attack: ends.Draw(t, "attack")}
 		for range rapid.IntRange(1, 4).Draw(t, "rules") {
-			r := ShieldRule{ID: NewID(), Action: rapid.SampledFrom([]string{ActionAllow, ActionAllow, ActionBlock}).Draw(t, "action"), Sites: scope.Draw(t, "sites"), Conditions: conditions.Draw(t, "conditions"), Disabled: rapid.IntRange(0, 5).Draw(t, "disabled") == 0}
-			r.Ban = r.Action == ActionBlock
+			r := ShieldRule{ID: NewID(), Action: rapid.SampledFrom([]string{ActionAllow, ActionLimit, ActionChallenge, ActionBlock, ActionBlock}).Draw(t, "action"), Sites: scope.Draw(t, "sites"), Conditions: conditions.Draw(t, "conditions"), Disabled: rapid.IntRange(0, 5).Draw(t, "disabled") == 0}
+			r.Ban = r.Action == ActionBlock && rapid.IntRange(0, 3).Draw(t, "plain") > 0
 			r.LogOnly = rapid.IntRange(0, 5).Draw(t, "log only") == 0
 			cur.Rules = append(cur.Rules, r)
 		}
@@ -217,8 +233,7 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 			case "mode":
 				next.Sites[rapid.SampledFrom([]string{siteA, siteB}).Draw(t, "site")] = modes.Draw(t, "mode")
 			case "attack":
-				until := now.Add(time.Minute)
-				next.Attack = &until
+				next.Attack = ends.Draw(t, "attack")
 			case "delete":
 				next.Rules = slices.Delete(next.Rules, i, i+1)
 			case "toggle":
@@ -241,8 +256,11 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 		for _, site := range []string{siteA, siteB} {
 			for _, m := range methods {
 				for _, c := range countries {
-					if decide(cur, site, m, c) == ActionAllow && decide(next, site, m, c) == "ban" {
-						t.Fatalf("%s %s on %s gets banned unasked\nbefore %+v\nafter %+v", m, c, site, cur, next)
+					for min := range 5 {
+						at := now.Add(time.Duration(min) * time.Minute)
+						if decide(cur, at, site, m, c) != "ban" && decide(next, at, site, m, c) == "ban" {
+							t.Fatalf("%s %s on %s gets banned unasked after %d min\nbefore %+v\nafter %+v", m, c, site, min, cur, next)
+						}
 					}
 				}
 			}

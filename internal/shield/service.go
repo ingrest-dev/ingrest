@@ -347,16 +347,24 @@ func addsBans(cur, next Config) bool {
 }
 
 func exposesToBans(cur, next Config, list []sites.Site, now time.Time) bool {
+	times := []time.Time{now}
+	for _, end := range []*time.Time{cur.Attack, next.Attack} {
+		if end != nil && end.After(now) {
+			times = append(times, *end)
+		}
+	}
 	for _, site := range list {
-		if siteGuardError(site) != nil || !next.actsOn(site.ID, now) {
+		if siteGuardError(site) != nil {
 			continue
 		}
-		acts := cur.actsOn(site.ID, now)
 		for i, r := range next.Rules {
 			if !r.bans() || !r.covers(site.ID) {
 				continue
 			}
-			if !acts || losesAllow(cur, next.Rules[:i], r.ID, site.ID) {
+			lost := losesCover(cur, next.Rules[:i], r.ID, site.ID)
+			if slices.ContainsFunc(times, func(at time.Time) bool {
+				return next.actsOn(site.ID, at) && (lost || !cur.actsOn(site.ID, at))
+			}) {
 				return true
 			}
 		}
@@ -364,14 +372,14 @@ func exposesToBans(cur, next Config, list []sites.Site, now time.Time) bool {
 	return false
 }
 
-func losesAllow(cur Config, above []ShieldRule, ban, site string) bool {
+func losesCover(cur Config, above []ShieldRule, ban, site string) bool {
 	at, _ := cur.rule(ban)
 	if at < 0 {
 		return false
 	}
 	return slices.ContainsFunc(cur.Rules[:at], func(was ShieldRule) bool {
-		return was.allows(site) && !slices.ContainsFunc(above, func(r ShieldRule) bool {
-			return r.ID == was.ID && r.allows(site) && matchesAll(was.Conditions, r.Conditions)
+		return was.shields(site) && !slices.ContainsFunc(above, func(r ShieldRule) bool {
+			return r.ID == was.ID && r.shields(site) && matchesAll(was.Conditions, r.Conditions)
 		})
 	})
 }
@@ -380,8 +388,8 @@ func (r ShieldRule) covers(site string) bool {
 	return len(r.Sites) == 0 || slices.Contains(r.Sites, site)
 }
 
-func (r ShieldRule) allows(site string) bool {
-	return r.Action == ActionAllow && !r.Disabled && r.covers(site)
+func (r ShieldRule) shields(site string) bool {
+	return !r.Disabled && !r.bans() && r.covers(site)
 }
 
 func matchesAll(was, next []ShieldCondition) bool {

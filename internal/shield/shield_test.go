@@ -267,7 +267,7 @@ func TestServiceRules(t *testing.T) {
 	if _, err := s.OrderRules(ctx, Options{}, ids[:2]); !errors.As(err, &fe) {
 		t.Fatalf("partial order: %v", err)
 	}
-	if _, err := s.OrderRules(ctx, Options{}, ids); err != nil {
+	if _, err := s.OrderRules(ctx, Options{Sudo: true}, ids); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, _ = s.Config(ctx); cfg.Rules[0].ID != id {
