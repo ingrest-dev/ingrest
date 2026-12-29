@@ -60,8 +60,8 @@ func TestSummary(t *testing.T) {
 	s := NewService(nil, nil, Deps{})
 	sites := []SiteInfo{
 		{ID: "s1", Name: "shop", Domain: "shop.example.com", Discovery: []string{"shop_app"}},
-		{ID: "s2", Name: "crm", Ports: []int{18080}},
-		{ID: "s3", Name: "other", Ports: []int{9000}},
+		{ID: "s2", Name: "crm", Ports: loopback(18080)},
+		{ID: "s3", Name: "other", Ports: loopback(9000)},
 	}
 	c := s.summary("docker", inspect(), sites)
 	if c.Name != "web" || c.Image != "ghcr.io/acme/web:1.2" || c.State != "running" || c.Health != "unhealthy" || c.FailingStreak != 3 {

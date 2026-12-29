@@ -1647,6 +1647,30 @@ func (a *App) ensureSite(ctx context.Context, name, domain, server, actor string
 	return res.Site.ID, nil
 }
 
+func sitePorts(site sites.Site) []containers.SitePort {
+	proto := "tcp"
+	if site.Spec.Stream != nil {
+		proto = cmp.Or(site.Spec.Stream.Protocol, proto)
+	}
+	var out []containers.SitePort
+	for _, up := range site.Spec.Upstreams {
+		for _, srv := range up.Servers {
+			host, port, err := net.SplitHostPort(srv.Address)
+			if err != nil {
+				continue
+			}
+			ip, err := netip.ParseAddr(host)
+			if (err != nil || !ip.IsLoopback()) && host != "localhost" {
+				continue
+			}
+			if n, err := strconv.Atoi(port); err == nil {
+				out = append(out, containers.SitePort{IP: ip, Port: n, Protocol: proto})
+			}
+		}
+	}
+	return out
+}
+
 func (a *App) containerSites(ctx context.Context) ([]containers.SiteInfo, error) {
 	list, err := a.Sites.List(ctx)
 	if err != nil {
@@ -1662,18 +1686,8 @@ func (a *App) containerSites(ctx context.Context) ([]containers.SiteInfo, error)
 			if up.Discovery {
 				info.Discovery = append(info.Discovery, sites.UpstreamName(site.Name, up.Name))
 			}
-			for _, srv := range up.Servers {
-				host, port, err := net.SplitHostPort(srv.Address)
-				if err != nil {
-					continue
-				}
-				if ip, err := netip.ParseAddr(host); (err == nil && ip.IsLoopback()) || host == "localhost" {
-					if n, err := strconv.Atoi(port); err == nil {
-						info.Ports = append(info.Ports, n)
-					}
-				}
-			}
 		}
+		info.Ports = sitePorts(site)
 		out = append(out, info)
 	}
 	return out, nil
