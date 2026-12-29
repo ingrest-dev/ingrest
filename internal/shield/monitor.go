@@ -38,7 +38,8 @@ const (
 	banQueue      = 4096
 	banRest       = 3
 
-	SourceWeb = "web"
+	SourceWeb     = "web"
+	actionAutoban = "autoban"
 )
 
 type Autoban struct {
@@ -543,7 +544,11 @@ func (m *Monitor) bucket(at time.Time) *stats {
 }
 
 func (m *Monitor) record(e ShieldEvent) {
-	if len(m.pending) >= maxPending {
+	limit := maxPending
+	if e.Action == actionAutoban {
+		limit += banQueue
+	}
+	if len(m.pending) >= limit {
 		m.dropped++
 		return
 	}
@@ -699,6 +704,15 @@ func (m *Monitor) ban(ctx context.Context, list ...banRequest) {
 	for i, b := range direct {
 		m.banDone(b, res[i], err)
 	}
+	m.mu.Lock()
+	full := len(m.pending) >= maxPending
+	m.mu.Unlock()
+	if !full {
+		return
+	}
+	if err := m.flush(ctx); err != nil {
+		slog.Warn("shield events", "err", err)
+	}
 }
 
 func (m *Monitor) banDone(b banRequest, res firewall.BanResult, err error) {
@@ -722,7 +736,7 @@ func (m *Monitor) banDone(b banRequest, res firewall.BanResult, err error) {
 		detail += ": " + err.Error()
 		delete(m.banned, b.key)
 	}
-	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
+	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: actionAutoban, IP: b.ip, Detail: textx.Cut(detail, 256)})
 }
 
 func (m *Monitor) flush(ctx context.Context) error {

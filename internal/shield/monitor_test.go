@@ -954,3 +954,32 @@ func TestBansAreSentTogether(t *testing.T) {
 		<-done
 	})
 }
+
+func TestABigBatchOfBansIsAllInTheJournal(t *testing.T) {
+	m := newMonitor(t)
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		out := make([]firewall.BanResult, len(list))
+		for i := range out {
+			out[i] = firewall.BanResult{TTL: time.Hour, Repeat: 1}
+		}
+		return out, nil
+	}
+	list := make([]banRequest, banQueue)
+	for i := range list {
+		list[i] = banRequest{ip: fmt.Sprintf("198.51.%d.%d", 100+i>>8, i&255), reason: "rule r1", ttl: time.Hour}
+	}
+	m.pending = make([]ShieldEvent, maxPending-1)
+	for i := range m.pending {
+		m.pending[i] = ShieldEvent{ID: NewID(), At: m.now(), Source: SourceWeb, Action: "block", IP: "192.0.2.1"}
+	}
+	for range 2 {
+		m.ban(t.Context(), list...)
+	}
+	if m.dropped != 0 || len(m.pending) != 0 {
+		t.Fatalf("%d events dropped, %d left", m.dropped, len(m.pending))
+	}
+	var n int
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM shield_events WHERE action = 'autoban'").Scan(&n); err != nil || n != 2*banQueue {
+		t.Fatalf("%d bans in the journal of %d: %v", n, 2*banQueue, err)
+	}
+}
