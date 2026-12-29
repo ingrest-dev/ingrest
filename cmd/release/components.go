@@ -19,7 +19,6 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/components/catalog"
 	"github.com/ingrest-dev/ingrest/internal/containers"
-	"github.com/ingrest-dev/ingrest/internal/minisign"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/relchan"
 	"github.com/ingrest-dev/ingrest/internal/tools"
@@ -119,24 +118,12 @@ func buildComponents(ctx context.Context, r resolver, known []components.Known, 
 func componentsCmd(args []string) error {
 	fs := flag.NewFlagSet("components", flag.ExitOnError)
 	in := fs.String("in", "packaging/components.yaml", "component list")
-	out := fs.String("out", "dist", "directory for the manifests and their signatures")
-	keyPath := fs.String("key", "", "unencrypted minisign secret key")
+	out := fs.String("out", "dist", "directory for the manifests")
 	channel := fs.String("channel", "stable", "stable (also written as beta) or beta")
 	_ = fs.Parse(args)
-	if *keyPath == "" {
-		return errors.New("-key is required")
-	}
 	files := map[string][]string{"stable": {components.File, components.BetaFile}, "beta": {components.BetaFile}}[*channel]
 	if files == nil {
 		return errors.New("-channel must be stable or beta")
-	}
-	raw, err := os.ReadFile(*keyPath)
-	if err != nil {
-		return err
-	}
-	sk, err := minisign.ParseSecretKey(string(raw))
-	if err != nil {
-		return err
 	}
 	src, err := os.ReadFile(*in)
 	if err != nil {
@@ -166,10 +153,6 @@ func componentsCmd(args []string) error {
 	}
 	for _, file := range files {
 		if err := os.WriteFile(filepath.Join(*out, file), data, 0o600); err != nil {
-			return err
-		}
-		sig := sk.Sign(data, fmt.Sprintf("timestamp:%d\tfile:%s\tserial:%d", now.Unix(), file, m.Serial))
-		if err := os.WriteFile(filepath.Join(*out, file+".minisig"), []byte(sig), 0o600); err != nil {
 			return err
 		}
 	}

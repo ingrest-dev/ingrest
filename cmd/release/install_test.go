@@ -71,7 +71,7 @@ func TestInstallerVerifiesChecksumsSignature(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dist, "ingrest_linux_amd64"), []byte("binary"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := manifest([]string{"-version", ver, "-dist", dist, "-key", filepath.Join(key, "ingrest.key")}); err != nil {
+		if err := signedManifest(dist, key, ver, "stable"); err != nil {
 			t.Fatal(err)
 		}
 		return dist
@@ -193,7 +193,7 @@ func TestInstallerFetchesSignedRelease(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dist, "ingrest_linux_amd64"), []byte(binary), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := manifest([]string{"-version", ver, "-dist", dist, "-key", filepath.Join(key, "ingrest.key")}); err != nil {
+		if err := signedManifest(dist, key, ver, "stable"); err != nil {
 			t.Fatal(err)
 		}
 		for _, f := range []string{"ingrest_linux_amd64", "checksums.txt", "checksums.txt.minisig"} {

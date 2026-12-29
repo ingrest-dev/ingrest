@@ -23,13 +23,36 @@ env:
   BUN_VERSION: 1.5.0
 
 jobs:
-  build:
+  web:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: sh scripts/release.sh web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: web
+          path: |
+            web/dist/
+            web/notices/web.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: web
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-      dry: ${{ steps.meta.outputs.dry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -46,25 +69,28 @@ jobs:
           v*)
             version=$(scripts/version.sh)
             [ "v$version" = "$REF" ] || { echo "::error::scripts/version.sh gives $version for $REF"; exit 1; }
-            dry=
             ;;
-          *)
-            version="0.0.0-check.$RUN"
-            dry=1
-            ;;
+          *) version="0.0.0-check.$RUN" ;;
           esac
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "dry=$dry" >>"$GITHUB_OUTPUT"
+          git for-each-ref --format='%(contents)' "refs/tags/$REF" | sed '/^-----BEGIN /,$d' |
+            grep -iE '^[[:space:]]*(new|fix|sec)[[:space:]]*:' >"$RUNNER_TEMP/notes.txt" || true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          bun-version: ${{ env.BUN_VERSION }}
+          name: web
+          path: web
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends minisign
       - env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: sh scripts/release.sh build
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: NOTES="$RUNNER_TEMP/notes.txt" sh scripts/release.sh manifest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dist
@@ -83,32 +109,65 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: dist
           path: dist
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends minisign
+      - id: meta
+        env:
+          REF: ${{ github.ref_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          case "$REF" in
+          v*) version=${REF#v} dry= ;;
+          *) version="0.0.0-check.$RUN" dry=1 ;;
+          esac
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "dry=$dry" >>"$GITHUB_OUTPUT"
+      - env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/release.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" >"$key")
+          RELEASE_KEY="$key" sh scripts/release.sh sign
       - env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref_name }}
-          VERSION: ${{ needs.build.outputs.version }}
-          RELEASE_DRY: ${{ needs.build.outputs.dry }}
-          KEY: ${{ secrets.RELEASE_KEY }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_DRY: ${{ steps.meta.outputs.dry }}
         run: |
           git fetch --force --no-tags --depth 1 origin "refs/tags/$REF:refs/tags/$REF"
           git for-each-ref --format='%(contents)' "refs/tags/$REF" | sed '/^-----BEGIN /,$d' |
             grep -iE '^[[:space:]]*(new|fix|sec)[[:space:]]*:' >"$RUNNER_TEMP/notes.txt" || true
-          key="$RUNNER_TEMP/release.key"
-          trap 'rm -f "$key"' EXIT
-          (umask 077 && printf '%s\n' "$KEY" >"$key")
-          RELEASE_KEY="$key" NOTES="$RUNNER_TEMP/notes.txt" sh scripts/release.sh sign
+          NOTES="$RUNNER_TEMP/notes.txt" sh scripts/release.sh publish
+
+  components-build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - env:
+          CHANNEL: ${{ inputs.components }}
+        run: sh scripts/release.sh components build "$CHANNEL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: components
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
   components:
-    if: github.event_name == 'workflow_dispatch'
+    needs: components-build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -118,17 +177,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          go-version-file: go.mod
-          cache: false
+          name: components
+          path: dist
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends minisign
       - env:
-          GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.components }}
           KEY: ${{ secrets.RELEASE_KEY }}
         run: |
           key="$RUNNER_TEMP/release.key"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$KEY" >"$key")
-          RELEASE_KEY="$key" sh scripts/release.sh components "$CHANNEL"
+          RELEASE_KEY="$key" sh scripts/release.sh components sign "$CHANNEL"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.components }}
+        run: sh scripts/release.sh components publish "$CHANNEL"
