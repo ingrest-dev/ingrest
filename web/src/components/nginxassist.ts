@@ -13,6 +13,7 @@ import {
   type ConfigCheckInBody,
   type DirectiveItem,
 } from "@/api/gen";
+import { currentNode } from "@/composables/node";
 
 export type NginxContext = ConfigCheckInBody["context"];
 
@@ -37,8 +38,11 @@ const children: Record<string, Record<string, string>> = {
 };
 
 let table: Promise<DirectiveItem[]> | undefined;
+currentNode.subscribe(() => {
+  table = undefined;
+});
 
-function directives() {
+export function directives() {
   table ??= listWebServerDirectives().then(
     (r) => r.data.items,
     (e: unknown) => {
