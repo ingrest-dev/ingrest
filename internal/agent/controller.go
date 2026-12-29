@@ -1075,7 +1075,7 @@ func (c *Controller) serveConn(ctx context.Context, ln net.Listener, conn *tls.C
 		_ = conn.Close()
 		return
 	}
-	sess, err := yamux.Client(conn, tunnelConfig())
+	sess, err := yamux.Client(limitPings(conn), tunnelConfig())
 	if err != nil {
 		_ = conn.Close()
 		return
