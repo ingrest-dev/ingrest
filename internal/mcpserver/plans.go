@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,11 +50,7 @@ var targetKeys = []string{"name", "domain", "title", "username", "image", "slug"
 
 const maxAuditText = 512
 
-var (
-	secretLineRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
-	assignRe     = regexp.MustCompile(`^[+\-\s]*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)(\s*[=:]\s*)(?:(?i:bearer|basic)\s+)?`)
-	urlSecretRe  = regexp.MustCompile("(?i)\\b([a-z][a-z0-9+.-]*://(?:[^/@\\s:]*:)?)([^/@\\s:;&|<>()$`'\"\\\\]+)@")
-)
+var secretLineRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
 
 func pairName(m map[string]any) string {
 	for _, k := range []string{"key", "name"} {
@@ -99,59 +94,6 @@ func redactText(x string) string {
 		return m[1] + "=***"
 	}
 	return audit.MaskURL(x)
-}
-
-func maskLines(x string) string {
-	lines := strings.Split(x, "\n")
-	for i, l := range lines {
-		if m := assignRe.FindStringSubmatchIndex(l); m != nil && audit.SecretKey(l[m[2]:m[3]]) {
-			end := m[1] + valueEnd(l[m[1]:], l[m[4]:m[5]] == "=")
-			if end > m[1] {
-				lines[i] = l[:m[5]] + hidden(l[m[5]:end]) + l[end:]
-			}
-		}
-	}
-	return urlSecretRe.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(u string) string {
-		m := urlSecretRe.FindStringSubmatch(u)
-		return m[1] + hidden(m[2]) + "@"
-	})
-}
-
-func valueEnd(s string, words bool) int {
-	quote, open := byte(0), 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case quote == '\'':
-			if c == quote {
-				quote = 0
-			}
-		case c == '\\':
-			i++
-		case c == '`' || c == '$' && strings.HasPrefix(s[i:], "$("):
-			if quote != 0 && i == open+1 {
-				return open
-			}
-			return i
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '\'' || c == '"':
-			quote, open = c, i
-		case strings.IndexByte(";&|<>()", c) >= 0, words && (c == ' ' || c == '\t'):
-			return i
-		}
-	}
-	return len(s)
-}
-
-func hidden(value string) string {
-	n := utf8.RuneCountInString(value)
-	if n == 0 {
-		return value
-	}
-	return fmt.Sprintf("***[%d hidden]", n)
 }
 
 func redact(v any) any { return mask(v, redactText, audit.SQL) }
