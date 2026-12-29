@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
@@ -420,7 +421,7 @@ func (s *Service) Extract(ctx context.Context, rep Reporter, p ExtractParams) er
 		err = x.tar(c, format)
 		close(stop)
 	}
-	if err != nil {
+	if err = errors.Join(err, x.checkLinks()); err != nil {
 		return err
 	}
 	rep.Logf("Extracted %d entries into %s (%s)", x.count, p.Dest, fsutil.HumanBytes(x.bytes))
@@ -454,7 +455,7 @@ func (s *Service) extractBundle(ctx context.Context, src string, root *os.Root, 
 	}
 	defer f.Close()
 	x := newExtractor(ctx, root, nopReporter{}, overwrite, uid, gid, s.writableUnder(dest, sudo))
-	if err := x.tar(f, "tar"); err != nil {
+	if err := errors.Join(x.tar(f, "tar"), x.checkLinks()); err != nil {
 		return 0, 0, err
 	}
 	return x.count - x.skipped, x.skipped, nil
@@ -471,6 +472,8 @@ type extractor struct {
 	skipped   int
 	bytes     int64
 	room      int64
+	links     []string
+	made      map[uint64]bool
 }
 
 var errNoSpace = errors.New("not enough free disk space to extract the archive")
@@ -480,7 +483,7 @@ func newExtractor(ctx context.Context, root *os.Root, rep Reporter, overwrite bo
 	if free := freeSpace(root); free >= 0 {
 		room = max(free-diskReserve, 0)
 	}
-	return &extractor{ctx: ctx, root: root, rep: rep, overwrite: overwrite, uid: uid, gid: gid, allow: allow, room: room}
+	return &extractor{ctx: ctx, root: root, rep: rep, overwrite: overwrite, uid: uid, gid: gid, allow: allow, room: room, made: map[uint64]bool{}}
 }
 
 func (x *extractor) name(raw string) (string, bool) {
@@ -595,8 +598,8 @@ func (x *extractor) symlink(name, target string) error {
 	if err := x.mkdirs(name); err != nil {
 		return err
 	}
-	if _, err := x.root.Lstat(name); err == nil {
-		if !x.overwrite {
+	if st, err := x.root.Lstat(name); err == nil {
+		if !x.overwrite || x.made[inode(st)] {
 			x.skipped++
 			return nil
 		}
@@ -607,8 +610,62 @@ func (x *extractor) symlink(name, target string) error {
 	if err := x.root.Symlink(target, name); err != nil {
 		return err
 	}
+	if _, err := x.root.Stat(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return x.dropLink(name, target)
+	}
+	st, err := x.root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	x.made[inode(st)] = true
+	x.links = append(x.links, name)
 	x.chown(name)
 	return nil
+}
+
+func (x *extractor) dropLink(name, target string) error {
+	x.skipped++
+	x.rep.Logf("skip link %s -> %s", name, target)
+	return x.root.Remove(name)
+}
+
+func (x *extractor) checkLinks() error {
+	var errs []error
+	for _, name := range x.links {
+		target, err := x.root.Readlink(name)
+		if err != nil {
+			continue
+		}
+		_, err = x.root.Stat(name)
+		if err == nil || errors.Is(err, fs.ErrNotExist) && !climbsBack(target) {
+			continue
+		}
+		errs = append(errs, x.dropLink(name, target))
+	}
+	return errors.Join(errs...)
+}
+
+func climbsBack(target string) bool {
+	below := false
+	for part := range strings.SplitSeq(target, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if below {
+				return true
+			}
+		default:
+			below = true
+		}
+	}
+	return false
+}
+
+func inode(st fs.FileInfo) uint64 {
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+		return sys.Ino
+	}
+	return 0
 }
 
 func (x *extractor) chown(name string) {
