@@ -1038,7 +1038,7 @@ export default {
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
       banHint:
-        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403",
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403. A request a browser sends from another site's page is only blocked and counts toward the autoban threshold",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",

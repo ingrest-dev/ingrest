@@ -154,7 +154,8 @@ func TestRender(t *testing.T) {
 		"map $shield $sh_krlogin {\n    default \"\";\n    \"r-login:limit\" $sh_client;\n    \"r-login:limit:pow\" $sh_client;\n}",
 		"limit_req_zone $sh_krlogin zone=sh_rlogin:5m rate=10r/m;",
 		"map \"$sh_trust$sh_rrallowc0$sh_rrenvc0$sh_rrgeo$sh_rrloginc0$sh_rrlogc0\" $sh_s_shop {",
-		"    \"~^0{2}1\" \"r-env:ban\";",
+		"map $http_sec_fetch_site $sh_ban {\n    default ban;\n    cross-site block;\n}",
+		"    \"~^0{2}1\" \"r-env:$sh_ban\";",
 		"    \"~^0{3}1\" \"r-geo:block\";",
 		"    \"~^0{4}1\" \"r-login:limit\";",
 		"    \"~^0{5}1\" \"r-log:block:log\";",
@@ -184,6 +185,29 @@ func TestRender(t *testing.T) {
 	}
 	if docs := g.Server(list[2]); docs != nil {
 		t.Errorf("off site: %v", docs)
+	}
+}
+
+func TestBanMapOnlyWhenUsed(t *testing.T) {
+	block := blockPath("admin", "/admin")
+	block.ID = "r1"
+	for name, c := range map[string]struct {
+		mode string
+		edit func(*ShieldRule)
+		want bool
+	}{
+		"block":         {ModeOn, func(*ShieldRule) {}, false},
+		"ban":           {ModeOn, func(r *ShieldRule) { r.Ban = true }, true},
+		"ban, disabled": {ModeOn, func(r *ShieldRule) { r.Ban, r.Disabled = true, true }, false},
+		"ban, log only": {ModeOn, func(r *ShieldRule) { r.Ban, r.LogOnly = true, true }, false},
+		"ban, log mode": {ModeLog, func(r *ShieldRule) { r.Ban = true }, false},
+	} {
+		r := block
+		c.edit(&r)
+		conf := NewGuard(Config{Sites: map[string]string{"s1": c.mode}, Rules: []ShieldRule{r}}, Env{}).HTTP([]sites.Site{site("s1", "shop")})
+		if strings.Contains(conf, "map $http_sec_fetch_site ") != c.want || strings.Contains(conf, "r1:$sh_ban") != c.want {
+			t.Errorf("%s:\n%s", name, conf)
+		}
 	}
 }
 

@@ -105,14 +105,29 @@ func (g *Guard) rulesFor(s sites.Site) []int {
 	return out
 }
 
+const banVar = "$sh_ban"
+
+func (g *Guard) bans(list []sites.Site) bool {
+	return slices.ContainsFunc(list, func(s sites.Site) bool {
+		return g.mode(s) != ModeLog && slices.ContainsFunc(g.rulesFor(s), func(i int) bool {
+			r := g.cfg.Rules[i]
+			return r.Action == ActionBlock && r.Ban && !r.LogOnly
+		})
+	})
+}
+
 func (g *Guard) decision(r ShieldRule, siteMode string) string {
 	action := r.Action
+	logged := r.LogOnly || siteMode == ModeLog
 	if r.Action == ActionBlock && r.Ban {
 		action = "ban"
+		if !logged {
+			action = banVar
+		}
 	}
 	v := r.ID + ":" + action
 	switch {
-	case r.LogOnly || siteMode == ModeLog:
+	case logged:
 		v += ":log"
 	case siteMode == ModeChallenge && r.Action == ActionLimit:
 		v += ":pow"
@@ -206,6 +221,12 @@ func (g *Guard) HTTP(list []sites.Site) string {
 			}
 			line(0, "limit_req_zone $sh_k%s zone=%s:%s rate=%dr/%s;", k, zoneName(k), zoneSize, r.Limit.Requests, unit)
 		}
+	}
+	if g.bans(active) {
+		line(0, "map $http_sec_fetch_site %s {", banVar)
+		line(1, "default ban;")
+		line(1, "cross-site block;")
+		line(0, "}")
 	}
 	for _, s := range active {
 		idx := g.rulesFor(s)

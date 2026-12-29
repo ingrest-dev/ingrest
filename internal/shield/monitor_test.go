@@ -880,3 +880,19 @@ func TestEventsStayUnderTheLimitBetweenPurges(t *testing.T) {
 		t.Fatalf("newest event %s, want %s", newest, last)
 	}
 }
+
+func TestBlockDecisionOfABanRuleCountsToTheThreshold(t *testing.T) {
+	m := newMonitor(t)
+	m.settings, m.guarded = DefaultAutoban(), true
+	m.settings.Enabled = true
+	for i := range m.settings.Blocks {
+		m.handleAccess(access("198.51.100.7", "/.env", 403, "r1:block"))
+		if last := i == m.settings.Blocks-1; (len(m.bans) > 0) != last {
+			t.Fatalf("request %d: %d bans", i+1, len(m.bans))
+		}
+	}
+	m.handleAccess(access("198.51.100.8", "/.env", 444, "r1:ban"))
+	if len(m.bans) != 2 {
+		t.Fatalf("%d bans, want the ban rule to act at once", len(m.bans))
+	}
+}
