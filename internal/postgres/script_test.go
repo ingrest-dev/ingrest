@@ -69,10 +69,26 @@ func TestScriptRefusesPsqlCommands(t *testing.T) {
 }
 
 func TestScriptExtensions(t *testing.T) {
-	got, err := scriptExtensions(strings.NewReader("CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA public;\nCREATE EXTENSION \"uuid-ossp\" SCHEMA \"My Ext\" VERSION '1.1';\nCREATE EXTENSION citext;\nCOPY t FROM stdin;\nCREATE EXTENSION fake;\n\\.\nSELECT 'CREATE EXTENSION no;';\n"))
-	want := []dumpExtension{{"hstore", "public"}, {"uuid-ossp", "My Ext"}, {"citext", ""}}
+	got, err := scriptExtensions(strings.NewReader("CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA public;\nCREATE EXTENSION \"uuid-ossp\" SCHEMA \"My Ext\" VERSION '1.1';\nCREATE EXTENSION citext;\nCREATE EXTENSION earthdistance WITH SCHEMA public CASCADE;\nCREATE EXTENSION cube cascade ;\nCOPY t FROM stdin;\nCREATE EXTENSION fake;\n\\.\nSELECT 'CREATE EXTENSION no;';\n"))
+	want := []dumpExtension{{"hstore", "public", false}, {"uuid-ossp", "My Ext", false}, {"citext", "", false}, {"earthdistance", "public", true}, {"cube", "", true}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestKeepSchemas(t *testing.T) {
+	schemas := []string{"public", "My Ext"}
+	for stmt, want := range map[string]string{
+		"DROP SCHEMA public CASCADE;":                          "",
+		"DROP SCHEMA IF EXISTS public;":                        "",
+		`drop schema if exists "My Ext" , PUBLIC restrict`:     "",
+		"DROP SCHEMA shop;":                                    "DROP SCHEMA shop;",
+		`DROP SCHEMA IF EXISTS shop, "My Ext", "a,b" CASCADE;`: `DROP SCHEMA IF EXISTS shop, "a,b" CASCADE;`,
+		"DROP TABLE public.t;":                                 "DROP TABLE public.t;",
+	} {
+		if got := keepSchemas(stmt, schemas); got != want {
+			t.Errorf("%s: %q, want %q", stmt, got, want)
+		}
 	}
 }
 

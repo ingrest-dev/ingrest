@@ -293,6 +293,41 @@ func TestRestoreRunsWithoutSuperuserLive(t *testing.T) {
 	}
 }
 
+func TestRestoreOfADroppingDumpLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.exec(t, "CREATE SCHEMA extensions; GRANT USAGE ON SCHEMA extensions TO "+ident(l.db)+"; CREATE EXTENSION citext WITH SCHEMA extensions; CREATE EXTENSION pg_trgm")
+	l.exec(t, "SET ROLE "+ident(l.db)+"; CREATE TABLE public.t (v text, c extensions.citext); INSERT INTO public.t VALUES ('a', 'b'); CREATE INDEX ON public.t USING gin (v gin_trgm_ops)")
+	r, err := l.svc.row(t.Context(), l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dump strings.Builder
+	if err := l.svc.tool(t.Context(), r, toolSpec{cmd: []string{"pg_dump", "--clean", "--if-exists", "-d", dbConn(l.db)}, stdout: &dump}, &jobLog{t: t}); err != nil {
+		t.Fatal(err)
+	}
+	table := "CREATE TABLE public.t (v text); INSERT INTO public.t VALUES ('a');\n"
+	path := filepath.Join(t.TempDir(), "a.sql")
+	for step, body := range map[string]string{
+		"pg_dump --clean":  dump.String(),
+		"new public":       "DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n" + table,
+		"cascade":          "DROP EXTENSION IF EXISTS earthdistance, cube;\nCREATE EXTENSION earthdistance CASCADE;\n" + table,
+		"cascade, schemas": "DROP SCHEMA IF EXISTS geo, other CASCADE;\nCREATE SCHEMA geo;\nCREATE EXTENSION earthdistance WITH SCHEMA geo CASCADE;\n" + table,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", step, err, log)
+		}
+		l.clean(t, step)
+		if got := l.value(t, "SELECT string_agg(v, ' ') FROM public.t"); got != "a" {
+			t.Fatalf("%s: rows %q", step, got)
+		}
+	}
+}
+
 func TestRestoreExplainsMissingRightsLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)

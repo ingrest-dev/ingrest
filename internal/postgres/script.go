@@ -26,6 +26,10 @@ var (
 	stdStringsRe  = regexp.MustCompile(`(?i)^SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|\sTO\s)\s*'?(on|off)\b`)
 	createExtRe   = regexp.MustCompile(`(?is)^CREATE\s+EXTENSION\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `(?:\s+(?:WITH\s+)?SCHEMA\s+` + identPattern + `)?`)
 	createSchRe   = regexp.MustCompile(`(?is)^CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `\s*;?$`)
+	cascadeRe     = regexp.MustCompile(`(?i)\sCASCADE\s*;?$`)
+	dropExtRe     = regexp.MustCompile(`(?i)^DROP\s+EXTENSION\s`)
+	dropSchRe     = regexp.MustCompile(`(?is)^(DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?)(` + identPattern + `(?:\s*,\s*` + identPattern + `)*)(\s+(?:CASCADE|RESTRICT))?\s*;?$`)
+	identRunRe    = regexp.MustCompile(identPattern)
 	ownerToRe     = regexp.MustCompile(`(?is)^ALTER\s.+\sOWNER\s+TO\s+` + identPattern + `\s*;?$`)
 	panelDoneRe   = regexp.MustCompile(`(?is)^(?:COMMENT\s+ON\s+EXTENSION\s|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TRUSTED\s+)?(?:PROCEDURAL\s+)?LANGUAGE\s+"?plpgsql"?\s*;?$)`)
 	optionalRe    = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT\s+ON|SECURITY\s+LABEL|ALTER\s+DEFAULT\s+PRIVILEGES|SET\s+SESSION\s+AUTHORIZATION|(?:CREATE|ALTER)\s+(?:EVENT\s+TRIGGER|SUBSCRIPTION|PUBLICATION))\s`)
@@ -338,7 +342,10 @@ func unquoteIdent(name string) string {
 	return strings.ToLower(name)
 }
 
-type dumpExtension struct{ name, schema string }
+type dumpExtension struct {
+	name, schema string
+	cascade      bool
+}
 
 func scriptExtensions(r io.Reader) ([]dumpExtension, error) {
 	s := newScript(r)
@@ -362,7 +369,7 @@ func scriptExtensions(r io.Reader) ([]dumpExtension, error) {
 			continue
 		}
 		if m := createExtRe.FindStringSubmatch(stmt); m != nil {
-			e := dumpExtension{name: unquoteIdent(m[1])}
+			e := dumpExtension{name: unquoteIdent(m[1]), cascade: cascadeRe.MatchString(stmt)}
 			if m[2] != "" {
 				e.schema = unquoteIdent(m[2])
 			}
@@ -406,6 +413,22 @@ type scriptResult struct {
 	owners  []string
 }
 
+func keepSchemas(stmt string, schemas []string) string {
+	m := dropSchRe.FindStringSubmatch(stmt)
+	if m == nil {
+		return stmt
+	}
+	names := identRunRe.FindAllString(m[2], -1)
+	left := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(schemas, unquoteIdent(n)) })
+	switch len(left) {
+	case len(names):
+		return stmt
+	case 0:
+		return ""
+	}
+	return m[1] + strings.Join(left, ", ") + m[len(m)-1] + ";"
+}
+
 func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string) (scriptResult, error) {
 	var out scriptResult
 	var last []string
@@ -429,6 +452,9 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			continue
 		}
 		if m := createSchRe.FindStringSubmatch(stmt); m != nil && slices.Contains(schemas, unquoteIdent(m[1])) {
+			continue
+		}
+		if stmt = keepSchemas(stmt, schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
 		if m := ownerToRe.FindStringSubmatch(stmt); m != nil {

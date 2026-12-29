@@ -216,6 +216,10 @@ func createExtensionIn(ctx context.Context, conn *pgx.Conn, e dumpExtension, own
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	cascade := ""
+	if e.cascade {
+		cascade = " CASCADE"
+	}
 	if e.schema == "" {
 		schema, err := extensionSchema(ctx, tx)
 		if err != nil {
@@ -224,7 +228,7 @@ func createExtensionIn(ctx context.Context, conn *pgx.Conn, e dumpExtension, own
 		if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, true)", ident(schema)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(e.name)); err != nil {
+		if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(e.name)+cascade); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -233,7 +237,7 @@ func createExtensionIn(ctx context.Context, conn *pgx.Conn, e dumpExtension, own
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)", e.schema).Scan(&exists); err != nil {
 		return err
 	}
-	stmts := []string{fmt.Sprintf("CREATE EXTENSION IF NOT EXISTS %s WITH SCHEMA %s", ident(e.name), ident(e.schema))}
+	stmts := []string{fmt.Sprintf("CREATE EXTENSION IF NOT EXISTS %s WITH SCHEMA %s%s", ident(e.name), ident(e.schema), cascade)}
 	if !exists {
 		stmts = []string{"CREATE SCHEMA " + ident(e.schema), stmts[0], fmt.Sprintf("ALTER SCHEMA %s OWNER TO %s", ident(e.schema), ident(owner))}
 	}
