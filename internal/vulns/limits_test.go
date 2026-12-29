@@ -74,6 +74,28 @@ func TestScanStoppedByMemoryLimit(t *testing.T) {
 	}
 }
 
+func TestHostOverTheLimitWaitsForAChange(t *testing.T) {
+	s := newTestService(t)
+	rt := &memoryRuntime{}
+	s.runner = dockerRunner(func(context.Context) (engine.Runtime, error) { return rt, nil })
+	tr, err := s.trivy(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := target{key: hostKey, kind: KindHost, name: "vps", path: "/", hostStamp: "one"}
+	if _, err := s.scanTarget(t.Context(), tr, host); !errors.Is(err, errScanMemory) {
+		t.Fatal(err)
+	}
+	row := targetRow(t, s, host.key)
+	if !stillOverLimit(row, host) {
+		t.Fatalf("an unchanged host is scanned again: %+v", row)
+	}
+	host.hostStamp = "two"
+	if stillOverLimit(row, host) {
+		t.Fatal("a changed host waits for the full scan")
+	}
+}
+
 func TestLargeReportIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.json")
 	if err := os.WriteFile(path, []byte(`{"Results":[]}`), 0o600); err != nil {
