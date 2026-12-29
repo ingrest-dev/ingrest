@@ -339,6 +339,12 @@ func (s *Server) handle(w dns.ResponseWriter, r *dns.Msg) {
 	s.rec.add(q)
 }
 
+func withOwnID(r *dns.Msg) *dns.Msg {
+	m := r.Copy()
+	m.Id = dns.Id()
+	return m
+}
+
 func isOPT(rr dns.RR) bool { return rr.Header().Rrtype == dns.TypeOPT }
 
 func reply(m, r *dns.Msg) *dns.Msg {
@@ -363,7 +369,7 @@ func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, 
 	if cfg.Passthrough {
 		ctx, cancel := context.WithTimeout(context.Background(), exchangeBudget)
 		defer cancel()
-		resp, _ := st.fwd.exchange(ctx, r, s.now)
+		resp, _ := st.fwd.exchange(ctx, withOwnID(r), s.now)
 		return resp, q
 	}
 	q.workload = cfg.workload(dst, src, s.local)
@@ -387,7 +393,7 @@ func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, 
 			wait = t.C
 		}
 	}
-	req := r.Copy()
+	req := withOwnID(r)
 	ch := s.flight.DoChan(key, func() (v any, err error) {
 		defer crash.Recover("resolver.exchange", func(rec any) { v, err = nil, fmt.Errorf("upstream exchange failed: %v", rec) })
 		ctx, cancel := context.WithTimeout(context.Background(), exchangeBudget)
