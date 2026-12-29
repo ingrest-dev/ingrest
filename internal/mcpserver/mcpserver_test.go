@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ type thingsOut struct {
 }
 
 type fakeExec struct {
+	mu     sync.Mutex
 	calls  []string
 	nodes  []string
 	keys   []string
@@ -55,12 +57,14 @@ type fakeExec struct {
 }
 
 func (f *fakeExec) Execute(ctx context.Context, p *auth.Principal, c api.Call) (int, []byte, error) {
+	f.mu.Lock()
 	f.scopes = append(f.scopes, p.Scopes)
 	f.calls = append(f.calls, c.Method+" "+c.Target)
 	f.nodes = append(f.nodes, c.Node)
 	f.keys = append(f.keys, c.Key)
 	f.bodies = append(f.bodies, string(c.Body))
 	f.extra = append(f.extra, audit.Extra(ctx))
+	f.mu.Unlock()
 	if f.hook != nil {
 		f.hook()
 	}

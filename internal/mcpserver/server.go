@@ -1,11 +1,13 @@
 package mcpserver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -298,8 +300,53 @@ func (s *Server) HTTPHandler() http.Handler {
 			_ = json.NewEncoder(w).Encode(perr)
 			return
 		}
+		if !smallBatch(r) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(api.NewError(http.StatusBadRequest, "batch_too_large", fmt.Sprintf("one request may carry at most %d messages; send the rest in separate requests", maxBatch)))
+			return
+		}
 		h.ServeHTTP(w, r.WithContext(withConn(r.Context(), c)))
 	})
+}
+
+const maxBatch = 16
+
+type readBody struct {
+	io.Reader
+	io.Closer
+}
+
+func smallBatch(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return true
+	}
+	br := bufio.NewReader(r.Body)
+	r.Body = readBody{br, r.Body}
+	for {
+		b, err := br.Peek(1)
+		if err != nil || !bytes.Contains([]byte(" \t\r\n"), b) {
+			if err != nil || b[0] != '[' {
+				return true
+			}
+			break
+		}
+		_, _ = br.Discard(1)
+	}
+	raw, _ := io.ReadAll(io.LimitReader(br, mcp.DefaultMaxRequestBodyBytes+1))
+	r.Body = readBody{io.MultiReader(bytes.NewReader(raw), br), r.Body}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	_, _ = dec.Token()
+	for n := 0; dec.More(); n++ {
+		var skip json.RawMessage
+		if n == maxBatch {
+			return false
+		}
+		if dec.Decode(&skip) != nil {
+			break
+		}
+	}
+	return true
 }
 
 func sameOrigin(origin, host string) bool {
