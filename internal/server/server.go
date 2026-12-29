@@ -200,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 		r.Use(s.gate)
 		r.Use(s.authenticate)
 		r.Use(crossOrigin)
+		r.Use(staleTab)
 		r.Use(s.nodeProxy)
 		s.mountAPI(r)
 		for pattern, h := range s.mounts {
@@ -583,6 +584,20 @@ func crossOrigin(next http.Handler) http.Handler {
 			return
 		}
 		protected.ServeHTTP(w, r)
+	})
+}
+
+const uiHeader = "X-Ingrest-UI"
+
+var signInPaths = []string{"/api/v1/auth/login", "/api/v1/auth/passkey/begin"}
+
+func staleTab(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get("Sec-Fetch-Site") == "same-origin" && r.Header.Get(uiHeader) == "" && slices.Contains(signInPaths, r.URL.Path) {
+			writeProblem(w, api.Conflict("panel_updated", "the panel was updated: reload this page, then sign in"))
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

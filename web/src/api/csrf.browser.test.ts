@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { listNodes } from "@/api/gen";
+import { listNodes, login } from "@/api/gen";
 import { getCsrfToken, setCsrfToken, signedFetch, socketProtocols } from "@/api/csrf";
 import "@/api/http";
 import { startDownload } from "@/composables/download";
 import { LOCAL_NODE, setCurrentNode } from "@/composables/node";
 import { refreshSession, session, signedIn, signedOut } from "@/session";
 
-const seen: { url: string; secret: string | null; body: string }[] = [];
+const seen: { url: string; secret: string | null; ui: string | null; body: string }[] = [];
 
 function serve(answer: (url: URL) => unknown) {
   seen.length = 0;
@@ -14,6 +14,7 @@ function serve(answer: (url: URL) => unknown) {
     seen.push({
       url: req.url,
       secret: req.headers.get("X-CSRF-Token"),
+      ui: req.headers.get("X-Ingrest-UI"),
       body: req.method === "GET" ? "" : await req.text(),
     });
     return Response.json(answer(new URL(req.url)));
@@ -43,12 +44,19 @@ it("sign-in keeps the secret for reloads and other tabs and sends it with reads"
   expect(session().authenticated).toBe(false);
 });
 
+it("the sign-in names the panel UI before there is a secret", async () => {
+  serve(() => ({ challenge: "c", next: "none" }));
+  await login({ body: { username: "admin", password: "p" } });
+  expect(seen.map((s) => [s.secret, s.ui])).toEqual([[null, "1"]]);
+});
+
 it("the secret never leaves for another origin", async () => {
   serve(() => ({}));
   setCsrfToken("s1");
   await signedFetch("/api/openapi.json");
   await signedFetch("https://other.example/x");
   expect(seen.map((s) => s.secret)).toEqual(["s1", null]);
+  expect(seen.map((s) => s.ui)).toEqual(["1", null]);
 });
 
 it("a download asks for a signed address of the chosen server and opens it", async () => {

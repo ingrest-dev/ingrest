@@ -1,5 +1,6 @@
 const SECRET_KEY = "ingrest.session";
 export const CSRF_HEADER = "X-CSRF-Token";
+const UI_HEADER = "X-Ingrest-UI";
 let csrfToken = "";
 
 export function setCsrfToken(token: string) {
@@ -21,6 +22,7 @@ export function getCsrfToken() {
 }
 
 export function sign(headers: Headers) {
+  headers.set(UI_HEADER, "1");
   const token = getCsrfToken();
   if (token) headers.set(CSRF_HEADER, token);
   else headers.delete(CSRF_HEADER);

@@ -37,3 +37,31 @@ func TestCrossOriginGuardsCookieRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestSignInFromATabOfTheOldPanel(t *testing.T) {
+	h := staleTab(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	for _, c := range []struct {
+		name, method, path, site, ui string
+		want                         int
+	}{
+		{"old tab", http.MethodPost, "/api/v1/auth/login", "same-origin", "", http.StatusConflict},
+		{"old tab, passkey", http.MethodPost, "/api/v1/auth/passkey/begin", "same-origin", "", http.StatusConflict},
+		{"new tab", http.MethodPost, "/api/v1/auth/login", "same-origin", "1", http.StatusNoContent},
+		{"script", http.MethodPost, "/api/v1/auth/login", "", "", http.StatusNoContent},
+		{"another call", http.MethodPost, "/api/v1/sites", "same-origin", "", http.StatusNoContent},
+		{"status", http.MethodGet, "/api/v1/auth/status", "same-origin", "", http.StatusNoContent},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), c.method, "https://panel.example.com"+c.path, nil)
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		if c.ui != "" {
+			r.Header.Set(uiHeader, c.ui)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.name, w.Code, c.want)
+		}
+	}
+}
