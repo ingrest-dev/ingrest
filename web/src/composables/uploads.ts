@@ -1,7 +1,7 @@
 import { Upload } from "tus-js-client";
 import { CSRF_HEADER, getCsrfToken } from "@/api/csrf";
 import { tarBlob, type TarEntry } from "@/components/files/tar";
-import { confirmLinkedPath, linkedPathOf } from "@/composables/linkedPath";
+import { confirmLinkedPaths, linkedPathsOf } from "@/composables/linkedPath";
 import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { requestSudo } from "@/composables/sudo";
 import { createStore, useStore } from "@/lib/store";
@@ -52,14 +52,14 @@ let seq = 0;
 const realDirs = new Map<string, string>();
 const dirKey = (item: UploadItem) => `${item.node}|${item.dir}`;
 
-function problemOf(err: unknown): { code: string; detail: string; linked: string } {
+function problemOf(err: unknown): { code: string; detail: string; linked?: string } {
   const body =
     (err as { originalResponse?: { getBody(): string } })?.originalResponse?.getBody?.() ?? "";
   try {
     const p = JSON.parse(body) as { code?: string; detail?: string };
-    return { code: p.code ?? "", detail: p.detail ?? "", linked: linkedPathOf(p) };
+    return { code: p.code ?? "", detail: p.detail ?? "", linked: linkedPathsOf(p)[0] };
   } catch {
-    return { code: "", detail: err instanceof Error ? err.message : String(err), linked: "" };
+    return { code: "", detail: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -276,7 +276,7 @@ function start(id: number, overwrite: boolean, retried = false) {
       }
       if (p.linked && p.linked !== meta.real_path) {
         const key = dirKey(item);
-        if (p.linked === realDirs.get(key) || (await confirmLinkedPath(p.linked))) {
+        if (p.linked === realDirs.get(key) || (await confirmLinkedPaths([p.linked]))) {
           realDirs.set(key, p.linked);
           start(id, overwrite, retried);
         } else {

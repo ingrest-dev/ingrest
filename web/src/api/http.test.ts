@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   createDirectory,
   createOutboundRule,
+  deleteFiles,
   deleteOutboundRule,
   getAuthStatus,
   listNodes,
@@ -9,7 +10,7 @@ import {
 import { client } from "@/api/gen/client.gen";
 import { setCsrfToken } from "@/api/csrf";
 import { ApiError, isNetworkError } from "@/api/http";
-import { answerLinkedPath, confirmLinkedPath, linkedPaths } from "@/composables/linkedPath";
+import { answerLinkedPath, confirmLinkedPaths, linkedPaths } from "@/composables/linkedPath";
 import { atNode, LOCAL_NODE, NODE_HEADER, setCurrentNode } from "@/composables/node";
 import { isSudoCanceled, sudoDone, sudoOpen, withSudo } from "@/composables/sudo";
 import { describeError } from "@/composables/feedback";
@@ -240,7 +241,7 @@ test("a call only the controller answers goes on after a switch", async () => {
   await vi.waitFor(() => expect(next).toHaveBeenCalled());
 });
 
-function linkedFlow(answer: boolean) {
+function linkedFlow(answer: boolean, reals = ["/mnt/a b"]) {
   const seen: { url: string; method: string; body: string; type: string | null }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -254,13 +255,13 @@ function linkedFlow(answer: boolean) {
       });
       if (seen.length === 1)
         return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
-      return url.searchParams.get("real_path") === "/mnt/a b"
+      return url.searchParams.getAll("real_path").join() === reals.join()
         ? new Response(null, { status: 204 })
         : Response.json(
             {
               status: 409,
               code: "linked_path",
-              errors: [{ location: "query.real_path", value: "/mnt/a b" }],
+              errors: reals.map((value) => ({ location: "query.real_path", value })),
             },
             { status: 409 },
           );
@@ -269,11 +270,11 @@ function linkedFlow(answer: boolean) {
   const stopSudo = sudoOpen.subscribe(() => {
     if (sudoOpen.get()) queueMicrotask(() => sudoDone(true));
   });
-  const asked: string[] = [];
+  const asked: string[][] = [];
   const stopLinks = linkedPaths.subscribe(() => {
     const [q] = linkedPaths.get();
     if (!q) return;
-    asked.push(q.path);
+    asked.push(q.paths);
     queueMicrotask(() => answerLinkedPath(answer));
   });
   return {
@@ -289,9 +290,38 @@ function linkedFlow(answer: boolean) {
 test("a path that leads through a link is repeated with the real path after a yes", async () => {
   const { seen, asked, stop } = linkedFlow(true);
   await createDirectory({ body: { path: "/srv/sites/a/b" } }).finally(stop);
-  expect(asked).toEqual(["/mnt/a b"]);
+  expect(asked).toEqual([["/mnt/a b"]]);
   expect(seen).toHaveLength(3);
   expect(seen[2]).toEqual({ ...seen[0], url: "/api/v1/files/mkdir?real_path=%2Fmnt%2Fa+b" });
+});
+
+test("every folder behind a link is named in one question", async () => {
+  const reals = ["/srv/sites/b", "/mnt/x,y"];
+  const { seen, asked, stop } = linkedFlow(true, reals);
+  await deleteFiles({ body: { paths: ["/srv/sites/a/b/1", "/srv/sites/a/x/2"] } }).finally(stop);
+  expect(asked).toEqual([reals]);
+  expect(seen).toHaveLength(3);
+  expect(new URLSearchParams(seen[2]!.url.split("?")[1]).getAll("real_path")).toEqual(reals);
+  expect(seen[2]!.body).toBe(seen[0]!.body);
+});
+
+test("a conflict that names no real path asks nothing", async () => {
+  const asked = vi.fn();
+  const stop = linkedPaths.subscribe(asked);
+  for (const body of [
+    { status: 409, code: "linked_path" },
+    { status: 409, code: "linked_path", errors: [] },
+    { status: 409, code: "exists", errors: [{ value: "/mnt/x" }] },
+  ]) {
+    const send = vi.fn(async () => Response.json(body, { status: 409 }));
+    vi.stubGlobal("fetch", send);
+    await expect(createDirectory({ body: { path: "/srv/sites/a" } })).rejects.toMatchObject({
+      code: body.code,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  }
+  stop();
+  expect(asked).not.toHaveBeenCalled();
 });
 
 test("a no leaves the refusal with a readable message", async () => {
@@ -308,7 +338,7 @@ test("a no leaves the refusal with a readable message", async () => {
 });
 
 test("one answer serves every request that waits for the same path", async () => {
-  const waiting = [confirmLinkedPath("/a"), confirmLinkedPath("/a"), confirmLinkedPath("/b")];
+  const waiting = [["/a", "/b"], ["/a", "/b"], ["/a"]].map(confirmLinkedPaths);
   expect(linkedPaths.get()).toHaveLength(2);
   answerLinkedPath(true);
   answerLinkedPath(false);

@@ -1,15 +1,15 @@
 import { createStore } from "@/lib/store";
 
 interface Question {
-  path: string;
+  paths: string[];
   answer: (ok: boolean) => void;
 }
 
 export const linkedPaths = createStore<Question[]>([]);
 
-export function confirmLinkedPath(path: string): Promise<boolean> {
+export function confirmLinkedPaths(paths: string[]): Promise<boolean> {
   return new Promise((resolve) => {
-    const same = linkedPaths.get().find((q) => q.path === path);
+    const same = linkedPaths.get().find((q) => q.paths.join("\n") === paths.join("\n"));
     if (same) {
       const { answer } = same;
       same.answer = (ok) => {
@@ -18,7 +18,7 @@ export function confirmLinkedPath(path: string): Promise<boolean> {
       };
       return;
     }
-    linkedPaths.set((list) => [...list, { path, answer: resolve }]);
+    linkedPaths.set((list) => [...list, { paths, answer: resolve }]);
   });
 }
 
@@ -29,8 +29,8 @@ export function answerLinkedPath(ok: boolean) {
   first.answer(ok);
 }
 
-export function linkedPathOf(body: unknown): string {
+export function linkedPathsOf(body: unknown): string[] {
   const p = body as { code?: string; errors?: { value?: unknown }[] } | null;
-  const value = p?.code === "linked_path" ? p.errors?.[0]?.value : "";
-  return typeof value === "string" ? value : "";
+  if (p?.code !== "linked_path") return [];
+  return (p.errors ?? []).map((e) => e.value).filter((v) => typeof v === "string");
 }

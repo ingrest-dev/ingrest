@@ -1229,10 +1229,10 @@ func TestMkdirParents(t *testing.T) {
 		t.Fatalf("refused call left a directory behind the link: %v", err)
 	}
 	var linked *LinkedError
-	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true); !errors.As(err, &linked) || linked.Real != filepath.Join(resolved(away), "x", "y") {
+	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true); !errors.As(err, &linked) || !slices.Equal(linked.Real, []string{filepath.Join(resolved(away), "x", "y")}) {
 		t.Fatalf("link out of sites not confirmed: %v", err)
 	}
-	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true, linked.Real); err != nil {
+	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true, linked.Real...); err != nil {
 		t.Fatalf("link out of sites with sudo: %v", err)
 	}
 }

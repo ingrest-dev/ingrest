@@ -228,7 +228,7 @@ func (s *Service) checkLink(typed, real string, confirmed ...string) error {
 			return nil
 		}
 	}
-	return &LinkedError{Real: real}
+	return &LinkedError{Real: []string{real}}
 }
 
 func linkedTop(dir, top string) string {
@@ -660,7 +660,7 @@ func (s *Service) MkdirParents(path string, sudo bool, confirmed ...string) erro
 	return err
 }
 
-func (s *Service) entryOp(field, path string, sudo bool) (string, error) {
+func (s *Service) entryOp(field, path string, sudo bool, confirmed ...string) (string, error) {
 	p, err := clean(field, path)
 	if err != nil {
 		return "", err
@@ -678,20 +678,17 @@ func (s *Service) entryOp(field, path string, sudo bool) (string, error) {
 	if _, err := os.Lstat(real); err != nil {
 		return "", notExist(err)
 	}
-	return real, nil
+	return real, s.checkLink(filepath.Dir(p), filepath.Dir(real), confirmed...)
 }
 
 func (s *Service) Move(from, to string, overwrite, sudo bool, confirmed ...string) error {
-	src, err := s.entryOp("from", from, sudo)
-	if err != nil {
+	src, serr := s.entryOp("from", from, sudo, confirmed...)
+	dst, derr := s.destination(to, sudo, confirmed...)
+	if err := linked(serr, derr); err != nil {
 		return err
 	}
 	if s.policy.holdsProtected(src) {
 		return invalid("from", "this directory holds panel data")
-	}
-	dst, err := s.destination(to, sudo, confirmed...)
-	if err != nil {
-		return err
 	}
 	if src == dst {
 		return nil
@@ -836,7 +833,7 @@ func openTarget(dst string, overwrite bool) (*os.Root, string, bool, error) {
 	return dr, dname, true, nil
 }
 
-func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bool) error {
+func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bool, confirmed ...string) error {
 	fm, err := parseMode("mode", mode)
 	if err != nil {
 		return err
@@ -850,7 +847,7 @@ func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bo
 	if (fm|dm)&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 && !sudo {
 		return ErrSudo
 	}
-	reals, err := s.entryOps(paths, sudo)
+	reals, err := s.entryOps(paths, sudo, confirmed...)
 	if err != nil {
 		return err
 	}
@@ -896,16 +893,12 @@ func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bo
 	return nil
 }
 
-func (s *Service) entryOps(paths []string, sudo bool) ([]string, error) {
-	reals := make([]string, 0, len(paths))
-	for _, p := range paths {
-		real, err := s.entryOp("paths", p, sudo)
-		if err != nil {
-			return nil, err
-		}
-		reals = append(reals, real)
+func (s *Service) entryOps(paths []string, sudo bool, confirmed ...string) ([]string, error) {
+	reals, errs := make([]string, len(paths)), make([]error, len(paths))
+	for i, p := range paths {
+		reals[i], errs[i] = s.entryOp("paths", p, sudo, confirmed...)
 	}
-	return reals, nil
+	return reals, linked(errs...)
 }
 
 func (s *Service) walkRoot(dir string, fn func(root *os.Root, rel string, d fs.DirEntry) error) error {
@@ -959,7 +952,7 @@ func parseMode(field, s string) (os.FileMode, error) {
 	return m, nil
 }
 
-func (s *Service) Chown(paths []string, owner, group string, recursive, sudo bool) error {
+func (s *Service) Chown(paths []string, owner, group string, recursive, sudo bool, confirmed ...string) error {
 	uid, gid := -1, -1
 	if owner != "" {
 		id, err := lookupID("owner", owner, func(n string) (string, error) {
@@ -993,7 +986,7 @@ func (s *Service) Chown(paths []string, owner, group string, recursive, sudo boo
 	if !sudo {
 		return ErrSudo
 	}
-	reals, err := s.entryOps(paths, sudo)
+	reals, err := s.entryOps(paths, sudo, confirmed...)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
@@ -39,25 +40,19 @@ func TestWritesThroughLinksNeedTheRealPath(t *testing.T) {
 			return err
 		}
 	}
-	confirmed := func(ok []string) string {
-		if len(ok) > 0 {
-			return ok[0]
-		}
-		return ""
-	}
 	for _, c := range []struct {
 		name string
 		real string
 		run  func(ok ...string) error
 	}{
 		{"extract", "", func(ok ...string) error {
-			return s.PrepareExtract(&ExtractParams{Path: arc, Dest: link, Confirmed: confirmed(ok)}, true)
+			return s.PrepareExtract(&ExtractParams{Path: arc, Dest: link, Confirmed: ok}, true)
 		}},
 		{"archive", "b.zip", func(ok ...string) error {
-			return s.PrepareArchive(&ArchiveParams{Paths: []string{src}, Dest: filepath.Join(link, "b.zip"), Format: "zip", Confirmed: confirmed(ok)}, true)
+			return s.PrepareArchive(&ArchiveParams{Paths: []string{src}, Dest: filepath.Join(link, "b.zip"), Format: "zip", Confirmed: ok}, true)
 		}},
 		{"fetch", "f.bin", func(ok ...string) error {
-			return s.PrepareFetch(&FetchParams{URL: "https://example.com/f", Path: filepath.Join(link, "f.bin"), Confirmed: confirmed(ok)}, true)
+			return s.PrepareFetch(&FetchParams{URL: "https://example.com/f", Path: filepath.Join(link, "f.bin"), Confirmed: ok}, true)
 		}},
 		{"new file", "n.txt", write("n.txt", "")},
 		{"mkdir", "d", func(ok ...string) error { return s.Mkdir(filepath.Join(link, "d"), true, ok...) }},
@@ -68,11 +63,11 @@ func TestWritesThroughLinksNeedTheRealPath(t *testing.T) {
 		point(other)
 		var linked *LinkedError
 		want := filepath.Join(resolved(other), c.real)
-		if err := c.run(); !errors.As(err, &linked) || linked.Real != want {
+		if err := c.run(); !errors.As(err, &linked) || !slices.Equal(linked.Real, []string{want}) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		point(second)
-		if err := c.run(want); !errors.As(err, &linked) || linked.Real != filepath.Join(resolved(second), c.real) {
+		if err := c.run(want); !errors.As(err, &linked) || !slices.Equal(linked.Real, []string{filepath.Join(resolved(second), c.real)}) {
 			t.Fatalf("%s after the link moved: %v", c.name, err)
 		}
 		point(other)
@@ -110,7 +105,7 @@ func TestWritesThroughLinksNeedTheRealPath(t *testing.T) {
 	if _, err := s.Restore(ids[0], true); !errors.As(err, &linked) {
 		t.Fatalf("restore: %v", err)
 	}
-	if _, err := s.Restore(ids[0], true, linked.Real); err != nil {
+	if _, err := s.Restore(ids[0], true, linked.Real...); err != nil {
 		t.Fatalf("restore confirmed: %v", err)
 	}
 }

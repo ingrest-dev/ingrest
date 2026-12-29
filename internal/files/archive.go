@@ -38,7 +38,7 @@ type ArchiveParams struct {
 	Format string   `json:"format"`
 	Sudo   bool     `json:"sudo,omitempty"`
 
-	Confirmed string `json:"-"`
+	Confirmed []string `json:"-"`
 }
 
 type ExtractParams struct {
@@ -47,7 +47,7 @@ type ExtractParams struct {
 	Overwrite bool   `json:"overwrite"`
 	Sudo      bool   `json:"sudo,omitempty"`
 
-	Confirmed string `json:"-"`
+	Confirmed []string `json:"-"`
 }
 
 const diskReserve = 1 << 30
@@ -113,7 +113,7 @@ func (s *Service) PrepareArchive(p *ArchiveParams, sudo bool) error {
 	if archiveFormat(dst) != p.Format || p.Format == "tar" {
 		return invalid("dest", "the file name must end with .%s", p.Format)
 	}
-	if err := s.checkTarget(d, dst, sudo, p.Confirmed); err != nil {
+	if err := s.checkTarget(d, dst, sudo, p.Confirmed...); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(dst); err == nil {
@@ -153,7 +153,7 @@ func (s *Service) PrepareExtract(p *ExtractParams, sudo bool) error {
 		return err
 	}
 	dst := resolved(d)
-	if err := s.checkTarget(d, dst, sudo, p.Confirmed); err != nil {
+	if err := s.checkTarget(d, dst, sudo, p.Confirmed...); err != nil {
 		return err
 	}
 	if st, err := os.Stat(dst); err == nil && !st.IsDir() {

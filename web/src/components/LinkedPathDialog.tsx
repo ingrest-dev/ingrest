@@ -8,8 +8,8 @@ import { useStore } from "@/lib/store";
 export default function LinkedPathDialog() {
   const { t } = useTranslation();
   const current = useStore(linkedPaths)[0];
-  const [path, setPath] = useState("");
-  if (current && current.path !== path) setPath(current.path);
+  const [paths, setPaths] = useState<string[]>([]);
+  if (current && current.paths !== paths) setPaths(current.paths);
   return (
     <ConfirmDialog
       open={!!current}
@@ -23,7 +23,13 @@ export default function LinkedPathDialog() {
       message={t("files.linked.message")}
       action={t("files.linked.confirm")}
     >
-      <code className="bg-muted block rounded px-2 py-1.5 font-mono text-xs break-all">{path}</code>
+      <ul className="bg-muted flex max-h-40 flex-col gap-1 overflow-y-auto rounded px-2 py-1.5">
+        {paths.map((path) => (
+          <li key={path} className="font-mono text-xs break-all">
+            {path}
+          </li>
+        ))}
+      </ul>
     </ConfirmDialog>
   );
 }

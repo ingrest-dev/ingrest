@@ -3,7 +3,7 @@ import { adaptRequest, adaptResponse } from "./compat";
 import { sign } from "./csrf";
 import { mergeHeaders } from "./gen/client";
 import { client } from "./gen/client.gen";
-import { confirmLinkedPath, linkedPathOf } from "@/composables/linkedPath";
+import { confirmLinkedPaths, linkedPathsOf } from "@/composables/linkedPath";
 import { requestSudo } from "@/composables/sudo";
 
 export interface Problem {
@@ -72,9 +72,9 @@ async function sudoRequired(response: Response) {
   return body?.code === "sudo_required";
 }
 
-async function linkedPath(response: Response) {
-  if (response.status !== 409) return "";
-  return linkedPathOf(
+async function linkedPathsIn(response: Response) {
+  if (response.status !== 409) return [];
+  return linkedPathsOf(
     await response
       .clone()
       .json()
@@ -94,10 +94,10 @@ client.interceptors.response.use(async (response, request, opts) => {
     confirmed.add(request);
     last = await send(again.clone());
   }
-  const path = await linkedPath(last);
-  if (!path || leftNode(opts as Bound) || !(await confirmLinkedPath(path))) return last;
+  const paths = await linkedPathsIn(last);
+  if (!paths.length || leftNode(opts as Bound) || !(await confirmLinkedPaths(paths))) return last;
   const url = new URL(again.url);
-  url.searchParams.set("real_path", path);
+  for (const path of paths) url.searchParams.append("real_path", path);
   const body = await again.blob();
   return send(
     new Request(url, {

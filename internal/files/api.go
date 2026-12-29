@@ -64,9 +64,13 @@ type fileStatOut struct{ Body *FileEntry }
 
 type fileContentOut struct{ Body *FileContent }
 
+type RealPathIn struct {
+	RealPath []string `query:"real_path,explode" maxItems:"1000" doc:"Every real path named in the linked_path error: confirms a change that a link leads out of its site folder"`
+}
+
 type fileWriteIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		Path    string `json:"path" maxLength:"4096"`
 		Content string `json:"content"`
 		Base    string `json:"base,omitempty" maxLength:"64" doc:"Hash returned by readFile; the save fails with 409 when the file changed since"`
@@ -75,8 +79,8 @@ type fileWriteIn struct {
 }
 
 type fileFetchIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		URL       string `json:"url" minLength:"8" maxLength:"2048" doc:"http or https address on the public internet"`
 		Path      string `json:"path" maxLength:"4096" doc:"Absolute path of the file to create"`
 		Overwrite bool   `json:"overwrite,omitempty" doc:"Replace an existing file"`
@@ -84,16 +88,16 @@ type fileFetchIn struct {
 }
 
 type fileMkdirIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		Path    string `json:"path" maxLength:"4096"`
 		Parents bool   `json:"parents,omitempty" doc:"Also create missing parent directories, like mkdir -p; an existing directory is then no error"`
 	}
 }
 
 type fileMoveIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		From      string `json:"from" maxLength:"4096"`
 		To        string `json:"to" maxLength:"4096"`
 		Overwrite bool   `json:"overwrite,omitempty"`
@@ -101,6 +105,7 @@ type fileMoveIn struct {
 }
 
 type fileDeleteIn struct {
+	RealPathIn
 	Body struct {
 		Paths     []string `json:"paths" minItems:"1" maxItems:"1000"`
 		Permanent bool     `json:"permanent,omitempty" doc:"Delete without moving to the trash"`
@@ -114,6 +119,7 @@ type fileDeleteOut struct {
 }
 
 type fileChmodIn struct {
+	RealPathIn
 	Body struct {
 		Paths     []string `json:"paths" minItems:"1" maxItems:"1000"`
 		Mode      string   `json:"mode" pattern:"^0?[0-7]{3,4}$" example:"0644"`
@@ -123,6 +129,7 @@ type fileChmodIn struct {
 }
 
 type fileChownIn struct {
+	RealPathIn
 	Body struct {
 		Paths     []string `json:"paths" minItems:"1" maxItems:"1000"`
 		Owner     string   `json:"owner,omitempty" maxLength:"64"`
@@ -145,8 +152,8 @@ type fileSearchOut struct {
 }
 
 type fileArchiveIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		Paths  []string `json:"paths" minItems:"1" maxItems:"1000"`
 		Dest   string   `json:"dest" maxLength:"4096" doc:"Archive path; the extension must match the format"`
 		Format string   `json:"format" enum:"zip,tar.gz,tar.zst"`
@@ -154,8 +161,8 @@ type fileArchiveIn struct {
 }
 
 type fileExtractIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
-	Body     struct {
+	RealPathIn
+	Body struct {
 		Path      string `json:"path" maxLength:"4096"`
 		Dest      string `json:"dest" maxLength:"4096" doc:"Target directory; created when missing"`
 		Overwrite bool   `json:"overwrite,omitempty"`
@@ -174,8 +181,8 @@ type fileTrashIn struct {
 }
 
 type fileRestoreIn struct {
-	ID       string `path:"id" minLength:"36" maxLength:"36"`
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
+	ID string `path:"id" minLength:"36" maxLength:"36"`
+	RealPathIn
 }
 
 type fileRestoreOut struct{ Body *TrashItem }
@@ -230,7 +237,9 @@ func problem(err error) *api.Error {
 		return api.Invalid("invalid", "body."+fe.Field, fe.Msg, fe.Error())
 	case errors.As(err, &le):
 		e := api.NewError(http.StatusConflict, "linked_path", le.Error())
-		e.Errors = []*huma.ErrorDetail{{Location: "query.real_path", Message: "confirm the real path", Value: le.Real}}
+		for _, real := range le.Real {
+			e.Errors = append(e.Errors, &huma.ErrorDetail{Location: "query.real_path", Message: "confirm the real path", Value: real})
+		}
 		return e
 	case errors.Is(err, ErrNotFound):
 		return api.NewError(http.StatusNotFound, "not_found", "not found")
@@ -360,7 +369,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		Summary:     "Save a text file",
 		Description: "Atomic write that keeps the mode and owner. New files inherit the owner of the directory. Outside sites, and for .env files, the caller needs sudo.",
 	}, func(ctx context.Context, in *fileWriteIn) (*fileContentOut, error) {
-		c, err := svc.Write(in.Body.Path, in.Body.Content, in.Body.Base, in.Body.Create, sudoFrom(ctx), in.RealPath)
+		c, err := svc.Write(in.Body.Path, in.Body.Content, in.Body.Base, in.Body.Create, sudoFrom(ctx), in.RealPath...)
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -375,9 +384,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileMkdirIn) (*struct{}, error) {
 		audit.SetTarget(ctx, in.Body.Path)
 		if in.Body.Parents {
-			return nil, apiErr(svc.MkdirParents(in.Body.Path, sudoFrom(ctx), in.RealPath))
+			return nil, apiErr(svc.MkdirParents(in.Body.Path, sudoFrom(ctx), in.RealPath...))
 		}
-		return nil, apiErr(svc.Mkdir(in.Body.Path, sudoFrom(ctx), in.RealPath))
+		return nil, apiErr(svc.Mkdir(in.Body.Path, sudoFrom(ctx), in.RealPath...))
 	})
 
 	api.Register(r, api.Op{
@@ -386,7 +395,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileMoveIn) (*struct{}, error) {
 		audit.SetTarget(ctx, in.Body.From)
 		audit.Detail(ctx, "to", in.Body.To)
-		return nil, apiErr(svc.Move(in.Body.From, in.Body.To, in.Body.Overwrite, sudoFrom(ctx), in.RealPath))
+		return nil, apiErr(svc.Move(in.Body.From, in.Body.To, in.Body.Overwrite, sudoFrom(ctx), in.RealPath...))
 	})
 
 	api.Register(r, api.Op{
@@ -395,7 +404,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileMoveIn) (*struct{}, error) {
 		audit.SetTarget(ctx, in.Body.From)
 		audit.Detail(ctx, "to", in.Body.To)
-		return nil, apiErr(svc.Copy(in.Body.From, in.Body.To, in.Body.Overwrite, sudoFrom(ctx), in.RealPath))
+		return nil, apiErr(svc.Copy(in.Body.From, in.Body.To, in.Body.Overwrite, sudoFrom(ctx), in.RealPath...))
 	})
 
 	api.Register(r, api.Op{
@@ -405,7 +414,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileDeleteIn) (*fileDeleteOut, error) {
 		audit.SetTarget(ctx, strings.Join(in.Body.Paths, ", "))
 		audit.Detail(ctx, "permanent", in.Body.Permanent)
-		ids, err := svc.Delete(in.Body.Paths, in.Body.Permanent, sudoFrom(ctx), auth.ActorOf(ctx))
+		ids, err := svc.Delete(in.Body.Paths, in.Body.Permanent, sudoFrom(ctx), auth.ActorOf(ctx), in.RealPath...)
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -420,7 +429,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileChmodIn) (*struct{}, error) {
 		audit.SetTarget(ctx, strings.Join(in.Body.Paths, ", "))
 		audit.Detail(ctx, "mode", in.Body.Mode)
-		return nil, apiErr(svc.Chmod(in.Body.Paths, in.Body.Mode, in.Body.DirMode, in.Body.Recursive, sudoFrom(ctx)))
+		return nil, apiErr(svc.Chmod(in.Body.Paths, in.Body.Mode, in.Body.DirMode, in.Body.Recursive, sudoFrom(ctx), in.RealPath...))
 	})
 
 	api.Register(r, api.Op{
@@ -429,7 +438,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	}, func(ctx context.Context, in *fileChownIn) (*struct{}, error) {
 		audit.SetTarget(ctx, strings.Join(in.Body.Paths, ", "))
 		audit.Detail(ctx, "owner", in.Body.Owner+":"+in.Body.Group)
-		return nil, apiErr(svc.Chown(in.Body.Paths, in.Body.Owner, in.Body.Group, in.Body.Recursive, sudoFrom(ctx)))
+		return nil, apiErr(svc.Chown(in.Body.Paths, in.Body.Owner, in.Body.Group, in.Body.Recursive, sudoFrom(ctx), in.RealPath...))
 	})
 
 	api.Register(r, api.Op{
@@ -560,7 +569,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		ID: "restoreTrashItem", Method: http.MethodPost, Path: "/files/trash/{id}/restore", Tag: tag, Scope: "files:write", SudoIf: "the path is outside the sites directory or is a .env file",
 		Summary: "Restore a deleted item to its original location",
 	}, func(ctx context.Context, in *fileRestoreIn) (*fileRestoreOut, error) {
-		item, err := svc.Restore(in.ID, sudoFrom(ctx), in.RealPath)
+		item, err := svc.Restore(in.ID, sudoFrom(ctx), in.RealPath...)
 		if err != nil {
 			return nil, apiErr(err)
 		}

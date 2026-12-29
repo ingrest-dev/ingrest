@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,7 +111,7 @@ func TestRealPathOverTheAPI(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(gone), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{src, gone} {
+	for _, f := range []string{src, gone, filepath.Join(base, "other", "o1"), filepath.Join(base, "other", "o2")} {
 		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -141,8 +142,13 @@ func TestRealPathOverTheAPI(t *testing.T) {
 		{http.MethodPost, "/files/archive", map[string]any{"paths": []string{arc}, "dest": filepath.Join(link, "a.zip"), "format": "zip"}},
 		{http.MethodPost, "/files/extract", map[string]any{"path": arc, "dest": link}},
 		{http.MethodPost, "/files/trash/" + ids[0] + "/restore", nil},
+		{http.MethodPost, "/files/chmod", map[string]any{"paths": []string{filepath.Join(link, "o1"), filepath.Join(link, "o2")}, "mode": "0600"}},
+		{http.MethodPost, "/files/chown", map[string]any{"paths": []string{filepath.Join(link, "o1")}, "group": strconv.Itoa(os.Getgid())}},
+		{http.MethodPost, "/files/move", map[string]any{"from": filepath.Join(link, "o1"), "to": filepath.Join(site, "o1")}},
+		{http.MethodPost, "/files/move", map[string]any{"from": filepath.Join(link, "o2"), "to": filepath.Join(link, "o3")}},
+		{http.MethodPost, "/files/delete", map[string]any{"paths": []string{filepath.Join(link, "o3")}}},
 	} {
-		do := func(path string) (int, string, string) {
+		do := func(path string) (int, url.Values, string) {
 			var args []any
 			if c.body != nil {
 				args = append(args, c.body)
@@ -153,16 +159,19 @@ func TestRealPathOverTheAPI(t *testing.T) {
 				Errors []struct{ Value string }
 			}
 			_ = json.Unmarshal(res.Body.Bytes(), &p)
-			if p.Code == "linked_path" && len(p.Errors) == 1 {
-				return res.Code, p.Errors[0].Value, res.Body.String()
+			reals := url.Values{}
+			for _, e := range p.Errors {
+				if p.Code == "linked_path" {
+					reals.Add("real_path", e.Value)
+				}
 			}
-			return res.Code, "", res.Body.String()
+			return res.Code, reals, res.Body.String()
 		}
-		code, real, out := do(c.path)
-		if code != http.StatusConflict || real == "" {
+		code, reals, out := do(c.path)
+		if code != http.StatusConflict || len(reals) == 0 {
 			t.Fatalf("%s: %d %s", c.path, code, out)
 		}
-		if code, _, out := do(c.path + "?real_path=" + url.QueryEscape(real)); code >= 300 {
+		if code, _, out := do(c.path + "?" + reals.Encode()); code >= 300 {
 			t.Fatalf("%s confirmed: %d %s", c.path, code, out)
 		}
 	}
