@@ -390,10 +390,11 @@ func dropResponseHeader(h string) bool {
 	h = http.CanonicalHeaderKey(h)
 	switch h {
 	case "Set-Cookie", "Set-Cookie2", "Clear-Site-Data", "Refresh", "Strict-Transport-Security", "Alt-Svc", "Link", "Service-Worker-Allowed",
-		"Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy":
+		"Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy",
+		"Nel", "Report-To", "Reporting-Endpoints", "Expect-Ct", "Public-Key-Pins", "Accept-Ch", "Critical-Ch", "Document-Policy", "Integrity-Policy", "Sourcemap", "X-Sourcemap":
 		return true
 	}
-	return strings.HasPrefix(h, "Access-Control-") || strings.HasPrefix(h, "Cross-Origin-")
+	return strings.HasSuffix(h, "-Report-Only") || strings.HasPrefix(h, "Attribution-Reporting-") || strings.HasPrefix(h, "Access-Control-") || strings.HasPrefix(h, "Cross-Origin-")
 }
 
 func clip(s string) string { return clipTo(s, 300) }

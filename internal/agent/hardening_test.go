@@ -13,6 +13,8 @@ func TestNodeResponseHeaders(t *testing.T) {
 	for h, drop := range map[string]bool{
 		"Content-Security-Policy": true, "X-Frame-Options": true, "Cross-Origin-Resource-Policy": true, "cross-origin-opener-policy": true,
 		"X-Content-Type-Options": true, "Referrer-Policy": true, "Set-Cookie": true, "Access-Control-Allow-Origin": true,
+		"NEL": true, "Report-To": true, "Reporting-Endpoints": true, "Permissions-Policy-Report-Only": true, "Document-Policy": true, "Accept-CH": true, "SourceMap": true,
+		"ETag": false, "Content-Disposition": false, "Location": false, "Tus-Resumable": false, "Upload-Offset": false, "Upload-Skipped": false, "X-Logs-Truncated": false,
 		"Content-Type": false, "Content-Length": false, "Retry-After": false, "X-Ingrest-Job": false,
 	} {
 		if dropResponseHeader(h) != drop {
