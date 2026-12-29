@@ -27,6 +27,7 @@ import { Spinner } from "@/components/kit/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { describeError, fieldErrors, notifySuccess } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 import { currentLocale, tx } from "@/i18n";
 import { RowButton } from "@/components/kit/row-button";
 import { cspNonce } from "@/lib/csp-nonce";
@@ -206,12 +207,14 @@ export default function WebServerStubs(_props: Props) {
     setMessage("");
     try {
       const key = draftKey();
-      await updateWebServerStub({
-        path: {
-          code: selected,
-        },
-        body: body,
-      });
+      await withSudo(() =>
+        updateWebServerStub({
+          path: {
+            code: selected,
+          },
+          body: body,
+        }),
+      );
       forget(key);
       notifySuccess(t("webserver.stubs.saved"));
       await qc.invalidateQueries({

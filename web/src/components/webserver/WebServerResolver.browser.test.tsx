@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { sudoDone, sudoOpen } from "@/composables/sudo";
 import { render } from "../../../test/render";
 import WebServerResolver from "./WebServerResolver";
 
@@ -52,4 +53,46 @@ it("drops a dry run that the form outgrew and applies only what was reviewed", a
   ]);
   await expect.element(discard).not.toBeInTheDocument();
   expect(selected()).toBe("System");
+});
+
+it("asks for sudo at the check and keeps the draft when it is canceled", async () => {
+  let stored: string[] = [];
+  let locked = true;
+  let confirm = false;
+  let asked = 0;
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const url = new URL(input.url);
+    if (!url.pathname.endsWith("/webserver/resolver")) return json({ items: [] });
+    if (input.method === "GET")
+      return json({ custom: stored.length > 0, servers: stored, host: ["192.0.2.53"] });
+    if (locked) return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
+    const body = (await input.json()) as { servers: string[] };
+    if (url.searchParams.get("dry_run") !== "true") stored = body.servers;
+    return json({ diff: "+resolver 100.100.100.100\n" });
+  });
+  const stop = sudoOpen.subscribe(() => {
+    if (!sudoOpen.get()) return;
+    asked++;
+    if (confirm) locked = false;
+    queueMicrotask(() => sudoDone(confirm));
+  });
+  try {
+    await using screen = await render(<WebServerResolver />);
+    const check = screen.getByRole("button", { name: "Check and apply" });
+    const magic = screen.getByRole("tab", { name: "MagicDNS" });
+    await magic.click();
+    await check.click();
+    await expect.poll(() => asked).toBe(1);
+    await expect.element(check).toBeEnabled();
+    await expect.element(magic).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+
+    confirm = true;
+    await check.click();
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect.poll(() => stored).toEqual(["100.100.100.100"]);
+    expect(asked).toBe(2);
+  } finally {
+    stop();
+  }
 });

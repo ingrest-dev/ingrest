@@ -1061,7 +1061,7 @@ func TestMCPRealRegistry(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	for _, name := range []string{"cron_test", "containers_exec", "files_fetch_url", "files_write", "sites_update_conf", "sites_update_route_text", "stacks_apply", "panel_restart", "host_reboot", "runtimes_control", "nodes_update_endpoint", "guard_update_settings", "postgres_unregister_replica", "postgres_signal_backend"} {
+	for _, name := range []string{"cron_test", "containers_exec", "files_fetch_url", "files_write", "sites_update_conf", "sites_update_route_text", "stacks_apply", "panel_restart", "host_reboot", "runtimes_control", "nodes_update_endpoint", "guard_update_settings", "postgres_unregister_replica", "postgres_signal_backend", "webserver_update_resolver", "webserver_update_stub", "shield_update_crs"} {
 		if tl := byName[name]; tl == nil || !*tl.Annotations.DestructiveHint {
 			t.Errorf("%s must be a destructive tool", name)
 		}

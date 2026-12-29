@@ -114,10 +114,13 @@ func RegisterStubs(r *api.Registry, m *Manager) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateWebServerStub", Method: http.MethodPut, Path: "/webserver/stubs/{code}", Tag: tag, Scope: "webserver:write", Idempotent: true,
+		ID: "updateWebServerStub", Method: http.MethodPut, Path: "/webserver/stubs/{code}", Tag: tag, Scope: "webserver:write", Idempotent: true, Destructive: true, SudoIf: "mode is html",
 		Summary:     "Save one language of a stub page for every site",
 		Description: "Replaces the built-in text of the language in the body; other languages stay as they are. Sites with own_error_pages keep their application pages.",
 	}, func(ctx context.Context, in *stubIn) (*edgeChangeOut, error) {
+		if in.Body.Mode == StubModeHTML && !auth.Elevated(ctx) {
+			return nil, api.Forbidden("sudo_required", "confirm with a second factor to save an own HTML page: every site shows it, scripts included")
+		}
 		diff, err := m.SetStub(ctx, in.Code, in.Body, Meta{Actor: auth.ActorOf(ctx), Message: "web server stub " + in.Code}, in.DryRun)
 		if err != nil {
 			return nil, apiErr(err)
@@ -131,7 +134,7 @@ func RegisterStubs(r *api.Registry, m *Manager) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "resetWebServerStub", Method: http.MethodDelete, Path: "/webserver/stubs/{code}", Tag: tag, Scope: "webserver:write", Idempotent: true,
+		ID: "resetWebServerStub", Method: http.MethodDelete, Path: "/webserver/stubs/{code}", Tag: tag, Scope: "webserver:write", Idempotent: true, Destructive: true,
 		Summary: "Return a stub page to the built-in text",
 	}, func(ctx context.Context, in *stubResetIn) (*empty, error) {
 		if err := m.ResetStub(ctx, in.Code, in.Lang, in.All, Meta{Actor: auth.ActorOf(ctx), Message: "web server stub " + in.Code + " reset"}); err != nil {

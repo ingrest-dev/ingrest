@@ -299,7 +299,7 @@ func Register(r *api.Registry, m *Manager, runner *jobs.Runner) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateWebServerResolver", Method: http.MethodPut, Path: "/webserver/resolver", Tag: tag, Scope: "webserver:write", Idempotent: true,
+		ID: "updateWebServerResolver", Method: http.MethodPut, Path: "/webserver/resolver", Tag: tag, Scope: "webserver:write", Sudo: true, Idempotent: true, Destructive: true,
 		Summary:     "Override the web server DNS resolver",
 		Description: "Applies the configuration right away when the web server is running. An empty list returns to the host resolv.conf.",
 	}, func(ctx context.Context, in *resolverIn) (*resolverChangeOut, error) {

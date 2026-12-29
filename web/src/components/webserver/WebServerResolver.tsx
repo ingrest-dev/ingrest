@@ -18,6 +18,7 @@ import {
 } from "@/components/kit/tags-input";
 import { useDiffReview } from "@/composables/diffReview";
 import { fieldErrors, notifySuccess } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 
 type Mode = "system" | "magic" | "custom";
 type Props = Record<string, never>;
@@ -83,14 +84,14 @@ export default function WebServerResolver(_props: Props) {
   const flow = useDiffReview({
     check: async () => {
       setError("");
-      const { data } = await updateWebServerResolver({
-        body: { servers: target },
-        query: { dry_run: true },
-      });
+      const { data } = await withSudo(() =>
+        updateWebServerResolver({ body: { servers: target }, query: { dry_run: true } }),
+      );
       return { diff: data.diff ?? "", servers: target };
     },
     matches: (review) => JSON.stringify(review.servers) === JSON.stringify(target),
-    apply: (review) => updateWebServerResolver({ body: { servers: review.servers } }),
+    apply: (review) =>
+      withSudo(() => updateWebServerResolver({ body: { servers: review.servers } })),
     applied: async () => {
       notifySuccess(t("webserver.resolver.saved"));
       await qc.invalidateQueries({ queryKey: ["webserver-resolver"] });
