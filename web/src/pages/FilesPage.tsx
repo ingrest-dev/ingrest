@@ -102,7 +102,7 @@ import { requestSudo, withSudo } from "@/composables/sudo";
 import { droppedFiles, useUploads } from "@/composables/uploads";
 import { session } from "@/session";
 import { useHeldQuery } from "@/composables/navigation";
-import { withNode } from "@/composables/node";
+import { currentNode, withNode } from "@/composables/node";
 import { RowButton } from "@/components/kit/row-button";
 import SearchInput from "@/components/SearchInput";
 
@@ -754,9 +754,10 @@ export default function FilesPage() {
     setDragging(false);
     setDropTarget("");
     if (!e.dataTransfer || !writable) return;
+    const node = currentNode.get();
     try {
       const dropped = await droppedFiles(e.dataTransfer);
-      if (dropped.files.length || dropped.dirs.length) up.add(dropped, dir);
+      if (dropped.files.length || dropped.dirs.length) up.add(dropped, dir, node);
     } catch (err) {
       notifyError(err);
     }
