@@ -21,16 +21,16 @@ import (
 
 type ctrEmpty struct{}
 
-type ctrRuntimeIn struct {
+type CtrRuntimeIn struct {
 	Runtime string `query:"runtime" pattern:"^docker(@[a-z_][a-z0-9_-]{0,31})?$" doc:"Runtime of the container. Without it the id or name must match in exactly one runtime"`
 }
 
-func (in ctrRuntimeIn) scoped(ctx context.Context) context.Context {
+func (in CtrRuntimeIn) scoped(ctx context.Context) context.Context {
 	return withRuntime(ctx, in.Runtime)
 }
 
 type ctrIDIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" doc:"Container id or name"`
 }
 
@@ -60,19 +60,19 @@ type ctrEnvOut struct {
 }
 
 type ctrActionIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID     string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"`
 	Action string `path:"action" enum:"start,stop,restart,pause,unpause,kill"`
 }
 
 type ctrRemoveIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID      string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"`
 	Volumes bool   `query:"volumes" doc:"Also remove anonymous volumes"`
 }
 
 type ctrLogsIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID     string    `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"`
 	Since  time.Time `query:"since"`
 	Until  time.Time `query:"until"`
@@ -84,7 +84,7 @@ type ctrShellsOut struct {
 }
 
 type ctrExecIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID   string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" doc:"Container id or name"`
 	Body struct {
 		Shell string `json:"shell,omitempty" maxLength:"128" doc:"Absolute shell path; empty picks the first available"`
@@ -93,7 +93,7 @@ type ctrExecIn struct {
 }
 
 type ctrCommandIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID   string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" doc:"Container id or name, from listContainers"`
 	Body struct {
 		Command []string `json:"command" minItems:"1" maxItems:"256" doc:"Program and arguments. No shell is involved: use [\"sh\", \"-c\", \"...\"] for pipes"`

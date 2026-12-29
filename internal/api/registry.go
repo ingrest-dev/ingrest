@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,6 +200,7 @@ func Register[I, O any](r *Registry, op Op, handler func(context.Context, *I) (*
 	if _, stream := any((*O)(nil)).(*huma.StreamResponse); stream && len(op.Produces) == 0 {
 		panic("api: streamed operation " + op.ID + " needs Produces")
 	}
+	checkInput(op.ID, reflect.TypeFor[I]())
 	hop := r.operation(&op)
 	huma.Register(r.API, hop, func(ctx context.Context, in *I) (*O, error) {
 		out, err := handler(ctx, in)
@@ -216,7 +218,23 @@ func Register[I, O any](r *Registry, op Op, handler func(context.Context, *I) (*
 
 func RegisterSSE[I any](r *Registry, op Op, eventTypes map[string]any, handler func(context.Context, *I, sse.Sender)) {
 	op.ReadOnly, op.NoMCP, op.NoAudit = true, true, true
+	checkInput(op.ID, reflect.TypeFor[I]())
 	sse.Register(r.API, r.operation(&op), eventTypes, handler)
+}
+
+func checkInput(op string, t reflect.Type) {
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for f := range t.Fields() {
+		if !f.Anonymous {
+			continue
+		}
+		if !f.IsExported() {
+			panic("api: operation " + op + " embeds " + f.Type.String() + ", its parameters would be ignored: export the type")
+		}
+		checkInput(op, f.Type)
+	}
 }
 
 func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"time"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -55,20 +58,40 @@ type prunePreviewOut struct {
 	}
 }
 
-type prunePreviewIn struct {
-	MinAgeHours int `query:"min_age_hours" minimum:"-1" maximum:"8760" default:"-1" doc:"Keep objects younger than this; -1 uses the age guard from the container settings"`
+type ageHours struct {
+	Value int
+	set   bool
 }
 
-func (in prunePreviewIn) options() PruneOptions {
-	if in.MinAgeHours < 0 {
+func (a *ageHours) Receiver() reflect.Value { return reflect.ValueOf(&a.Value).Elem() }
+
+func (a *ageHours) OnParamSet(set bool, _ any) { a.set = set }
+
+func (ageHours) Schema(r huma.Registry) *huma.Schema {
+	return huma.SchemaFromType(r, reflect.TypeFor[int]())
+}
+
+func (a ageHours) hours() int {
+	if !a.set {
+		return -1
+	}
+	return a.Value
+}
+
+func pruneOptions(hours int) PruneOptions {
+	if hours < 0 {
 		return PruneOptions{}
 	}
-	d := time.Duration(in.MinAgeHours) * time.Hour
+	d := time.Duration(hours) * time.Hour
 	return PruneOptions{MinAge: &d}
 }
 
+type PrunePreviewIn struct {
+	MinAgeHours ageHours `query:"min_age_hours" minimum:"-1" maximum:"8760" doc:"Keep objects younger than this; -1 or no value uses the age guard from the container settings"`
+}
+
 type pruneIn struct {
-	prunePreviewIn
+	PrunePreviewIn
 	Body struct {
 		Categories []string `json:"categories" minItems:"1" maxItems:"6" uniqueItems:"true" enum:"containers,dangling,images,networks,build_cache,volumes"`
 	}
@@ -282,8 +305,8 @@ func registerObjects(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		ID: "previewPrune", Method: http.MethodGet, Path: "/prune", Tag: "Images", Scope: "containers:read", ReadOnly: true,
 		Summary:     "What a prune would remove, per category",
 		Description: "Panel system containers, their images, networks and volumes, runtime default networks and volumes included in a backup set are never included. Objects younger than the age guard are kept and counted in `young`.",
-	}, func(ctx context.Context, in *prunePreviewIn) (*prunePreviewOut, error) {
-		cats, warns, err := svc.prunePreview(ctx, in.options())
+	}, func(ctx context.Context, in *PrunePreviewIn) (*prunePreviewOut, error) {
+		cats, warns, err := svc.prunePreview(ctx, pruneOptions(in.MinAgeHours.hours()))
 		if err != nil {
 			return nil, err
 		}
@@ -303,6 +326,6 @@ func registerObjects(r *api.Registry, svc *Service, runner *jobs.Runner) {
 			}
 		}
 		audit.Detail(ctx, "categories", in.Body.Categories)
-		return svc.submitPrune(ctx, runner, PruneParams{Categories: in.Body.Categories, MinAgeHours: in.MinAgeHours})
+		return svc.submitPrune(ctx, runner, PruneParams{Categories: in.Body.Categories, MinAgeHours: in.MinAgeHours.hours()})
 	})
 }

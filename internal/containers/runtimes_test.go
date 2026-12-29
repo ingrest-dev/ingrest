@@ -751,6 +751,43 @@ func apiRig(t *testing.T, scopes ...string) (*rig, http.Handler) {
 	return r, mux
 }
 
+func TestPruneOverTheAPIKeepsTheAgeGuard(t *testing.T) {
+	r, h := apiRig(t, "containers:write", "sudo")
+	body := `{"categories":["images"]}`
+	for query, want := range map[string]int{"": -1, "?min_age_hours=0": 0, "?min_age_hours=48": 48, "?min_age_hours=-1": -1} {
+		if code := call(h, http.MethodPost, "/prune"+query, body); code != http.StatusAccepted {
+			t.Fatalf("prune%s: %d", query, code)
+		}
+		var raw string
+		if err := r.st.DB.QueryRowContext(t.Context(), "SELECT params FROM jobs WHERE kind = ? ORDER BY rowid DESC LIMIT 1", JobPrune).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var p PruneParams
+		if err := json.Unmarshal([]byte(raw), &p); err != nil || p.MinAgeHours != want {
+			t.Fatalf("prune%s runs with %q, want min_age_hours %d: %v", query, raw, want, err)
+		}
+	}
+}
+
+func TestRuntimeParameterPicksTheContainer(t *testing.T) {
+	r, h := apiRig(t, "*")
+	other := newFakeDocker(t)
+	r.eng.set(fakeRuntime{name: "docker", cli: r.docker.cli}, fakeRuntime{name: "docker@rl1", cli: other.cli})
+	r.docker.add(container.InspectResponse{Name: "web", Config: &container.Config{}})
+	other.add(container.InspectResponse{ID: hexID("user-web"), Name: "web", Config: &container.Config{}})
+	path, body := "/containers/web/update-policy", `{"when":"notify","follow":"minor"}`
+	if code := call(h, http.MethodPut, path, body); code == http.StatusOK {
+		t.Fatal("an ambiguous name got a policy")
+	}
+	if code := call(h, http.MethodPut, path+"?runtime=docker@rl1", body); code != http.StatusOK {
+		t.Fatalf("scoped: %d", code)
+	}
+	rows, err := r.st.Q.ListUpdatePolicies(t.Context(), store.LocalNode)
+	if err != nil || len(rows) != 1 || rows[0].Runtime != "docker@rl1" {
+		t.Fatalf("policies: %+v %v", rows, err)
+	}
+}
+
 func call(h http.Handler, method, path, body string) int {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))

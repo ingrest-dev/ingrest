@@ -24,7 +24,7 @@ type ctrPlanOut struct {
 }
 
 type ctrRecreateIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID   string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" doc:"Container id or name"`
 	Body ContainerForm
 }
