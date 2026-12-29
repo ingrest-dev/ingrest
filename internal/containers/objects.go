@@ -583,18 +583,15 @@ func (s *Service) DiskUsage(ctx context.Context) ([]DiskUsageItem, error) {
 	return items, err
 }
 
-var (
-	privateNets  = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("fc00::/7")}
-	hostNetworks = hostres.HostNetworks
-)
+var hostNetworks = hostres.HostNetworks
 
 func ipamConfig(subnet, gateway string) (network.IPAMConfig, error) {
 	prefix, err := netip.ParsePrefix(subnet)
 	if err != nil || prefix.Masked() != prefix {
 		return network.IPAMConfig{}, invalid("subnet", "use a network address in CIDR notation, e.g. 172.30.0.0/16")
 	}
-	if !slices.ContainsFunc(privateNets, func(p netip.Prefix) bool { return p.Bits() <= prefix.Bits() && p.Contains(prefix.Addr()) }) {
-		return network.IPAMConfig{}, invalid("subnet", "use a private range: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or fc00::/7")
+	if !hostres.PrivateNet(prefix) {
+		return network.IPAMConfig{}, invalid("subnet", "use a private range: %s", hostres.PrivateRanges)
 	}
 	for _, host := range hostNetworks() {
 		if host.Overlaps(prefix) {

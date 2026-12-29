@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/google/uuid"
 
 	"github.com/ingrest-dev/ingrest/internal/backups"
@@ -221,7 +222,7 @@ func (s *Service) Plan(ctx context.Context, in LibraryInstallInput) (*LibraryPla
 	files := renderFiles(p.m, renderInput{name: p.name, domain: p.domain, tls: in.TLS, port: port, params: maskedParams(p.m, p.params), pg: pg, logs: s.deps.WebLogs})
 	plan := &LibraryPlan{Compose: files.Compose, Env: files.Env, Port: port, URL: appURL(p.domain, in.TLS, port), Images: []string{}, Warnings: []string{}}
 	real := renderFiles(p.m, renderInput{name: p.name, domain: p.domain, tls: in.TLS, port: port, params: p.params, pg: pg, logs: s.deps.WebLogs})
-	if err := s.checkRendered(ctx, p.m, p.name, real, nil); err != nil {
+	if err := cmp.Or(s.checkRendered(ctx, p.m, p.name, real, nil), s.checkSubnets(ctx, p.name, real, nil)); err != nil {
 		return nil, err
 	}
 	if proj, err := stacks.LoadProject(ctx, p.name, filepath.Join(s.deps.Stacks.Root(), p.name), real); err == nil {
@@ -396,7 +397,7 @@ func (s *Service) RunInstall(ctx context.Context, log Logger, actor string, p jo
 		pg = &c
 	}
 	files := renderFiles(m, renderInput{name: r.Name, domain: r.Domain, tls: p.TLS, port: int(r.Port), params: st.Params, pg: pg, logs: s.deps.WebLogs})
-	if err := s.checkRendered(ctx, m, r.Name, files, nil); err != nil {
+	if err := cmp.Or(s.checkRendered(ctx, m, r.Name, files, nil), s.checkSubnets(ctx, r.Name, files, nil)); err != nil {
 		return err
 	}
 	log.Logf("Creating stack %s", r.Name)
@@ -722,7 +723,27 @@ func (s *Service) files(ctx context.Context, r db.LibraryInstall, m *LibraryMani
 	if err := s.checkRendered(ctx, m, r.Name, files, deployed); err != nil {
 		return stacks.Files{}, err
 	}
+	if n.Manifest != r.PrevManifest {
+		if err := s.checkSubnets(ctx, r.Name, files, deployed); err != nil {
+			return stacks.Files{}, err
+		}
+	}
 	return files, nil
+}
+
+func (s *Service) checkSubnets(ctx context.Context, name string, files stacks.Files, deployed *stacks.StackFiles) error {
+	dir := filepath.Join(s.deps.Stacks.Root(), name)
+	proj, err := stacks.LoadProject(ctx, name, dir, files)
+	if err != nil {
+		return invalid("compose", "%s", err.Error())
+	}
+	var old *types.Project
+	if deployed != nil {
+		if old, err = stacks.LoadStack(ctx, name, dir, deployed); err != nil {
+			return invalid("compose", "%s", err.Error())
+		}
+	}
+	return subnetPolicy(proj, old)
 }
 
 func (s *Service) checkRendered(ctx context.Context, m *LibraryManifest, name string, files stacks.Files, deployed *stacks.StackFiles) error {

@@ -182,6 +182,9 @@ func (d *deployRun) buildCompose(ctx context.Context) error {
 	if err := d.checkHostReach(p, cb.code, cb.code, filepath.Join(cb.dir, cb.file)); err != nil {
 		return err
 	}
+	if err := d.checkSubnets(p); err != nil {
+		return err
+	}
 	for _, name := range slices.Sorted(maps.Keys(p.Services)) {
 		if b := p.Services[name].Build; b != nil && len(b.Platforms) > 0 {
 			d.logf("warning: %s: build platforms are ignored, the image is built for this server", name)

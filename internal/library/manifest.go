@@ -24,6 +24,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/stacks"
 )
@@ -363,6 +364,9 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 	if err := m.objectPolicy(proj, samplePgNetwork, m.Slug); err != nil {
 		return err
 	}
+	if err := subnetPolicy(proj, nil); err != nil {
+		return err
+	}
 	if m.Web != nil && !services[m.Web.Service] {
 		return invalid("web.service", "service %s is not in the compose file", m.Web.Service)
 	}
@@ -528,6 +532,19 @@ func (m *LibraryManifest) objectPolicy(proj *types.Project, pgNetwork, owner str
 	for name, o := range objs {
 		if o.File != "" || o.Environment != "" || bool(o.External) {
 			return invalid("compose", "%s: only inline content is allowed", name)
+		}
+	}
+	return nil
+}
+
+func subnetPolicy(proj, deployed *types.Project) error {
+	var known []compose.NetworkSubnet
+	if deployed != nil {
+		known = compose.PublicSubnets(deployed)
+	}
+	for _, n := range compose.PublicSubnets(proj) {
+		if !slices.Contains(known, n) {
+			return invalid("compose", "network %s takes the subnet %s: only private ranges are allowed (%s)", n.Network, n.Subnet, hostres.PrivateRanges)
 		}
 	}
 	return nil
