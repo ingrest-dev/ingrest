@@ -89,6 +89,10 @@ func (f *File) reorder(parent *Node, order []string) (*File, error) {
 			want = append(want, n)
 		}
 	}
+	return f.Arrange(want)
+}
+
+func (f *File) Arrange(want []*Node) (*File, error) {
 	slots := slices.Clone(want)
 	slices.SortFunc(slots, func(a, b *Node) int { return a.Start - b.Start })
 	return f.permute(slots, want)

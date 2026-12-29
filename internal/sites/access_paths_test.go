@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/nginxconf"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func wpSite(name string) Site {
@@ -507,5 +508,81 @@ func TestSyncProtectedRespectsDeletedCopies(t *testing.T) {
 			t.Fatalf("%s: %d blocks, want %d:\n%s", st.name, n, st.want, got)
 		}
 		prev, cur = got, got
+	}
+}
+
+func TestRegexCopiesFollowTheRouteOrder(t *testing.T) {
+	c := newScene(t)
+	id := c.create(Site{Name: "shop", Type: TypeStatic, Enabled: true, Spec: Spec{
+		Domains:   []string{"shop.example.com"},
+		Static:    &Static{},
+		AuthUsers: []AuthUser{{Name: "admin", Password: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234"}},
+		Raw:       "location ~ ^/raw {\n    return 204;\n}",
+		Locations: []Location{
+			{Path: "/admin", Action: "inherit", Access: &Access{Auth: true}},
+			{Path: `^/a`, Match: "regex", Action: "inherit"},
+			{Path: `^/b`, Match: "regex", Action: "inherit"},
+		},
+	}})
+	flip := func(s *Site) {
+		l := s.Spec.Locations
+		l[len(l)-1], l[len(l)-2] = l[len(l)-2], l[len(l)-1]
+	}
+	cur := c.file(id)
+	c.mustUpdate(id, flip)
+	flipped := c.file(id).Base
+	swap := func(text string, shell, top bool) string {
+		f := parsed(t, text)
+		for _, in := range []struct {
+			on bool
+			of func() []*node
+		}{
+			{shell, func() []*node {
+				locs := fileLocations(f)
+				return locs[slices.IndexFunc(locs, func(n *node) bool { return locKey(n) == "^~ /admin" })].Block
+			}},
+			{top, func() []*node { return fileLocations(f) }},
+		} {
+			if !in.on {
+				continue
+			}
+			var list []*node
+			for _, n := range in.of() {
+				if regexLocation(n) {
+					list = append(list, n)
+				}
+			}
+			if len(list) < 2 {
+				t.Fatalf("no copies:\n%s", text)
+			}
+			slices.Reverse(list)
+			next, err := f.Arrange(list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f = next
+		}
+		return f.String()
+	}
+	for name, old := range map[string]SiteFile{
+		"copies left behind":        {Conf: swap(cur.Conf, true, false), Base: cur.Base},
+		"file left behind":          {Conf: cur.Conf, Base: flipped},
+		"file and copies different": {Conf: swap(cur.Conf, false, true), Base: cur.Base},
+	} {
+		if err := c.svc.st.Q.UpsertSiteFile(c.ctx, db.UpsertSiteFileParams{SiteID: id, Conf: old.Conf, Base: old.Base, Gen: "0.2.10"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []string{"start", "second start"} {
+			c.restart()
+			if cfg := c.config(id); len(cfg.Drift) > 0 {
+				t.Fatalf("%s, %s: drift %v\n%s", name, step, cfg.Drift, cfg.Content)
+			}
+		}
+		for range 2 {
+			c.mustUpdate(id, flip)
+			if cfg := c.config(id); len(cfg.Drift) > 0 {
+				t.Fatalf("%s, reordered: drift %v\n%s", name, cfg.Drift, cfg.Content)
+			}
+		}
 	}
 }
