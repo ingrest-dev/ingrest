@@ -9223,6 +9223,7 @@ export default {
     },
   },
   outbound: {
+    otherNames: "Остальные имена (сверх лимита новых имён в час)",
     rangeLabel: "Период",
     viewWorkload: "Все адреса этого источника",
     title: "Исходящий трафик",

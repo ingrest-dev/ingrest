@@ -124,3 +124,24 @@ func TestStaleAnswerWhenTheShareIsUsedUp(t *testing.T) {
 		t.Fatalf("%v %+v", r, qr)
 	}
 }
+
+func TestStatsFoldNamesOverTheShare(t *testing.T) {
+	now := time.Now()
+	r := newRecorder(now)
+	for i := range MaxWorkloadStats + 50 {
+		r.add(query{workload: "w", name: fmt.Sprintf("n%d.test.", i), at: now})
+	}
+	r.add(query{workload: "other", name: "a.test.", at: now})
+	r.add(query{workload: "w", name: "n1.test.", at: now})
+	count := map[string]uint64{}
+	for _, st := range r.drain(now).Stats {
+		count[st.Workload+" "+st.Name] += st.Count
+	}
+	if len(count) != MaxWorkloadStats+2 || count["w *"] != 50 || count["other a.test"] != 1 || count["w n1.test"] != 2 {
+		t.Fatalf("%d keys, folded %d", len(count), count["w *"])
+	}
+	r.add(query{workload: "w", name: "fresh.test.", at: now})
+	if st := r.stats[StatKey{Workload: "w", Name: "fresh.test", Rcode: "NOERROR"}]; st == nil {
+		t.Fatal("a drain must free the share")
+	}
+}

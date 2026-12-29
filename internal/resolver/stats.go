@@ -64,6 +64,7 @@ type recorder struct {
 	mu      sync.Mutex
 	since   time.Time
 	stats   map[StatKey]*Stat
+	names   map[string]int
 	answers map[[2]string]Answer
 	raw     []RawQuery
 	pending *Drain
@@ -73,7 +74,7 @@ type recorder struct {
 }
 
 func newRecorder(now time.Time) *recorder {
-	return &recorder{since: now, stats: map[StatKey]*Stat{}, answers: map[[2]string]Answer{}}
+	return &recorder{since: now, stats: map[StatKey]*Stat{}, names: map[string]int{}, answers: map[[2]string]Answer{}}
 }
 
 func normName(n string) string { return strings.ToLower(strings.TrimSuffix(n, ".")) }
@@ -99,6 +100,27 @@ type query struct {
 	at       time.Time
 }
 
+func (r *recorder) stat(key StatKey) *Stat {
+	if st := r.stats[key]; st != nil {
+		return st
+	}
+	limit := MaxStats
+	if r.names[key.Workload] >= MaxWorkloadStats || len(r.stats) >= MaxStats {
+		key.Name = OtherNames
+		limit += MaxWorkloadStats
+		if st := r.stats[key]; st != nil {
+			return st
+		}
+	}
+	if len(r.stats) >= limit {
+		return nil
+	}
+	st := &Stat{StatKey: key}
+	r.stats[key] = st
+	r.names[key.Workload]++
+	return st
+}
+
 func (r *recorder) add(q query) {
 	key := StatKey{Workload: q.workload, Name: normName(q.name), Rcode: rcodeName(q.rcode)}
 	if key.Name == "" {
@@ -118,16 +140,10 @@ func (r *recorder) add(q query) {
 	if q.stale {
 		r.totals.Stale++
 	}
-	st := r.stats[key]
+	st := r.stat(key)
 	if st == nil {
-		if len(r.stats) >= MaxStats {
-			r.totals.Dropped++
-		} else {
-			st = &Stat{StatKey: key}
-			r.stats[key] = st
-		}
-	}
-	if st != nil {
+		r.totals.Dropped++
+	} else {
 		st.Count++
 		if q.latency > 0 {
 			st.LatencyUs += uint64(q.latency / time.Microsecond)
@@ -205,7 +221,7 @@ func (r *recorder) clear(now time.Time) {
 	defer r.mu.Unlock()
 	r.raw, r.pending = nil, nil
 	r.since = now
-	r.stats = map[StatKey]*Stat{}
+	r.stats, r.names = map[StatKey]*Stat{}, map[string]int{}
 	r.answers = map[[2]string]Answer{}
 }
 
@@ -224,7 +240,7 @@ func (r *recorder) drain(now time.Time) *Drain {
 		d.Answers = append(d.Answers, a)
 	}
 	r.since = now
-	r.stats = map[StatKey]*Stat{}
+	r.stats, r.names = map[StatKey]*Stat{}, map[string]int{}
 	r.answers = map[[2]string]Answer{}
 	r.pending = d
 	return d

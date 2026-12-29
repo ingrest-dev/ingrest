@@ -173,6 +173,38 @@ func (q *Queries) ClearEgressStats(ctx context.Context, nodeID string) error {
 	return err
 }
 
+const countDNSNames = `-- name: CountDNSNames :many
+SELECT workload, COUNT(*) AS names FROM dns_names WHERE node_id = ? GROUP BY workload
+`
+
+type CountDNSNamesRow struct {
+	Workload string
+	Names    int64
+}
+
+func (q *Queries) CountDNSNames(ctx context.Context, nodeID string) ([]CountDNSNamesRow, error) {
+	rows, err := q.db.QueryContext(ctx, countDNSNames, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountDNSNamesRow{}
+	for rows.Next() {
+		var i CountDNSNamesRow
+		if err := rows.Scan(&i.Workload, &i.Names); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createEgressRule = `-- name: CreateEgressRule :exec
 INSERT INTO egress_rules (id, node_id, workload, name, action, answers, note, enabled, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -205,6 +237,23 @@ func (q *Queries) CreateEgressRule(ctx context.Context, arg CreateEgressRulePara
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const dNSNameKnown = `-- name: DNSNameKnown :one
+SELECT EXISTS (SELECT 1 FROM dns_names WHERE node_id = ? AND workload = ? AND name = ?)
+`
+
+type DNSNameKnownParams struct {
+	NodeID   string
+	Workload string
+	Name     string
+}
+
+func (q *Queries) DNSNameKnown(ctx context.Context, arg DNSNameKnownParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, dNSNameKnown, arg.NodeID, arg.Workload, arg.Name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const deleteEgressPolicy = `-- name: DeleteEgressPolicy :execrows
@@ -684,6 +733,23 @@ type PruneEgressStatsParams struct {
 
 func (q *Queries) PruneEgressStats(ctx context.Context, arg PruneEgressStatsParams) error {
 	_, err := q.db.ExecContext(ctx, pruneEgressStats, arg.NodeID, arg.Hour)
+	return err
+}
+
+const trimDNSNames = `-- name: TrimDNSNames :exec
+DELETE FROM dns_names WHERE dns_names.node_id = ?1 AND dns_names.id IN (
+    SELECT d.id FROM dns_names d WHERE d.node_id = ?1 AND d.workload = ?2 ORDER BY d.last_seen DESC, d.id LIMIT -1 OFFSET ?3
+)
+`
+
+type TrimDNSNamesParams struct {
+	NodeID   string
+	Workload string
+	Keep     int64
+}
+
+func (q *Queries) TrimDNSNames(ctx context.Context, arg TrimDNSNamesParams) error {
+	_, err := q.db.ExecContext(ctx, trimDNSNames, arg.NodeID, arg.Workload, arg.Keep)
 	return err
 }
 

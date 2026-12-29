@@ -51,6 +51,17 @@ ON CONFLICT (node_id, workload, name) DO UPDATE SET
     last_seen = excluded.last_seen
 RETURNING first_seen;
 
+-- name: DNSNameKnown :one
+SELECT EXISTS (SELECT 1 FROM dns_names WHERE node_id = ? AND workload = ? AND name = ?);
+
+-- name: CountDNSNames :many
+SELECT workload, COUNT(*) AS names FROM dns_names WHERE node_id = ? GROUP BY workload;
+
+-- name: TrimDNSNames :exec
+DELETE FROM dns_names WHERE dns_names.node_id = @node_id AND dns_names.id IN (
+    SELECT d.id FROM dns_names d WHERE d.node_id = @node_id AND d.workload = @workload ORDER BY d.last_seen DESC, d.id LIMIT -1 OFFSET @keep
+);
+
 -- name: ListDNSNames :many
 SELECT * FROM dns_names
 WHERE node_id = @node_id AND last_seen >= @since

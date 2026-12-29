@@ -13,8 +13,10 @@ import (
 const (
 	DefaultCacheSize = 10000
 	MaxStats         = 20000
+	MaxWorkloadStats = 5000
 	MaxAnswers       = 20000
 	MaxRaw           = 2000
+	OtherNames       = "*"
 )
 
 type CacheConfig struct {

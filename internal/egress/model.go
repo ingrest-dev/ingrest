@@ -382,7 +382,7 @@ type OutboundDestination struct {
 type OutboundName struct {
 	ID        string    `json:"id"`
 	Workload  string    `json:"workload"`
-	Name      string    `json:"name"`
+	Name      string    `json:"name" doc:"* sums the names above the limit of new names per workload and hour"`
 	Category  string    `json:"category,omitempty" enum:"telemetry,cdn,payments,mining,bad,cloud,"`
 	Queries   int64     `json:"queries"`
 	NXDomain  int64     `json:"nxdomain"`

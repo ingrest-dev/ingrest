@@ -53,6 +53,8 @@ import { notifyError } from "@/composables/feedback";
 import { queries } from "@/queries";
 import SearchInput from "@/components/SearchInput";
 
+const OTHER_NAMES = "*";
+
 type Props = Record<string, never>;
 export default function DnsPage(_props: Props) {
   const { t } = useTranslation();
@@ -312,7 +314,13 @@ export default function DnsPage(_props: Props) {
                           <TableRow key={r.id}>
                             <TableCell className="max-w-[360px]">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="min-w-0 font-mono break-all">{r.name}</span>
+                                {r.name === OTHER_NAMES ? (
+                                  <span className="text-muted-foreground">
+                                    {t("outbound.otherNames")}
+                                  </span>
+                                ) : (
+                                  <span className="min-w-0 font-mono break-all">{r.name}</span>
+                                )}
                                 {r.category ? (
                                   <Badge variant="outline">
                                     {t(`outbound.category.${r.category}`)}
@@ -337,19 +345,21 @@ export default function DnsPage(_props: Props) {
                               {formatRelative(r.last_seen)}
                             </TableCell>
                             <TableCell className="text-right">
-                              <DropdownMenu>
-                                <ActionsTrigger />
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      addRule(r.name, r.workload);
-                                    }}
-                                  >
-                                    <Ban />
-                                    {t("outbound.rules.fromName")}
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                              {r.name === OTHER_NAMES ? null : (
+                                <DropdownMenu>
+                                  <ActionsTrigger />
+                                  <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                      onClick={() => {
+                                        addRule(r.name, r.workload);
+                                      }}
+                                    >
+                                      <Ban />
+                                      {t("outbound.rules.fromName")}
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}

@@ -9008,6 +9008,7 @@ export default {
     },
   },
   outbound: {
+    otherNames: "Other names (over the hourly limit of new names)",
     rangeLabel: "Period",
     viewWorkload: "All destinations of this workload",
     title: "Outbound traffic",

@@ -16,7 +16,17 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
-const maxBuffered = 50000
+const (
+	maxBuffered      = 50000
+	maxNewNames      = 5000
+	maxWorkloadNames = 50000
+	maxNames         = 300000
+)
+
+type newNames struct {
+	hour  time.Time
+	count map[string]int
+}
 
 type destKey struct {
 	workload string
@@ -35,6 +45,15 @@ type nameKey struct{ workload, name string }
 type nameVal struct {
 	queries, nxdomain, servfail, blocked, cached int64
 	latencyUs                                    int64
+}
+
+func (v *nameVal) add(o *nameVal) {
+	v.queries += o.queries
+	v.nxdomain += o.nxdomain
+	v.servfail += o.servfail
+	v.blocked += o.blocked
+	v.cached += o.cached
+	v.latencyUs += o.latencyUs
 }
 
 type buffer struct {
@@ -68,10 +87,13 @@ func (b *buffer) addStat(st resolver.Stat) {
 	v := b.names[k]
 	if v == nil {
 		if len(b.names) >= maxBuffered {
-			return
+			k.name = resolver.OtherNames
+			v = b.names[k]
 		}
-		v = &nameVal{}
-		b.names[k] = v
+		if v == nil {
+			v = &nameVal{}
+			b.names[k] = v
+		}
 	}
 	n := clampInt(st.Count)
 	v.queries += n
@@ -98,12 +120,7 @@ func (b *buffer) restore(dests map[destKey]*destVal, names map[nameKey]*nameVal)
 	}
 	for k, v := range names {
 		if have := b.names[k]; have != nil {
-			have.queries += v.queries
-			have.nxdomain += v.nxdomain
-			have.servfail += v.servfail
-			have.blocked += v.blocked
-			have.cached += v.cached
-			have.latencyUs += v.latencyUs
+			have.add(v)
 		} else if len(b.names) < maxBuffered {
 			b.names[k] = v
 		}
@@ -180,7 +197,11 @@ func (s *Service) flush(ctx context.Context, st stored) {
 		s.buf.restore(dests, names)
 		return
 	}
+	if !s.newNames.hour.Equal(hour) {
+		s.newNames = newNames{hour: hour, count: map[string]int{}}
+	}
 	var found []Finding
+	var added map[string]int
 	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
 		for k, v := range dests {
 			host, uncertain := s.tables.name(k.workload, k.ip.String())
@@ -210,7 +231,9 @@ func (s *Service) flush(ctx context.Context, st stored) {
 				found = append(found, s.judge(ctx, q, k, host, uncertain, geo.asn, st, now)...)
 			}
 		}
-		for k, v := range names {
+		added = map[string]int{}
+		rest := map[string]*nameVal{}
+		addName := func(k nameKey, v *nameVal) error {
 			id, err := uuid.NewV7()
 			if err != nil {
 				return err
@@ -228,8 +251,35 @@ func (s *Service) flush(ctx context.Context, st stored) {
 			h.sf += v.servfail
 			h.blocked += v.blocked
 			h.cached += v.cached
-			if first.Equal(now) && suspiciousName(k.name) {
-				found = append(found, Finding{Kind: FindingEntropy, Workload: k.workload, Target: k.name, At: now})
+			if first.Equal(now) {
+				added[k.workload]++
+				if suspiciousName(k.name) {
+					found = append(found, Finding{Kind: FindingEntropy, Workload: k.workload, Target: k.name, At: now})
+				}
+			}
+			return nil
+		}
+		for k, v := range names {
+			if s.newNames.count[k.workload]+added[k.workload] >= maxNewNames && k.name != resolver.OtherNames {
+				known, err := q.DNSNameKnown(ctx, db.DNSNameKnownParams{NodeID: store.LocalNode, Workload: k.workload, Name: k.name})
+				if err != nil {
+					return err
+				}
+				if !known {
+					if rest[k.workload] == nil {
+						rest[k.workload] = &nameVal{}
+					}
+					rest[k.workload].add(v)
+					continue
+				}
+			}
+			if err := addName(k, v); err != nil {
+				return err
+			}
+		}
+		for w, v := range rest {
+			if err := addName(nameKey{w, resolver.OtherNames}, v); err != nil {
+				return err
 			}
 		}
 		for w, h := range stats {
@@ -245,9 +295,42 @@ func (s *Service) flush(ctx context.Context, st stored) {
 		s.buf.restore(dests, names)
 		return
 	}
+	for w, n := range added {
+		s.newNames.count[w] += n
+	}
 	s.addFindings(s.keepResolved(ctx, st, found))
 	s.nxSpikes(names, s.search(ctx), now)
 	s.changed()
+}
+
+func fairShare(rows []db.CountDNSNamesRow, each, total int64) int64 {
+	for {
+		var sum int64
+		for _, r := range rows {
+			sum += min(r.Names, each)
+		}
+		if sum <= total || each <= 1 {
+			return each
+		}
+		each = each * 3 / 4
+	}
+}
+
+func (s *Service) trimNames(ctx context.Context) error {
+	q := s.d.Store.Q
+	rows, err := q.CountDNSNames(ctx, store.LocalNode)
+	if err != nil {
+		return err
+	}
+	keep := fairShare(rows, maxWorkloadNames, maxNames)
+	for _, r := range rows {
+		if r.Names > keep {
+			if err := q.TrimDNSNames(ctx, db.TrimDNSNamesParams{NodeID: store.LocalNode, Workload: r.Workload, Keep: keep}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func clampInt(v uint64) int64 {
