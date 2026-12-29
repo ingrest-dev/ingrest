@@ -213,14 +213,15 @@ func idOf(fi fs.FileInfo) (fileID, bool) {
 }
 
 type hiddenFiles struct {
-	key   fileID
-	dirs  map[fileID]string
-	hits  int
-	left  []string
-	roots []string
+	key    fileID
+	secret []byte
+	paths  map[fileID]string
+	hits   int
+	left   []string
+	roots  []string
 }
 
-func (h *hiddenFiles) skip(p string, info fs.FileInfo, root bool) (bool, error) {
+func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root bool) (bool, error) {
 	if h == nil {
 		return false, nil
 	}
@@ -229,9 +230,9 @@ func (h *hiddenFiles) skip(p string, info fs.FileInfo, root bool) (bool, error) 
 		return false, nil
 	}
 	switch {
-	case info.Mode().IsRegular() && id == h.key:
+	case info.Mode().IsRegular() && (id == h.key || tree.holds(p, info, h.secret)):
 		h.hits++
-	case info.IsDir() && h.dirs[id] != "":
+	case h.paths[id] != "":
 		h.left = append(h.left, p)
 	default:
 		return false, nil
@@ -257,8 +258,12 @@ func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
 	if !ok {
 		return nil, errors.New("the panel master key: no file identity")
 	}
-	h := &hiddenFiles{key: key, dirs: map[fileID]string{}}
-	dirs := []string{s.backupsDir()}
+	secret, err := os.ReadFile(s.deps.MasterKey)
+	if err != nil {
+		return nil, fmt.Errorf("the panel master key: %w", err)
+	}
+	h := &hiddenFiles{key: key, secret: secret, paths: map[fileID]string{}}
+	dirs := append([]string{s.backupsDir()}, s.restoreLeftovers()...)
 	if rows, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode); err == nil {
 		for _, r := range rows {
 			if v, err := s.open(r); err == nil && v.kind == KindLocal && v.cfg.Path != "" {
@@ -269,13 +274,25 @@ func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
 		return nil, fmt.Errorf("list storages: %w", err)
 	}
 	for _, d := range dirs {
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+		if fi, err := os.Stat(d); err == nil {
 			if id, ok := idOf(fi); ok {
-				h.dirs[id] = d
+				h.paths[id] = d
 			}
 		}
 	}
 	return h, nil
+}
+
+func (s *Service) restoreLeftovers() []string {
+	db := filepath.Join(s.deps.Data, "ingrest.db")
+	out := []string{filepath.Join(s.deps.Data, "restore")}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		out = append(out, db+suffix+preRestore, db+suffix+postRestore, db+restoreNew+suffix)
+	}
+	for _, p := range append([]string{filepath.Dir(s.deps.MasterKey)}, s.deps.Panel...) {
+		out = append(out, p+preRestore, p+postRestore, p+restoreNew)
+	}
+	return out
 }
 
 func writeTar(ctx context.Context, w io.Writer, sources []tarSource, excl excluder, hide *hiddenFiles, st *tarStats) error {
@@ -332,7 +349,7 @@ func addTree(ctx context.Context, tw *tar.Writer, root, name string, excl exclud
 		if err != nil {
 			return st.skip(p, err)
 		}
-		if skip, err := hide.skip(p, info, p == root); skip {
+		if skip, err := hide.skip(tree, p, info, p == root); skip {
 			return err
 		}
 		link := ""
@@ -460,6 +477,19 @@ func (t sourceTree) open(p string, info fs.FileInfo) (*os.File, error) {
 		return nil, errSwapped
 	}
 	return f, nil
+}
+
+func (t sourceTree) holds(p string, info fs.FileInfo, content []byte) bool {
+	if len(content) == 0 || info.Size() != int64(len(content)) {
+		return false
+	}
+	f, err := t.open(p, info)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	got, err := io.ReadAll(io.LimitReader(f, info.Size()))
+	return err == nil && bytes.Equal(got, content)
 }
 
 func (t sourceTree) rel(p string) (string, error) {
@@ -1309,7 +1339,7 @@ func pathList(dirs []string) string {
 	if len(dirs) == 0 {
 		return ""
 	}
-	return " and the backups in " + strings.Join(dirs, ", ")
+	return " and what holds copies of it (" + strings.Join(dirs, ", ") + ")"
 }
 
 func keyChain(key string) map[fileID]bool {
