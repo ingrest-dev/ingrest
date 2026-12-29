@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -97,8 +98,9 @@ func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit
 		open:         map[string]bool{},
 		ls:           listenSet{name: "panel", want: cfg.Binds(), open: map[string]net.Listener{}, index: map[string]int{}, errc: make(chan error, 1)},
 	}
+	s.ls.proxy = s.manyClients
 	s.pub.limiter = newIPLimiter(30, 120)
-	s.pub.ls = listenSet{name: "public port", open: map[string]net.Listener{}, index: map[string]int{}}
+	s.pub.ls = listenSet{name: "public port", open: map[string]net.Listener{}, index: map[string]int{}, proxy: s.manyClients}
 	_ = s.pub.bind(cfg.PublicListen, cfg.PublicInterfaces, cfg.PublicEdgeOnly && cfg.PublicListen != "")
 	s.apiMux = chi.NewRouter()
 	hc := huma.DefaultConfig("Ingrest API", version.Version)
@@ -114,6 +116,10 @@ func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit
 	}
 	s.registry = api.NewRegistry(humachi.New(s.apiMux, hc), rec)
 	return s, nil
+}
+
+func (s *Server) manyClients(ip netip.Addr) bool {
+	return s.cfg.Dev.RateExempt(ip) || slices.ContainsFunc(s.trusted, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 func (s *Server) Registry() *api.Registry { return s.registry }
@@ -359,6 +365,7 @@ func limitBody(w http.ResponseWriter, r *http.Request, d time.Duration) {
 }
 
 func authenticated(w http.ResponseWriter, r *http.Request) {
+	keepConn(r.Context())
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	if b, ok := r.Body.(*deadlineBody); ok && !b.cleared && strings.HasPrefix(r.URL.Path, uploadsPrefix) {
 		_ = b.rc.SetReadDeadline(time.Now().Add(uploadTimeout))
