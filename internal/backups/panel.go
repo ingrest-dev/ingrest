@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -316,7 +317,7 @@ func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it 
 	return path, drop, nil
 }
 
-func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetUndo bool, out io.Writer) (*PanelRestored, error) {
+func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetUndo bool, box *secrets.Box, out io.Writer) (*PanelRestored, error) {
 	if out == nil {
 		out = io.Discard
 	}
@@ -330,9 +331,12 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetU
 	}
 	st := localStore{root: filepath.Dir(setDir)}
 	folder := filepath.Base(setDir)
-	m, err := readArchiveManifest(ctx, st, folder, snap)
+	m, err := readArchiveManifest(ctx, st, folder, snap, newManifestKey(box))
 	if err != nil {
 		return nil, err
+	}
+	if m.unsigned {
+		_, _ = fmt.Fprintln(out, "The list of this snapshot is not signed by the master key of this server (a new server, an older backup or a changed file): go on only if you trust the storage")
 	}
 	idx := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Kind == SourcePanel })
 	if idx < 0 {

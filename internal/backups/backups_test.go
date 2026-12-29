@@ -380,7 +380,7 @@ func TestResticFlow(t *testing.T) {
 	if got.Repos[0].Snapshots != 1 || got.Repos[0].Size == 0 {
 		t.Fatalf("repo stats %+v", got.Repos[0])
 	}
-	items, err := s.Contents(ctx, set.ID, st.ID, snaps[0].ShortID, time.Time{})
+	items, _, err := s.Contents(ctx, set.ID, st.ID, snaps[0].ShortID, time.Time{})
 	if err != nil || len(items) != 2 || items[0].Key != "path:"+src || items[1].Key != SourcePanel {
 		t.Fatalf("items %+v %v", items, err)
 	}

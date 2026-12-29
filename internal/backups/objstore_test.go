@@ -184,7 +184,7 @@ func (failingStore) Put(_ context.Context, _ string, r io.Reader) error {
 
 func TestPutStreamWaitsForProducer(t *testing.T) {
 	var finished atomic.Bool
-	_, _, err := putStream(t.Context(), failingStore{}, "s/x.tar.zst", func(w io.Writer) error {
+	_, err := putStream(t.Context(), failingStore{}, "s/x.tar.zst", func(w io.Writer) error {
 		defer finished.Store(true)
 		buf := make([]byte, 64<<10)
 		for range 256 {

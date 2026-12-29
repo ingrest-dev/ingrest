@@ -144,7 +144,8 @@ type backupFilesOut struct {
 
 type backupContentsOut struct {
 	Body struct {
-		Items []BackupItem `json:"items"`
+		Items    []BackupItem `json:"items"`
+		Unsigned bool         `json:"unsigned,omitempty" doc:"Archive sets: the list is not signed by this server (an older backup, another server or a changed file); restoring from it needs accept_unsigned"`
 	}
 }
 
@@ -509,12 +510,12 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		ID: "getBackupSnapshotContents", Method: http.MethodGet, Path: "/backups/sets/{id}/snapshots/{snapshot}", Tag: tag, Scope: "backups:read", ReadOnly: true,
 		Summary: "Items stored in a snapshot, read from its manifest",
 	}, func(ctx context.Context, in *backupContentsIn) (*backupContentsOut, error) {
-		items, err := svc.Contents(ctx, in.ID, in.Storage, in.Snapshot, in.At)
+		items, unsigned, err := svc.Contents(ctx, in.ID, in.Storage, in.Snapshot, in.At)
 		if err != nil {
 			return nil, apiErr(err)
 		}
 		out := &backupContentsOut{}
-		out.Body.Items = items
+		out.Body.Items, out.Body.Unsigned = items, unsigned
 		return out, nil
 	})
 
@@ -582,6 +583,9 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 			audit.Detail(ctx, "subpaths", body.Subpaths)
 		}
 		audit.Detail(ctx, "mode", body.Mode)
+		if body.AcceptUnsigned {
+			audit.Detail(ctx, "accept_unsigned", true)
+		}
 		audit.Detail(ctx, "job", run.JobID)
 		return &backupRunOut{Body: *run}, nil
 	})

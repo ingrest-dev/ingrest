@@ -342,6 +342,11 @@ type BackupItem struct {
 	File   string   `json:"file,omitempty" doc:"Archive sets: file of the item in the snapshot folder"`
 	Size   int64    `json:"size,omitempty" doc:"Archive sets: bytes of the file"`
 	SHA256 string   `json:"sha256,omitempty" doc:"Archive sets: SHA-256 of the file"`
+
+	Outside bool `json:"outside,omitempty" doc:"Archive sets: not a source of the set now"`
+
+	chunk int
+	sums  []byte
 }
 
 type manifest struct {
@@ -349,7 +354,16 @@ type manifest struct {
 	Created time.Time      `json:"created"`
 	Items   []BackupItem   `json:"items"`
 	Sources []BackupSource `json:"sources"`
+
+	SetID     string             `json:"set_id,omitempty"`
+	Snapshot  string             `json:"snapshot,omitempty"`
+	Digests   *manifestDigests   `json:"digests,omitempty"`
+	Signature *manifestSignature `json:"signature,omitempty"`
+
+	unsigned bool
 }
+
+const panelLabel = "Ingrest"
 
 var errNoSource = errors.New("source not found in the manifest")
 
@@ -409,6 +423,8 @@ type BackupRestoreInput struct {
 	At       *time.Time          `json:"at,omitempty" doc:"Read the storage as it was at this time (protected S3 storages keep earlier versions)"`
 	Subpaths map[string][]string `json:"subpaths,omitempty" maxProperties:"100" doc:"Folder and volume items (by key): restore only these paths inside the item, relative to it, up to 100 per item; the rest of the item stays as it is"`
 
+	AcceptUnsigned bool `json:"accept_unsigned,omitempty" doc:"Archive sets: restore although the list of the snapshot is not signed by this server (unsigned in the plan). Check the targets first"`
+
 	foreign *foreignTarget
 }
 
@@ -416,6 +432,7 @@ type BackupRestorePlan struct {
 	Dir      string                  `json:"dir,omitempty" doc:"Folder the files go to in copy and directory modes; the default gets a new folder per restore below it"`
 	Items    []BackupRestorePlanItem `json:"items"`
 	Blockers []string                `json:"blockers" doc:"Reasons the restore cannot start; items carry their own blocker too"`
+	Unsigned bool                    `json:"unsigned,omitempty" doc:"Archive sets: the list of the snapshot is not signed by this server (an older backup, another server or a changed file); restoring it needs accept_unsigned"`
 }
 
 type BackupRestorePlanItem struct {

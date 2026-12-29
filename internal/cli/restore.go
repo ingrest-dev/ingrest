@@ -14,6 +14,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/panel"
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/tools"
 )
 
@@ -121,7 +122,11 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			}
 			dir = local
 		}
-		res, err := backups.RestorePanelArchive(ctx, dir, *target, "cli", *forgetUndo, os.Stderr)
+		box, err := secrets.LoadKey(filepath.Join(filepath.Dir(*cfgPath), "master.key"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		res, err := backups.RestorePanelArchive(ctx, dir, *target, "cli", *forgetUndo, box, os.Stderr)
 		if err != nil {
 			return err
 		}

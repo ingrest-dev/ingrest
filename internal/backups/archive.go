@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -96,7 +95,7 @@ func groupArchive(objs []objInfo, setID string) []archiveSnap {
 	return out
 }
 
-func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (*manifest, error) {
+func readArchiveManifest(ctx context.Context, st objStore, setID, snap string, key *manifestKey) (*manifest, error) {
 	rc, err := st.Open(ctx, snapDir(setID, snap)+archiveManifest)
 	if errors.Is(err, errObjNotFound) {
 		return nil, invalid("snapshot", "no such snapshot")
@@ -105,16 +104,16 @@ func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (
 		return nil, err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, 16<<20+1))
+	data, err := io.ReadAll(io.LimitReader(rc, maxManifest+1))
 	if err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
-	if len(data) > 16<<20 {
-		return nil, fmt.Errorf("%w: manifest: larger than 16 MiB", ErrDamaged)
+	if len(data) > maxManifest {
+		return nil, fmt.Errorf("%w: manifest: larger than %d MiB", ErrDamaged, maxManifest>>20)
 	}
-	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, damaged("manifest", err)
+	m, err := parseManifest(data, key)
+	if err != nil {
+		return nil, err
 	}
 	if err := m.check(); err != nil {
 		return nil, err
@@ -122,7 +121,47 @@ func readArchiveManifest(ctx context.Context, st objStore, setID, snap string) (
 	if m.Items == nil {
 		m.Items = []BackupItem{}
 	}
-	return &m, nil
+	for i := range m.Items {
+		m.Items[i].relabel(!m.unsigned, nil)
+		m.Items[i].Outside = false
+	}
+	return m, nil
+}
+
+func (s *Service) archiveManifest(ctx context.Context, st objStore, setID, snap string) (*manifest, error) {
+	m, err := readArchiveManifest(ctx, st, setID, snap, newManifestKey(s.deps.Box))
+	if err != nil {
+		return nil, err
+	}
+	return m, m.belongs(setID, snap)
+}
+
+func (s *Service) markItems(ctx context.Context, setID string, m *manifest) error {
+	set, err := s.setRow(ctx, setID)
+	if err != nil {
+		return err
+	}
+	sp, err := setSpec(set)
+	if err != nil {
+		return err
+	}
+	rows, err := s.deps.Store.Q.ListPgInstances(ctx, store.LocalNode)
+	if err != nil {
+		return err
+	}
+	instances := map[string]string{}
+	for _, r := range rows {
+		instances[r.ID] = r.Name
+	}
+	for i := range m.Items {
+		it := &m.Items[i]
+		if m.unsigned {
+			it.relabel(false, instances)
+		}
+		_, ok := findSource(sp.Sources, it.Key)
+		it.Outside = !ok
+	}
+	return nil
 }
 
 type excluder []string
@@ -515,11 +554,13 @@ type hashCount struct {
 		io.Writer
 		Sum([]byte) []byte
 	}
-	n int64
+	n      int64
+	chunks chunkSums
 }
 
 func (c *hashCount) Write(p []byte) (int, error) {
 	c.n += int64(len(p))
+	_, _ = c.chunks.Write(p)
 	return c.h.Write(p)
 }
 
@@ -527,7 +568,7 @@ func zstdWriter(w io.Writer) (*zstd.Encoder, error) {
 	return zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(2))
 }
 
-func putStream(ctx context.Context, st objStore, name string, produce func(w io.Writer) error) (int64, string, error) {
+func putStream(ctx context.Context, st objStore, name string, produce func(w io.Writer) error) (*hashCount, error) {
 	pr, pw := io.Pipe()
 	hc := &hashCount{h: sha256.New()}
 	done := make(chan struct{})
@@ -546,9 +587,9 @@ func putStream(ctx context.Context, st objStore, name string, produce func(w io.
 	pr.CloseWithError(errors.New("upload ended"))
 	<-done
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
-	return hc.n, hex.EncodeToString(hc.h.Sum(nil)), nil
+	return hc, nil
 }
 
 func stripRoot(p string) string { return strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "/") }
@@ -604,7 +645,7 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 	}
 	dir := snapDir(set.ID, snap)
 	store.LogErr("record the archive repository", s.deps.Store.Q.InsertBackupRepo(ctx, db.InsertBackupRepoParams{SetID: set.ID, StorageID: t.view.id, InitializedAt: store.Now()}))
-	m := manifest{Set: set.Name, Created: started.UTC(), Sources: sp.Sources, Items: slices.Clone(st.items)}
+	m := manifest{Set: set.Name, Created: started.UTC(), Sources: sp.Sources, Items: slices.Clone(st.items), SetID: set.ID, Snapshot: snap, Digests: &manifestDigests{Chunk: digestChunk, Files: map[string]string{}}}
 	unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the archive was written with running containers: ")
 	cleanup := func() {
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
@@ -629,7 +670,7 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 	for i, it := range m.Items {
 		file := archiveFileName(it, used)
 		log.Logf("Writing %s", file)
-		size, sum, err := putStream(ctx, t.obj, dir+file, func(w io.Writer) error {
+		hc, err := putStream(ctx, t.obj, dir+file, func(w io.Writer) error {
 			if it.Kind == SourcePG {
 				f, err := os.Open(it.Paths[0])
 				if err != nil {
@@ -650,13 +691,14 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 			cleanup()
 			return out, fmt.Errorf("%s: %w", file, err)
 		}
-		m.Items[i].File, m.Items[i].Size, m.Items[i].SHA256 = file, size, sum
-		out.sum.DataAdded += size
+		m.Items[i].File, m.Items[i].Size, m.Items[i].SHA256 = file, hc.n, hex.EncodeToString(hc.h.Sum(nil))
+		m.Digests.Files[file] = hc.chunks.encoded()
+		out.sum.DataAdded += hc.n
 	}
 	if unpause != nil {
 		unpause()
 	}
-	raw, err := json.MarshalIndent(m, "", "  ")
+	raw, err := newManifestKey(s.deps.Box).seal(m)
 	if err == nil {
 		err = t.obj.Put(ctx, dir+archiveManifest, bytes.NewReader(raw))
 	}
@@ -806,7 +848,7 @@ func (s *Service) archiveCheck(ctx context.Context, log Logger, setID string, t 
 		if !sn.Complete {
 			continue
 		}
-		m, err := readArchiveManifest(ctx, t.obj, setID, sn.ID)
+		m, err := s.archiveManifest(ctx, t.obj, setID, sn.ID)
 		if err != nil {
 			return fmt.Errorf("snapshot %s: %w", sn.ID, err)
 		}
@@ -832,7 +874,7 @@ type readCheck struct {
 
 func checkItem(ctx context.Context, st objStore, setID, snap string, it BackupItem) (readCheck, error) {
 	var rc readCheck
-	r, err := st.Open(ctx, snapDir(setID, snap)+it.File)
+	r, err := openObject(ctx, st, setID, snap, it)
 	if err != nil {
 		return rc, err
 	}
@@ -898,7 +940,7 @@ func (s *Service) archiveVerify(ctx context.Context, log Logger, setID string, t
 		return "", errors.New("no snapshots yet")
 	}
 	snap := snaps[i].ID
-	m, err := readArchiveManifest(ctx, t.obj, setID, snap)
+	m, err := s.archiveManifest(ctx, t.obj, setID, snap)
 	if err != nil {
 		return "", err
 	}
@@ -940,7 +982,7 @@ func (s *Service) archiveSnapshots(ctx context.Context, t target, setID, storage
 }
 
 func openItem(ctx context.Context, st objStore, setID, snap string, it BackupItem) (io.ReadCloser, error) {
-	r, err := st.Open(ctx, snapDir(setID, snap)+it.File)
+	r, err := openObject(ctx, st, setID, snap, it)
 	if err != nil {
 		return nil, err
 	}
@@ -1494,7 +1536,7 @@ func (s *Service) archiveDownload(set db.BackupSet, sp BackupSetSpec, storageID,
 		if err != nil {
 			return err
 		}
-		r, err := t.obj.Open(ctx, snapDir(set.ID, snapshot)+it.File)
+		r, err := openObject(ctx, t.obj, set.ID, snapshot, it)
 		if err != nil {
 			return err
 		}

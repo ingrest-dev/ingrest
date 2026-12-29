@@ -388,7 +388,7 @@ func (s *Service) stage(ctx context.Context, log Logger, set db.BackupSet, sp Ba
 				continue
 			}
 			st.paths = append(st.paths, paths...)
-			st.items = append(st.items, BackupItem{Key: SourcePanel, Kind: SourcePanel, Label: "Ingrest", Paths: append([]string{filepath.Join(dir, "panel", "ingrest.db")}, paths...)})
+			st.items = append(st.items, BackupItem{Key: SourcePanel, Kind: SourcePanel, Label: panelLabel, Paths: append([]string{filepath.Join(dir, "panel", "ingrest.db")}, paths...)})
 		}
 	}
 	slices.Sort(st.pause)
@@ -1034,13 +1034,13 @@ func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at tim
 	return out, nil
 }
 
-func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, error) {
+func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, bool, error) {
 	_, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	o.close()
-	return m.Items, nil
+	return m.Items, m.unsigned, nil
 }
 
 func (s *Service) manifest(ctx context.Context, t target, setID, snapshot string) (*manifest, error) {
@@ -1050,7 +1050,11 @@ func (s *Service) manifest(ctx context.Context, t target, setID, snapshot string
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		return readArchiveManifest(ctx, t.obj, setID, snapshot)
+		m, err := s.archiveManifest(ctx, t.obj, setID, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		return m, s.markItems(ctx, setID, m)
 	}
 	if !snapshotRe.MatchString(snapshot) {
 		return nil, invalid("snapshot", "invalid snapshot id")

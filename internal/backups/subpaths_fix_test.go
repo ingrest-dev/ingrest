@@ -110,6 +110,24 @@ func (r *archiveRig) rewriteItem(snap, key string, add func(tw *tar.Writer)) {
 	if err := os.WriteFile(obj, out.Bytes(), 0o600); err != nil {
 		r.Fatal(err)
 	}
+	m, err := r.s.archiveManifest(r.Context(), localStore{root: r.root}, r.set, snap)
+	if err != nil {
+		r.Fatal(err)
+	}
+	var sums chunkSums
+	_, _ = sums.Write(out.Bytes())
+	for i := range m.Items {
+		if it := &m.Items[i]; it.Key == key {
+			it.Size = int64(out.Len())
+			m.Digests.Files[it.File] = sums.encoded()
+		}
+	}
+	if raw, err = newManifestKey(r.s.deps.Box).seal(*m); err != nil {
+		r.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.repo, snap, archiveManifest), raw, 0o600); err != nil {
+		r.Fatal(err)
+	}
 }
 
 func TestSubpathKeepsTheMasterKey(t *testing.T) {
