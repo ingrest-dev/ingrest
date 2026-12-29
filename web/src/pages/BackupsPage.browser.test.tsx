@@ -58,6 +58,7 @@ beforeEach(() => {
   dismissed = 0;
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname.replace(/^\/api\/v1/, "");
+    if (path === "/account/download-link") return respond({ url: (await input.json()).path });
     if (path === "/backups")
       return respond({
         sets: [set],
