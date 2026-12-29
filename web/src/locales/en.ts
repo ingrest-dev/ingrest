@@ -6371,6 +6371,15 @@ export default {
         backupListen: "The panel takes the address from the backup: {{listen}}",
         lockouts: "The restored panel would block your address",
         lockoutsAck: "I have another way in, such as SSH, and restore anyway",
+        access: {
+          title: "These work again after the restore",
+          tokens: "API tokens: {{names}}",
+          grants: "Apps with OAuth access: {{names}}",
+          samePanel:
+            "Tokens, apps and passkeys removed since the backup stay removed. Revoke what you do not need.",
+          otherPanel:
+            "They come from the backup. Revoke the ones you do not know once the restored panel runs.",
+        },
         reconnect: "Connect these storages again after the restore: {{names}}.",
         oldCopies: "Copies kept by an earlier panel restore are removed:",
         discard: "Discard prepared restore",

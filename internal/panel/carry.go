@@ -54,19 +54,51 @@ var (
 	}
 )
 
-func carryOver(ctx context.Context, staged, live string) (note string, err error) {
+func openWithLive(ctx context.Context, staged, live string) (*sql.DB, error) {
 	conn, err := sql.Open("sqlite3", "file:"+staged+"?_pragma=foreign_keys(on)&_pragma=busy_timeout(10000)")
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(1)
+	if _, err := conn.ExecContext(ctx, "PRAGMA journal_mode=delete"); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS live", live); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return conn, nil
+}
+
+func CarryRevoked(ctx context.Context, staged, live string) (err error) {
+	conn, err := openWithLive(ctx, staged, live)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := each(ctx, tx, "", revokeTables, keepLive); err != nil {
+		return err
+	}
+	if err := each(ctx, tx, "setting ", slices.Sorted(maps.Keys(floorSettings)), mergeFloor); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func mergeFloor(ctx context.Context, tx *sql.Tx, k string) error {
+	return mergeSetting(ctx, tx, k, floorSettings[k])
+}
+
+func carryOver(ctx context.Context, staged, live string) (note string, err error) {
+	conn, err := openWithLive(ctx, staged, live)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	conn.SetMaxOpenConns(1)
-	if _, err := conn.ExecContext(ctx, "PRAGMA journal_mode=delete"); err != nil {
-		return "", err
-	}
-	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS live", live); err != nil {
-		return "", err
-	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -99,9 +131,6 @@ func carry(ctx context.Context, tx *sql.Tx) error {
 	columns := func(ctx context.Context, tx *sql.Tx, t string) error {
 		return refreshColumns(ctx, tx, t, liveColumns[t])
 	}
-	floors := func(ctx context.Context, tx *sql.Tx, k string) error {
-		return mergeSetting(ctx, tx, k, floorSettings[k])
-	}
 	for _, step := range []func() error{
 		func() error { return each(ctx, tx, "", liveTables, copyLive) },
 		func() error { return each(ctx, tx, "", revokeTables, keepLive) },
@@ -114,7 +143,7 @@ func carry(ctx context.Context, tx *sql.Tx) error {
 		func() error { return each(ctx, tx, "", missingTables, addMissing) },
 		func() error { return each(ctx, tx, "", liveRows, refreshRows) },
 		func() error { return each(ctx, tx, "", slices.Sorted(maps.Keys(liveColumns)), columns) },
-		func() error { return each(ctx, tx, "setting ", slices.Sorted(maps.Keys(floorSettings)), floors) },
+		func() error { return each(ctx, tx, "setting ", slices.Sorted(maps.Keys(floorSettings)), mergeFloor) },
 	} {
 		if err := step(); err != nil {
 			return err

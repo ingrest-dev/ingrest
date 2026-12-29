@@ -104,6 +104,7 @@ type PanelRestoreReport struct {
 	Taken                 time.Time             `json:"taken"`
 	PreparedAt            time.Time             `json:"prepared_at"`
 	Account               PanelRestoreAccount   `json:"account" doc:"Sign in with this account once the restored panel runs"`
+	Access                *PanelRestoreAccess   `json:"access,omitempty"`
 	Items                 []RestoreHoldItem     `json:"items" doc:"Other items of the snapshot, restored on their own from the set afterwards"`
 	Listen                string                `json:"listen" doc:"Address and port of the panel in the backup"`
 	EntryPath             string                `json:"entry_path" doc:"Entry path of the panel in the backup"`
@@ -518,9 +519,11 @@ func (s *Service) reportFrom(ctx context.Context, staged string, rep *PanelResto
 	if err := st.DB.QueryRowContext(ctx, "SELECT username, totp_enabled FROM admin LIMIT 1").Scan(&rep.Account.Username, &rep.Account.TwoFactor); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM webauthn_credentials").Scan(&rep.Account.Passkeys); err != nil {
+	access, err := restoredAccess(ctx, st.DB, s.deps.Store.DB)
+	if err != nil {
 		return err
 	}
+	rep.Access, rep.Account.Passkeys = &access, access.passkeys
 	if rep.Backup, err = countsOf(ctx, st.DB); err != nil {
 		return err
 	}
@@ -828,6 +831,7 @@ func (s *Service) runApply(ctx context.Context, run *jobs.Run, params PanelResto
 	}
 	rep := st.Report
 	hold := RestoreHold{SetID: rep.SetID, Set: rep.Set, Snapshot: short8(rep.Snapshot), Taken: rep.Taken, Actor: run.Actor(), Items: st.Items}
+	settleAccess(ctx, run, newDB, dst, s.deps.CarryRevoked)
 	if err := markRestored(ctx, newDB, hold); err != nil {
 		return fmt.Errorf("update the panel database from the backup: %w", err)
 	}

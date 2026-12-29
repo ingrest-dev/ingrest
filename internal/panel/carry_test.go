@@ -321,3 +321,35 @@ func TestRollbackKeepsTheDatabaseWhenTheSchemaDidNotChange(t *testing.T) {
 		})
 	}
 }
+
+func TestCarryRevokedKeepsTheBackupAccount(t *testing.T) {
+	dir := t.TempDir()
+	database, staged := filepath.Join(dir, "ingrest.db"), filepath.Join(dir, "staged.db")
+	live := openCarry(t, database)
+	seedCarry(live)
+	if err := live.st.Backup(t.Context(), staged); err != nil {
+		t.Fatal(err)
+	}
+	changeAfterSnapshot(live)
+	defer live.st.Close()
+	if err := CarryRevoked(t.Context(), staged, database); err != nil {
+		t.Fatal(err)
+	}
+	got := openCarry(t, staged)
+	defer got.st.Close()
+	for query, want := range map[string]string{
+		"SELECT id || password_hash || hex(totp_secret) FROM admin":                "a1old-hash01",
+		"SELECT count(*) FROM recovery_codes WHERE used_at IS NOT NULL":            "0",
+		"SELECT group_concat(id, ',') FROM api_tokens":                             "t2,t3",
+		"SELECT scopes FROM api_tokens WHERE id = 't2'":                            "sites:read",
+		"SELECT count(*) FROM webauthn_credentials":                                "0",
+		"SELECT value FROM settings WHERE key = 'other'":                           `{"v":"snapshot"}`,
+		"SELECT value FROM settings WHERE key = '" + publicKey + "'":               `{"domain":"hooks.example.com"}`,
+		"SELECT count(*) FROM settings WHERE key = '" + accessKey + "'":            "1",
+		"SELECT value ->> '$.serial' FROM settings WHERE key = 'components.state'": "12",
+	} {
+		if v := got.str(query); v != want {
+			t.Errorf("%s: got %q, want %q", query, v, want)
+		}
+	}
+}

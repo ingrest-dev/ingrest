@@ -532,7 +532,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
 		Drift: a.Drift, ConfigPath: cfg.Path(), ForeignRoots: []string{cfg.Paths.Sites, cfg.Paths.Apps, cfg.Paths.Stacks},
-		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
+		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(), CarryRevoked: panel.CarryRevoked,
 		EntryNext: restoredEntryCookie,
 	})
 	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })

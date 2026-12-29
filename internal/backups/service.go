@@ -69,6 +69,7 @@ type Deps struct {
 	ForeignRoots []string
 	Lockouts     func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
 	StartSwap    func(ctx context.Context) error
+	CarryRevoked CarryRevoked
 	EntryNext    func(key []byte, entryPath string) (*http.Cookie, error)
 	OnChange     func(op, target string)
 	Drift        *drift.Board

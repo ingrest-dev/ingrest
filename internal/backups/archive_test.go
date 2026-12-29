@@ -540,20 +540,20 @@ func TestRestorePanelArchive(t *testing.T) {
 	target := t.TempDir()
 	dbPath := filepath.Join(target, r.s.deps.Data, "ingrest.db")
 	journalAt(t, filepath.Join(target, r.s.deps.Data), swapSwapped)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil, nil); !errors.Is(err, errSwapUnfinished) {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); !errors.Is(err, errSwapUnfinished) {
 		t.Fatalf("restored over an unfinished swap: %v", err)
 	}
 	if exists(dbPath) {
 		t.Fatal("a refused restore wrote the database")
 	}
 	journalAt(t, filepath.Join(target, r.s.deps.Data), swapConfirmed)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil, nil); !errors.Is(err, ErrSwapUndoable) {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); !errors.Is(err, ErrSwapUndoable) {
 		t.Fatalf("restored over a swap that can be undone: %v", err)
 	}
 	if exists(dbPath) {
 		t.Fatal("a refused restore wrote the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", true, nil, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: r.repo, Target: target, Actor: "test", ForgetUndo: true}); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
 	}
 	if st := journalState(t, filepath.Join(target, r.s.deps.Data)); st != swapConfirmed {
@@ -569,7 +569,7 @@ func TestRestorePanelArchive(t *testing.T) {
 	writeTree(t, filepath.Dir(live), map[string]string{"kept.pre-restore/a": "host"})
 	writeTree(t, filepath.Join(target, filepath.Dir(live)), map[string]string{"kept.pre-restore/a": "a"})
 	for i, want := range []bool{false, true} {
-		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", i == 0, nil, nil)
+		res, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test", ForgetUndo: i == 0})
 		if err != nil {
 			t.Fatalf("restore %d: %v", i, err)
 		}
@@ -604,13 +604,13 @@ func TestRestorePanelArchive(t *testing.T) {
 	raw[len(raw)/2] ^= 0xff
 	_ = os.WriteFile(vol, raw, 0o600)
 	before, _ := os.ReadFile(dbPath)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); err == nil {
 		t.Fatal("a damaged archive was restored")
 	}
 	if after, _ := os.ReadFile(dbPath); !bytes.Equal(before, after) {
 		t.Fatal("a damaged archive changed the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", false, nil, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: r.repo, Target: target, Actor: "test"}); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
 	}
 }
@@ -642,7 +642,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 			if err := os.WriteFile(dbPath, []byte("current"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("a foreign database was restored: %v", err)
 			}
 			var files []string

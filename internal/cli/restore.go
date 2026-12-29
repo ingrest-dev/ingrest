@@ -126,7 +126,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		res, err := backups.RestorePanelArchive(ctx, dir, *target, "cli", *forgetUndo, box, os.Stderr)
+		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
 		if err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	default:
 		return errors.New("--s3-bucket-lookup is auto, dns or path")
 	}
-	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Out: os.Stderr})
+	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Carry: panel.CarryRevoked, Out: os.Stderr})
 	if err != nil {
 		return err
 	}
@@ -186,6 +186,15 @@ func printRestored(res *backups.PanelRestored, target string, inPlace bool) {
 		for _, p := range res.Other {
 			fmt.Println("  " + p)
 		}
+	}
+	if len(res.Access.Tokens) > 0 {
+		fmt.Println("API tokens that work again: " + strings.Join(res.Access.Tokens, ", "))
+	}
+	if len(res.Access.Grants) > 0 {
+		fmt.Println("Applications with OAuth access again: " + strings.Join(res.Access.Grants, ", "))
+	}
+	if len(res.Access.Tokens)+len(res.Access.Grants) > 0 {
+		fmt.Println("Revoke the ones you do not know once the panel runs. Every browser session has ended.")
 	}
 	if inPlace {
 		if _, err := os.Stat(unitPath); err == nil {

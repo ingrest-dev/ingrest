@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { History, ShieldAlert, TriangleAlert } from "lucide-react";
+import { History, KeyRound, ShieldAlert, TriangleAlert } from "lucide-react";
 import {
   applyPanelRestore,
   getAuthStatus,
@@ -65,6 +65,10 @@ export default function PanelRestoreReportView({
   const url = backupPanelUrl(report.listen, report.entry_path);
   const short = report.snapshot.slice(0, 8);
   const account = report.account;
+  const access = [
+    { key: "tokens" as const, names: report.access?.tokens ?? [] },
+    { key: "grants" as const, names: report.access?.grants ?? [] },
+  ].filter((a) => a.names.length > 0);
   async function apply() {
     setConfirm((c) => ({ ...c, busy: true, error: "" }));
     try {
@@ -226,6 +230,26 @@ export default function PanelRestoreReportView({
               <Checkbox checked={ack} onCheckedChange={(v) => setAck(v)} className="mt-0.5" />
               <span>{t("backups.panelRestore.report.lockoutsAck")}</span>
             </label>
+          </AlertDescription>
+        </Alert>
+      )}
+      {access.length > 0 && (
+        <Alert>
+          <KeyRound />
+          <AlertTitle className="line-clamp-none">
+            {t("backups.panelRestore.report.access.title")}
+          </AlertTitle>
+          <AlertDescription className="flex flex-col gap-1">
+            {access.map((a) => (
+              <span key={a.key} className="wrap-anywhere">
+                {t(`backups.panelRestore.report.access.${a.key}`, { names: a.names.join(", ") })}
+              </span>
+            ))}
+            <span>
+              {report.access?.same_panel
+                ? t("backups.panelRestore.report.access.samePanel")
+                : t("backups.panelRestore.report.access.otherPanel")}
+            </span>
           </AlertDescription>
         </Alert>
       )}
