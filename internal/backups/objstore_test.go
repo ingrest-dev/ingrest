@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/google/uuid"
@@ -223,4 +224,60 @@ func TestLocalRemoveDropsOnlyEmptiedDirs(t *testing.T) {
 	if err := st.Remove(ctx, []string{"../outside"}); err == nil {
 		t.Fatal("a name outside the root was accepted")
 	}
+}
+
+func TestLocalStoreFollowsNoLinks(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	kept := filepath.Join(outside, "file")
+	put(t, outside, map[string]string{"file": "kept"})
+	if err := os.MkdirAll(filepath.Join(root, "set"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{"set/file.part": kept, "set/link": kept, "out": outside} {
+		if err := os.Symlink(to, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "set", "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := localStore{root: root}
+	if err := st.Put(t.Context(), "set/file", strings.NewReader("new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Put(t.Context(), "set/link", strings.NewReader("new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Put(t.Context(), "out/file", strings.NewReader("new")); err == nil {
+		t.Fatal("wrote through a linked folder")
+	}
+	if err := st.Remove(t.Context(), []string{"out/file"}); err == nil {
+		t.Fatal("removed through a linked folder")
+	}
+	if got := tree(t, outside); !same(got, map[string]string{"file": "kept"}) {
+		t.Fatalf("outside the storage: %v", got)
+	}
+	for _, name := range []string{"set/file", "set/link"} {
+		if fi, err := os.Lstat(filepath.Join(root, name)); err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s: %v %v", name, fi, err)
+		}
+	}
+	if err := os.Symlink(kept, filepath.Join(root, "set", "read")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"set/read", "out/file", "set/pipe"} {
+		if r, err := st.Open(t.Context(), name); err == nil {
+			_ = r.Close()
+			t.Fatalf("opened %s", name)
+		}
+	}
+	linked := filepath.Join(t.TempDir(), "storage")
+	if err := os.Symlink(root, linked); err != nil {
+		t.Fatal(err)
+	}
+	r, err := localStore{root: linked}.Open(t.Context(), "set/file")
+	if err != nil {
+		t.Fatalf("a storage path that is a link: %v", err)
+	}
+	_ = r.Close()
 }

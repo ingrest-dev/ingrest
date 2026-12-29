@@ -2,7 +2,9 @@ package backups
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -58,24 +61,31 @@ func cleanObj(name string) (string, error) {
 
 type localStore struct{ root string }
 
-func (l localStore) full(name string) (string, error) {
+func (l localStore) open(name string, create bool) (*os.Root, string, error) {
 	c, err := cleanObj(name)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	return filepath.Join(l.root, filepath.FromSlash(c)), nil
+	if create {
+		if err := os.MkdirAll(l.root, 0o700); err != nil {
+			return nil, "", err
+		}
+	}
+	root, err := os.OpenRoot(l.root)
+	return root, c, err
 }
 
 func (l localStore) Put(_ context.Context, name string, r io.Reader) error {
-	p, err := l.full(name)
+	root, p, err := l.open(name, true)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(path.Dir(p), 0o700); err != nil {
 		return err
 	}
-	tmp := p + ".part"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	tmp := path.Join(path.Dir(p), "."+rand.Text()+".part")
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
@@ -87,24 +97,35 @@ func (l localStore) Put(_ context.Context, name string, r io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, p)
+		err = root.Rename(tmp, p)
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = root.Remove(tmp)
 	}
 	return err
 }
 
 func (l localStore) Open(_ context.Context, name string) (io.ReadCloser, error) {
-	p, err := l.full(name)
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(p)
+	root, p, err := l.open(name, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errObjNotFound
 	}
-	return f, err
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errObjNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, cmp.Or(err, fmt.Errorf("%s in the storage is not a file", name))
+	}
+	return f, nil
 }
 
 func (l localStore) List(_ context.Context, prefix string) ([]objInfo, error) {
@@ -135,7 +156,20 @@ func (l localStore) List(_ context.Context, prefix string) ([]objInfo, error) {
 }
 
 func (l localStore) Remove(_ context.Context, names []string) error {
-	return removeNames(names, l.root, l.full, os.Remove, os.Remove)
+	root, err := os.OpenRoot(l.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	remove := func(p string) error { return root.Remove(strings.TrimPrefix(p, "/")) }
+	full := func(name string) (string, error) {
+		c, err := cleanObj(name)
+		return "/" + c, err
+	}
+	return removeNames(names, "/", full, remove, remove)
 }
 
 func (localStore) Close() error { return nil }
