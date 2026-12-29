@@ -20,9 +20,15 @@ var (
 	flagValueRe  = regexp.MustCompile(`(--?[A-Za-z][\w-]*)(\s+)('[^']*'|"[^"]*"|\S+)`)
 	schemeRe     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]+`)
 	sqlPasswdRe  = regexp.MustCompile(`(?i)\b(password)\s+('[^']*'|"[^"]*")`)
-	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*=\s*|\s+)[eE]?$`)
-	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s*=\s*)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'|[^\s'"\\;,()|$&<>*]+)`)
-	wordSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s+)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+')`)
+	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*(?::=|=>|=)\s*|\s+)[eE]?$`)
+	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)"?(\s*(?::=|=>|=)\s*|\s+)([eE]?(?:''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'))`)
+	connPair     = `(?:host|hostaddr|port|dbname|user|password|passfile|options|application_name|fallback_application_name|connect_timeout|client_encoding|service|target_session_attrs|keepalives\w*|tcp_user_timeout|channel_binding|require_auth|gss\w*|krbsrvname|ssl\w*)\s*=\s*(?:''[^'\\]*''|'[^'\\]*'|[^\s'"\\()*]+)`
+	connText     = `\s*` + connPair + `(?:\s+` + connPair + `)+\s*`
+	connRe       = regexp.MustCompile(`^` + connText + `$`)
+	connInnerRe  = regexp.MustCompile(`'` + connText + `'`)
+	connSecretRe = regexp.MustCompile(`(password|sslpassword)(\s*=\s*)(''[^']*''|'[^']*'|\S+)`)
+	urlRe        = regexp.MustCompile(`^\s*[A-Za-z][A-Za-z0-9+.-]*://[^\s'"\\()*]+\s*$`)
+	urlParamRe   = regexp.MustCompile(`([?&][\w.-]+)(=)([^&#\s]+)`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -188,40 +194,37 @@ func HideSQLSecrets(s string, hide func(string) string) string {
 	return b.String()
 }
 
-func callsAfter(s string, from, end int) bool {
-	far := len(s) > end+maxSQL
-	if far {
-		s = s[:end+maxSQL]
+func hideInLiteral(s string, hide func(string) string) string {
+	open, end := 1, len(s)
+	if s[0] == '$' {
+		open = len(dollarTag(s, 0))
 	}
-	for i := from; i < len(s); {
-		kind, next := sqlToken(s, i)
-		comment := kind == '-' || kind == '/'
-		if i >= end && !comment && strings.IndexByte(" \t\r\n\f\v", s[i]) < 0 {
-			return s[i] == '('
-		}
-		if !comment {
-			next = i + 1
-		}
-		i = next
+	if tail := s[:open]; len(s) >= 2*open && strings.HasSuffix(s, tail) {
+		end -= open
 	}
-	return far
+	body := s[open:end]
+	switch {
+	case connRe.MatchString(body):
+		body = hideValues(connSecretRe, body, hide)
+	case urlRe.MatchString(body):
+		body = hideValues(urlParamRe, body, hide)
+	default:
+		body = connInnerRe.ReplaceAllStringFunc(body, func(m string) string {
+			return "'" + hideValues(connSecretRe, m[1:len(m)-1], hide) + "'"
+		})
+		body = hideValues(pairSecretRe, body, hide)
+	}
+	return s[:open] + body + s[end:]
 }
 
-func hideInLiteral(s string, hide func(string) string) string {
-	for _, re := range []*regexp.Regexp{pairSecretRe, wordSecretRe} {
-		var b strings.Builder
-		last := 0
-		for _, m := range re.FindAllStringSubmatchIndex(s, -1) {
-			value := s[m[6]:m[7]]
-			if !SecretKey(s[m[2]:m[3]]) || value[0] != '\'' && callsAfter(s, m[6], m[7]) {
-				continue
-			}
-			b.WriteString(s[last:m[6]] + hide(value))
-			last = m[7]
+func hideValues(re *regexp.Regexp, s string, hide func(string) string) string {
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		p := re.FindStringSubmatch(m)
+		if !SecretKey(p[1]) {
+			return m
 		}
-		s = b.String() + s[last:]
-	}
-	return s
+		return m[:len(m)-len(p[3])] + hide(p[3])
+	})
 }
 
 func maskArg(s string) string {

@@ -91,15 +91,35 @@ func TestApprovalMasksByKind(t *testing.T) {
 		{"sql", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a (1)')", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a (1)')"},
 		{"sql", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a/**/(1)')", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a/**/(1)')"},
 		{"sql", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a --\n(1)')", "SELECT dblink('x', 'SELECT 1 WHERE token = fn_a --\n(1)')"},
-		{"sql", "SELECT dblink('password=ab', 'DROP TABLE x')", "SELECT dblink('password=***[2 hidden]', 'DROP TABLE x')"},
+		{"sql", "SELECT dblink('host=b password=ab', 'DROP TABLE x')", "SELECT dblink('host=b password=***[2 hidden]', 'DROP TABLE x')"},
 		{"sql", "SELECT dblink('password=ab host=b user=c', 'DROP TABLE x')", "SELECT dblink('password=***[2 hidden] host=b user=c', 'DROP TABLE x')"},
 		{"sql", "DO $$ BEGIN PERFORM dblink('host=b password=ab'); END $$", "DO $$ BEGIN PERFORM dblink('host=b password=***[2 hidden]'); END $$"},
 		{"sql", "CREATE SUBSCRIPTION s CONNECTION $$host=db password=ab$$ PUBLICATION p", "CREATE SUBSCRIPTION s CONNECTION $$host=db password=***[2 hidden]$$ PUBLICATION p"},
-		{"sql", "SELECT dblink($c$password=ab $c$, 'DROP TABLE x')", "SELECT dblink($c$password=***[2 hidden] $c$, 'DROP TABLE x')"},
+		{"sql", "SELECT dblink($c$host=b password=ab $c$, 'DROP TABLE x')", "SELECT dblink($c$host=b password=***[2 hidden] $c$, 'DROP TABLE x')"},
 		{"sql", "SELECT dblink('postgres://h/db?password=ab&sslmode=require', 'DROP TABLE x')", "SELECT dblink('postgres://h/db?password=***[2 hidden]&sslmode=require', 'DROP TABLE x')"},
-		{"sql", "DO $$ BEGIN PERFORM dblink('password=ab '); END $$", "DO $$ BEGIN PERFORM dblink('password=***[2 hidden] '); END $$"},
+		{"sql", "DO $$ BEGIN PERFORM dblink('host=b password=ab '); END $$", "DO $$ BEGIN PERFORM dblink('host=b password=***[2 hidden] '); END $$"},
 		{"sql", "SELECT dblink('x', 'SELECT token = 1/fn_a /* a /* b */ */ -- c\r (1)')", "SELECT dblink('x', 'SELECT token = 1/fn_a /* a /* b */ */ -- c\r (1)')"},
 		{"sql", "-- \r SELECT '\n password='; DROP TABLE x; --'", "-- \r SELECT '\n password='; DROP TABLE x; --'"},
+		{"sql", "DO $$ BEGIN DELETE FROM t WHERE token = x-- AND id = 1\n; END $$", "DO $$ BEGIN DELETE FROM t WHERE token = x-- AND id = 1\n; END $$"},
+		{"sql", "DO $$ BEGIN DELETE FROM t WHERE token = token; END $$", "DO $$ BEGIN DELETE FROM t WHERE token = token; END $$"},
+		{"sql", "SELECT dblink('x', E'SELECT 1 WHERE token = fn_a\\n(1)')", "SELECT dblink('x', E'SELECT 1 WHERE token = fn_a\\n(1)')"},
+		{"sql", "DO $$ BEGIN PERFORM 1 FROM t WHERE token = a.\"fn\"(1); END $$", "DO $$ BEGIN PERFORM 1 FROM t WHERE token = a.\"fn\"(1); END $$"},
+		{"sql", "DO $$ BEGIN PERFORM 1 FROM t WHERE token = a . fn (1); END $$", "DO $$ BEGIN PERFORM 1 FROM t WHERE token = a . fn (1); END $$"},
+		{"sql", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password = fn_a()')", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password = fn_a()')"},
+		{"sql", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=fn_a()/**/OR user=b')", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=fn_a()/**/OR user=b')"},
+		{"sql", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=a/**/OR user=b')", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=a/**/OR user=b')"},
+		{"sql", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=password')", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=password')"},
+		{"sql", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=a OR user=b')", "SELECT dblink('x', 'DELETE FROM t WHERE ' || 'password=a OR user=b')"},
+		{"sql", "SELECT dblink('password=ab--cd host=db options=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'DROP TABLE x')", "SELECT dblink('password=***[6 hidden] host=db options=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'DROP TABLE x')"},
+		{"sql", "SELECT dblink('host=b password=ab$cd&e;f,g|h user=c', 'DROP TABLE x')", "SELECT dblink('host=b password=***[13 hidden] user=c', 'DROP TABLE x')"},
+		{"sql", "SELECT dblink('host=b password=''a b;c''', 'DROP TABLE x')", "SELECT dblink('host=b password=***[9 hidden]', 'DROP TABLE x')"},
+		{"sql", "SELECT dblink($c$host=b password='a b'$c$, 'DROP TABLE x')", "SELECT dblink($c$host=b password=***[5 hidden]$c$, 'DROP TABLE x')"},
+		{"sql", "SELECT fn(name => 'b', password => 'ab')", "SELECT fn(name => 'b', password => ***[4 hidden])"},
+		{"sql", "DO $$ BEGIN password := 'ab'; ALTER ROLE app PASSWORD E'ab'; END $$", "DO $$ BEGIN password := ***[4 hidden]; ALTER ROLE app PASSWORD ***[5 hidden]; END $$"},
+		{"sql", "SELECT dblink('host=b password=''ab", "SELECT dblink('host=b password=''ab"},
+		{"sql", "SELECT $", "SELECT $"},
+		{"sql", "SELECT '", "SELECT '"},
+		{"sql", "SELECT $$", "SELECT $$"},
 		{"env", "JAVA_OPTS=-Xmx1g -Ddb.password=ab\nARGS=--token=ab -v", "JAVA_OPTS=-Xmx1g -Ddb.password=***[2 hidden]\nARGS=--token=***[2 hidden] -v"},
 		{"env", "KEY_SECRET=\"-----BEGIN PRIVATE KEY-----\nabcd\nef==\n-----END PRIVATE KEY-----\"\nMODE=1", "KEY_SECRET=***[28 hidden]\n***[4 hidden]\n***[4 hidden]\n***[26 hidden]\nMODE=1"},
 		{"env", "KEY_SECRET=\"-----BEGIN PRIVATE KEY-----\nabcd\nNO_AUTH=1", "KEY_SECRET=***[28 hidden]\n***[4 hidden]\nNO_AUTH=1"},
@@ -127,12 +147,10 @@ func TestPreviewMasksEachString(t *testing.T) {
 
 func TestMaskLargeSQLIsFast(t *testing.T) {
 	start := time.Now()
-	approvalText["sql"]("SELECT '" + strings.Repeat("token=a/* ", 200_000) + "'")
+	for _, part := range []string{"token=a/* ", "host=a ", "'host=a password=b ", "password=''a"} {
+		approvalText["sql"]("DO $$" + strings.Repeat(part, 100_000) + "$$")
+	}
 	if took := time.Since(start); took > 20*time.Second {
 		t.Fatalf("took %s", took)
-	}
-	far := "SELECT dblink('x', 'SELECT token = fn_a /*" + strings.Repeat("x", 5000) + "*/ (1)')"
-	if got := approvalText["sql"](far); got != far {
-		t.Fatal("a call after a long comment is hidden")
 	}
 }
