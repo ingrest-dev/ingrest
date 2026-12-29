@@ -89,6 +89,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/kit/tabs"
 import { formatTime } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { useSubscription } from "@/composables/realtime";
+import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 import { currentLocale, tx } from "@/i18n";
 import { Chip } from "@/components/kit/chip";
@@ -375,12 +376,14 @@ export default function ShieldPage(_props: Props) {
   ) {
     setPresetBusy(key);
     try {
-      await setShieldPreset({
-        path: {
-          key,
-        },
-        body,
-      });
+      await withSudo(() =>
+        setShieldPreset({
+          path: {
+            key,
+          },
+          body,
+        }),
+      );
       await qc.invalidateQueries({
         queryKey: ["shield"],
       });

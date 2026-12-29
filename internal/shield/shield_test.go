@@ -242,7 +242,7 @@ func TestServiceRules(t *testing.T) {
 		t.Fatalf("dry run saved: %d rules", len(cfg.Rules))
 	}
 
-	if _, err := s.SetPreset(ctx, Options{}, "generic", true, PresetScope{All: true}); err != nil {
+	if _, err := s.SetPreset(ctx, Options{Sudo: true}, "generic", true, PresetScope{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := s.Config(ctx)
@@ -408,7 +408,7 @@ func TestPresetScopeAndUnknownPresets(t *testing.T) {
 	}
 
 	list.list = list.list[1:]
-	if _, err := s.SetPreset(ctx, Options{}, "generic", true, PresetScope{All: true}); err != nil {
+	if _, err := s.SetPreset(ctx, Options{Sudo: true}, "generic", true, PresetScope{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Config(ctx)
@@ -518,7 +518,7 @@ func TestPresetScopeKeepsRuleFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(s.SetPreset(ctx, Options{}, "wordpress-probes", true, PresetScope{Sites: []string{"s1"}}))
+	must(s.SetPreset(ctx, Options{Sudo: true}, "wordpress-probes", true, PresetScope{Sites: []string{"s1"}}))
 	first := rule()
 	must(s.SetRuleEnabled(ctx, Options{}, first.ID, false))
 	steps := []struct {
@@ -529,12 +529,12 @@ func TestPresetScopeKeepsRuleFlags(t *testing.T) {
 		sameID   bool
 	}{
 		{"widen to s2", func() {
-			must(s.SetPreset(ctx, Options{}, "wordpress-probes", true, PresetScope{Sites: []string{"s1", "s2"}}))
+			must(s.SetPreset(ctx, Options{Sudo: true}, "wordpress-probes", true, PresetScope{Sites: []string{"s1", "s2"}}))
 		}, true, []string{"s1", "s2"}, true},
-		{"all sites", func() { must(s.SetPreset(ctx, Options{}, "wordpress-probes", true, PresetScope{All: true})) }, true, nil, true},
-		{"enable the rule", func() { must(s.SetRuleEnabled(ctx, Options{}, first.ID, true)) }, false, nil, true},
+		{"all sites", func() { must(s.SetPreset(ctx, Options{Sudo: true}, "wordpress-probes", true, PresetScope{All: true})) }, true, nil, true},
+		{"enable the rule", func() { must(s.SetRuleEnabled(ctx, Options{Sudo: true}, first.ID, true)) }, false, nil, true},
 		{"narrow to s2", func() {
-			must(s.SetPreset(ctx, Options{}, "wordpress-probes", true, PresetScope{Sites: []string{"s2"}}))
+			must(s.SetPreset(ctx, Options{Sudo: true}, "wordpress-probes", true, PresetScope{Sites: []string{"s2"}}))
 		}, false, []string{"s2"}, true},
 	}
 	for _, st := range steps {
@@ -545,7 +545,7 @@ func TestPresetScopeKeepsRuleFlags(t *testing.T) {
 		}
 	}
 	must(s.SetPreset(ctx, Options{}, "wordpress-probes", false, PresetScope{}))
-	must(s.SetPreset(ctx, Options{}, "wordpress-probes", true, PresetScope{Sites: []string{"s1"}}))
+	must(s.SetPreset(ctx, Options{Sudo: true}, "wordpress-probes", true, PresetScope{Sites: []string{"s1"}}))
 	if r := rule(); r.Disabled || r.ID == first.ID {
 		t.Fatalf("a re-enabled preset starts fresh: %+v", r)
 	}
@@ -559,7 +559,7 @@ func TestPresetLimitNeverShadowsRules(t *testing.T) {
 		func() error { _, err := s.SetPreset(ctx, Options{}, "api", true, PresetScope{All: true}); return err },
 		func() error { _, err := s.CreateRule(ctx, Options{}, blockPath("after", "/b")); return err },
 		func() error {
-			_, err := s.SetPreset(ctx, Options{}, "generic", true, PresetScope{All: true})
+			_, err := s.SetPreset(ctx, Options{Sudo: true}, "generic", true, PresetScope{All: true})
 			return err
 		},
 		func() error {

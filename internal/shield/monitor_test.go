@@ -195,12 +195,12 @@ func TestMonitorDisabled(t *testing.T) {
 	if b := drainBans(m); len(b) != 0 {
 		t.Fatalf("ban while disabled: %v", b)
 	}
-	if err := m.SetAutoban(t.Context(), Autoban{BanTTL: 1, Window: 600}); err == nil {
+	if err := m.SetAutoban(t.Context(), Autoban{BanTTL: 1, Window: 600}, true); err == nil {
 		t.Fatal("short ttl accepted")
 	}
 	a := DefaultAutoban()
 	a.Enabled = true
-	if err := m.SetAutoban(t.Context(), a); err != nil {
+	if err := m.SetAutoban(t.Context(), a, true); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := m.Autoban(t.Context()); !got.Enabled {

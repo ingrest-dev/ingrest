@@ -64,6 +64,15 @@ func (a Autoban) validate() error {
 	return nil
 }
 
+func (a Autoban) bansMore(cur Autoban) bool {
+	if !a.Enabled {
+		return false
+	}
+	lower := func(next, cur int) bool { return next > 0 && (cur == 0 || next < cur) }
+	return !cur.Enabled || a.BanTTL > cur.BanTTL || a.Window > cur.Window || a.Escalate && !cur.Escalate ||
+		lower(a.Blocks, cur.Blocks) || lower(a.Limited, cur.Limited) || lower(a.Errors, cur.Errors)
+}
+
 type ShieldEvent struct {
 	ID        string    `json:"id"`
 	At        time.Time `json:"at"`
@@ -319,11 +328,20 @@ func (m *Monitor) Autoban(ctx context.Context) (Autoban, error) {
 	return out, err
 }
 
-func (m *Monitor) SetAutoban(ctx context.Context, a Autoban) error {
+func (m *Monitor) SetAutoban(ctx context.Context, a Autoban, sudo bool) error {
 	if err := a.validate(); err != nil {
 		return err
 	}
-	if err := store.SaveJSON(ctx, m.st.Q, autobanKey, a); err != nil {
+	if err := m.st.Tx(ctx, func(q *db.Queries) error {
+		cur := DefaultAutoban()
+		if _, err := store.LoadJSON(ctx, q, autobanKey, &cur); err != nil {
+			return err
+		}
+		if !sudo && a.bansMore(cur) {
+			return ErrBanSudo
+		}
+		return store.SaveJSON(ctx, q, autobanKey, a)
+	}); err != nil {
 		return err
 	}
 	m.mu.Lock()

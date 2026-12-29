@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -284,6 +285,16 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 	if err := validateConfig(&next, list); err != nil {
 		return nil, relative(err, next, target)
 	}
+	if !opts.Sudo {
+		base, err := clone(cur)
+		if err != nil {
+			return nil, err
+		}
+		_ = validateConfig(&base, list)
+		if addsBans(base, next) {
+			return nil, ErrBanSudo
+		}
+	}
 	if target != nil {
 		if _, r := next.rule(target.ID); r != nil {
 			target = r
@@ -316,6 +327,23 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 		out.Notes = idleNotes(next, r, list)
 	}
 	return out, nil
+}
+
+func (r ShieldRule) bans() bool {
+	return r.Ban && r.Action == ActionBlock && !r.Disabled && !r.LogOnly
+}
+
+func addsBans(cur, next Config) bool {
+	return slices.ContainsFunc(next.Rules, func(r ShieldRule) bool {
+		if !r.bans() {
+			return false
+		}
+		_, was := cur.rule(r.ID)
+		if was == nil || !was.bans() || !reflect.DeepEqual(was.Conditions, r.Conditions) {
+			return true
+		}
+		return len(was.Sites) > 0 && (len(r.Sites) == 0 || slices.ContainsFunc(r.Sites, func(id string) bool { return !slices.Contains(was.Sites, id) }))
+	})
 }
 
 func idleNotes(cfg Config, r ShieldRule, list []sites.Site) []string {

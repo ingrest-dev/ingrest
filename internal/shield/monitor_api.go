@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/realtime"
 	"github.com/ingrest-dev/ingrest/internal/store"
@@ -325,11 +326,11 @@ func RegisterMonitor(r *api.Registry, m *Monitor) {
 	}
 
 	api.Register(r, api.Op{
-		ID: "updateShieldAutoban", Method: http.MethodPut, Path: "/shield/autoban", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "updateShieldAutoban", Method: http.MethodPut, Path: "/shield/autoban", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "the change turns autoban on, or makes it ban sooner or for longer",
 		Summary:     "Change autoban thresholds",
 		Description: "Bans go to the firewall blocklist with a TTL; an address that came through a trusted proxy (site real IP settings) is banned in the web server instead. Allowlisted addresses, loopback and addresses of active panel sessions are never banned.",
 	}, func(ctx context.Context, in *shieldAutobanIn) (*shieldAutobanOut, error) {
-		if err := m.SetAutoban(ctx, in.Body); err != nil {
+		if err := m.SetAutoban(ctx, in.Body, auth.Elevated(ctx)); err != nil {
 			return nil, apiErr(err)
 		}
 		return &shieldAutobanOut{Body: in.Body}, nil

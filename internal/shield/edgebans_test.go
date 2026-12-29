@@ -266,7 +266,7 @@ func TestEdgeBanForProxiedAddresses(t *testing.T) {
 	}
 	r.check(t, "expired")
 
-	if err := r.m.SetAutoban(ctx, Autoban{BanTTL: 3600, Window: 600, Blocks: 3, Limited: 2, Errors: 4}); err != nil {
+	if err := r.m.SetAutoban(ctx, Autoban{BanTTL: 3600, Window: 600, Blocks: 3, Limited: 2, Errors: 4}, true); err != nil {
 		t.Fatal(err)
 	}
 	if r.snapshot(t).On {
@@ -471,7 +471,7 @@ func TestEdgeBanRandomEdits(t *testing.T) {
 			"autoban": func(t *rapid.T) {
 				a := r.m.settings
 				a.Enabled = rapid.Bool().Draw(t, "on")
-				if err := r.m.SetAutoban(context.Background(), a); err != nil {
+				if err := r.m.SetAutoban(context.Background(), a, true); err != nil {
 					t.Fatal(err)
 				}
 			},

@@ -50,6 +50,7 @@ import {
 import ChoiceTile, { ChoiceGroup } from "@/components/ChoiceTile";
 import { describeError, notifySuccess } from "@/composables/feedback";
 import { useSubmit } from "@/composables/submit";
+import { withSudo } from "@/composables/sudo";
 import { currentLocale, tx } from "@/i18n";
 import {
   chipValues,
@@ -314,16 +315,20 @@ export default function ShieldRuleSheet({
     if (!ready || busy) return;
     await run(async () => {
       if (rule)
-        await updateShieldRule({
-          path: {
-            id: rule.id,
-          },
-          body: spec(),
-        });
+        await withSudo(() =>
+          updateShieldRule({
+            path: {
+              id: rule.id,
+            },
+            body: spec(),
+          }),
+        );
       else
-        await createShieldRule({
-          body: spec(),
-        });
+        await withSudo(() =>
+          createShieldRule({
+            body: spec(),
+          }),
+        );
       notifySuccess(t("shield.rule.saved"));
       onOpenChange?.(false);
     });

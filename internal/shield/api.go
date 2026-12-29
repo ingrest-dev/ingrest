@@ -219,6 +219,8 @@ func apiErr(err error) error {
 		return api.NewError(http.StatusBadGateway, "crs_download", err.Error())
 	case errors.Is(err, ErrManaged):
 		return api.Conflict("managed", "rules of a preset are removed by disabling the preset")
+	case errors.Is(err, ErrBanSudo):
+		return api.Forbidden("sudo_required", "confirm with a second factor: the change can ban visitors in the firewall")
 	case errors.Is(err, edge.ErrActivation):
 		return api.NewError(http.StatusBadGateway, "activation_failed", err.Error())
 	}
@@ -233,7 +235,7 @@ func opts(ctx context.Context, dry bool) Options {
 	if dry {
 		audit.Detail(ctx, "dry_run", true)
 	}
-	return Options{Actor: auth.ActorOf(ctx), DryRun: dry}
+	return Options{Actor: auth.ActorOf(ctx), DryRun: dry, Sudo: auth.Elevated(ctx)}
 }
 
 func auditDetails(ctx context.Context, details map[string]any) {
@@ -340,7 +342,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "createShieldRule", Method: http.MethodPost, Path: "/shield/rules", Tag: tag, Scope: "shield:write", Status: http.StatusCreated, Destructive: true, External: true,
+		ID: "createShieldRule", Method: http.MethodPost, Path: "/shield/rules", Tag: tag, Scope: "shield:write", Status: http.StatusCreated, Destructive: true, External: true, SudoIf: "the rule bans visitors",
 		Summary:     "Add a Shield rule",
 		Description: "Rules run top to bottom and the first match decides. New rules are appended; reorder with PUT /shield/rules/order.",
 	}, func(ctx context.Context, in *shieldCreateIn) (*shieldChangeOut, error) {
@@ -353,7 +355,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true,
+		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true, SudoIf: "the rule starts to ban visitors, or its conditions or sites cover more than before",
 		Summary:     "Replace a Shield rule",
 		Description: "Preset rules accept only disabled, log_only and sites.",
 	}, func(ctx context.Context, in *shieldUpdateIn) (*shieldChangeOut, error) {
@@ -364,7 +366,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on a rule that bans visitors",
 		Summary:     "Turn a Shield rule on or off",
 		Description: "Changes only this flag, so it cannot overwrite a concurrent edit of the rule.",
 	}, func(ctx context.Context, in *shieldRuleEnabledIn) (*shieldChangeOut, error) {
@@ -402,7 +404,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on rules that ban visitors or adds sites to them",
 		Summary:     "Enable or disable a preset",
 		Description: "Enabling adds the preset rules at the top of the list for the chosen sites; disabling removes them.",
 	}, func(ctx context.Context, in *shieldPresetIn) (*shieldChangeOut, error) {
@@ -466,7 +468,7 @@ func registerWAF(r *api.Registry, s *Service, tag string) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateShieldCRS", Method: http.MethodPost, Path: "/shield/waf/crs", Tag: tag, Scope: "shield:write", External: true,
+		ID: "updateShieldCRS", Method: http.MethodPost, Path: "/shield/waf/crs", Tag: tag, Scope: "shield:write", Sudo: true, Destructive: true, External: true,
 		Summary:     "Install another OWASP CRS release",
 		Description: "Downloads the release, re-renders the configuration and rolls back to the previous release when the web server rejects it.",
 	}, func(ctx context.Context, in *shieldCRSIn) (*shieldCRSOut, error) {

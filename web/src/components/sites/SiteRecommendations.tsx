@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateTime } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
 export default function SiteRecommendations() {
@@ -78,14 +79,17 @@ export default function SiteRecommendations() {
   }
   async function enablePreset() {
     const r = preset;
-    if (!r?.preset) return;
+    const name = r?.preset;
+    if (!name) return;
     setBusy(r.key);
     try {
       const state = await qc.fetchQuery({ ...queries.shield(), staleTime: 0 });
-      await setShieldPreset({
-        path: { key: r.preset },
-        body: { enabled: true, ...presetScope(state?.rules ?? [], r.preset, site.id) },
-      });
+      await withSudo(() =>
+        setShieldPreset({
+          path: { key: name },
+          body: { enabled: true, ...presetScope(state?.rules ?? [], name, site.id) },
+        }),
+      );
       await qc.invalidateQueries({ queryKey: ["shield"] });
       await qc.invalidateQueries({ queryKey: key });
       notifySuccess(t("sites.recommend.presetOn"));

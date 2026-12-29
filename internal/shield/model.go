@@ -48,6 +48,7 @@ var (
 	ErrInvalid  = errors.New("invalid shield configuration")
 	ErrNotFound = errors.New("not found")
 	ErrManaged  = errors.New("managed rule")
+	ErrBanSudo  = errors.New("banning visitors needs sudo")
 
 	headerRe  = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 	countryRe = regexp.MustCompile(`^[A-Z]{2}$`)

@@ -33,6 +33,7 @@ import { SheetBody, SheetSection } from "@/components/kit/sheet-layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { describeError, fieldErrors, notifySuccess } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 import { banTtls } from "@/components/firewall/fw";
 import { queries } from "@/queries";
 
@@ -125,11 +126,13 @@ export default function ShieldSettingsSheet({ open = false, onOpenChange }: Prop
     let changed = false;
     let autobanSaved = false;
     try {
-      await updateShieldAutoban({
-        body: {
-          ...ab,
-        },
-      });
+      await withSudo(() =>
+        updateShieldAutoban({
+          body: {
+            ...ab,
+          },
+        }),
+      );
       autobanSaved = true;
       const c = shield.data?.challenge;
       if (c && (c.bits !== pow.bits || c.ttl !== pow.ttl)) {
