@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestApprovalShowsWholeCommand(t *testing.T) {
@@ -92,6 +94,12 @@ func TestApprovalMasksByKind(t *testing.T) {
 		{"sql", "SELECT dblink('password=ab', 'DROP TABLE x')", "SELECT dblink('password=***[2 hidden]', 'DROP TABLE x')"},
 		{"sql", "SELECT dblink('password=ab host=b user=c', 'DROP TABLE x')", "SELECT dblink('password=***[2 hidden] host=b user=c', 'DROP TABLE x')"},
 		{"sql", "DO $$ BEGIN PERFORM dblink('host=b password=ab'); END $$", "DO $$ BEGIN PERFORM dblink('host=b password=***[2 hidden]'); END $$"},
+		{"sql", "CREATE SUBSCRIPTION s CONNECTION $$host=db password=ab$$ PUBLICATION p", "CREATE SUBSCRIPTION s CONNECTION $$host=db password=***[2 hidden]$$ PUBLICATION p"},
+		{"sql", "SELECT dblink($c$password=ab $c$, 'DROP TABLE x')", "SELECT dblink($c$password=***[2 hidden] $c$, 'DROP TABLE x')"},
+		{"sql", "SELECT dblink('postgres://h/db?password=ab&sslmode=require', 'DROP TABLE x')", "SELECT dblink('postgres://h/db?password=***[2 hidden]&sslmode=require', 'DROP TABLE x')"},
+		{"sql", "DO $$ BEGIN PERFORM dblink('password=ab '); END $$", "DO $$ BEGIN PERFORM dblink('password=***[2 hidden] '); END $$"},
+		{"sql", "SELECT dblink('x', 'SELECT token = 1/fn_a /* a /* b */ */ -- c\r (1)')", "SELECT dblink('x', 'SELECT token = 1/fn_a /* a /* b */ */ -- c\r (1)')"},
+		{"sql", "-- \r SELECT '\n password='; DROP TABLE x; --'", "-- \r SELECT '\n password='; DROP TABLE x; --'"},
 		{"env", "JAVA_OPTS=-Xmx1g -Ddb.password=ab\nARGS=--token=ab -v", "JAVA_OPTS=-Xmx1g -Ddb.password=***[2 hidden]\nARGS=--token=***[2 hidden] -v"},
 		{"env", "KEY_SECRET=\"-----BEGIN PRIVATE KEY-----\nabcd\nef==\n-----END PRIVATE KEY-----\"\nMODE=1", "KEY_SECRET=***[28 hidden]\n***[4 hidden]\n***[4 hidden]\n***[26 hidden]\nMODE=1"},
 		{"env", "KEY_SECRET=\"-----BEGIN PRIVATE KEY-----\nabcd\nNO_AUTH=1", "KEY_SECRET=***[28 hidden]\n***[4 hidden]\nNO_AUTH=1"},
@@ -114,5 +122,17 @@ func TestPreviewMasksEachString(t *testing.T) {
 	}
 	if got := maskPreview(in[:26] + "\n[preview cut]"); got != `{"release":"./migrate --to`+"\n[preview cut]" {
 		t.Errorf("cut preview shown as %s", got)
+	}
+}
+
+func TestMaskLargeSQLIsFast(t *testing.T) {
+	start := time.Now()
+	approvalText["sql"]("SELECT '" + strings.Repeat("token=a/* ", 200_000) + "'")
+	if took := time.Since(start); took > 20*time.Second {
+		t.Fatalf("took %s", took)
+	}
+	far := "SELECT dblink('x', 'SELECT token = fn_a /*" + strings.Repeat("x", 5000) + "*/ (1)')"
+	if got := approvalText["sql"](far); got != far {
+		t.Fatal("a call after a long comment is hidden")
 	}
 }

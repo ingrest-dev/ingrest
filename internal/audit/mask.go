@@ -23,7 +23,6 @@ var (
 	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*=\s*|\s+)[eE]?$`)
 	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s*=\s*)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'|[^\s'"\\;,()|$&<>*]+)`)
 	wordSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s+)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+')`)
-	pairEndRe    = regexp.MustCompile(`^(?:'|\s*'?$|\s+[A-Za-z_]\w*\s*=)`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -126,7 +125,7 @@ func sqlToken(s string, at int) (kind byte, end int) {
 		}
 		return c, at + len(tag) + end + len(tag)
 	case strings.HasPrefix(s[at:], "--"):
-		if end := strings.IndexByte(s[at:], '\n'); end >= 0 {
+		if end := strings.IndexAny(s[at:], "\r\n"); end >= 0 {
 			return c, at + end
 		}
 		return c, len(s)
@@ -189,13 +188,32 @@ func HideSQLSecrets(s string, hide func(string) string) string {
 	return b.String()
 }
 
+func callsAfter(s string, from, end int) bool {
+	far := len(s) > end+maxSQL
+	if far {
+		s = s[:end+maxSQL]
+	}
+	for i := from; i < len(s); {
+		kind, next := sqlToken(s, i)
+		comment := kind == '-' || kind == '/'
+		if i >= end && !comment && strings.IndexByte(" \t\r\n\f\v", s[i]) < 0 {
+			return s[i] == '('
+		}
+		if !comment {
+			next = i + 1
+		}
+		i = next
+	}
+	return far
+}
+
 func hideInLiteral(s string, hide func(string) string) string {
 	for _, re := range []*regexp.Regexp{pairSecretRe, wordSecretRe} {
 		var b strings.Builder
 		last := 0
 		for _, m := range re.FindAllStringSubmatchIndex(s, -1) {
 			value := s[m[6]:m[7]]
-			if !SecretKey(s[m[2]:m[3]]) || value[0] != '\'' && !pairEndRe.MatchString(s[m[7]:]) {
+			if !SecretKey(s[m[2]:m[3]]) || value[0] != '\'' && callsAfter(s, m[6], m[7]) {
 				continue
 			}
 			b.WriteString(s[last:m[6]] + hide(value))
