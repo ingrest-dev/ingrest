@@ -112,6 +112,7 @@ type Service struct {
 	poolerCmd  func(ctx context.Context, r db.PgInstance, timeout time.Duration, command string) (bool, error)
 	streamed   func(ctx context.Context, r db.PgInstance) error
 	setLogin   func(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error
+	unpack     func(ctx context.Context, f baseFetch) error
 	tool       func(ctx context.Context, r db.PgInstance, t toolSpec, out io.Writer) error
 
 	promoteTick  time.Duration
@@ -141,6 +142,7 @@ func NewService(deps Deps) *Service {
 	s.streamed = s.waitStreaming
 	s.setLogin = loginStatement
 	s.tool = s.runTool
+	s.unpack = s.unpackBase
 	s.promoteTick, s.stall, s.fetchBackoff = promoteTick, promoteStall, 2*time.Second
 	s.rpcWait = rpcTimeout * time.Second
 	return s

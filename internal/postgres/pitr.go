@@ -1737,9 +1737,15 @@ func (s *Service) fetchBase(ctx context.Context, run *pitrRun) error {
 	if err != nil {
 		return err
 	}
-	pgdata := filepath.Join(dataPath, pgdataRel(int(run.target.Major)))
+	pgdata, err := preparePgdata(dataPath, pgdataRel(int(run.target.Major)))
+	if err != nil {
+		return err
+	}
+	if err := s.chownData(dataPath, pgUID); err != nil {
+		return err
+	}
 	run.log.Logf("Fetching base backup %s (finished %s) from %s", b.Name, b.Finish.UTC().Format(time.RFC3339), run.rst.Name)
-	if err := run.rw.run(ctx, run.log, "backup-fetch", pgdata, b.Name); err != nil {
+	if err := s.unpack(ctx, baseFetch{cli: run.cli, target: run.target, w: run.rw, backup: b.Name, log: run.log}); err != nil {
 		return err
 	}
 	if err := s.copyWALTail(ctx, run, dataPath); err != nil {
@@ -1757,6 +1763,20 @@ func (s *Service) fetchBase(ctx context.Context, run *pitrRun) error {
 		run.log.Logf("Replaying all archived WAL")
 	}
 	return nil
+}
+
+func preparePgdata(volume, rel string) (string, error) {
+	root, err := os.OpenRoot(volume)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	if rel != "" {
+		if err := root.MkdirAll(rel, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(volume, rel), nil
 }
 
 func (s *Service) replay(ctx context.Context, run *pitrRun) error {
