@@ -6992,6 +6992,12 @@ export default {
       choose: "Choose files",
       only_one: "Only {{count}} path: {{paths}}",
       only_other: "Only {{count}} paths: {{paths}}",
+      outside: "not a source of this set now",
+      unsigned: {
+        title: "This server did not sign this snapshot",
+        hint: "It was made before snapshots were signed, by another server, or its list was changed. Check above what is written and where.",
+        accept: "I checked the targets, restore from it",
+      },
       missing: "Not in this snapshot: {{items}}. Choose another snapshot.",
       change: "Change",
       plan: {

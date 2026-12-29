@@ -237,6 +237,56 @@ describe("RestoreView", () => {
     );
   });
 
+  it("asks before it restores from an unsigned snapshot, again for each snapshot", async () => {
+    const blocker = "not signed by this server, restore with accept_unsigned";
+    const calls = api((c) => {
+      if (c.path.endsWith("/restore/plan"))
+        return {
+          body: {
+            ...planFor(c.body!),
+            unsigned: true,
+            blockers: c.body!.accept_unsigned ? [] : [blocker],
+          },
+        };
+      if (/\/snapshots\/[^/]+$/.test(c.path))
+        return {
+          body: { items: items.map((i) => ({ ...i, outside: i.kind === "path" })), unsigned: true },
+        };
+      return undefined;
+    });
+    updateSession({ sudoUntil: Date.now() + 600_000 });
+    await using screen = await render(
+      <RestoreSheet
+        open
+        start={{ set, storage: "s1", snapshot: snaps[2]!.id }}
+        onOpenChange={() => {}}
+      />,
+    );
+    const label = "I checked the targets";
+    const restore = () => button("Restore");
+    await vi.waitFor(() => expect(text()).toContain(label));
+    expect(text().match(/not a source of this set now/g)).toHaveLength(1);
+    expect(text()).not.toContain(blocker);
+    expect(checked(label)).toBe(false);
+    expect(restore().disabled).toBe(true);
+    checkbox(label).click();
+    await vi.waitFor(() => expect(restore().disabled).toBe(false));
+    expect(checked(label)).toBe(true);
+    await screen.getByRole("combobox", { name: "Snapshot" }).click();
+    await screen.getByRole("option", { name: new RegExp(snaps[3]!.short_id) }).click();
+    await vi.waitFor(() => expect(plans(calls).at(-1)?.body?.snapshot).toBe(snaps[3]!.id));
+    await vi.waitFor(() => expect(checked(label)).toBe(false));
+    expect(restore().disabled).toBe(true);
+    checkbox(label).click();
+    await vi.waitFor(() => expect(restore().disabled).toBe(false));
+    restore().click();
+    await vi.waitFor(() => expect(starts(calls)).toHaveLength(1));
+    expect(starts(calls)[0]!.body).toMatchObject({
+      snapshot: snaps[3]!.id,
+      accept_unsigned: true,
+    });
+  });
+
   it("keeps the item choice across modes and asks before replacing", async () => {
     const calls = api();
     updateSession({ sudoUntil: Date.now() + 600_000 });
