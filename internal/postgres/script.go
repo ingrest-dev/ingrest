@@ -25,7 +25,7 @@ var (
 	copyStdinRe   = regexp.MustCompile(`(?is)^COPY\s.*\sFROM\s+STDIN\b`)
 	stdStringsRe  = regexp.MustCompile(`(?i)^SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|\sTO\s)\s*'?(on|off)\b`)
 	createExtRe   = regexp.MustCompile(`(?is)^CREATE\s+EXTENSION\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `(?:\s+(?:WITH\s+)?SCHEMA\s+` + identPattern + `)?`)
-	createSchRe   = regexp.MustCompile(`(?is)^CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `\s*;?$`)
+	createSchRe   = regexp.MustCompile(`(?is)^CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `(?:\s+AUTHORIZATION\s+` + identPattern + `)?\s*;?$`)
 	cascadeRe     = regexp.MustCompile(`(?i)\sCASCADE\s*;?$`)
 	dropExtRe     = regexp.MustCompile(`(?i)^DROP\s+EXTENSION\s`)
 	dropSchRe     = regexp.MustCompile(`(?is)^(DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?)(` + identPattern + `(?:\s*,\s*` + identPattern + `)*)(\s+(?:CASCADE|RESTRICT))?\s*;?$`)

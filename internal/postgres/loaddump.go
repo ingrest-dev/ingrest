@@ -170,18 +170,13 @@ func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance
 			if e.schema != "" && !slices.Contains(schemas, e.schema) {
 				schemas = append(schemas, e.schema)
 			}
-			if strings.HasPrefix(e.name, "postgis") {
-				if err := openConfigTables(ctx, conn, e.name, owner); err != nil {
-					return fmt.Errorf("extension %s: %w", e.name, sqlErr(err))
-				}
-			}
 		}
-		return nil
+		return sqlErr(openConfigTables(ctx, conn, owner))
 	})
 }
 
-func openConfigTables(ctx context.Context, conn *pgx.Conn, extension, owner string) error {
-	rows, err := conn.Query(ctx, `SELECT c.oid::regclass::text FROM pg_extension e JOIN pg_class c ON c.oid = ANY(e.extconfig) WHERE e.extname = $1 AND c.relkind = 'r'`, extension)
+func openConfigTables(ctx context.Context, conn *pgx.Conn, owner string) error {
+	rows, err := conn.Query(ctx, `SELECT c.oid::regclass::text FROM pg_extension e JOIN pg_class c ON c.oid = ANY(e.extconfig) WHERE e.extname LIKE 'postgis%' AND c.relkind = 'r'`)
 	if err != nil {
 		return err
 	}

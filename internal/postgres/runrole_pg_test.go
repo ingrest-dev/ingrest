@@ -311,6 +311,7 @@ func TestRestoreOfADroppingDumpLive(t *testing.T) {
 	for step, body := range map[string]string{
 		"pg_dump --clean":  dump.String(),
 		"new public":       "DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n" + table,
+		"public of a role": "DROP SCHEMA public CASCADE;\nCREATE SCHEMA public AUTHORIZATION " + ident(l.db) + ";\n" + table,
 		"cascade":          "DROP EXTENSION IF EXISTS earthdistance, cube;\nCREATE EXTENSION earthdistance CASCADE;\n" + table,
 		"cascade, schemas": "DROP SCHEMA IF EXISTS geo, other CASCADE;\nCREATE SCHEMA geo;\nCREATE EXTENSION earthdistance WITH SCHEMA geo CASCADE;\n" + table,
 	} {
