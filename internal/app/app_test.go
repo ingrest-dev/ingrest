@@ -218,6 +218,18 @@ func TestPanelFlow(t *testing.T) {
 	}
 	_, tuning := c.do("GET", "/api/v1/webserver/tuning", nil)
 	tuning["quic_bpf"] = true
+	for name, x := range map[string]struct {
+		body map[string]any
+		want int
+	}{
+		"hidden files off": {map[string]any{"hidden": map[string]any{"off": true}, "symlinks": "owner"}, 403},
+		"links followed":   {map[string]any{"hidden": map[string]any{}, "symlinks": "off"}, 403},
+		"more hidden":      {map[string]any{"hidden": map[string]any{"extra": []string{"*.map"}}, "symlinks": "strict"}, 200},
+	} {
+		if code, body := c.do("PUT", "/api/v1/webserver/files", x.body); code != x.want || code == 403 && body["code"] != "sudo_required" {
+			t.Fatalf("%s without sudo: %d %v", name, code, body)
+		}
+	}
 	if code, body := c.do("PUT", "/api/v1/webserver/tuning", tuning); code != 403 || body["code"] != "sudo_required" {
 		t.Fatalf("quic_bpf without sudo: %d %v", code, body)
 	}

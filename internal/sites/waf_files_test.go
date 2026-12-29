@@ -103,7 +103,7 @@ func TestWAFFilesEditSequence(t *testing.T) {
 	for _, st := range steps {
 		if st.guard {
 			st.edit(nil)
-		} else if err := c.update(id, plainOpts, st.edit); err != nil {
+		} else if err := c.update(id, sudoOpts, st.edit); err != nil {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		conf := c.disk("shop")

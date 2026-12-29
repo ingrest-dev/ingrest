@@ -58,7 +58,7 @@ type Options struct {
 	held   string
 }
 
-var ErrSudoRequired = errors.New("raw and custom directives, new or retargeted stream routes, listen addresses and sites on the panel domain need sudo")
+var ErrSudoRequired = errors.New("raw and custom directives, new or retargeted stream routes, listen addresses, new exceptions from the hidden files list and sites on the panel domain need sudo")
 
 func covers(domain, name string) bool {
 	if rest, ok := strings.CutPrefix(domain, "*"); ok {
@@ -66,6 +66,11 @@ func covers(domain, name string) bool {
 	}
 	return domain == name
 }
+
+const (
+	hiddenOff   = "hidden off"
+	hiddenAllow = "hidden allow"
+)
 
 func privileged(list []Site, reserved []string) map[string]bool {
 	out := map[string]bool{}
@@ -77,6 +82,16 @@ func privileged(list []Site, reserved []string) map[string]bool {
 	for _, s := range list {
 		add(s.Name, "raw", s.Spec.Raw)
 		add(s.Name, "custom", s.Spec.Custom)
+		if h := s.Spec.Hidden; h != nil && h.Off {
+			add(s.Name, hiddenOff, "files")
+			if s.Type == TypeStatic {
+				add(s.Name, "hidden root", cmp.Or(s.Spec.Root, "public"))
+			}
+		} else if h != nil {
+			for _, p := range h.Allow {
+				add(s.Name, hiddenAllow, strings.ToLower(p))
+			}
+		}
 		if s.Enabled {
 			add(s.Name, "listen", strings.Join(s.Spec.Listen, ","))
 		}
@@ -123,6 +138,9 @@ func streamTarget(s Site) string {
 
 func addsPrivileged(old map[string]bool, next []Site, reserved []string) bool {
 	for k := range privileged(next, reserved) {
+		if site, rest, _ := strings.Cut(k, "\x00"); strings.HasPrefix(rest, hiddenAllow+"\x00") && old[site+"\x00"+hiddenOff+"\x00files"] {
+			continue
+		}
 		if !old[k] {
 			return true
 		}
