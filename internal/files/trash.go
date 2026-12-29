@@ -191,12 +191,16 @@ func (s *Service) Restore(id string, sudo bool, confirmed ...string) (*TrashItem
 	return item, os.RemoveAll(filepath.Join(s.trash, id))
 }
 
+func (s *Service) purgeNeedsSudo(item TrashItem) bool {
+	return s.policy.zone(item.Path) != ZoneFree || secretPath(item.Path)
+}
+
 func (s *Service) Purge(id string, sudo bool) error {
 	item, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
-	if !sudo && s.policy.zone(item.Path) != ZoneFree {
+	if !sudo && s.purgeNeedsSudo(*item) {
 		return ErrSudo
 	}
 	return os.RemoveAll(filepath.Join(s.trash, id))
@@ -210,7 +214,7 @@ func (s *Service) EmptyTrashFor(sudo bool) (int, error) {
 		return 0, err
 	}
 	for _, item := range items {
-		if !sudo && s.policy.zone(item.Path) != ZoneFree {
+		if !sudo && s.purgeNeedsSudo(item) {
 			return 0, ErrSudo
 		}
 	}

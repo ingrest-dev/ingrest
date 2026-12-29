@@ -167,3 +167,47 @@ func TestRealPathOverTheAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestPurgingSecretsOverTheAPI(t *testing.T) {
+	s, base := newTestService(t)
+	st := storetest.Open(t)
+	var caller *auth.Principal
+	mux := chi.NewMux()
+	mux.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), caller)))
+		})
+	})
+	tapi := humatest.Wrap(t, humachi.New(mux, huma.DefaultConfig("t", "1")))
+	Register(api.NewRegistry(tapi, audit.NewRecorder(st)), s, jobs.NewRunner(st, events.NewBroker(), 1))
+	env := filepath.Join(base, "sites", ".env")
+	if err := os.WriteFile(env, []byte("k=v"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.Delete([]string{env}, false, true, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s1", CSRFToken: "c1"}
+	sudo := &auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s1", CSRFToken: "c1", SudoUntil: time.Now().Add(time.Hour)}
+	for i, step := range []struct {
+		caller *auth.Principal
+		path   string
+		status int
+		left   int
+	}{
+		{session, "/files/trash/" + ids[0], http.StatusForbidden, 1},
+		{session, "/files/trash", http.StatusForbidden, 1},
+		{sudo, "/files/trash/" + ids[0], http.StatusNoContent, 0},
+		{session, "/files/trash", http.StatusOK, 0},
+	} {
+		caller = step.caller
+		res := tapi.Do(http.MethodDelete, step.path, api.CSRFHeader+": c1")
+		if res.Code != step.status || step.status == http.StatusForbidden && !strings.Contains(res.Body.String(), `"code":"sudo_required"`) {
+			t.Fatalf("step %d: %d %s", i, res.Code, res.Body.String())
+		}
+		if items, err := s.Trash(); err != nil || len(items) != step.left {
+			t.Fatalf("step %d: %d items left (%v)", i, len(items), err)
+		}
+	}
+}
