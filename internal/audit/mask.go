@@ -20,6 +20,7 @@ var (
 	flagValueRe  = regexp.MustCompile(`(--?[A-Za-z][\w-]*)(\s+)('[^']*'|"[^"]*"|\S+)`)
 	schemeRe     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]+`)
 	sqlPasswdRe  = regexp.MustCompile(`(?i)\b(password)\s+('[^']*'|"[^"]*")`)
+	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*=\s*|\s+)[eE]?$`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -98,54 +99,84 @@ func escapeString(s string, at int) bool {
 	return at > 0 && (s[at-1] == 'e' || s[at-1] == 'E') && (at == 1 || !identByte(s[at-2]))
 }
 
+func sqlToken(s string, at int) (kind byte, end int) {
+	c := s[at]
+	switch {
+	case c == '\'':
+		return c, stringEnd(s, at, escapeString(s, at))
+	case c == '"':
+		for i := at + 1; i < len(s); i++ {
+			if s[i] != '"' {
+				continue
+			}
+			if i+1 == len(s) || s[i+1] != '"' {
+				return c, i + 1
+			}
+			i++
+		}
+		return c, -1
+	case c == '$' && dollarTag(s, at) != "":
+		tag := dollarTag(s, at)
+		end := strings.Index(s[at+len(tag):], tag)
+		if end < 0 {
+			return c, -1
+		}
+		return c, at + len(tag) + end + len(tag)
+	case strings.HasPrefix(s[at:], "--"):
+		if end := strings.IndexByte(s[at:], '\n'); end >= 0 {
+			return c, at + end
+		}
+		return c, len(s)
+	case strings.HasPrefix(s[at:], "/*"):
+		return c, commentEnd(s, at)
+	}
+	return 0, at + 1
+}
+
 func MaskSQL(s string) string {
 	var b strings.Builder
 	b.Grow(min(len(s), 4096))
 	for i := 0; i < len(s); {
-		c := s[i]
+		kind, end := sqlToken(s, i)
 		switch {
-		case c == '\'':
-			i = stringEnd(s, i, escapeString(s, i))
+		case kind == '\'':
 			b.WriteString("'***'")
-		case c == '"':
-			end := i + 1
-			for end < len(s) {
-				if s[end] == '"' {
-					if end+1 < len(s) && s[end+1] == '"' {
-						end += 2
-						continue
-					}
-					break
-				}
-				end++
-			}
-			if end >= len(s) {
-				b.WriteString(`"***"`)
-				return b.String()
-			}
-			b.WriteString(s[i : end+1])
-			i = end + 1
-		case c == '$' && dollarTag(s, i) != "":
-			tag := dollarTag(s, i)
+		case kind == '"' && end < 0:
+			b.WriteString(`"***"`)
+		case kind == '$':
 			b.WriteString("$$***$$")
-			end := strings.Index(s[i+len(tag):], tag)
-			if end < 0 {
-				return b.String()
-			}
-			i += len(tag) + end + len(tag)
-		case c == '-' && strings.HasPrefix(s[i:], "--"):
-			end := strings.IndexByte(s[i:], '\n')
-			if end < 0 {
-				return b.String()
-			}
-			i += end
-		case c == '/' && strings.HasPrefix(s[i:], "/*"):
-			i = commentEnd(s, i)
+		case kind == '/':
 			b.WriteByte(' ')
-		default:
-			b.WriteByte(c)
-			i++
+		case kind != '-':
+			b.WriteString(s[i:end])
 		}
+		if end < 0 {
+			break
+		}
+		i = end
+	}
+	return b.String()
+}
+
+func HideSQLSecrets(s string, hide func(string) string) string {
+	var b strings.Builder
+	code := 0
+	for i := 0; i < len(s); {
+		kind, end := sqlToken(s, i)
+		if end < 0 {
+			end = len(s)
+		}
+		part := s[i:end]
+		if kind == '\'' {
+			if m := sqlSecretRe.FindStringSubmatch(s[code:i]); m != nil && SecretKey(m[1]) {
+				part = hide(part)
+			}
+		}
+		b.WriteString(part)
+		if kind != 0 && kind != '"' {
+			code = end
+		}
+		i = end
 	}
 	return b.String()
 }

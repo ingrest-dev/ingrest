@@ -96,7 +96,7 @@ func redactText(x string) string {
 	return audit.MaskURL(x)
 }
 
-func redact(v any) any { return mask(v, redactText, audit.SQL) }
+func redact(v any) any { return mask(v, redactText, map[string]func(string) string{"sql": audit.SQL}) }
 
 func maskAll(v any) any {
 	switch x := v.(type) {
@@ -121,7 +121,7 @@ func maskAll(v any) any {
 	return v
 }
 
-func mask(v any, text, sql func(string) string) any {
+func mask(v any, text func(string) string, keyed map[string]func(string) string) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -137,11 +137,11 @@ func mask(v any, text, sql func(string) string) any {
 				out[k] = maskAll(item)
 				continue
 			}
-			if ok && k == "sql" && sql != nil {
-				out[k] = sql(s)
+			if own := keyed[k]; ok && own != nil {
+				out[k] = own(s)
 				continue
 			}
-			out[k] = mask(item, text, sql)
+			out[k] = mask(item, text, keyed)
 		}
 		return out
 	case string:
@@ -149,7 +149,7 @@ func mask(v any, text, sql func(string) string) any {
 	case []any:
 		out := make([]any, len(x))
 		for i, item := range x {
-			out[i] = mask(item, text, sql)
+			out[i] = mask(item, text, keyed)
 		}
 		return out
 	}
@@ -560,14 +560,14 @@ func (s *Server) approvalView(r db.McpPlan, nodes map[string]string) MCPApproval
 			if node := argNode(args); node != "" {
 				out.Node = cmp.Or(nodes[node], node)
 			}
-			if b, err := json.Marshal(mask(v, maskLines, nil)); err == nil {
+			if b, err := json.Marshal(mask(v, maskLines, approvalText)); err == nil {
 				out.Arguments, out.Readable = b, true
 			}
 		}
 	}
 	if len(r.Preview) > 0 {
 		if plain, err := s.deps.Box.Open(r.Preview, planContext); err == nil {
-			out.Preview = maskLines(string(plain))
+			out.Preview = maskPreview(string(plain))
 		}
 	}
 	return out
