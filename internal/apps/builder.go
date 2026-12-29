@@ -366,6 +366,9 @@ func (s *Service) build(ctx context.Context, b *builder, req buildRequest, load 
 	} else {
 		args = append(args, "--output", "type=docker,name="+req.image)
 	}
+	if req.cache != "" && req.spec.Build.Builder != "railpack" {
+		args = append(args, "--opt", "build-arg:BUILDKIT_CACHE_MOUNT_NS="+req.cache)
+	}
 	config, cleanup, err := s.registryConfig(ctx, req.workdir)
 	if err != nil {
 		return err

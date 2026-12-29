@@ -12,7 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compose-spec/compose-go/v2/types"
+
 	"github.com/ingrest-dev/ingrest/internal/registries"
+	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
 func fakeBuildctl(t *testing.T, dir string) string {
@@ -95,6 +98,49 @@ func TestAppEnvCannotReplaceRegistryConfig(t *testing.T) {
 	used, _ := os.ReadFile(filepath.Join(dir, "used"))
 	if strings.Contains(string(used), "attacker") {
 		t.Fatalf("used %s", used)
+	}
+}
+
+func TestBuildCacheScope(t *testing.T) {
+	svc := newTestService(t)
+	parent := db.App{ID: "parent", Name: "shop"}
+	scope := func(app db.App) string {
+		return (&deployRun{s: svc, app: app, src: parent}).buildRequest("src").cache
+	}
+	seen := map[string]bool{}
+	for _, id := range []string{"parent", "other", "preview-1", "preview-2"} {
+		c := scope(db.App{ID: id})
+		if len(c) != 32 || seen[c] || c != scope(db.App{ID: id}) {
+			t.Fatalf("%s: scope %q", id, c)
+		}
+		seen[c] = true
+	}
+	for _, name := range []string{"dockerfile", "static", BuilderCompose} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var args []string
+		b := &builder{exec: func(_ context.Context, c buildctlCall) error { args = c.Args; return nil }}
+		own := "1"
+		req := buildRequest{spec: AppSpec{Build: AppBuild{Builder: name}}, workdir: dir, context: dir, image: "x", cache: "scope", logf: func(string, ...any) {}, log: io.Discard}
+		if name == BuilderCompose {
+			req.service = &composeService{name: "web", build: &types.BuildConfig{Context: dir, Args: types.MappingWithEquals{"BUILDKIT_CACHE_MOUNT_NS": &own}}}
+		} else {
+			req.env = []EnvVar{{Key: "BUILDKIT_CACHE_MOUNT_NS", Value: own}}
+		}
+		if err := svc.build(t.Context(), b, req, func(io.Reader) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		last := ""
+		for _, a := range args {
+			if v, ok := strings.CutPrefix(a, "build-arg:BUILDKIT_CACHE_MOUNT_NS="); ok {
+				last = v
+			}
+		}
+		if last != "scope" {
+			t.Fatalf("%s: %v", name, args)
+		}
 	}
 }
 

@@ -295,7 +295,9 @@ func (d *deployRun) buildComposeImages(ctx context.Context, cli *client.Client, 
 		svc := cb.project.Services[name]
 		tag := serviceTag(d.app.Name, name, d.rel.Seq, d.rel.CommitSha)
 		d.logf("Building service %s", name)
-		req := buildRequest{spec: d.spec, workdir: d.workdir, context: svc.Build.Context, image: tag, logf: d.logf, log: d.log, mask: d.mask, salt: s.deps.Box.Derive("app-build-salt:"+d.src.ID, 16), service: &composeService{name: name, build: svc.Build, secrets: cb.project.Secrets, env: cb.project.Environment}, roots: []string{s.appFiles(d.app.Name)}}
+		req := d.buildRequest(svc.Build.Context)
+		req.image, req.roots = tag, []string{s.appFiles(d.app.Name)}
+		req.service = &composeService{name: name, build: svc.Build, secrets: cb.project.Secrets, env: cb.project.Environment}
 		err := s.build(bctx, b, req, func(r io.Reader) error {
 			res, err := cli.ImageLoad(bctx, r, client.ImageLoadWithQuiet(true))
 			if err != nil {

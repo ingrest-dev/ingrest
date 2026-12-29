@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -828,6 +829,11 @@ func publishTree(tmp, final string) error {
 	return err
 }
 
+func (d *deployRun) buildRequest(dir string) buildRequest {
+	box := d.s.deps.Box
+	return buildRequest{spec: d.spec, workdir: d.workdir, context: dir, logf: d.logf, log: d.log, mask: d.mask, salt: box.Derive("app-build-salt:"+d.src.ID, 16), cache: hex.EncodeToString(box.Derive("app-build-cache:"+d.app.ID, 16))}
+}
+
 func (d *deployRun) runBuild(ctx context.Context, ctxDir string) error {
 	s := d.s
 	b, err := s.ensureBuilder(ctx, d.logf)
@@ -837,7 +843,8 @@ func (d *deployRun) runBuild(ctx context.Context, ctxDir string) error {
 	if err := b.limit(ctx, d.spec.Build.CPU, d.spec.Build.Memory); err != nil {
 		d.logf("warning: build limits were not applied: %v", err)
 	}
-	req := buildRequest{spec: d.spec, env: d.env, workdir: d.workdir, context: ctxDir, logf: d.logf, log: d.log, mask: d.mask, salt: s.deps.Box.Derive("app-build-salt:"+d.src.ID, 16), cache: d.src.ID}
+	req := d.buildRequest(ctxDir)
+	req.env = d.env
 	if d.spec.Static() {
 		base := filepath.Join(s.deps.SitesRoot, d.app.Name, "releases")
 		name := fmt.Sprintf("%d-%s", d.rel.Seq, short(d.rel.CommitSha))
