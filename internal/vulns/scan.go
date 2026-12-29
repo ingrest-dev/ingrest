@@ -153,8 +153,7 @@ func (s *Service) scanTarget(ctx context.Context, t *trivy, tg target) (int, err
 	if err != nil {
 		if ctx.Err() == nil {
 			last := context.WithoutCancel(ctx)
-			_ = s.saveTarget(last, tg, nil, err)
-			if overLimit(err) && tg.kind != KindSite {
+			if s.saveTarget(last, tg, nil, err) == nil && overLimit(err) && tg.kind != KindSite {
 				_ = s.saveFingerprint(last, tg, nil)
 			}
 		}
