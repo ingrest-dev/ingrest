@@ -2,6 +2,7 @@ package apps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -810,6 +811,47 @@ func TestComposeBuildArgs(t *testing.T) {
 	svc.build = &types.BuildConfig{Context: dir, Dockerfile: "missing"}
 	if _, _, _, err := composeBuildArgs(work, svc); err == nil {
 		t.Fatal("a missing Dockerfile passed")
+	}
+}
+
+func TestComposeBuildSecretNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"Dockerfile", "token", "to,ken", `to"ken`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("FROM scratch\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		id, file string
+		ok       bool
+	}{
+		{"npmrc", "token", true},
+		{"my npm/rc=1", "token", true},
+		{"", "token", true},
+		{"a,b", "token", false},
+		{`a"b`, "token", false},
+		{"a\nb", "token", false},
+		{"npmrc", "to,ken", false},
+		{"npmrc", `to"ken`, false},
+		{"npmrc", "missing", false},
+		{"npmrc", ".", false},
+	} {
+		svc := &composeService{
+			name: "web", build: &types.BuildConfig{Context: dir, Secrets: []types.ServiceSecretConfig{{Source: "npm", Target: c.id}}},
+			secrets: types.Secrets{"npm": {File: filepath.Join(dir, c.file)}},
+		}
+		args, _, paths, err := composeBuildArgs(t.TempDir(), svc)
+		if (err == nil) != c.ok {
+			t.Fatalf("%q %q: %v", c.id, c.file, err)
+		}
+		if c.ok && (args[len(args)-1] != "id="+cmp.Or(c.id, "npm")+",src="+filepath.Join(dir, c.file) || !slices.Contains(paths, filepath.Join(dir, c.file))) {
+			t.Fatalf("%q: %v %v", c.id, args, paths)
+		}
+	}
+	svc := &composeService{name: "web", build: &types.BuildConfig{Context: dir, AdditionalContexts: types.Mapping{"a=b": dir}}}
+	if _, _, _, err := composeBuildArgs(t.TempDir(), svc); err == nil {
+		t.Fatal("a context name with = passed")
 	}
 }
 

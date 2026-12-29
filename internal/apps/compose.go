@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/distribution/reference"
@@ -1268,6 +1269,10 @@ func (s *Service) downCompose(ctx context.Context, app db.App, spec AppSpec, vol
 	return s.composeRun(ctx, app, spec.Run, m, file, out, args...)
 }
 
+func plainField(v string) bool {
+	return !strings.ContainsFunc(v, func(r rune) bool { return r == ',' || r == '"' || unicode.IsControl(r) })
+}
+
 func composeBuildArgs(workdir string, svc *composeService) ([]string, []string, []string, error) {
 	b := svc.build
 	var args, env, paths []string
@@ -1302,6 +1307,9 @@ func composeBuildArgs(workdir string, svc *composeService) ([]string, []string, 
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(b.AdditionalContexts)) {
+		if strings.Contains(k, "=") {
+			return nil, nil, nil, fmt.Errorf("service %s: the name of additional context %q must not contain =", svc.name, k)
+		}
 		args = append(args, "--local", k+"="+b.AdditionalContexts[k], "--opt", "context:"+k+"=local:"+k)
 		paths = append(paths, b.AdditionalContexts[k])
 	}
@@ -1311,12 +1319,18 @@ func composeBuildArgs(workdir string, svc *composeService) ([]string, []string, 
 			return nil, nil, nil, fmt.Errorf("service %s: secret %s is not defined", svc.name, ref.Source)
 		}
 		id := cmp.Or(ref.Target, ref.Source)
+		if !plainField(id) || !plainField(sec.File) {
+			return nil, nil, nil, fmt.Errorf("service %s: build secret %q: commas, quotes and control characters are not allowed in its id and file name", svc.name, ref.Source)
+		}
 		switch {
 		case sec.Environment != "":
 			key := fmt.Sprintf("INGREST_COMPOSE_SECRET_%d", i)
 			env = append(env, key+"="+svc.env[sec.Environment])
 			args = append(args, "--secret", "id="+id+",env="+key)
 		case sec.File != "":
+			if fi, err := os.Stat(sec.File); err != nil || !fi.Mode().IsRegular() {
+				return nil, nil, nil, fmt.Errorf("service %s: the file of build secret %s was not found in the repository", svc.name, ref.Source)
+			}
 			args = append(args, "--secret", "id="+id+",src="+sec.File)
 			paths = append(paths, sec.File)
 		default:
