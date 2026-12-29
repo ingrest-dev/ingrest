@@ -6,11 +6,13 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -342,6 +344,51 @@ func TestASNNetworks(t *testing.T) {
 	if got := nets[64500]; len(got) != 1 || len(nets) != 1 || got[0].String() != "198.51.100.0/24" {
 		t.Fatalf("networks: %v", nets)
 	}
+}
+
+func TestNetworksFollowTheDatabase(t *testing.T) {
+	s, _ := newService(t)
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	install := func(records map[string]string) {
+		t.Helper()
+		tmp := filepath.Join(s.dir, "next")
+		if err := os.WriteFile(tmp, mmdbtest.Country(records), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, filepath.Join(s.dir, "country.mmdb")); err != nil {
+			t.Fatal(err)
+		}
+		s.reload()
+	}
+	check := func(step string, codes []string, want map[string][]string) {
+		t.Helper()
+		for range 2 {
+			nets, err := s.CountryNetworks(codes)
+			if err != nil {
+				t.Fatalf("%s: %v", step, err)
+			}
+			got := map[string][]string{}
+			for code, list := range nets {
+				for i, p := range list {
+					got[code] = append(got[code], p.String())
+					list[i] = netip.Prefix{}
+				}
+				nets[code] = nil
+			}
+			if !maps.EqualFunc(got, want, slices.Equal) {
+				t.Fatalf("%s: got %v, want %v", step, got, want)
+			}
+		}
+	}
+	install(map[string]string{"198.51.100.0/24": "XA", "203.0.113.0/24": "XB"})
+	check("one country", []string{"XA"}, map[string][]string{"XA": {"198.51.100.0/24"}})
+	check("one more", []string{"xa", "XB", "XC"}, map[string][]string{"XA": {"198.51.100.0/24"}, "XB": {"203.0.113.0/24"}})
+	check("fewer again", []string{"XB"}, map[string][]string{"XB": {"203.0.113.0/24"}})
+	check("none", nil, map[string][]string{})
+	install(map[string]string{"198.51.100.0/24": "XC", "192.0.2.0/24": "XA"})
+	check("new database", []string{"XA", "XB", "XC"}, map[string][]string{"XA": {"192.0.2.0/24"}, "XC": {"198.51.100.0/24"}})
 }
 
 func TestDue(t *testing.T) {
