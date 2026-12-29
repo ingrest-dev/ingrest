@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -155,10 +156,15 @@ func (s *Service) BanExceptions(ctx context.Context) (BanExceptions, error) {
 }
 
 func (s *Service) exceptionLists(ctx context.Context, cfg Config) map[string][]netip.Prefix {
-	if cfg.trustedNeeded() || slices.ContainsFunc(cfg.Exceptions, func(e string) bool { return strings.HasPrefix(e, listPrefix) }) {
-		return s.listPrefixes(ctx, cfg)
-	}
-	return nil
+	wanted := slices.DeleteFunc(slices.Clone(s.fetchLists(cfg)), func(l IPList) bool {
+		return l.ID != trustedID && !slices.Contains(cfg.Exceptions, listPrefix+l.ID)
+	})
+	s.parsedMu.Lock()
+	defer s.parsedMu.Unlock()
+	maps.DeleteFunc(s.parsed, func(id string, _ parsedList) bool {
+		return !slices.ContainsFunc(wanted, func(l IPList) bool { return l.ID == id })
+	})
+	return s.readLists(ctx, wanted, s.parsedList)
 }
 
 func exceptedIn(cfg Config, lists map[string][]netip.Prefix, p netip.Prefix) bool {
