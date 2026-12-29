@@ -127,8 +127,16 @@ func frontPaths(p string) (guarded, glued string) {
 }
 
 func frontProtected(s Site, l Location) bool {
+	return frontGuardable(s, l) && (l.Access != nil || slices.ContainsFunc(s.Spec.Locations, func(o Location) bool {
+		return o.Access != nil && frontOpens(o.Path, l.Path) && cmp.Or(o.Match, "prefix") == "prefix" && frontGuardable(s, o)
+	}))
+}
+
+func frontOpens(guarded, p string) bool { return p != guarded && strings.HasPrefix(p, guarded) }
+
+func frontGuardable(s Site, l Location) bool {
 	m := cmp.Or(l.Match, "prefix")
-	if !frontOn(s) || l.Action != "inherit" || l.Access == nil || m == "regex" || l.Path == "/" || strings.HasPrefix(l.Path, frontScript) {
+	if !frontOn(s) || l.Action != "inherit" || m == "regex" || l.Path == "/" || strings.HasPrefix(l.Path, frontScript) {
 		return false
 	}
 	guarded, glued := frontPaths(l.Path)
@@ -185,21 +193,29 @@ func frontInserts(base string) []frontInsert {
 		return nil
 	}
 	locs := fileLocations(f)
-	var out []frontInsert
-	for _, n := range locs {
-		tag := f.Tag(n)
+	guardable := func(n *node) bool {
 		mod, p := locationParts(n.Values())
-		body := n.Block
-		inner := shellInner(n)
+		body, inner := n.Block, shellInner(n)
 		if inner != nil {
 			body = inner.Block
 		}
 		fb, _ := fallbackOf(body)
 		guarded, glued := frontPaths(p)
-		if !strings.HasPrefix(tag, "spec.locations[") || inner == nil && mod != "=" || fb != fallbackPHP || !slices.ContainsFunc(n.Block, isAccess) ||
-			p == "/" || strings.HasPrefix(p, frontScript) || hasPath(locs, guarded, glued) {
+		return strings.HasPrefix(f.Tag(n), "spec.locations[") && (inner != nil || mod == "=") && fb == fallbackPHP &&
+			p != "/" && !strings.HasPrefix(p, frontScript) && !hasPath(locs, guarded, glued)
+	}
+	shut := func(n *node) bool { return slices.ContainsFunc(n.Block, isAccess) }
+	var out []frontInsert
+	for _, n := range locs {
+		mod, p := locationParts(n.Values())
+		if !guardable(n) || !shut(n) && !slices.ContainsFunc(locs, func(o *node) bool {
+			_, above := locationParts(o.Values())
+			return frontOpens(above, p) && shellInner(o) != nil && shut(o) && guardable(o)
+		}) {
 			continue
 		}
+		tag, inner := f.Tag(n), shellInner(n)
+		guarded, glued := frontPaths(p)
 		text := f.NodeText(n)
 		match := "exact"
 		if inner != nil {

@@ -71,6 +71,8 @@ func frontSite() Site {
 			{Path: "/admin", Action: "inherit", Access: &Access{Auth: true}},
 			{Path: "/login", Match: "exact", Action: "inherit", Access: &Access{Rules: []AccessRule{{Action: "allow", Source: "10.0.0.0/8"}, {Action: "deny", Source: "all"}}}},
 			{Path: "/open/", Action: "inherit"},
+			{Path: "/admin/public/", Action: "inherit"},
+			{Path: "/admin/ping", Match: "exact", Action: "inherit"},
 			{Path: `\.php$`, Match: "regex", Action: "fastcgi", Upstream: "php"},
 		},
 	}}
@@ -80,13 +82,15 @@ func TestFrontAccessEditSequence(t *testing.T) {
 	c := newScene(t)
 	id := c.create(frontSite())
 	c.hand(id, "    server_name shop.example.com;\n", "    server_name shop.example.com;\n"+handEdit)
-	const guard = "location ^~ /index.php/admin"
+	const guard = "location ^~ /index.php/admin {"
 	for _, st := range []struct {
 		name  string
 		edit  func(*Site)
 		count int
 	}{
 		{"no change", func(*Site) {}, 1},
+		{"closed child", func(s *Site) { s.Spec.Locations[3].Access = &Access{Auth: true} }, 1},
+		{"open child", func(s *Site) { s.Spec.Locations[3].Access = nil }, 1},
 		{"address rules", func(s *Site) {
 			s.Spec.Locations[0].Access.Rules = []AccessRule{{Action: "deny", Source: "10.0.0.66"}, {Action: "allow", Source: "10.0.0.0/8"}, {Action: "deny", Source: "all"}}
 		}, 1},
@@ -118,6 +122,12 @@ func TestFrontAccessEditSequence(t *testing.T) {
 			}
 			if len(cfg.Drift) > 0 || !onlyHandExtra(cfg) || strings.Contains(spec.Raw, frontScript) {
 				t.Fatalf("%s: drift %v extra %v raw %q", step, cfg.Drift, cfg.Extra, spec.Raw)
+			}
+			for _, p := range []string{"/admin/public/x", "/admin/ping"} {
+				want, _ := accessAt(t, cfg.Content, p)
+				if got, refused := accessAt(t, cfg.Content, frontScript+p); !spec.Maintenance && st.name != "front off" && (refused || got != want) {
+					t.Fatalf("%s: %s has %q, the same path after /index.php %q:\n%s", step, p, want, got, cfg.Content)
+				}
 			}
 			if st.count > 0 {
 				spec.Locations = slices.DeleteFunc(spec.Locations, func(l Location) bool { return cmp.Or(l.Match, "prefix") == "prefix" && l.Path != "/admin" })
