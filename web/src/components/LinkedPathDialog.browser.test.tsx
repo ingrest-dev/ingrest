@@ -9,7 +9,7 @@ test("the real path is shown and each question gets its own answer", async () =>
   const first = confirmLinkedPath("/etc/one");
   const second = confirmLinkedPath("/etc/two");
   await expect.element(page.getByText("/etc/one")).toBeVisible();
-  await page.getByRole("button", { name: "Write there" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   expect(await first).toBe(true);
   await expect.element(page.getByText("/etc/two")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();

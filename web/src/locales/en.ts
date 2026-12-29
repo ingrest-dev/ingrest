@@ -288,7 +288,7 @@ export default {
     },
     errors: {
       invalid_credentials: "Invalid username or password",
-      linked_path: "Nothing was changed: the path leads through a link outside the site folders",
+      linked_path: "Nothing was changed: the path leads through a link out of the site folder",
       invalid_code: "Invalid code",
       invalid_challenge: "The sign-in attempt expired, start again",
       invalid_setup_token: "The setup token is invalid or expired",
@@ -5130,8 +5130,8 @@ export default {
     linked: {
       title: "This path leads elsewhere",
       message:
-        "The folder or file is a link that leads outside the site folders. The site itself may have made this link. Continue only if you expect to write here:",
-      confirm: "Write there",
+        "The path goes through a link that leads out of the site folder. The site itself may have made this link. Continue only if you expect to change files here:",
+      confirm: "Continue",
     },
     accounts: {
       search: {

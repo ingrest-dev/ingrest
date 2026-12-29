@@ -212,21 +212,43 @@ func (s *Service) checkTarget(typed, real string, sudo bool, confirmed ...string
 	if err := s.checkWrite(real, sudo); err != nil {
 		return err
 	}
-	if s.policy.zone(typed) != ZoneFree || s.policy.zone(real) == ZoneFree || slices.Contains(confirmed, real) {
+	return s.checkLink(typed, real, confirmed...)
+}
+
+func (s *Service) checkLink(typed, real string, confirmed ...string) error {
+	if s.policy.zone(typed) != ZoneFree || slices.Contains(confirmed, real) {
 		return nil
 	}
 	for _, dir := range s.policy.Free {
-		if fsutil.Within(resolved(dir), real) || fsutil.Within(resolved(topOf(dir, typed)), real) {
+		if !fsutil.Within(dir, typed) {
+			continue
+		}
+		top := location(topOf(dir, typed))
+		if fsutil.Within(top, real) || fsutil.Within(linkedTop(resolved(dir), top), real) {
 			return nil
 		}
 	}
 	return &LinkedError{Real: real}
 }
 
+func linkedTop(dir, top string) string {
+	to, err := os.Readlink(top)
+	if err != nil {
+		return top
+	}
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(filepath.Dir(top), to)
+	}
+	return resolved(topOf(dir, filepath.Clean(to)))
+}
+
 func topOf(dir, p string) string {
+	if !fsutil.Within(dir, p) {
+		return p
+	}
 	rel, err := filepath.Rel(dir, p)
-	if err != nil || !filepath.IsLocal(rel) {
-		return dir
+	if err != nil {
+		return p
 	}
 	first, _, _ := strings.Cut(rel, "/")
 	return filepath.Join(dir, first)

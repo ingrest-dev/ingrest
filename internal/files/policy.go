@@ -33,7 +33,7 @@ func invalid(field, format string, args ...any) error {
 type LinkedError struct{ Real string }
 
 func (e *LinkedError) Error() string {
-	return "the path leads through a link to " + e.Real + ", outside the sites directory; to write there, repeat the request with real_path set to that path"
+	return "the path leads through a link out of its site folder, to " + e.Real + "; to change files there, repeat the request with real_path set to that path"
 }
 
 type Zone string

@@ -146,9 +146,6 @@ func TestUploadThroughLinkNeedsTheRealPath(t *testing.T) {
 	u := NewUploads(s, nil, nil)
 	p := &auth.Principal{Actor: "admin", Source: auth.SourceToken, Scopes: []string{"files:write", auth.ScopeSudo}}
 	link := filepath.Join(base, "sites", "site1", "export")
-	if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), os.Symlink(filepath.Join(base, "other"), link)); err != nil {
-		t.Fatal(err)
-	}
 	send := func(extra ...string) (int, string) {
 		w := tusRequest(t, u, p, http.MethodPost, UploadPath, "", map[string]string{"Upload-Length": "1", "Upload-Metadata": tusMeta(append([]string{"filename", "x", "dir", link}, extra...)...)})
 		var body struct {
@@ -161,11 +158,20 @@ func TestUploadThroughLinkNeedsTheRealPath(t *testing.T) {
 		}
 		return w.Code, ""
 	}
-	code, real := send()
-	if code != http.StatusConflict || real != resolved(link) {
-		t.Fatalf("%d %q", code, real)
+	mkFile(t, filepath.Join(base, "sites", "site2", "f"))
+	for _, to := range []string{filepath.Join(base, "other"), filepath.Join(base, "sites", "site2")} {
+		mkLink(t, to, link)
+		code, real := send()
+		if code != http.StatusConflict || real != resolved(to) {
+			t.Fatalf("%s: %d %q", to, code, real)
+		}
+		if code, _ := send("real_path", real); code != http.StatusCreated {
+			t.Fatalf("%s confirmed: %d", to, code)
+		}
 	}
-	if code, _ := send("real_path", real); code != http.StatusCreated {
-		t.Fatalf("confirmed: %d", code)
+	mkLink(t, filepath.Join(base, "sites", "site1", "releases"), link)
+	mkFile(t, filepath.Join(base, "sites", "site1", "releases", "f"))
+	if code, _ := send(); code != http.StatusCreated {
+		t.Fatalf("inside the site: %d", code)
 	}
 }

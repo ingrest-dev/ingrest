@@ -65,7 +65,7 @@ type fileStatOut struct{ Body *FileEntry }
 type fileContentOut struct{ Body *FileContent }
 
 type fileWriteIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		Path    string `json:"path" maxLength:"4096"`
 		Content string `json:"content"`
@@ -75,7 +75,7 @@ type fileWriteIn struct {
 }
 
 type fileFetchIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		URL       string `json:"url" minLength:"8" maxLength:"2048" doc:"http or https address on the public internet"`
 		Path      string `json:"path" maxLength:"4096" doc:"Absolute path of the file to create"`
@@ -84,7 +84,7 @@ type fileFetchIn struct {
 }
 
 type fileMkdirIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		Path    string `json:"path" maxLength:"4096"`
 		Parents bool   `json:"parents,omitempty" doc:"Also create missing parent directories, like mkdir -p; an existing directory is then no error"`
@@ -92,7 +92,7 @@ type fileMkdirIn struct {
 }
 
 type fileMoveIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		From      string `json:"from" maxLength:"4096"`
 		To        string `json:"to" maxLength:"4096"`
@@ -145,7 +145,7 @@ type fileSearchOut struct {
 }
 
 type fileArchiveIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		Paths  []string `json:"paths" minItems:"1" maxItems:"1000"`
 		Dest   string   `json:"dest" maxLength:"4096" doc:"Archive path; the extension must match the format"`
@@ -154,7 +154,7 @@ type fileArchiveIn struct {
 }
 
 type fileExtractIn struct {
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 	Body     struct {
 		Path      string `json:"path" maxLength:"4096"`
 		Dest      string `json:"dest" maxLength:"4096" doc:"Target directory; created when missing"`
@@ -175,7 +175,7 @@ type fileTrashIn struct {
 
 type fileRestoreIn struct {
 	ID       string `path:"id" minLength:"36" maxLength:"36"`
-	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link"`
+	RealPath string `query:"real_path" maxLength:"4096" doc:"Real target path, as named in the linked_path error: confirms a change that a link leads out of its site folder"`
 }
 
 type fileRestoreOut struct{ Body *TrashItem }
