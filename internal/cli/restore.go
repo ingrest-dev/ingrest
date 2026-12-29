@@ -38,9 +38,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	confirmTimeout := fs.Duration("confirm-timeout", 10*time.Minute, "with --swap: how long the restored panel has to run cleanly before the previous one is put back")
 	undo := fs.Bool("undo", false, "put back the panel files that the last restore from the Backups page replaced")
 	forgetUndo := fs.Bool("forget-undo", false, "restore in place even though the last restore from the Backups page can still be undone; that undo is dropped")
+	acceptUnsigned := fs.Bool("accept-unsigned", false, "with --archive: restore a snapshot whose list is not signed by the master key of this server, e.g. from another server or an older version; only when you trust the storage")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: ingrest restore --repo REPO [--password-file FILE] [--snapshot ID] [--target DIR]")
-		fmt.Fprintln(fs.Output(), "       ingrest restore --archive SNAPSHOT_DIR [--target DIR]")
+		fmt.Fprintln(fs.Output(), "       ingrest restore --archive SNAPSHOT_DIR [--target DIR] [--accept-unsigned]")
 		fmt.Fprintln(fs.Output(), "       ingrest restore --rclone-config FILE --repo rclone:REMOTE:PATH | --archive REMOTE:PATH")
 		fmt.Fprintln(fs.Output(), "       ingrest restore --undo")
 		fmt.Fprintln(fs.Output(), "\nStorage credentials are read from the environment like restic does: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD.")
@@ -126,7 +127,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
+		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Unsigned: *acceptUnsigned, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
+		if errors.Is(err, backups.ErrUnsignedArchive) {
+			return fmt.Errorf("%w; if you trust the storage, repeat with --accept-unsigned", err)
+		}
 		if err != nil {
 			return err
 		}

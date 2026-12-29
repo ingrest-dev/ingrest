@@ -23,6 +23,7 @@ import (
 type PanelRestore struct {
 	Actor      string
 	ForgetUndo bool
+	Unsigned   bool
 	Restic     string
 	Repo       string
 	Snapshot   string
@@ -325,6 +326,8 @@ func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it 
 	return path, drop, nil
 }
 
+var ErrUnsignedArchive = errors.New("the list of this snapshot is not signed by the master key of this server: it is from another server, from an older version, or was changed")
+
 func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, error) {
 	target, forgetUndo, out := o.Target, o.ForgetUndo, o.Out
 	if out == nil {
@@ -343,6 +346,9 @@ func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, e
 	m, err := readArchiveManifest(ctx, st, folder, snap, newManifestKey(o.Box))
 	if err != nil {
 		return nil, err
+	}
+	if m.unsigned && o.Box != nil && !o.Unsigned {
+		return nil, ErrUnsignedArchive
 	}
 	if m.unsigned {
 		_, _ = fmt.Fprintln(out, "The list of this snapshot is not signed by the master key of this server (a new server, an older backup or a changed file): go on only if you trust the storage")

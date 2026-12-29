@@ -26,6 +26,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -612,6 +613,41 @@ func TestRestorePanelArchive(t *testing.T) {
 	}
 	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: r.repo, Target: target, Actor: "test"}); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
+	}
+}
+
+func TestRestorePanelArchiveAsksForAnUnsignedList(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("listen: x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.s.deps.Panel = []string{config}
+	snap := r.backup("backup")
+	own := r.s.deps.Box
+	other, err := secrets.New(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		box      *secrets.Box
+		accepted bool
+		refused  bool
+	}{
+		{"own list", own, false, false},
+		{"another key", other, false, true},
+		{"another key, accepted", other, true, false},
+		{"no key", nil, false, false},
+	} {
+		target := t.TempDir()
+		_, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test", Box: c.box, Unsigned: c.accepted})
+		if errors.Is(err, ErrUnsignedArchive) != c.refused || !c.refused && err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if left, _ := os.ReadDir(target); c.refused && len(left) != 0 {
+			t.Fatalf("%s: wrote %v", c.name, left)
+		}
 	}
 }
 
