@@ -50,7 +50,7 @@ export function useUploadItems() {
 let seq = 0;
 
 const realDirs = new Map<string, string>();
-const dirKey = (dir: string) => `${currentNode.get()}|${dir}`;
+const dirKey = (item: UploadItem) => `${item.node}|${item.dir}`;
 
 function problemOf(err: unknown): { code: string; detail: string; linked: string } {
   const body =
@@ -224,7 +224,7 @@ function start(id: number, overwrite: boolean, retried = false) {
   if (item.rel) meta.relative = item.rel;
   if (item.bundle) meta.bundle = "1";
   if (overwrite) meta.overwrite = "1";
-  const real = realDirs.get(dirKey(item.dir));
+  const real = realDirs.get(dirKey(item));
   if (real) meta.real_path = real;
   const up = new Upload(blob, {
     endpoint: "/api/v1/files/uploads",
@@ -275,7 +275,7 @@ function start(id: number, overwrite: boolean, retried = false) {
         }
       }
       if (p.linked && p.linked !== meta.real_path) {
-        const key = dirKey(item.dir);
+        const key = dirKey(item);
         if (p.linked === realDirs.get(key) || (await confirmLinkedPath(p.linked))) {
           realDirs.set(key, p.linked);
           start(id, overwrite, retried);

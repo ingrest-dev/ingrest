@@ -1,10 +1,18 @@
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { LOCAL_NODE, NODE_HEADER, setCurrentNode } from "./node";
+import { answerLinkedPath, linkedPaths } from "./linkedPath";
 import { uploadOne, useUploadItems, useUploads } from "./uploads";
 import { render } from "../../test/render";
 
-type Sent = { method: string; url: string; node: string; answer: () => void };
+type Sent = {
+  method: string;
+  url: string;
+  node: string;
+  real: string;
+  answer: () => void;
+  link: (path: string) => void;
+};
 
 let sent: Sent[] = [];
 let up!: ReturnType<typeof useUploads>;
@@ -40,6 +48,12 @@ class FakeRequest {
       method: this.method,
       url: this.url,
       node: this.headers[NODE_HEADER] ?? LOCAL_NODE,
+      real: atob(/real_path ([^,]*)/.exec(this.headers["Upload-Metadata"] ?? "")?.[1] ?? ""),
+      link: (path) => {
+        this.status = 409;
+        this.responseText = JSON.stringify({ code: "linked_path", errors: [{ value: path }] });
+        this.onload?.();
+      },
       answer: () => {
         this.status = this.method === "POST" ? 201 : 204;
         this.reply = { "Upload-Offset": String(length), Location: `/files/${sent.length}` };
@@ -114,4 +128,35 @@ it("a single upload keeps its node", async () => {
   await answerAll(() => finished);
   expect(sent.length).toBeGreaterThan(2);
   expect(new Set(sent.map((s) => s.node))).toEqual(new Set(["n1"]));
+});
+
+it("a confirmed link counts only for its server", async () => {
+  await using _ = await render(<Probe />);
+  const add = (name: string) =>
+    up.add({ files: [{ file: file(name), rel: "" }], dirs: [] }, "/srv/x");
+  const next = async (n: number) => {
+    await vi.waitFor(() => expect(sent).toHaveLength(n));
+    return sent[n - 1]!;
+  };
+  const confirm = async () => {
+    await vi.waitFor(() => expect(linkedPaths.get()).toHaveLength(1));
+    answerLinkedPath(true);
+  };
+  setCurrentNode("n1");
+  add("a");
+  const first = await next(1);
+  expect(first).toMatchObject({ node: "n1", real: "" });
+  setCurrentNode(LOCAL_NODE);
+  first.link("/data/x");
+  await confirm();
+  expect(await next(2)).toMatchObject({ node: "n1", real: "/data/x" });
+  add("b");
+  const local = await next(3);
+  expect(local).toMatchObject({ node: LOCAL_NODE, real: "" });
+  local.link("/data/x");
+  await confirm();
+  expect(await next(4)).toMatchObject({ node: LOCAL_NODE, real: "/data/x" });
+  setCurrentNode("n1");
+  add("c");
+  expect(await next(5)).toMatchObject({ node: "n1", real: "/data/x" });
 });
