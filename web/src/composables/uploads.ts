@@ -1,6 +1,7 @@
 import { Upload } from "tus-js-client";
 import { CSRF_HEADER, getCsrfToken } from "@/api/csrf";
 import { tarBlob, type TarEntry } from "@/components/files/tar";
+import { confirmLinkedPath, linkedPathOf } from "@/composables/linkedPath";
 import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { requestSudo } from "@/composables/sudo";
 import { createStore, useStore } from "@/lib/store";
@@ -48,14 +49,17 @@ export function useUploadItems() {
 
 let seq = 0;
 
-function problemOf(err: unknown): { code: string; detail: string } {
+const realDirs = new Map<string, string>();
+const dirKey = (dir: string) => `${currentNode.get()}|${dir}`;
+
+function problemOf(err: unknown): { code: string; detail: string; linked: string } {
   const body =
     (err as { originalResponse?: { getBody(): string } })?.originalResponse?.getBody?.() ?? "";
   try {
     const p = JSON.parse(body) as { code?: string; detail?: string };
-    return { code: p.code ?? "", detail: p.detail ?? "" };
+    return { code: p.code ?? "", detail: p.detail ?? "", linked: linkedPathOf(p) };
   } catch {
-    return { code: "", detail: err instanceof Error ? err.message : String(err) };
+    return { code: "", detail: err instanceof Error ? err.message : String(err), linked: "" };
   }
 }
 
@@ -220,6 +224,8 @@ function start(id: number, overwrite: boolean, retried = false) {
   if (item.rel) meta.relative = item.rel;
   if (item.bundle) meta.bundle = "1";
   if (overwrite) meta.overwrite = "1";
+  const real = realDirs.get(dirKey(item.dir));
+  if (real) meta.real_path = real;
   const up = new Upload(blob, {
     endpoint: "/api/v1/files/uploads",
     chunkSize: 16 << 20,
@@ -267,6 +273,17 @@ function start(id: number, overwrite: boolean, retried = false) {
           settle(id);
           return;
         }
+      }
+      if (p.linked && p.linked !== meta.real_path) {
+        const key = dirKey(item.dir);
+        if (p.linked === realDirs.get(key) || (await confirmLinkedPath(p.linked))) {
+          realDirs.set(key, p.linked);
+          start(id, overwrite, retried);
+        } else {
+          patch(id, { state: "canceled" });
+          settle(id);
+        }
+        return;
       }
       patch(id, { state: "error", code: p.code, error: p.detail || p.code });
       settle(id);

@@ -1219,16 +1219,20 @@ func TestMkdirParents(t *testing.T) {
 	if err := os.Mkdir(away, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(away, filepath.Join(sites, "out")); err != nil {
+	if err := os.Symlink(away, filepath.Join(sites, "portal", "out")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MkdirParents(filepath.Join(sites, "out", "x", "y"), false); !errors.Is(err, ErrSudo) {
+	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), false); !errors.Is(err, ErrSudo) {
 		t.Fatalf("link out of sites without sudo: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(away, "x")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("refused call left a directory behind the link: %v", err)
 	}
-	if err := s.MkdirParents(filepath.Join(sites, "out", "x", "y"), true); err != nil {
+	var linked *LinkedError
+	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true); !errors.As(err, &linked) || linked.Real != filepath.Join(resolved(away), "x", "y") {
+		t.Fatalf("link out of sites not confirmed: %v", err)
+	}
+	if err := s.MkdirParents(filepath.Join(sites, "portal", "out", "x", "y"), true, linked.Real); err != nil {
 		t.Fatalf("link out of sites with sudo: %v", err)
 	}
 }

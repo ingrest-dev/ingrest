@@ -162,13 +162,13 @@ func (s *Service) Trash() ([]TrashItem, error) {
 	return out, nil
 }
 
-func (s *Service) Restore(id string, sudo bool) (*TrashItem, error) {
+func (s *Service) Restore(id string, sudo bool, confirmed ...string) (*TrashItem, error) {
 	item, err := s.readMeta(id)
 	if err != nil {
 		return nil, err
 	}
 	dst := location(item.Path)
-	if err := s.checkWrite(dst, sudo); err != nil {
+	if err := s.checkTarget(item.Path, dst, sudo, confirmed...); err != nil {
 		return nil, err
 	}
 	dr, err := openDirs(filepath.Dir(dst), true, 0o755)

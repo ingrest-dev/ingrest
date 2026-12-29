@@ -1,8 +1,15 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { createOutboundRule, deleteOutboundRule, getAuthStatus, listNodes } from "@/api/gen";
+import {
+  createDirectory,
+  createOutboundRule,
+  deleteOutboundRule,
+  getAuthStatus,
+  listNodes,
+} from "@/api/gen";
 import { client } from "@/api/gen/client.gen";
 import { setCsrfToken } from "@/api/csrf";
 import { ApiError, isNetworkError } from "@/api/http";
+import { answerLinkedPath, confirmLinkedPath, linkedPaths } from "@/composables/linkedPath";
 import { atNode, LOCAL_NODE, NODE_HEADER, setCurrentNode } from "@/composables/node";
 import { isSudoCanceled, sudoDone, sudoOpen, withSudo } from "@/composables/sudo";
 import { describeError } from "@/composables/feedback";
@@ -231,4 +238,79 @@ test("a call only the controller answers goes on after a switch", async () => {
   setCurrentNode(LOCAL_NODE);
   answer(Response.json({ items: [] }));
   await vi.waitFor(() => expect(next).toHaveBeenCalled());
+});
+
+function linkedFlow(answer: boolean) {
+  const seen: { url: string; method: string; body: string; type: string | null }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (req: Request) => {
+      const url = new URL(req.url);
+      seen.push({
+        url: url.pathname + url.search,
+        method: req.method,
+        body: await req.text(),
+        type: req.headers.get("Content-Type"),
+      });
+      if (seen.length === 1)
+        return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
+      return url.searchParams.get("real_path") === "/mnt/a b"
+        ? new Response(null, { status: 204 })
+        : Response.json(
+            {
+              status: 409,
+              code: "linked_path",
+              errors: [{ location: "query.real_path", value: "/mnt/a b" }],
+            },
+            { status: 409 },
+          );
+    }),
+  );
+  const stopSudo = sudoOpen.subscribe(() => {
+    if (sudoOpen.get()) queueMicrotask(() => sudoDone(true));
+  });
+  const asked: string[] = [];
+  const stopLinks = linkedPaths.subscribe(() => {
+    const [q] = linkedPaths.get();
+    if (!q) return;
+    asked.push(q.path);
+    queueMicrotask(() => answerLinkedPath(answer));
+  });
+  return {
+    seen,
+    asked,
+    stop() {
+      stopSudo();
+      stopLinks();
+    },
+  };
+}
+
+test("a path that leads through a link is repeated with the real path after a yes", async () => {
+  const { seen, asked, stop } = linkedFlow(true);
+  await createDirectory({ body: { path: "/srv/sites/a/b" } }).finally(stop);
+  expect(asked).toEqual(["/mnt/a b"]);
+  expect(seen).toHaveLength(3);
+  expect(seen[2]).toEqual({ ...seen[0], url: "/api/v1/files/mkdir?real_path=%2Fmnt%2Fa+b" });
+});
+
+test("a no leaves the refusal with a readable message", async () => {
+  const { seen, stop } = linkedFlow(false);
+  const err = await createDirectory({ body: { path: "/srv/sites/a/b" } })
+    .finally(stop)
+    .then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+  expect(err).toMatchObject({ status: 409, code: "linked_path" });
+  expect(describeError(err)).toContain("Nothing was changed");
+  expect(seen).toHaveLength(2);
+});
+
+test("one answer serves every request that waits for the same path", async () => {
+  const waiting = [confirmLinkedPath("/a"), confirmLinkedPath("/a"), confirmLinkedPath("/b")];
+  expect(linkedPaths.get()).toHaveLength(2);
+  answerLinkedPath(true);
+  answerLinkedPath(false);
+  expect(await Promise.all(waiting)).toEqual([true, true, false]);
 });

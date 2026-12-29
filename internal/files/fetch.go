@@ -39,6 +39,8 @@ type FetchParams struct {
 	Path      string `json:"path"`
 	Overwrite bool   `json:"overwrite"`
 	Sudo      bool   `json:"sudo"`
+
+	Confirmed string `json:"-"`
 }
 
 func hostAddr(ip netip.Addr, addrs []net.Addr) bool {
@@ -118,7 +120,7 @@ func (s *Service) PrepareFetch(p *FetchParams, sudo bool) error {
 		return err
 	}
 	dst := resolved(c)
-	if err := s.checkWrite(dst, sudo); err != nil {
+	if err := s.checkTarget(c, dst, sudo, p.Confirmed); err != nil {
 		return err
 	}
 	if dst == "/" {

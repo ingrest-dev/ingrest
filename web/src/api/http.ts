@@ -3,6 +3,7 @@ import { adaptRequest, adaptResponse } from "./compat";
 import { sign } from "./csrf";
 import { mergeHeaders } from "./gen/client";
 import { client } from "./gen/client.gen";
+import { confirmLinkedPath, linkedPathOf } from "@/composables/linkedPath";
 import { requestSudo } from "@/composables/sudo";
 
 export interface Problem {
@@ -71,14 +72,42 @@ async function sudoRequired(response: Response) {
   return body?.code === "sudo_required";
 }
 
+async function linkedPath(response: Response) {
+  if (response.status !== 409) return "";
+  return linkedPathOf(
+    await response
+      .clone()
+      .json()
+      .catch(() => null),
+  );
+}
+
 client.interceptors.response.use(async (response, request, opts) => {
   const again = retries.get(request);
   retries.delete(request);
-  if (!again || leftNode(opts as Bound) || !(await sudoRequired(response))) return response;
-  await requestSudo();
-  sign(again.headers);
-  confirmed.add(request);
-  return (opts.fetch ?? fetch)(again);
+  if (!again || leftNode(opts as Bound)) return response;
+  const send = opts.fetch ?? fetch;
+  let last = response;
+  if (await sudoRequired(last)) {
+    await requestSudo();
+    sign(again.headers);
+    confirmed.add(request);
+    last = await send(again.clone());
+  }
+  const path = await linkedPath(last);
+  if (!path || leftNode(opts as Bound) || !(await confirmLinkedPath(path))) return last;
+  const url = new URL(again.url);
+  url.searchParams.set("real_path", path);
+  const body = await again.blob();
+  return send(
+    new Request(url, {
+      method: again.method,
+      headers: again.headers,
+      credentials: again.credentials,
+      signal: again.signal,
+      body: body.size ? body : null,
+    }),
+  );
 });
 
 let wroteAt = -Infinity;

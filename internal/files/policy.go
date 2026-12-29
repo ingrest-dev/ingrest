@@ -30,6 +30,12 @@ func invalid(field, format string, args ...any) error {
 	return fielderr.New(nil, field, format, args...)
 }
 
+type LinkedError struct{ Real string }
+
+func (e *LinkedError) Error() string {
+	return "the path leads through a link to " + e.Real + ", outside the sites directory; to write there, repeat the request with real_path set to that path"
+}
+
 type Zone string
 
 const (
