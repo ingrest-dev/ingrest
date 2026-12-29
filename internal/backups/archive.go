@@ -216,8 +216,11 @@ type hiddenFiles struct {
 	key    fileID
 	secret []byte
 	paths  map[fileID]string
+	live   map[fileID]bool
+	names  map[string]bool
 	hits   int
 	left   []string
+	own    []string
 	roots  []string
 }
 
@@ -232,6 +235,8 @@ func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root boo
 	switch {
 	case info.Mode().IsRegular() && (id == h.key || tree.holds(p, info, h.secret)):
 		h.hits++
+	case h.live[id] || h.names[p] || root && h.insideLive(p):
+		h.own = append(h.own, p)
 	case h.paths[id] != "":
 		h.left = append(h.left, p)
 	default:
@@ -244,6 +249,34 @@ func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root boo
 		return true, filepath.SkipDir
 	}
 	return true, nil
+}
+
+func (h *hiddenFiles) insideLive(p string) bool {
+	real, err := filepath.EvalSymlinks(filepath.Dir(p))
+	if err != nil {
+		return false
+	}
+	for d := real; ; d = filepath.Dir(d) {
+		if fi, err := os.Stat(d); err == nil {
+			if id, ok := idOf(fi); ok && h.live[id] {
+				return true
+			}
+		}
+		if d == filepath.Dir(d) {
+			return false
+		}
+	}
+}
+
+func (h *hiddenFiles) summary() string {
+	var parts []string
+	if h.hits+len(h.left) > 0 {
+		parts = append(parts, "the panel master key"+pathList(h.left))
+	}
+	if len(h.own) > 0 {
+		parts = append(parts, "the panel database, tunnel, TLS and certificate keys ("+strings.Join(h.own, ", ")+")")
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
@@ -262,16 +295,23 @@ func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the panel master key: %w", err)
 	}
-	h := &hiddenFiles{key: key, secret: secret, paths: map[fileID]string{}}
-	dirs := append([]string{s.backupsDir()}, s.restoreLeftovers()...)
-	if rows, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode); err == nil {
-		for _, r := range rows {
-			if v, err := s.open(r); err == nil && v.kind == KindLocal && v.cfg.Path != "" {
-				dirs = append(dirs, v.cfg.Path)
-			}
+	h := &hiddenFiles{key: key, secret: secret, paths: map[fileID]string{}, live: map[fileID]bool{}, names: map[string]bool{}}
+	for _, p := range s.liveSecrets() {
+		h.names[p] = true
+		fi, err := os.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-	} else {
-		return nil, fmt.Errorf("list storages: %w", err)
+		if err != nil {
+			return nil, fmt.Errorf("a panel key: %w", err)
+		}
+		if id, ok := idOf(fi); ok {
+			h.live[id] = true
+		}
+	}
+	dirs, err := s.keyDirs(ctx)
+	if err != nil {
+		return nil, err
 	}
 	for _, d := range dirs {
 		if fi, err := os.Stat(d); err == nil {
@@ -281,6 +321,31 @@ func (s *Service) keyCopies(ctx context.Context) (*hiddenFiles, error) {
 		}
 	}
 	return h, nil
+}
+
+func (s *Service) keyDirs(ctx context.Context) ([]string, error) {
+	rows, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode)
+	if err != nil {
+		return nil, fmt.Errorf("list storages: %w", err)
+	}
+	dirs := append([]string{s.backupsDir()}, s.restoreLeftovers()...)
+	for _, r := range rows {
+		if v, err := s.open(r); err == nil && v.kind == KindLocal && v.cfg.Path != "" {
+			dirs = append(dirs, v.cfg.Path)
+		}
+	}
+	return dirs, nil
+}
+
+func (s *Service) liveSecrets() []string {
+	db := filepath.Join(s.deps.Data, "ingrest.db")
+	out := []string{db, db + "-wal", db + "-shm", db + "-journal", filepath.Join(s.deps.Data, "updates")}
+	for _, p := range s.deps.Secrets {
+		if p != "" {
+			out = append(out, filepath.Clean(p))
+		}
+	}
+	return out
 }
 
 func (s *Service) restoreLeftovers() []string {
@@ -737,8 +802,8 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 		return out, fmt.Errorf("manifest: %w", err)
 	}
 	out.sum.SnapshotID, out.sum.TotalBytes, out.sum.TotalFiles = snap, stats.bytes, stats.files
-	if hide != nil && hide.hits+len(hide.left) > 0 {
-		msg := t.view.name + ": left out the panel master key" + pathList(hide.left) + ": archive sets keep it only on local or encrypted rclone storages"
+	if hide != nil && hide.hits+len(hide.left)+len(hide.own) > 0 {
+		msg := t.view.name + ": left out " + hide.summary() + ": archive sets keep them only on local or encrypted rclone storages"
 		log.Logf("%s", msg)
 		out.warnings = append(out.warnings, msg)
 		if len(hide.roots) > 0 {
@@ -1059,7 +1124,7 @@ func extractTar(ctx context.Context, r io.Reader, rootDir, strip string, allow [
 	return extractKeeping(ctx, r, rootDir, strip, allow, nil, log)
 }
 
-func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, keep map[fileID]bool, log Logger) error {
+func extractKeeping(ctx context.Context, r io.Reader, rootDir, strip string, allow []string, keep keepSet, log Logger) error {
 	return extractWith(ctx, r, rootDir, extractOpts{strip: strip, allow: allow, keep: keep, log: log})
 }
 
@@ -1068,7 +1133,7 @@ type extractOpts struct {
 	allow  []string
 	pick   []string
 	picked map[string]bool
-	keep   map[fileID]bool
+	keep   keepSet
 	before func() error
 	enter  func(pick string) error
 	log    Logger
@@ -1133,6 +1198,7 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 	links := map[string]bool{}
 	made := map[string]bool{}
 	entered := map[string]bool{}
+	var held []string
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1168,7 +1234,7 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 			if err := begin(); err != nil {
 				return err
 			}
-			if !keptIn(root, ".", keep) {
+			if kept, _ := keptIn(root, ".", keep); !kept {
 				_ = root.Lchown(".", h.Uid, h.Gid)
 				_ = root.Chmod(".", h.FileInfo().Mode().Perm())
 				setXattrs(root, ".", h.PAXRecords, log, o.untrusted)
@@ -1191,14 +1257,20 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 				return err
 			}
 		}
+		if len(held) > 0 && underAny(name, held) {
+			continue
+		}
 		if d := path.Dir(name); d != "." && !made[d] {
 			if err := mkdirsIn(root, d); err != nil {
 				return err
 			}
 			made[d] = true
 		}
-		if keptIn(root, name, keep) {
-			if log != nil && h.Typeflag != tar.TypeDir {
+		if kept, whole := keptIn(root, name, keep); kept {
+			if whole {
+				held = append(held, name)
+			}
+			if log != nil && (whole || h.Typeflag != tar.TypeDir) {
 				log.Logf("Kept the live %s", name)
 			}
 			continue
@@ -1268,16 +1340,20 @@ func extractIn(ctx context.Context, r io.Reader, root *os.Root, o extractOpts) e
 	return nil
 }
 
-func keptIn(root *os.Root, name string, keep map[fileID]bool) bool {
+func keptIn(root *os.Root, name string, keep keepSet) (kept, whole bool) {
 	if len(keep) == 0 {
-		return false
+		return false, false
 	}
 	fi, err := root.Lstat(name)
 	if err != nil {
-		return false
+		return false, false
 	}
 	id, ok := idOf(fi)
-	return ok && keep[id]
+	if !ok {
+		return false, false
+	}
+	whole, kept = keep[id]
+	return kept, whole
 }
 
 const xattrPAX = "SCHILY.xattr."
@@ -1342,16 +1418,49 @@ func pathList(dirs []string) string {
 	return " and what holds copies of it (" + strings.Join(dirs, ", ") + ")"
 }
 
-func keyChain(key string) map[fileID]bool {
+type keepSet map[fileID]bool
+
+func (k keepSet) has(id fileID) bool {
+	_, ok := k[id]
+	return ok
+}
+
+func (k keepSet) add(more keepSet) {
+	for id, whole := range more {
+		k[id] = k[id] || whole
+	}
+}
+
+func (s *Service) keepLive(ctx context.Context, t target, lives ...string) (keepSet, error) {
+	keep := keyChain(s.deps.MasterKey)
+	if t.obj == nil || keepsKey(t.view) {
+		return keep, nil
+	}
+	dirs, err := s.keyDirs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if keep == nil {
+		keep = keepSet{}
+	}
+	for _, p := range append(dirs, s.liveSecrets()...) {
+		if !slices.ContainsFunc(lives, func(live string) bool { return fsutil.Within(resolved(p), resolved(live)) }) {
+			keep.add(keyChain(p))
+		}
+	}
+	return keep, nil
+}
+
+func keyChain(key string) keepSet {
 	real, err := filepath.EvalSymlinks(key)
 	if err != nil {
 		return nil
 	}
-	out := map[fileID]bool{}
+	out := keepSet{}
 	for d := real; ; d = filepath.Dir(d) {
 		if fi, err := os.Stat(d); err == nil {
 			if id, ok := idOf(fi); ok {
-				out[id] = true
+				out[id] = d == real
 			}
 		}
 		if d == filepath.Dir(d) {
@@ -1360,7 +1469,7 @@ func keyChain(key string) map[fileID]bool {
 	}
 }
 
-func clearDir(dir string, keep map[fileID]bool) error {
+func clearDir(dir string, keep keepSet) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -1369,7 +1478,7 @@ func clearDir(dir string, keep map[fileID]bool) error {
 	return clearIn(root, ".", keep)
 }
 
-func clearIn(root *os.Root, dir string, keep map[fileID]bool) error {
+func clearIn(root *os.Root, dir string, keep keepSet) error {
 	f, err := root.Open(dir)
 	if err != nil {
 		return err
@@ -1382,8 +1491,8 @@ func clearIn(root *os.Root, dir string, keep map[fileID]bool) error {
 	for _, e := range ents {
 		name := path.Join(dir, e.Name())
 		if fi, err := root.Lstat(name); err == nil && fi.Mode()&fs.ModeSymlink == 0 {
-			if id, ok := idOf(fi); ok && keep[id] {
-				if fi.IsDir() {
+			if id, ok := idOf(fi); ok && keep.has(id) {
+				if fi.IsDir() && !keep[id] {
 					if err := clearIn(root, name, keep); err != nil {
 						return err
 					}

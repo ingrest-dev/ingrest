@@ -281,7 +281,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	edge.RegisterCacheZones(a.Server.Registry(), a.Edge)
 	edge.RegisterFiles(a.Server.Registry(), a.Edge)
 	ap := a.Edge.Paths()
-	a.Certs = certs.NewService(st, box, a.Jobs, a.Engines, certs.Paths{Certs: ap.Certs, ACME: ap.ACME, Export: filepath.Join(cfg.Paths.Data, "certs-export")})
+	a.Certs = certs.NewService(st, box, a.Jobs, a.Engines, certs.Paths{Certs: ap.Certs, ACME: ap.ACME, Export: certsExportDir(cfg)})
 	a.Certs.SetDrift(a.Drift)
 	certs.Register(a.Server.Registry(), a.Certs)
 	a.GeoIP = geoip.NewService(st, box, a.Jobs, ap.GeoIP)
@@ -528,7 +528,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Metrics.AddSource(a.PG.PoolerGauges)
 	a.Backups = backups.NewService(backups.Deps{
 		Store: st, Box: box, Tools: a.Tools, Runner: a.Jobs, PG: a.PG, Containers: a.Ctrs, Data: cfg.Paths.Data,
-		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), OnChange: func(op, target string) {
+		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), Secrets: liveSecrets(cfg, ap.Certs), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
 		Drift: a.Drift, ConfigPath: cfg.Path(), ForeignRoots: []string{cfg.Paths.Sites, cfg.Paths.Apps, cfg.Paths.Stacks},
@@ -816,7 +816,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	inner := sync.OnceValue(a.Server.RemoteHandler)
 	if a.Controller, err = agent.NewController(agent.ControllerDeps{
-		Store: st, Dir: filepath.Join(cfg.Paths.Data, "controller"), Name: hostsys.LiveHostname, OnChange: nodesChanged, Audit: a.Audit, Version: version.Version,
+		Store: st, Dir: controllerDir(cfg), Name: hostsys.LiveHostname, OnChange: nodesChanged, Audit: a.Audit, Version: version.Version,
 		DefaultHost: func(context.Context) string { return a.HostAddr.Main() },
 		OnEndpoint: func(ctx context.Context) {
 			if err := a.FW.Refresh(ctx); err != nil {
@@ -827,7 +827,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	if a.Agent, err = agent.NewAgent(agent.AgentDeps{
-		Store: st, Dir: filepath.Join(cfg.Paths.Data, "agent"), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
+		Store: st, Dir: agentDir(cfg), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
 		Inner: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inner().ServeHTTP(w, r) }),
 		Info:  a.Nodes.LocalItem,
 		Panel: a.panelPolicy,

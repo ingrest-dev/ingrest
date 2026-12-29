@@ -159,7 +159,7 @@ func TestPlainArchiveLeavesOutTheMasterKey(t *testing.T) {
 	}
 	hide, _ := s.keyCopies(t.Context())
 	got := tarNames(t, hide, root)
-	for _, want := range []string{"config.yaml", "panel.pem", "ingrest.db", "index.html", "etc-link"} {
+	for _, want := range []string{"config.yaml", "panel.pem", "index.html", "etc-link"} {
 		if !hasSuffix(got, want) {
 			t.Fatalf("%s is gone: %v", want, got)
 		}
@@ -226,7 +226,7 @@ func TestPlainArchiveLeavesOutPanelRestoreCopies(t *testing.T) {
 			t.Errorf("kept %s", n)
 		}
 	}
-	for _, want := range []string{"config.yaml", "a.pem", "ingrest.db", "restored/etc/other"} {
+	for _, want := range []string{"config.yaml", "a.pem", "restored/etc/other"} {
 		if !hasSuffix(got, want) {
 			t.Errorf("%s is gone: %v", want, got)
 		}

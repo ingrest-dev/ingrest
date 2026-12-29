@@ -194,7 +194,7 @@ func (e *pinnedErr) Error() string {
 
 func (e *pinnedErr) Unwrap() error { return e.err }
 
-func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapshot, src string, pin *pinnedDir, clear bool, keep map[fileID]bool) error {
+func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapshot, src string, pin *pinnedDir, clear bool, keep keepSet) error {
 	top, err := s.snapshotNode(ctx, t, snapshot, src)
 	if err == nil && top.Type != "dir" {
 		err = fmt.Errorf("%s is not a folder in the snapshot", src)
@@ -341,7 +341,7 @@ func (c *sizeCount) add(line []byte) {
 	}
 }
 
-func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) error {
+func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep keepSet) error {
 	name := stagePrefix + rand.Text()[:12]
 	stage := filepath.Join(parent.name, name)
 	if err := s.noteStage(ctx, stage, true); err != nil {
@@ -462,7 +462,7 @@ func (p *pinnedDir) noMounts() error {
 	return nil
 }
 
-func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
+func moveInto(from, to int, keep keepSet, log Logger) error {
 	f, err := os.Open("/proc/self/fd/" + strconv.Itoa(from))
 	if err != nil {
 		return err
@@ -487,7 +487,7 @@ func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
 	return nil
 }
 
-func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
+func moveOver(from, to int, n string, keep keepSet, log Logger) error {
 	var a, b unix.Stat_t
 	if err := unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return err
@@ -499,7 +499,7 @@ func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
 	switch {
 	case aDir && bDir:
 		return moveDirs(from, to, n, keep, log)
-	case keep[fileID{dev: b.Dev, ino: b.Ino}]:
+	case keep.has(fileID{dev: b.Dev, ino: b.Ino}):
 		if log != nil {
 			log.Logf("Kept the live %s", n)
 		}
@@ -538,7 +538,7 @@ func removeIn(dir int, name string) error {
 	return root.RemoveAll(name)
 }
 
-func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error {
+func moveDirs(from, to int, name string, keep keepSet, log Logger) error {
 	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 	a, err := unix.Openat(from, name, flags, 0)
 	if err != nil {
@@ -553,9 +553,9 @@ func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error
 	return moveInto(a, b, keep, log)
 }
 
-func (n lsNode) applyUnlessKept(pin *pinnedDir, keep map[fileID]bool) error {
+func (n lsNode) applyUnlessKept(pin *pinnedDir, keep keepSet) error {
 	var st unix.Stat_t
-	if err := unix.Fstat(pin.fd(), &st); err != nil || keep[fileID{dev: st.Dev, ino: st.Ino}] {
+	if err := unix.Fstat(pin.fd(), &st); err != nil || keep.has(fileID{dev: st.Dev, ino: st.Ino}) {
 		return err
 	}
 	return n.applyTo(pin.path())

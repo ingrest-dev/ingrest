@@ -65,6 +65,7 @@ type Deps struct {
 	Data         string
 	Panel        []string
 	MasterKey    string
+	Secrets      []string
 	ConfigPath   string
 	ForeignRoots []string
 	Lockouts     func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)

@@ -1739,7 +1739,11 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	if err := pin.noMounts(); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
-	target, keep := pin.path(), keyChain(s.deps.MasterKey)
+	target := pin.path()
+	keep, err := s.keepLive(ctx, t, sp.live)
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
 	if t.obj == nil {
 		return s.restoreInto(ctx, log, t, snapshot, sp.snap, pin, true, keep)
 	}
