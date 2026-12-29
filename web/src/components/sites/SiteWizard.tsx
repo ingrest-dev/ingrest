@@ -71,6 +71,7 @@ import {
   TagsInputItemText,
 } from "@/components/kit/tags-input";
 import { notifyError, notifySuccess } from "@/composables/feedback";
+import { atNode, currentNode } from "@/composables/node";
 import { useSubmit } from "@/composables/submit";
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
@@ -230,16 +231,19 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
     if (i < step || stepErrors[i]) setStep(i === 2 && isStream ? 1 : i);
   }
   async function create() {
+    const node = currentNode.get();
+    const at = atNode();
     await run(async () => {
       const { data } = await withSudo(() =>
         createSite({
+          ...at,
           body: body(true),
         }),
       );
       const site = data.site!;
       if (edgeMissing && deployEdge) {
         try {
-          await deployWebServer();
+          await deployWebServer(at);
           notifySuccess(t("sites.wizard.edgeStarted"));
         } catch (e) {
           notifyError(e);
@@ -248,6 +252,7 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
       if (!isStream && form.tlsMode === "auto") {
         try {
           const { data: cert } = await createCertificate({
+            ...at,
             body: {
               name: form.name,
               source: "acme",
@@ -257,6 +262,7 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
             },
           });
           await updateSite({
+            ...at,
             path: {
               id: site.id,
             },
@@ -282,7 +288,7 @@ export default function SiteWizard({ sites, open = false, onOpenChange, onCreate
           name: domains[0] ?? form.name,
         }),
       );
-      if (open) {
+      if (open && currentNode.get() === node) {
         onOpenChange?.(false);
         onCreated?.(site.id);
       }

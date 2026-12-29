@@ -1,5 +1,6 @@
-import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
+import { currentNode, LOCAL_NODE, NODE_HEADER, whileOn } from "@/composables/node";
 import { adaptRequest, adaptResponse } from "./compat";
+import { mergeHeaders } from "./gen/client";
 import { client } from "./gen/client.gen";
 import { requestSudo } from "@/composables/sudo";
 
@@ -40,12 +41,30 @@ const unsafe = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 client.setConfig({ baseUrl: "/api/v1", credentials: "same-origin", throwOnError: true });
 
-client.interceptors.request.use(async (req) => {
+const CONTROLLER_ONLY = /^\/(auth|account|tokens|oauth|nodes|agent|mcp|replication)(\/|$)/;
+
+type Bound = { boundNode?: string };
+
+for (const method of ["get", "post", "put", "patch", "delete"] as const) {
+  const send = client[method] as (options: Parameters<typeof client.get>[0]) => Promise<unknown>;
+  client[method] = ((options: Parameters<typeof client.get>[0]) => {
+    if (CONTROLLER_ONLY.test(options.url) || mergeHeaders(options.headers).has(NODE_HEADER))
+      return send(options);
+    const boundNode = currentNode.get();
+    return whileOn(boundNode, send({ ...options, boundNode } as typeof options));
+  }) as typeof client.get;
+}
+
+function leftNode(opts: Bound) {
+  return opts.boundNode !== undefined && opts.boundNode !== currentNode.get();
+}
+
+client.interceptors.request.use(async (req, opts) => {
   if (csrfToken && unsafe.has(req.method)) {
     req.headers.set("X-CSRF-Token", csrfToken);
   }
-  if (currentNode.get() !== LOCAL_NODE && !req.headers.has(NODE_HEADER))
-    req.headers.set(NODE_HEADER, currentNode.get());
+  const node = (opts as Bound).boundNode ?? currentNode.get();
+  if (node !== LOCAL_NODE && !req.headers.has(NODE_HEADER)) req.headers.set(NODE_HEADER, node);
   const request = await adaptRequest(req, req.headers.get(NODE_HEADER));
   if (unsafe.has(request.method)) retries.set(request, request.clone());
   return request;
@@ -66,7 +85,7 @@ async function sudoRequired(response: Response) {
 client.interceptors.response.use(async (response, request, opts) => {
   const again = retries.get(request);
   retries.delete(request);
-  if (!again || !(await sudoRequired(response))) return response;
+  if (!again || leftNode(opts as Bound) || !(await sudoRequired(response))) return response;
   await requestSudo();
   if (csrfToken) again.headers.set("X-CSRF-Token", csrfToken);
   else again.headers.delete("X-CSRF-Token");

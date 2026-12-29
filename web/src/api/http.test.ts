@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { createOutboundRule, deleteOutboundRule, getAuthStatus } from "@/api/gen";
+import { createOutboundRule, deleteOutboundRule, getAuthStatus, listNodes } from "@/api/gen";
 import { client } from "@/api/gen/client.gen";
 import { ApiError, isNetworkError, setCsrfToken } from "@/api/http";
+import { atNode, LOCAL_NODE, NODE_HEADER, setCurrentNode } from "@/composables/node";
 import { isSudoCanceled, sudoDone, sudoOpen, withSudo } from "@/composables/sudo";
 import { describeError } from "@/composables/feedback";
 
@@ -13,6 +14,7 @@ client.setConfig({ baseUrl: "http://panel.test/api/v1" });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setCurrentNode(LOCAL_NODE);
   setCsrfToken("");
 });
 
@@ -129,4 +131,103 @@ test("a read refused again after confirming is marked as asked", async () => {
     );
   expect(err).toMatchObject({ code: "sudo_required", sudoAsked: true });
   expect(prompts.count).toBe(1);
+});
+
+const nodeOf = (req: Request) => req.headers.get(NODE_HEADER) ?? LOCAL_NODE;
+const settled = () => new Promise((r) => setTimeout(r, 20));
+
+function heldFetch() {
+  const seen: string[] = [];
+  const answers: ((res: Response) => void)[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((req: Request) => {
+      seen.push(`${nodeOf(req)} ${req.method} ${new URL(req.url).pathname.slice(7)}`);
+      return new Promise<Response>((resolve) => answers.push(resolve));
+    }),
+  );
+  return { seen, answer: (res: Response) => answers.shift()!(res) };
+}
+
+const rule = { path: { id: "r1" } };
+
+for (const [name, reply] of Object.entries({
+  "an answer": () => Response.json({}),
+  "an error": () => Response.json({ status: 409, code: "conflict" }, { status: 409 }),
+  "a sudo request": () => Response.json({ status: 403, code: "sudo_required" }, { status: 403 }),
+})) {
+  for (const [from, to] of [
+    ["n1", LOCAL_NODE],
+    [LOCAL_NODE, "n1"],
+    ["n1", "n2"],
+  ] as const) {
+    test(`${name} after the switch from ${from} to ${to} does not go on with the action`, async () => {
+      const { seen, answer } = heldFetch();
+      setCurrentNode(from);
+      const next = vi.fn(() => deleteOutboundRule(rule));
+      void withSudo(() => deleteOutboundRule(rule)).then(next, next);
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      setCurrentNode(to);
+      answer(reply());
+      await settled();
+      expect(next).not.toHaveBeenCalled();
+      expect(sudoOpen.get()).toBe(false);
+      expect(seen).toEqual([`${from} DELETE /outbound/rules/r1`]);
+    });
+  }
+}
+
+test("a body that ends after the switch does not go on with the action", async () => {
+  const { seen, answer } = heldFetch();
+  setCurrentNode("n1");
+  const next = vi.fn();
+  void deleteOutboundRule(rule).then(next, next);
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  let end!: () => void;
+  answer(
+    new Response(
+      new ReadableStream({
+        start(c) {
+          end = () => {
+            c.enqueue(new TextEncoder().encode("{}"));
+            c.close();
+          };
+        },
+      }),
+      { headers: { "Content-Type": "application/json" } },
+    ),
+  );
+  await settled();
+  setCurrentNode(LOCAL_NODE);
+  end();
+  await settled();
+  expect(next).not.toHaveBeenCalled();
+});
+
+test("an action pinned to its node finishes there after a switch", async () => {
+  const { seen, answer } = heldFetch();
+  setCurrentNode("n1");
+  const at = atNode();
+  const done = (async () => {
+    await deleteOutboundRule({ ...at, ...rule });
+    await deleteOutboundRule({ ...at, ...rule });
+  })();
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  setCurrentNode(LOCAL_NODE);
+  answer(Response.json({}));
+  await vi.waitFor(() => expect(seen).toHaveLength(2));
+  answer(Response.json({}));
+  await done;
+  expect(seen).toEqual(["n1 DELETE /outbound/rules/r1", "n1 DELETE /outbound/rules/r1"]);
+});
+
+test("a call only the controller answers goes on after a switch", async () => {
+  const { seen, answer } = heldFetch();
+  setCurrentNode("n1");
+  const next = vi.fn();
+  void listNodes().then(next);
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  setCurrentNode(LOCAL_NODE);
+  answer(Response.json({ items: [] }));
+  await vi.waitFor(() => expect(next).toHaveBeenCalled());
 });

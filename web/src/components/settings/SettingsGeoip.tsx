@@ -26,6 +26,7 @@ import { Spinner } from "@/components/kit/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatRelative } from "@/composables/datetime";
 import { describeError, fieldErrors, notifyError, notifySuccess } from "@/composables/feedback";
+import { atNode } from "@/composables/node";
 import { withSudo } from "@/composables/sudo";
 import { uploadOne } from "@/composables/uploads";
 import { formatSize, geoBody, geoChanged, geoForm } from "./geoip";
@@ -98,12 +99,14 @@ export default function SettingsGeoip(_props: Props) {
     setTotal(file.size);
     setJobId(undefined);
     setUploadError("");
+    const at = atNode();
     try {
       await uploadOne(file, dir, `${name}.mmdb`, (n) => {
         setSent(n);
       });
       const { data } = await withSudo(() =>
         installGeoIpDatabase({
+          ...at,
           path: {
             name,
           },

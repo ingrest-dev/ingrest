@@ -1,6 +1,6 @@
 import { getJob, getPanelSystem, getPanelUpdate, type JobItem, type PanelUpdate } from "@/api/gen";
 import { ApiError } from "@/api/http";
-import { currentNode, LOCAL_NODE } from "@/composables/node";
+import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { createStore } from "@/lib/store";
 import { queryClient } from "@/queryClient";
 
@@ -73,33 +73,38 @@ export function advance(run: PanelRun, probe: PanelProbe, now: number): PanelRun
   return { ...answered, installed: true, answers, phase: answers > limit ? "stuck" : "restart" };
 }
 
-async function startOf(data: PanelUpdate, signal: AbortSignal) {
+type At = { signal: AbortSignal; headers?: Record<string, string> };
+
+async function startOf(data: PanelUpdate, at: At) {
   if (data.started_at) return data.started_at;
-  return getPanelSystem({ signal }).then(
+  return getPanelSystem(at).then(
     (r) => (r.data.version === data.current ? r.data.started_at : undefined),
     () => undefined,
   );
 }
 
 export async function panelStart(): Promise<string | undefined> {
-  const signal = AbortSignal.timeout(REQUEST_MS);
+  const at = { signal: AbortSignal.timeout(REQUEST_MS) };
   try {
-    return await startOf((await getPanelUpdate({ signal })).data, signal);
+    return await startOf((await getPanelUpdate(at)).data, at);
   } catch {
     return undefined;
   }
 }
 
 async function probe(run: PanelRun): Promise<PanelProbe | "signed-out"> {
-  const signal = AbortSignal.timeout(REQUEST_MS);
+  const at = {
+    signal: AbortSignal.timeout(REQUEST_MS),
+    headers: { [NODE_HEADER]: run.node },
+  };
   try {
-    const { data } = await getPanelUpdate({ signal });
+    const { data } = await getPanelUpdate(at);
     const version = data.current;
     if (version !== run.from) return { version };
-    const job = run.jobId ? (await getJob({ path: { id: run.jobId }, signal })).data : undefined;
+    const job = run.jobId ? (await getJob({ path: { id: run.jobId }, ...at })).data : undefined;
     const startedAt =
       data.started_at || !run.startedAt || run.phase !== "prepare"
-        ? await startOf(data, signal)
+        ? await startOf(data, at)
         : undefined;
     return { version, job, startedAt };
   } catch (err) {
