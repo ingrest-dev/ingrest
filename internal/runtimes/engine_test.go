@@ -2020,3 +2020,38 @@ func TestDaemonFlagsAreValidatedWithTheFile(t *testing.T) {
 		r.host.mu.Unlock()
 	}
 }
+
+func TestShownDaemonFileHidesPasswords(t *testing.T) {
+	r := newUnitRig(t)
+	if err := os.MkdirAll(filepath.Dir(r.file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plain := `{
+  "data-root": "/srv/docker",
+  "registry-mirrors": ["https://mirror.gcr.io"],
+  "log-driver": "splunk",
+  "log-opts": {"max-size": "10m", "tag": "{{.Name}}", "splunk-url": "https://logs.example.com:8088"}
+}`
+	for _, c := range []struct{ name, content, want string }{
+		{"nothing to hide", plain, plain},
+		{"proxy", `{"proxies":{"http-proxy":"http://user:hidden@proxy.example:3128","no-proxy":"localhost"}}`, `{"proxies":{"http-proxy":"***@proxy.example:3128","no-proxy":"localhost"}}`},
+		{"proxy with an at sign", `{"proxies":{"https-proxy":"http://user:hid@den@proxy.example"}}`, `{"proxies":{"https-proxy":"***@proxy.example"}}`},
+		{"proxy without a scheme", `{"proxies": {"https-proxy": "user:hidden@proxy.example"}}`, `{"proxies": {"https-proxy": "***@proxy.example"}}`},
+		{"proxy with escaped slashes", `{"proxies":{"https-proxy":"http:\/\/user:hidden@proxy.example"}}`, `{"proxies":{"https-proxy":"***@proxy.example"}}`},
+		{"proxy without a login", `{"proxies":{"https-proxy":"http://proxy.example"}}`, `{"proxies":{"https-proxy":"http://proxy.example"}}`},
+		{"log token", `{"log-opts":{"splunk-token":"hidden","max-size":"5m"}}`, `{"log-opts":{"splunk-token":"***","max-size":"5m"}}`},
+		{"log address", `{"log-opts":{"sumologic-url":"https://logs.example.com/hidden"}}`, `{"log-opts":{"sumologic-url":"***"}}`},
+		{"mirror", `{"registry-mirrors":["https://user:hidden@mirror.example"]}`, `{"registry-mirrors":["https://user:***@mirror.example"]}`},
+		{"broken file", `{"proxies":{"https-proxy":"http://user:hidden@proxy.example"}`, `{"proxies":{"https-proxy":"***@proxy.example"}`},
+	} {
+		if err := os.WriteFile(r.file, []byte(c.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.conf().Content; got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+		if r.raw() != c.content {
+			t.Fatalf("%s: the file changed", c.name)
+		}
+	}
+}

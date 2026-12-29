@@ -12,11 +12,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/engine"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
@@ -62,7 +64,7 @@ type EngineConfig struct {
 	Installed       bool           `json:"installed"`
 	Settings        EngineSettings `json:"settings"`
 	Files           []string       `json:"files" doc:"Files the panel writes"`
-	Content         string         `json:"content,omitempty" doc:"Current daemon.json"`
+	Content         string         `json:"content,omitempty" doc:"Current daemon.json, with passwords and tokens masked"`
 	Extra           []string       `json:"extra" doc:"daemon.json keys the panel keeps as they are"`
 	Error           string         `json:"error,omitempty" doc:"Why the current file cannot be read"`
 	RestartRequired bool           `json:"restart_required,omitempty" doc:"Saved settings wait for a daemon restart"`
@@ -330,11 +332,21 @@ func (s *Service) engineLayout(ctx context.Context) EngineLayout {
 	return out
 }
 
+var (
+	proxyLoginRe = regexp.MustCompile(`("(?:http|https|ftp)-proxy"\s*:\s*")[^"]*@`)
+	secretURLRe  = regexp.MustCompile(`("sumologic-url"\s*:\s*")[^"]*`)
+)
+
+func maskDaemon(content string) string {
+	content = proxyLoginRe.ReplaceAllString(content, "$1***@")
+	return audit.MaskText(secretURLRe.ReplaceAllString(content, "$1***"))
+}
+
 func (s *Service) dockerConfig(ctx context.Context) EngineConfig {
 	file := s.DaemonFile(ctx)
 	c := EngineConfig{Kind: Docker, Installed: s.d.Host.LookPath("dockerd"), Settings: emptySettings(), Files: []string{file}, Extra: []string{}, Layout: s.engineLayout(ctx)}
 	doc, raw, err := s.readDaemon(ctx)
-	c.Content = string(raw)
+	c.Content = maskDaemon(string(raw))
 	if err != nil {
 		c.Error = err.Error()
 		return c
