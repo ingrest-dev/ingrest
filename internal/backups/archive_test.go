@@ -678,6 +678,17 @@ func TestRestorePanelArchiveRefusesAMovedSnapshot(t *testing.T) {
 	if err := restore(filepath.Join(r.repo, snap), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	noSet := filepath.Join(t.TempDir(), "stage", snap)
+	if err := os.CopyFS(noSet, os.DirFS(filepath.Join(r.repo, snap))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: noSet, Target: t.TempDir(), Actor: "test", Box: r.s.deps.Box, NoSetName: true}); err != nil {
+		t.Fatalf("a remote rooted at the set folder: %v", err)
+	}
+	t.Chdir(r.repo)
+	if err := restore(snap, t.TempDir()); err != nil {
+		t.Fatalf("a relative path: %v", err)
+	}
 }
 
 func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {

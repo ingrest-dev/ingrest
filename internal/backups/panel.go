@@ -24,6 +24,7 @@ type PanelRestore struct {
 	Actor      string
 	ForgetUndo bool
 	Unsigned   bool
+	NoSetName  bool
 	Restic     string
 	Repo       string
 	Snapshot   string
@@ -336,7 +337,10 @@ func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, e
 	if target == "" {
 		target = "/"
 	}
-	dir := filepath.Clean(o.Archive)
+	dir, err := filepath.Abs(o.Archive)
+	if err != nil {
+		return nil, err
+	}
 	snap, setDir := filepath.Base(dir), filepath.Dir(dir)
 	if !archiveSnapRe.MatchString(snap) {
 		return nil, fmt.Errorf("%s is not a snapshot folder (<storage>/<set id>/<YYYYMMDDTHHMMSSZ>)", dir)
@@ -347,7 +351,11 @@ func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, e
 	if err != nil {
 		return nil, err
 	}
-	if err := m.belongs(folder, snap); err != nil {
+	set := folder
+	if o.NoSetName {
+		set = m.SetID
+	}
+	if err := m.belongs(set, snap); err != nil {
 		return nil, err
 	}
 	if m.unsigned && o.Box != nil && !o.Unsigned {

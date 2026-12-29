@@ -104,8 +104,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		env = append(env, "RCLONE_CONFIG="+cfg)
 	}
 	if *archive != "" {
-		dir := *archive
+		dir, noSet := *archive, false
 		if remoteArchive(dir) {
+			_, rest, _ := strings.Cut(dir, ":")
+			noSet = !strings.Contains(strings.Trim(rest, "/"), "/")
 			if rcloneBin == "" {
 				return errors.New("a remote archive folder needs --rclone-config")
 			}
@@ -127,7 +129,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Unsigned: *acceptUnsigned, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
+		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Unsigned: *acceptUnsigned, NoSetName: noSet, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
 		if errors.Is(err, backups.ErrUnsignedArchive) {
 			return fmt.Errorf("%w; if you trust the storage, repeat with --accept-unsigned", err)
 		}
