@@ -347,6 +347,9 @@ func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, e
 	if err != nil {
 		return nil, err
 	}
+	if err := m.belongs(folder, snap); err != nil {
+		return nil, err
+	}
 	if m.unsigned && o.Box != nil && !o.Unsigned {
 		return nil, ErrUnsignedArchive
 	}

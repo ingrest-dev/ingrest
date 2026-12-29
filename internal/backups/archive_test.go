@@ -651,6 +651,35 @@ func TestRestorePanelArchiveAsksForAnUnsignedList(t *testing.T) {
 	}
 }
 
+func TestRestorePanelArchiveRefusesAMovedSnapshot(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("listen: x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.s.deps.Panel = []string{config}
+	snap := r.backup("backup")
+	restore := func(dir, target string) error {
+		_, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: dir, Target: target, Actor: "test", Box: r.s.deps.Box})
+		return err
+	}
+	for _, dir := range []string{filepath.Join(r.repo, "20991231T000000Z"), filepath.Join(filepath.Dir(r.repo), "another-set", snap)} {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(r.repo, snap))); err != nil {
+			t.Fatal(err)
+		}
+		target := t.TempDir()
+		if err := restore(dir, target); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		if left, _ := os.ReadDir(target); len(left) != 0 {
+			t.Fatalf("%s: wrote %v", dir, left)
+		}
+	}
+	if err := restore(filepath.Join(r.repo, snap), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 	for _, c := range []struct {
 		name, sql, want string
