@@ -407,7 +407,7 @@ func overLimit(err error) bool {
 }
 
 func stillOverLimit(row db.VulnTarget, tg target) bool {
-	return slices.ContainsFunc(limitErrors, func(limit error) bool { return strings.Contains(row.Error, limit.Error()) }) && row.ImageID == tg.iid && row.ScannedAt.Valid && !tg.started.After(row.ScannedAt.Time)
+	return tg.iid != "" && slices.ContainsFunc(limitErrors, func(limit error) bool { return strings.Contains(row.Error, limit.Error()) }) && row.ImageID == tg.iid && row.ScannedAt.Valid && !tg.started.After(row.ScannedAt.Time)
 }
 
 func (s *Service) trivy(listOnly bool) (*trivy, error) {

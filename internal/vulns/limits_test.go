@@ -66,6 +66,9 @@ func TestScanStoppedByMemoryLimit(t *testing.T) {
 	if !strings.HasPrefix(row.Error, errScanMemory.Error()) || !strings.Contains(row.Error, "MiB") {
 		t.Fatalf("target error %q", row.Error)
 	}
+	if stillOverLimit(row, tg) {
+		t.Fatal("a site must be tried again: its files can change at any time")
+	}
 	if got := statuses(t, s); !maps.Equal(got, map[string]string{vLodash.VulnerabilityID: StatusOpen}) {
 		t.Fatalf("a stopped scan changed the findings: %v", got)
 	}
