@@ -48,6 +48,7 @@ type ContainerSpec struct {
 	NoNetwork       bool     `json:",omitempty"`
 	CPUShares       int64    `json:",omitempty"`
 	BlkioWeight     uint16   `json:",omitempty"`
+	Memory          int64    `json:",omitempty"`
 }
 
 type ContainerState struct {
@@ -239,6 +240,7 @@ func (r *engineRuntime) CreateContainer(ctx context.Context, spec ContainerSpec)
 		hc.NetworkMode = "none"
 	}
 	hc.CPUShares, hc.BlkioWeight = spec.CPUShares, spec.BlkioWeight
+	hc.Memory, hc.MemorySwap = spec.Memory, spec.Memory
 	if spec.RestartAlways {
 		hc.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyAlways}
 	}
@@ -379,6 +381,8 @@ func (r *engineRuntime) track(id string, on bool) {
 	delete(r.once, id)
 }
 
+var ErrOutOfMemory = errors.New("the container ran out of memory")
+
 func (r *engineRuntime) RunOnce(ctx context.Context, spec ContainerSpec) (int, []byte, error) {
 	spec.RestartAlways = false
 	r.sweepOnce(ctx, spec.Name)
@@ -408,6 +412,12 @@ func (r *engineRuntime) RunOnce(ctx context.Context, spec ContainerSpec) (int, [
 		code = int(res.StatusCode)
 	case err := <-wait.Error:
 		return 0, nil, err
+	}
+	if code != 0 && spec.Memory > 0 {
+		res, err := r.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if err == nil && res.Container.State != nil && res.Container.State.OOMKilled {
+			return code, nil, ErrOutOfMemory
+		}
 	}
 	logs, err := r.cli.ContainerLogs(ctx, id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true})
 	if err != nil {
