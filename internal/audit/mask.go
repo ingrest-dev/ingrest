@@ -21,6 +21,8 @@ var (
 	schemeRe     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]+`)
 	sqlPasswdRe  = regexp.MustCompile(`(?i)\b(password)\s+('[^']*'|"[^"]*")`)
 	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*=\s*|\s+)[eE]?$`)
+	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s*=\s*)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'|[^\s'"\\;,()|$&<>*]+)`)
+	wordSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s+)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+')`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -160,25 +162,43 @@ func MaskSQL(s string) string {
 
 func HideSQLSecrets(s string, hide func(string) string) string {
 	var b strings.Builder
-	code := 0
+	var code []byte
 	for i := 0; i < len(s); {
 		kind, end := sqlToken(s, i)
 		if end < 0 {
 			end = len(s)
 		}
 		part := s[i:end]
-		if kind == '\'' {
-			if m := sqlSecretRe.FindStringSubmatch(s[code:i]); m != nil && SecretKey(m[1]) {
+		switch kind {
+		case '\'', '$':
+			if m := sqlSecretRe.FindSubmatch(code); m != nil && SecretKey(string(m[1])) {
 				part = hide(part)
+			} else {
+				part = hideInLiteral(part, hide)
 			}
+			code = code[:0]
+		case '-', '/':
+			code = append(code, ' ')
+		default:
+			code = append(code, part...)
 		}
 		b.WriteString(part)
-		if kind != 0 && kind != '"' {
-			code = end
-		}
 		i = end
 	}
 	return b.String()
+}
+
+func hideInLiteral(s string, hide func(string) string) string {
+	for _, re := range []*regexp.Regexp{pairSecretRe, wordSecretRe} {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			p := re.FindStringSubmatch(m)
+			if !SecretKey(p[1]) {
+				return m
+			}
+			return p[1] + p[2] + hide(p[3])
+		})
+	}
+	return s
 }
 
 func maskArg(s string) string {

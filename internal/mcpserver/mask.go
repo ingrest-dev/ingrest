@@ -19,7 +19,9 @@ const (
 var (
 	configRe     = regexp.MustCompile(`^[+\-\s]*([A-Za-z_][A-Za-z0-9_.-]*)(?:\s*(:)|\s+=)\s*`)
 	assignRe     = regexp.MustCompile(`^[+\-]*([A-Za-z_][A-Za-z0-9_.-]*)=`)
-	envRe        = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*[=:][ \t]*(.*)$`)
+	envRe        = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*[=:][ \t]*(.*)$`)
+	pemOpenRe    = regexp.MustCompile(`^['"]-----BEGIN [A-Z0-9 ]+-----\r?$`)
+	pemRe        = regexp.MustCompile(`^(?:[A-Za-z0-9+/]+={0,2}|-----END [A-Z0-9 ]+-----['"]?)\r?$`)
 	jsonStringRe = regexp.MustCompile(`"(?:[^"\\]|\\.)*(?:"|$)`)
 	urlSecretRe  = regexp.MustCompile("(?i)\\b([a-z][a-z0-9+.-]*://(?:[^/@\\s:]*:)?)([^/@\\s:;&|<>()$`'\"\\\\]+)@")
 )
@@ -48,13 +50,28 @@ func maskURLs(x string) string {
 }
 
 func maskEnv(x string) string {
-	return maskURLs(envRe.ReplaceAllStringFunc(x, func(l string) string {
-		m := envRe.FindStringSubmatchIndex(l)
-		if !audit.SecretKey(l[m[2]:m[3]]) {
-			return l
+	lines := strings.Split(x, "\n")
+	open := false
+	for i, l := range lines {
+		if open && pemRe.MatchString(l) {
+			lines[i] = hidden(l)
+			open = !strings.HasPrefix(l, "-----END")
+			continue
 		}
-		return l[:m[4]] + hidden(l[m[4]:])
-	}))
+		open = false
+		m := envRe.FindStringSubmatchIndex(l)
+		if m == nil {
+			continue
+		}
+		value := l[m[4]:]
+		if !audit.SecretKey(l[m[2]:m[3]]) {
+			lines[i] = l[:m[4]] + maskLine(value, true, false)
+			continue
+		}
+		lines[i] = l[:m[4]] + hidden(value)
+		open = pemOpenRe.MatchString(value)
+	}
+	return maskURLs(strings.Join(lines, "\n"))
 }
 
 func maskPreview(x string) string {
