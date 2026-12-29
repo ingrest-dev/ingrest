@@ -294,9 +294,11 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 			pending[r.AppID] = r
 		}
 	}
+	last := map[string]error{}
 	for range 36 {
 		for id, rel := range pending {
 			if err := s.restoreLive(ctx, rel); err != nil {
+				last[id] = err
 				slog.Debug("restore interrupted release", "app", id, "err", err)
 				continue
 			}
@@ -312,7 +314,7 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 		}
 	}
 	for id := range pending {
-		slog.Warn("could not restore the live release after an interrupted deploy", "app", id)
+		slog.Warn("could not restore the live release after an interrupted deploy", "app", id, "err", last[id])
 	}
 }
 
