@@ -354,7 +354,7 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 		}
 		return invalid("compose", "%s", err.Error())
 	}
-	if err := m.servicePolicy(proj, m.sampleDir(), sampleLogs, strict); err != nil {
+	if err := m.servicePolicy(proj, nil, m.sampleDir(), sampleLogs, strict); err != nil {
 		return err
 	}
 	services := map[string]bool{}
@@ -447,7 +447,20 @@ func insideWritable(name string, svc types.ServiceConfig, writable []string) err
 	return nil
 }
 
-func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+func annotationsKnown(deployed *types.Project, service string, list types.Mapping) bool {
+	var known types.Mapping
+	if deployed != nil {
+		known = allServices(deployed)[service].Annotations
+	}
+	for k, v := range list {
+		if old, ok := known[k]; !ok || old != v {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *LibraryManifest) servicePolicy(proj, deployed *types.Project, dir, logs string, strict bool) error {
 	all := allServices(proj)
 	writable := writableBinds(proj)
 	for name, svc := range all {
@@ -469,7 +482,7 @@ func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, s
 		if len(svc.CapAdd) > 0 || len(svc.Devices) > 0 || len(svc.Gpus) > 0 || len(svc.VolumesFrom) > 0 || slices.ContainsFunc(svc.SecurityOpt, compose.WeakSecurityOpt) {
 			return invalid("compose", "service %s adds capabilities, devices, GPUs, volumes_from or unconfined security options", name)
 		}
-		if len(svc.Annotations) > 0 {
+		if !annotationsKnown(deployed, name, svc.Annotations) {
 			return invalid("compose", "service %s sets annotations, which reach the container runtime on the host; use labels", name)
 		}
 		if svc.Runtime != "" && svc.Runtime != "runc" {
@@ -555,14 +568,16 @@ func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs str
 	if err != nil {
 		return invalid("compose", "%s", err.Error())
 	}
-	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
-		return err
-	}
+	var old *types.Project
 	if deployed != nil {
-		old, err := stacks.LoadStack(ctx, name, dir, deployed)
-		if err != nil {
+		if old, err = stacks.LoadStack(ctx, name, dir, deployed); err != nil {
 			return &fielderr.Error{Field: "compose", Msg: "the running stack does not load (" + err.Error() + "); fix its files in the stack editor, then retry", Err: err}
 		}
+	}
+	if err := m.servicePolicy(proj, old, dir, logs, false); err != nil {
+		return err
+	}
+	if old != nil {
 		all, writable := allServices(proj), writableBinds(old)
 		for _, n := range slices.Sorted(maps.Keys(all)) {
 			if err := insideWritable(n, all[n], writable); err != nil {

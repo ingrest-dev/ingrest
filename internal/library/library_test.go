@@ -1344,3 +1344,36 @@ func TestChangesNameTheirMounts(t *testing.T) {
 		t.Fatalf("applies %+v", e.st.applies)
 	}
 }
+
+func TestInstalledAppKeepsItsAnnotations(t *testing.T) {
+	manifest := func(extra string) *LibraryManifest {
+		m, err := ParseManifest([]byte("slug: x\nname: X\nversion: \"1\"\ncategory: other\ndescription: d\ncompose: |\n  services:\n    a:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n" + extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	const team, other = "      annotations: {com.example.team: shop}\n", "      annotations: {com.example.team: other}\n"
+	dir := filepath.Join(t.TempDir(), "x1")
+	files := func(m *LibraryManifest) stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	for name, c := range map[string]struct {
+		running, next string
+		installed, ok bool
+	}{
+		"new install":      {next: team},
+		"same as running":  {running: team, next: team, installed: true, ok: true},
+		"changed value":    {running: team, next: other, installed: true},
+		"added to a stack": {next: team, installed: true},
+		"taken out":        {running: team, installed: true, ok: true},
+		"never had any":    {installed: true, ok: true},
+	} {
+		var deployed *stacks.StackFiles
+		if c.installed {
+			deployed = &stacks.StackFiles{StackBundle: stacks.Simple(files(manifest(c.running)))}
+		}
+		m := manifest(c.next)
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files(m), deployed); (err == nil) != c.ok {
+			t.Errorf("%s: ok %v, got %v", name, c.ok, err)
+		}
+	}
+}
