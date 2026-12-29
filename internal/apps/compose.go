@@ -79,12 +79,33 @@ func (d *deployRun) composeEnv() map[string]string {
 	return env
 }
 
-func loadComposeAt(ctx context.Context, name, code, dir, file string, env map[string]string, profiles []string, loaded func(string)) (*types.Project, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, file))
+const maxRepoFile = 16 << 20
+
+var errTooLarge = fmt.Errorf("larger than %d MiB", maxRepoFile>>20)
+
+func readRepoFile(p string) ([]byte, error) {
+	f, err := os.Open(p)
 	if err != nil {
 		return nil, err
 	}
-	if dotenv, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxRepoFile+1))
+	if err == nil && len(raw) > maxRepoFile {
+		err = fmt.Errorf("%s: %w", filepath.Base(p), errTooLarge)
+	}
+	return raw, err
+}
+
+func loadComposeAt(ctx context.Context, name, code, dir, file string, env map[string]string, profiles []string, loaded func(string)) (*types.Project, error) {
+	raw, err := readRepoFile(filepath.Join(dir, file))
+	if err != nil {
+		return nil, err
+	}
+	dotenv, err := readRepoFile(filepath.Join(dir, ".env"))
+	if errors.Is(err, errTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		repo, err := compose.ParseEnv(string(dotenv))
 		if err != nil {
 			return nil, fmt.Errorf(".env: %w", err)
