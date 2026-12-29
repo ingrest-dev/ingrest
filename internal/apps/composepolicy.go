@@ -330,6 +330,8 @@ func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, 
 		return fmt.Errorf("service %s joins site upstreams through discovery labels", name)
 	case svc.UseAPISocket || svc.Provider != nil:
 		return fmt.Errorf("service %s uses use_api_socket or provider", name)
+	case len(svc.Annotations) > 0:
+		return fmt.Errorf("service %s sets annotations, which reach the container runtime on the host; remove them or use labels", name)
 	case svc.Runtime != "" && svc.Runtime != "runc":
 		return fmt.Errorf("service %s picks the container runtime %s", name, svc.Runtime)
 	case len(svc.PreStart) > 0 || slices.ContainsFunc(append(slices.Clone(svc.PostStart), svc.PreStop...), func(h types.ServiceHook) bool { return h.Privileged }):

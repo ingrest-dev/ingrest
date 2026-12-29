@@ -369,6 +369,7 @@ compose: |
 		"external net":                        base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
 		"pooler no pg":                        "pooler: transaction\n" + base,
 		"api socket":                          strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
+		"annotations":                         strings.Replace(base, "      image:", "      annotations: {com.example.team: shop}\n      image:", 1),
 		"discovery label":                     strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
 		"pre_start":                           strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
 		"privileged hook":                     strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),

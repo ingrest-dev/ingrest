@@ -76,6 +76,7 @@ func TestRepoComposeNeedsHostAccess(t *testing.T) {
 		"under bind volume": "    volumes: [\"v:/v\", \"./conf/token:/t:ro\"]\nvolumes:\n  v:\n    driver: local\n    driver_opts: {type: none, o: bind, device: ./conf}\n",
 		"device request":    "    deploy:\n      resources:\n        reservations:\n          devices: [{capabilities: [gpu]}]\n",
 		"oci runtime":       "    runtime: nvidia\n",
+		"annotations":       "    annotations:\n      com.example.team: shop\n",
 		"seccomp profile":   "    security_opt: [\"seccomp=./allow.json\"]\n",
 		"apparmor profile":  "    security_opt: [\"apparmor=other\"]\n",
 		"selinux type":      "    security_opt: [\"label:type:spc_t\"]\n",

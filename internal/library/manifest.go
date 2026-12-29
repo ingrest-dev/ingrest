@@ -465,6 +465,9 @@ func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, s
 		if len(svc.CapAdd) > 0 || len(svc.Devices) > 0 || len(svc.Gpus) > 0 || len(svc.VolumesFrom) > 0 || slices.ContainsFunc(svc.SecurityOpt, compose.WeakSecurityOpt) {
 			return invalid("compose", "service %s adds capabilities, devices, GPUs, volumes_from or unconfined security options", name)
 		}
+		if len(svc.Annotations) > 0 {
+			return invalid("compose", "service %s sets annotations, which reach the container runtime on the host; use labels", name)
+		}
 		if svc.Runtime != "" && svc.Runtime != "runc" {
 			return invalid("compose", "service %s picks the container runtime %s", name, svc.Runtime)
 		}
