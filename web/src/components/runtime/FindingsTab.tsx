@@ -10,6 +10,7 @@ import {
   customIcon,
   ruleIcons,
   ruleTitle,
+  targetText,
   runtimeRanges,
   type RuntimeRange,
 } from "@/components/runtime/runtime";
@@ -126,9 +127,9 @@ export default function FindingsTab() {
                         </span>
                         <span
                           className="text-muted-foreground truncate font-mono text-xs"
-                          title={f.target}
+                          title={targetText(f.target)}
                         >
-                          {f.target}
+                          {targetText(f.target)}
                         </span>
                       </div>
                     </div>

@@ -8811,6 +8811,7 @@ export default {
     },
   },
   runtime: {
+    otherTargets: "Others over the hourly limit of 500 for this rule and source",
     title: "Runtime security",
     subtitle: "What processes on this server run, write and connect to.",
     turnOn: "Turn on",

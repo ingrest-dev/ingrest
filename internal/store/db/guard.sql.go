@@ -237,3 +237,20 @@ func (q *Queries) PruneGuardFindings(ctx context.Context, arg PruneGuardFindings
 	_, err := q.db.ExecContext(ctx, pruneGuardFindings, arg.NodeID, arg.LastSeen)
 	return err
 }
+
+const trimGuardFindings = `-- name: TrimGuardFindings :exec
+DELETE FROM guard_findings WHERE guard_findings.node_id = ?1 AND guard_findings.id IN (
+    SELECT g.id FROM guard_findings g WHERE g.node_id = ?1 AND g.severity = ?2 ORDER BY g.last_seen DESC, g.id LIMIT -1 OFFSET ?3
+)
+`
+
+type TrimGuardFindingsParams struct {
+	NodeID   string
+	Severity string
+	Keep     int64
+}
+
+func (q *Queries) TrimGuardFindings(ctx context.Context, arg TrimGuardFindingsParams) error {
+	_, err := q.db.ExecContext(ctx, trimGuardFindings, arg.NodeID, arg.Severity, arg.Keep)
+	return err
+}

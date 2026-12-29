@@ -172,6 +172,12 @@ describe("RuntimePage", () => {
       .toBeVisible();
   });
 
+  it("names the row that counts findings over the limit", async () => {
+    stub(on, undefined, undefined, [{ ...finding, target: "*" }]);
+    await using screen = await render(<RuntimePage />, { path: "/runtime" });
+    await expect.element(screen.getByText(/Others over the hourly limit/)).toBeVisible();
+  });
+
   it("opens a finding and ignores similar ones", async () => {
     const api = stub(on);
     await using screen = await render(<RuntimePage />, { path: "/runtime" });
