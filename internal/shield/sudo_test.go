@@ -98,7 +98,7 @@ func TestRulesThatBanNeedSudo(t *testing.T) {
 			step("other conditions", true, "PUT", rule, ban(map[string]any{"conditions": everything}), "probes@"+siteA)
 			step("rule off", false, "PUT", rule+"/enabled", off, "")
 			step("rule on", true, "PUT", rule+"/enabled", on, "probes@"+siteA)
-			step("site mode", false, "PUT", "/shield/sites/"+siteA, map[string]any{"mode": "on"}, "probes@"+siteA)
+			step("site mode", true, "PUT", "/shield/sites/"+siteA, map[string]any{"mode": "on"}, "probes@"+siteA)
 			step("rule without the ban", false, "PUT", rule, ruleBody(nil), "")
 			step("new rule with a ban", true, "POST", "/shield/rules", ban(map[string]any{"name": "second"}), "second@"+siteA)
 			step("delete", false, "DELETE", "/shield/rules/"+id, nil, "")

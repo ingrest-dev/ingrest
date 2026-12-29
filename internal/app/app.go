@@ -2046,7 +2046,7 @@ func (a *App) siteShield(ctx context.Context, siteID string, on bool) error {
 	if on {
 		mode = shield.ModeOn
 	}
-	_, err := a.Shield.SetSiteMode(ctx, shield.Options{Actor: "library"}, siteID, mode)
+	_, err := a.Shield.SetSiteMode(ctx, shield.Options{Actor: "library", Sudo: true}, siteID, mode)
 	return err
 }
 

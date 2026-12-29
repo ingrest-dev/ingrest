@@ -336,11 +336,13 @@ export default function ShieldRuleSheet({
   async function remove() {
     if (!rule) return;
     await runDelete(async () => {
-      await deleteShieldRule({
-        path: {
-          id: rule.id,
-        },
-      });
+      await withSudo(() =>
+        deleteShieldRule({
+          path: {
+            id: rule.id,
+          },
+        }),
+      );
       notifySuccess(t("shield.rule.deleted"));
       setConfirmDelete(false);
       onOpenChange?.(false);

@@ -271,6 +271,22 @@ func (c Config) Mode(site string) string {
 	return ModeOff
 }
 
+func (c Config) attack(now time.Time) bool {
+	return c.Attack != nil && now.Before(*c.Attack)
+}
+
+func (c Config) modeAt(site string, now time.Time) string {
+	if c.attack(now) {
+		return ModeChallenge
+	}
+	return c.Mode(site)
+}
+
+func (c Config) actsOn(site string, now time.Time) bool {
+	m := c.modeAt(site, now)
+	return m == ModeOn || m == ModeChallenge
+}
+
 func (c Config) rule(id string) (int, *ShieldRule) {
 	for i := range c.Rules {
 		if c.Rules[i].ID == id {

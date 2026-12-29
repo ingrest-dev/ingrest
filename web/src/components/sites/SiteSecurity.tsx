@@ -22,6 +22,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody } from "@/components/kit/table";
 import { describeError, notifyError, notifyWarning } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
 export default function SiteSecurity() {
@@ -57,14 +58,16 @@ export default function SiteSecurity() {
   async function setMode(mode: ShieldSiteItem["mode"]) {
     setModeBusy(true);
     try {
-      const { data } = await setShieldSiteMode({
-        path: {
-          id: site.id,
-        },
-        body: {
-          mode,
-        },
-      });
+      const { data } = await withSudo(() =>
+        setShieldSiteMode({
+          path: {
+            id: site.id,
+          },
+          body: {
+            mode,
+          },
+        }),
+      );
       if (data?.conflicts.length) notifyWarning(t("sites.shield.conflict"));
       await qc.invalidateQueries({
         queryKey: ["shield"],

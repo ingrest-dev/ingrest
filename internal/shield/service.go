@@ -291,7 +291,7 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 			return nil, err
 		}
 		_ = validateConfig(&base, list)
-		if addsBans(base, next) {
+		if addsBans(base, next) || exposesToBans(base, next, list, s.deps.Now()) {
 			return nil, ErrBanSudo
 		}
 	}
@@ -343,6 +343,59 @@ func addsBans(cur, next Config) bool {
 			return true
 		}
 		return len(was.Sites) > 0 && (len(r.Sites) == 0 || slices.ContainsFunc(r.Sites, func(id string) bool { return !slices.Contains(was.Sites, id) }))
+	})
+}
+
+func exposesToBans(cur, next Config, list []sites.Site, now time.Time) bool {
+	for _, site := range list {
+		if siteGuardError(site) != nil || !next.actsOn(site.ID, now) {
+			continue
+		}
+		acts := cur.actsOn(site.ID, now)
+		for i, r := range next.Rules {
+			if !r.bans() || !r.covers(site.ID) {
+				continue
+			}
+			if !acts || losesAllow(cur, next.Rules[:i], r.ID, site.ID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func losesAllow(cur Config, above []ShieldRule, ban, site string) bool {
+	at, _ := cur.rule(ban)
+	if at < 0 {
+		return false
+	}
+	return slices.ContainsFunc(cur.Rules[:at], func(was ShieldRule) bool {
+		return was.allows(site) && !slices.ContainsFunc(above, func(r ShieldRule) bool {
+			return r.ID == was.ID && r.allows(site) && matchesAll(was.Conditions, r.Conditions)
+		})
+	})
+}
+
+func (r ShieldRule) covers(site string) bool {
+	return len(r.Sites) == 0 || slices.Contains(r.Sites, site)
+}
+
+func (r ShieldRule) allows(site string) bool {
+	return r.Action == ActionAllow && !r.Disabled && r.covers(site)
+}
+
+func matchesAll(was, next []ShieldCondition) bool {
+	return !slices.ContainsFunc(next, func(n ShieldCondition) bool {
+		return !slices.ContainsFunc(was, func(w ShieldCondition) bool {
+			if w.Field != n.Field || w.Header != n.Header || w.Op != n.Op {
+				return false
+			}
+			less, more := w.Values, n.Values
+			if n.negated() {
+				less, more = more, less
+			}
+			return !slices.ContainsFunc(less, func(v string) bool { return !slices.Contains(more, v) })
+		})
 	})
 }
 
