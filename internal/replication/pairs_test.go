@@ -225,3 +225,35 @@ func TestPairFollowsItsNodes(t *testing.T) {
 		t.Fatalf("pair kept without its node: %v", err)
 	}
 }
+
+func TestFailedPromotionIsNotRecorded(t *testing.T) {
+	for name, recorded := range map[string]bool{"recorded": true, "not recorded": false} {
+		t.Run(name, func(t *testing.T) {
+			s, f := pairedRig(t)
+			if !recorded {
+				s.dropPair(t.Context(), repID)
+			}
+			for step, broken := range map[string]func(){
+				"unclean stop":    func() { f.reply[fenceCall] = postgres.PgFence{} },
+				"fence refused":   func() { f.fail[fenceCall] = http.StatusConflict },
+				"promote refused": func() { f.fail[promoteCall] = http.StatusConflict },
+			} {
+				broken()
+				if out, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: repID}); err == nil {
+					t.Fatalf("%s: %+v", step, out)
+				}
+				if p := pairRow(t, s); p == nil || p.PromotedAt.Valid || p.PrimaryNode.String != store.LocalNode {
+					t.Fatalf("%s: %+v", step, p)
+				}
+				f.reply[fenceCall] = postgres.PgFence{Clean: true, LSN: "1/28"}
+				clear(f.fail)
+			}
+			if _, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: repID}); err != nil {
+				t.Fatal(err)
+			}
+			if p := pairRow(t, s); p == nil || !p.PromotedAt.Valid {
+				t.Fatalf("after the promotion: %+v", p)
+			}
+		})
+	}
+}

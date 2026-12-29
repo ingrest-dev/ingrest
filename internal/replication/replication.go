@@ -404,7 +404,7 @@ func (s *Service) Promote(ctx context.Context, in ReplPromoteInput) (*ReplPromot
 	}
 	recorded := pair.StandbyInstance != ""
 	pair.StandbyInstance, pair.StandbyNode, pair.PrimaryInstance = in.ReplicaInstance, rNode, primary
-	if err := s.savePromotion(ctx, pair, recorded); err != nil {
+	if err := s.savePair(ctx, pair, recorded); err != nil {
 		return nil, err
 	}
 	if perr == nil {
@@ -434,6 +434,7 @@ func (s *Service) Promote(ctx context.Context, in ReplPromoteInput) (*ReplPromot
 	if err := s.call(ctx, rNode, rName, http.MethodPost, "/postgres/"+in.ReplicaInstance+"/promote", body, &job.Body); err != nil {
 		return nil, err
 	}
+	s.savePromoted(ctx, in.ReplicaInstance)
 	out.Node, out.JobID = rNode, job.Body.JobID
 	return out, nil
 }

@@ -208,18 +208,18 @@ func (s *Service) insertPair(ctx context.Context, p db.PgPair) error {
 	return nil
 }
 
-func (s *Service) savePromotion(ctx context.Context, p db.PgPair, recorded bool) error {
-	now := store.Now()
+func (s *Service) savePair(ctx context.Context, p db.PgPair, recorded bool) error {
 	if !recorded {
-		p.CreatedAt = now
+		p.CreatedAt = store.Now()
 		if err := s.insertPair(ctx, p); err != nil {
 			return err
 		}
 	}
-	if err := s.st.Q.SetPgPairPrimaryNode(ctx, db.SetPgPairPrimaryNodeParams{PrimaryNode: p.PrimaryNode, StandbyInstance: p.StandbyInstance}); err != nil {
-		return err
-	}
-	return s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: store.NullTime(now), StandbyInstance: p.StandbyInstance})
+	return s.st.Q.SetPgPairPrimaryNode(ctx, db.SetPgPairPrimaryNodeParams{PrimaryNode: p.PrimaryNode, StandbyInstance: p.StandbyInstance})
+}
+
+func (s *Service) savePromoted(ctx context.Context, standby string) {
+	store.LogErr("record a promotion", s.st.Q.SetPgPairPromoted(context.WithoutCancel(ctx), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(store.Now()), StandbyInstance: standby}))
 }
 
 func (s *Service) dropPair(ctx context.Context, standby string) {
