@@ -1253,6 +1253,10 @@ export type Autoban = {
 
 export type BackupContentsOutBody = {
     items: Array<BackupItem>;
+    /**
+     * Archive sets: the list is not signed by this server (an older backup, another server or a changed file); restoring from it needs accept_unsigned
+     */
+    unsigned?: boolean;
 };
 
 export type BackupEnabledInBody = {
@@ -1401,6 +1405,10 @@ export type BackupItem = {
     key: string;
     kind: 'pg' | 'volume' | 'path' | 'panel';
     label: string;
+    /**
+     * Archive sets: not a source of the set now
+     */
+    outside?: boolean;
     paths: Array<string>;
     /**
      * Archive sets: SHA-256 of the file
@@ -1525,6 +1533,10 @@ export type BackupRestoreDetails = {
 
 export type BackupRestoreInput = {
     /**
+     * Archive sets: restore although the list of the snapshot is not signed by this server (unsigned in the plan). Check the targets first
+     */
+    accept_unsigned?: boolean;
+    /**
      * Read the storage as it was at this time (protected S3 storages keep earlier versions)
      */
     at?: string;
@@ -1563,6 +1575,10 @@ export type BackupRestorePlan = {
      */
     dir?: string;
     items: Array<BackupRestorePlanItem>;
+    /**
+     * Archive sets: the list of the snapshot is not signed by this server (an older backup, another server or a changed file); restoring it needs accept_unsigned
+     */
+    unsigned?: boolean;
 };
 
 export type BackupRestorePlanItem = {
@@ -3823,6 +3839,20 @@ export type DoctorOutBody = {
     items: Array<Check>;
 };
 
+export type DownloadLinkInBody = {
+    /**
+     * Address of the GET operation with its query, as the browser sends it: /api/v1/files/download?path=…
+     */
+    path: string;
+};
+
+export type DownloadLinkOutBody = {
+    /**
+     * The same address with a ticket. It works for a minute, only for this address and only with the session cookie
+     */
+    url: string;
+};
+
 export type EabItem = {
     ca: string;
     directory_url?: string;
@@ -4136,7 +4166,7 @@ export type EdgeZone = {
 
 export type EngineConfig = {
     /**
-     * Current daemon.json
+     * Current daemon.json, with passwords and tokens masked
      */
     content?: string;
     /**
@@ -4835,6 +4865,69 @@ export type Forward = {
      */
     target_addr?: string;
     target_port: number;
+};
+
+export type FwConfirmOutBody = {
+    /**
+     * While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest
+     */
+    acme_window_until?: string;
+    /**
+     * Whether the ingrest table is loaded
+     */
+    active: boolean;
+    /**
+     * Whether the nft command is installed
+     */
+    available: boolean;
+    /**
+     * Id of the pending change, returned by dry_run
+     */
+    change?: string;
+    /**
+     * Confirmed configuration
+     */
+    config: Config;
+    /**
+     * What confirming makes permanent, returned by dry_run: unified diff of the nftables script
+     */
+    diff?: string;
+    /**
+     * Why the drop log cannot read the kernel log group now; it retries every minute
+     */
+    drop_log_error?: string;
+    /**
+     * True when nothing was confirmed
+     */
+    dry_run?: boolean;
+    /**
+     * Ports always opened after user rules: panel, SSH, the web server and stream sites
+     */
+    essentials: Array<Port>;
+    /**
+     * Sources of only rules that lost most of their addresses in an update; the previous data stays until it is accepted
+     */
+    held?: Array<string>;
+    /**
+     * allow_ips of config.yaml the firewall could not take as panel sources; they limit who reaches the panel until the panel row has sources
+     */
+    kept_allow_ips?: Array<string>;
+    /**
+     * Applied change waiting for confirmation; reverted at the deadline
+     */
+    pending?: Pending;
+    /**
+     * Command that prints the whole loaded ruleset on the host, service rules included
+     */
+    ruleset_command: string;
+    /**
+     * Rules the panel checks before user rules: IPv6 neighbour discovery, DHCPv6, container DNS, PostgreSQL replication ports
+     */
+    system: Array<FirewallSystemRule>;
+    /**
+     * Signed list of search engine, AI crawler, monitor and webhook ranges that skips country restrictions on site ports unless trusted_bots_off is set
+     */
+    trusted_bots: FirewallTrustedBots;
 };
 
 export type FwCountersOutBody = {
@@ -7293,6 +7386,9 @@ export type OutboundName = {
      * Average
      */
     latency_ms: number;
+    /**
+     * * sums the names above the limit of new names per workload and hour
+     */
     name: string;
     nxdomain: number;
     queries: number;
@@ -7620,6 +7716,21 @@ export type PanelPublic = {
     web_server?: boolean;
 };
 
+export type PanelRestoreAccess = {
+    /**
+     * Applications signed in over OAuth in the backup that keep their access after the restore
+     */
+    grants: Array<string>;
+    /**
+     * The backup is of the panel this server runs: tokens, grants and passkeys removed since the backup stay removed
+     */
+    same_panel: boolean;
+    /**
+     * API tokens of the backup that work after the restore
+     */
+    tokens: Array<string>;
+};
+
 export type PanelRestoreAccount = {
     passkeys: number;
     two_factor: boolean;
@@ -7674,6 +7785,7 @@ export type PanelRestoreLockout = {
 };
 
 export type PanelRestoreReport = {
+    access?: PanelRestoreAccess;
     /**
      * Sign in with this account once the restored panel runs
      */
@@ -8238,6 +8350,10 @@ export type PgExecInput = {
      * One or more statements. Several statements run in one transaction unless they contain their own COMMIT
      */
     sql: string;
+    /**
+     * Run as the instance administrator. Triggers, views, checks and other functions that apps made in this database then run with administrator rights over the whole instance: use it only when the statement needs them and you trust the code in the database
+     */
+    superuser?: boolean;
     /**
      * Seconds to wait, default 60
      */
@@ -9653,6 +9769,10 @@ export type ReplPromoteInput = {
      * The primary is gone: promote without waiting for its last changes. The panel still fences it if it answers
      */
     primary_dead?: boolean;
+    /**
+     * Node of the primary; empty takes the recorded one or looks it up
+     */
+    primary_node?: string;
     replica_instance: string;
     /**
      * Node of the standby; empty looks it up by the instance id
@@ -9662,7 +9782,7 @@ export type ReplPromoteInput = {
 
 export type ReplPromoted = {
     /**
-     * The old primary was stopped and fenced
+     * The old primary was stopped and fenced; false when a node that does not answer could be its real one
      */
     fenced: boolean;
     /**
@@ -10852,7 +10972,7 @@ export type RestoreInput = {
      */
     mode: 'clean' | 'new';
     /**
-     * new: owner role; default the instance user
+     * new: owner role. Without it, or with an owner that has superuser rights, a new role without login named like the database becomes the owner
      */
     owner?: string;
     /**
@@ -11103,7 +11223,7 @@ export type RuntimeFinding = {
     rule_name?: string;
     severity: 'info' | 'warning' | 'critical';
     /**
-     * File path, or parent and child of a process start
+     * File path, or parent and child of a process start; * counts what is over 500 different findings of one rule and workload an hour
      */
     target: string;
     uid: number;
@@ -11444,6 +11564,9 @@ export type SessionItem = {
 };
 
 export type SessionOutBody = {
+    /**
+     * Secret of the session: send it as X-CSRF-Token with every request, the cookie alone is refused. It is shown only here
+     */
     csrf_token: string;
 };
 
@@ -11782,7 +11905,7 @@ export type ShieldPreviewInBody = {
 export type ShieldRule = {
     action: 'allow' | 'block' | 'limit' | 'challenge';
     /**
-     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy
+     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy. A browser request that comes from another site's page is blocked without the ban and counts toward the autoban threshold
      */
     ban?: boolean;
     /**
@@ -11826,7 +11949,7 @@ export type ShieldRuleHits = {
 export type ShieldRuleItem = {
     action: 'allow' | 'block' | 'limit' | 'challenge';
     /**
-     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy
+     * Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy. A browser request that comes from another site's page is blocked without the ban and counts toward the autoban threshold
      */
     ban?: boolean;
     /**
@@ -12873,7 +12996,6 @@ export type StatusBody = {
 
 export type StatusOutBody = {
     authenticated: boolean;
-    csrf_token?: string;
     /**
      * Second factor is switched off by dev.insecure_skip_2fa
      */
@@ -14756,6 +14878,31 @@ export type ForgetTrustedDeviceResponses = {
 };
 
 export type ForgetTrustedDeviceResponse = ForgetTrustedDeviceResponses[keyof ForgetTrustedDeviceResponses];
+
+export type CreateDownloadLinkData = {
+    body: DownloadLinkInBody;
+    path?: never;
+    query?: never;
+    url: '/account/download-link';
+};
+
+export type CreateDownloadLinkErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateDownloadLinkError = CreateDownloadLinkErrors[keyof CreateDownloadLinkErrors];
+
+export type CreateDownloadLinkResponses = {
+    /**
+     * OK
+     */
+    200: DownloadLinkOutBody;
+};
+
+export type CreateDownloadLinkResponse = CreateDownloadLinkResponses[keyof CreateDownloadLinkResponses];
 
 export type ListPasskeysData = {
     body?: never;
@@ -20173,7 +20320,12 @@ export type ListFilesResponse = ListFilesResponses[keyof ListFilesResponses];
 export type ArchiveFilesData = {
     body: FileArchiveInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/archive';
 };
 
@@ -20278,7 +20430,12 @@ export type ReadFileResponse = ReadFileResponses[keyof ReadFileResponses];
 export type WriteFileData = {
     body: FileWriteInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/content';
 };
 
@@ -20303,7 +20460,12 @@ export type WriteFileResponse = WriteFileResponses[keyof WriteFileResponses];
 export type CopyFileData = {
     body: FileMoveInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/copy';
 };
 
@@ -20383,7 +20545,12 @@ export type DownloadFileResponse = DownloadFileResponses[keyof DownloadFileRespo
 export type ExtractArchiveData = {
     body: FileExtractInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/extract';
 };
 
@@ -20408,7 +20575,12 @@ export type ExtractArchiveResponse = ExtractArchiveResponses[keyof ExtractArchiv
 export type FetchFileUrlData = {
     body: FileFetchInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/fetch';
 };
 
@@ -20433,7 +20605,12 @@ export type FetchFileUrlResponse = FetchFileUrlResponses[keyof FetchFileUrlRespo
 export type CreateDirectoryData = {
     body: FileMkdirInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/mkdir';
 };
 
@@ -20458,7 +20635,12 @@ export type CreateDirectoryResponse = CreateDirectoryResponses[keyof CreateDirec
 export type MoveFileData = {
     body: FileMoveInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/move';
 };
 
@@ -20674,7 +20856,12 @@ export type RestoreTrashItemData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         */
+        real_path?: string;
+    };
     url: '/files/trash/{id}/restore';
 };
 
@@ -20804,7 +20991,16 @@ export type AcceptFirewallDataResponse = AcceptFirewallDataResponses[keyof Accep
 export type ConfirmFirewallData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Return the id and the diff of the pending change without confirming it
+         */
+        dry_run?: boolean;
+        /**
+         * Id from dry_run: confirm only this change, refuse when another one is pending
+         */
+        change?: string;
+    };
     url: '/firewall/confirm';
 };
 
@@ -20821,7 +21017,7 @@ export type ConfirmFirewallResponses = {
     /**
      * OK
      */
-    200: State;
+    200: FwConfirmOutBody;
 };
 
 export type ConfirmFirewallResponse = ConfirmFirewallResponses[keyof ConfirmFirewallResponses];
