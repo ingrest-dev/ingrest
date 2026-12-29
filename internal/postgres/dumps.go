@@ -21,6 +21,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 func dumpView(d db.PgDump) PgDump {
@@ -257,6 +258,8 @@ func (s *Service) RunDump(ctx context.Context, log Logger, p DumpParams) error {
 	return err
 }
 
+const dumpLockWait = "10min"
+
 func dumpFlags(format string, raw bool) []string {
 	switch {
 	case format == "plain":
@@ -278,8 +281,12 @@ func (s *Service) dump(ctx context.Context, log Logger, d db.PgDump, raw bool) e
 	flags := dumpFlags(d.Format, raw)
 	log.Logf("pg_dump %s %s → %s", strings.Join(flags, " "), d.Database, d.File)
 	start := time.Now()
-	cmd := append(append([]string{"pg_dump"}, flags...), "--no-password", "-d", dbConn(d.Database), "-f", "/dumps/"+d.File)
-	if err := s.tool(ctx, r, toolSpec{cmd: cmd}, log); err != nil {
+	cmd := append(append([]string{"pg_dump"}, flags...), "--no-password", "--lock-wait-timeout="+dumpLockWait, "-d", dbConn(d.Database), "-f", "/dumps/"+d.File)
+	out := &textx.TailWriter{Max: 64 << 10}
+	if err := s.tool(ctx, r, toolSpec{cmd: cmd}, io.MultiWriter(log, out)); err != nil {
+		if strings.Contains(out.String(), "LOCK TABLE") {
+			return fmt.Errorf("%w: a table stayed locked for %s; end the session that holds the lock and dump again", err, dumpLockWait)
+		}
 		return err
 	}
 	if st, err := os.Lstat(filepath.Join(s.dumpDir(r.ID), d.File)); err == nil {
