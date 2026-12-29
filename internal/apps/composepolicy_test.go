@@ -59,6 +59,7 @@ func TestRepoComposeNeedsHostAccess(t *testing.T) {
 		"env_file out":      "    env_file: /etc/shadow\n",
 		"label_file out":    "    label_file: /etc/shadow\n",
 		"label under rw":    "    volumes: [\".:/app\"]\n    label_file: conf/app.env\n",
+		"label is rw":       "    volumes: [\"./compose.yml:/c.yml\"]\n    label_file: compose.yml\n",
 		"under rw code":     "    volumes: [\".:/app\", \"./conf/x:/host:ro\"]\n",
 		"secret out":        "    secrets: [key]\nsecrets:\n  key:\n    file: /root/.ssh/id_ed25519\n",
 		"secret under rw":   "    volumes: [\".:/app\"]\n    secrets: [key]\nsecrets:\n  key:\n    file: conf/token\n",

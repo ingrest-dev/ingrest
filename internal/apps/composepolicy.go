@@ -301,10 +301,21 @@ func previewReach(p *types.Project) error {
 	return nil
 }
 
+func (h *hostPaths) mountedWritable(f string) bool {
+	real, ok := h.resolve(f)
+	return ok && slices.ContainsFunc(h.writable, func(w string) bool {
+		rw, ok := h.resolve(w)
+		return ok && rw == real
+	})
+}
+
 func (h *hostPaths) labelFiles(name string, files []string) error {
 	for _, f := range files {
 		if !h.inside(f) {
 			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
+		}
+		if h.mountedWritable(f) {
+			return fmt.Errorf("service %s reads label_file %s, which a container may change", name, f)
 		}
 		labels, err := h.labelFile(f)
 		if err != nil {
