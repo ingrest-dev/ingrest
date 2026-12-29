@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/mounts"
@@ -202,10 +203,20 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("read %s: %w; %w", src, err, errUnchanged)
 	}
 	target := pin.path()
-	if parent, ok := pin.stageParent(); ok {
-		defer func() { _ = parent.Close() }()
-		if s.stageFits(ctx, log, t, snapshot, src, parent) {
-			return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+	size, err := s.treeSize(ctx, t, snapshot, src)
+	if err != nil {
+		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
+	} else {
+		if parent, ok := pin.stageParent(); ok {
+			defer func() { _ = parent.Close() }()
+			if s.stageFits(log, size, src, parent) {
+				return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+			}
+		}
+		if clear {
+			if err := s.roomInPlace(size, src, pin); err != nil {
+				return err
+			}
 		}
 	}
 	return pin.named(s.resticTree(ctx, log, t, snapshot, src, func(br *bufio.Reader) error {
@@ -226,12 +237,45 @@ const (
 	stageBlock    = 4096
 )
 
-func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot, src string, parent *pinnedDir) bool {
-	c, err := s.treeSize(ctx, t, snapshot, src)
-	if err != nil {
-		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
-		return false
+func (s *Service) roomInPlace(c sizeCount, src string, pin *pinnedDir) error {
+	free, ok := s.room(pin.fd())
+	if !ok || c.data <= free {
+		return nil
 	}
+	root, err := os.OpenRoot(pin.path())
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	defer func() { _ = root.Close() }()
+	have := free
+	err = walkRoot(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			have += st.Blocks * 512
+		}
+		return nil
+	})
+	if err != nil || c.data <= have {
+		return nil
+	}
+	return fmt.Errorf("%s needs %s and only %s would be free once the current files are gone: free up space or restore into a folder on a larger disk; %w", src, fsutil.HumanBytes(c.data), fsutil.HumanBytes(have), errUnchanged)
+}
+
+func plainRoom(fd int) (int64, bool) {
+	var st unix.Statfs_t
+	if err := unix.Fstatfs(fd, &st); err != nil || st.Bsize <= 0 || st.Type != unix.EXT4_SUPER_MAGIC && st.Type != unix.XFS_SUPER_MAGIC {
+		return 0, false
+	}
+	return mounts.Bytes(st.Bfree * uint64(st.Bsize)), true
+}
+
+func (s *Service) stageFits(log Logger, c sizeCount, src string, parent *pinnedDir) bool {
 	free, err := s.free(parent.name)
 	var st unix.Statfs_t
 	if err == nil {
@@ -264,6 +308,7 @@ func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) 
 type sizeCount struct {
 	buf   []byte
 	bytes int64
+	data  int64
 	nodes uint64
 }
 
@@ -291,6 +336,7 @@ func (c *sizeCount) add(line []byte) {
 	c.nodes++
 	c.bytes += stageBlock
 	if n.Type == "file" {
+		c.data += n.Size
 		c.bytes += (n.Size + stageBlock - 1) / stageBlock * stageBlock
 	}
 }
