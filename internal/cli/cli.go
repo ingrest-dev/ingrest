@@ -12,7 +12,6 @@ import (
 	"syscall"
 
 	"github.com/ingrest-dev/ingrest/internal/backups"
-
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/version"
 )
@@ -36,6 +35,11 @@ func init() {
 }
 
 func Run(args []string) int {
+	if len(args) > 0 && args[0] == backups.FenceCommand {
+		fmt.Fprintf(os.Stderr, "error: %v\n", backups.RunFenced(args[1:]))
+		return 1
+	}
+	backups.FenceExe = "/proc/self/exe"
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		usage(os.Stdout)
 		return 0

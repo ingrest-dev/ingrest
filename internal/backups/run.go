@@ -698,7 +698,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 		args = append(args, st.paths...)
 		pw := &progressWriter{log: log, last: -5}
 		unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the snapshot was taken with running containers: ")
-		err = s.restic(ctx, t.repo, pw, log, args...)
+		err = s.restic(ctx, t.repo.backing(st.paths), pw, log, args...)
 		if unpause != nil {
 			unpause()
 		}

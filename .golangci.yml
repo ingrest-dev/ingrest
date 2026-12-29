@@ -76,6 +76,10 @@ linters:
         text: "G703"
         linters:
           - gosec
+      - path: internal/backups/fence.go
+        text: "G702"
+        linters:
+          - gosec
       - path: internal/backups/rclone/rclone.go
         text: "G407"
         linters:

@@ -241,7 +241,7 @@ func (s *Service) safetyBackup(ctx context.Context, log Logger, job safetyJob) (
 	slices.Sort(job.running)
 	pw := &progressWriter{log: log, last: -5}
 	unpause, _ := s.pause(ctx, log, slices.Compact(job.running))
-	err = s.restic(ctx, t.repo, pw, log, args...)
+	err = s.restic(ctx, t.repo.backing(job.paths), pw, log, args...)
 	unpause()
 	if err != nil {
 		return "", fmt.Errorf("safety snapshot: %w", err)

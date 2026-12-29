@@ -144,6 +144,13 @@ type repo struct {
 	rclone   bool
 	probe    bool
 	readOnly bool
+	sources  []string
+}
+
+func (r *repo) backing(sources []string) *repo {
+	c := *r
+	c.sources = sources
+	return &c
 }
 
 func (r *repo) head() []string {
@@ -346,6 +353,7 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 		return err
 	}
 	full := append(append(r.head(), extra...), args...)
+	bin, full = s.guardSources(r, bin, full)
 	cmd := exec.CommandContext(ctx, bin, full...)
 	softCancel(cmd)
 	cmd.Env = r.env
