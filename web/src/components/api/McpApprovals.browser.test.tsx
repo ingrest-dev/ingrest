@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import type { McpApproval, McpWindow } from "@/api/gen";
 import { render } from "../../../test/render";
 import McpApprovals from "./McpApprovals";
@@ -119,4 +120,43 @@ it("keeps every button inside the card on a phone", async () => {
   const edge = screen.container.firstElementChild!.getBoundingClientRect().right;
   for (const b of screen.container.querySelectorAll("li button"))
     expect(b.getBoundingClientRect().right, b.textContent ?? "").toBeLessThanOrEqual(edge);
+});
+
+it.each([414, 1280])("shows every argument of a pending call at %i px", async (width) => {
+  await page.viewport(width, 900);
+  approvals = [
+    approval({
+      tool: "files_write",
+      arguments: {
+        content: "# rotate the application logs once a day\n".repeat(200),
+        items: [{ mode: 420 }],
+        path: "/srv/site/app.conf",
+      },
+      preview: "1 file changes",
+    }),
+  ];
+  await using screen = await render(<McpApprovals />);
+  await expect.element(screen.getByText("/srv/site/app.conf")).toBeVisible();
+  await expect.element(screen.getByText("1 file changes")).toBeVisible();
+  const names = [...screen.container.querySelectorAll("dt")].map((d) => d.textContent);
+  expect(names.map((n) => n!.split(" ")[0])).toEqual(["path", "items", "content"]);
+  const content = screen.container.querySelector("dl > div:last-child dd")!;
+  expect(content.textContent).toBe("# rotate the application logs once a day\n".repeat(200));
+  expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+  expect(getComputedStyle(content).overflowY).toBe("auto");
+});
+
+it("shows hidden characters as codes", async () => {
+  approvals = [
+    approval({
+      target: "site\u200b",
+      arguments: { path: "/srv/\u202efnoc.exe", note: "tab\tline\nnext\u00a0word" },
+      preview: "moves a\u2066b",
+    }),
+  ];
+  await using screen = await render(<McpApprovals />);
+  await expect.element(screen.getByText("U+202E")).toBeVisible();
+  for (const code of ["U+200B", "U+00A0", "U+2066"])
+    await expect.element(screen.getByText(code)).toBeVisible();
+  expect(screen.container.textContent).toContain("tab\tline\nnextU+00A0word");
 });
