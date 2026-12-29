@@ -24,6 +24,9 @@ const (
 	exchangeBudget = 8 * time.Second
 	staleWait      = 1800 * time.Millisecond
 	closeDelay     = exchangeBudget + time.Second
+
+	maxWaiting       = 4096
+	maxWaitingSource = 1024
 )
 
 type state struct {
@@ -45,6 +48,7 @@ type Server struct {
 	listeners map[string]*listener
 	rec       *recorder
 	flight    singleflight.Group
+	waiting   *slots
 	started   time.Time
 	acl       atomic.Pointer[[]netip.Prefix]
 	aclAt     atomic.Int64
@@ -55,7 +59,7 @@ type Server struct {
 }
 
 func New() *Server {
-	s := &Server{listeners: map[string]*listener{}, started: time.Now(), now: time.Now, port: "53"}
+	s := &Server{listeners: map[string]*listener{}, started: time.Now(), now: time.Now, port: "53", waiting: newSlots(maxWaitingSource, maxWaiting)}
 	s.rec = newRecorder(s.now())
 	s.nft = runNft
 	return s
@@ -366,13 +370,21 @@ func refuse(w dns.ResponseWriter, r *dns.Msg, code int) {
 func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, query) {
 	var q query
 	cfg := st.cfg
+	q.workload = cfg.workload(dst, src, s.local)
+	asker := q.workload
+	if asker == WorkloadUnknown {
+		asker = src.String()
+	}
 	if cfg.Passthrough {
+		if !s.waiting.take(asker) {
+			return nil, q
+		}
+		defer s.waiting.free(asker)
 		ctx, cancel := context.WithTimeout(context.Background(), exchangeBudget)
 		defer cancel()
 		resp, _ := st.fwd.exchange(ctx, withOwnID(r), s.now)
 		return resp, q
 	}
-	q.workload = cfg.workload(dst, src, s.local)
 	if rule := Match(cfg.Rules, q.workload, r.Question[0].Name); rule != nil {
 		q.blocked = rule.Action == ActionBlock
 		return applyRule(r, rule), q
@@ -393,6 +405,13 @@ func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, 
 			wait = t.C
 		}
 	}
+	if !s.waiting.take(asker) {
+		if stale == nil {
+			return nil, q
+		}
+		q.stale = true
+		return reply(stale, r), q
+	}
 	req := withOwnID(r)
 	ch := s.flight.DoChan(key, func() (v any, err error) {
 		defer crash.Recover("resolver.exchange", func(rec any) { v, err = nil, fmt.Errorf("upstream exchange failed: %v", rec) })
@@ -406,6 +425,7 @@ func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, 
 	})
 	select {
 	case res := <-ch:
+		s.waiting.free(asker)
 		m, _ := res.Val.(*dns.Msg)
 		if m != nil && (res.Err == nil || stale == nil) {
 			return reply(m.Copy(), r), q
@@ -414,6 +434,10 @@ func (s *Server) resolve(r *dns.Msg, st *state, dst, src netip.Addr) (*dns.Msg, 
 			return nil, q
 		}
 	case <-wait:
+		go func() {
+			<-ch
+			s.waiting.free(asker)
+		}()
 	}
 	q.stale = true
 	return reply(stale, r), q
