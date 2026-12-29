@@ -20,6 +20,8 @@ import (
 const (
 	BanMemory = 30 * 24 * time.Hour
 	maxBanTTL = 30 * 24 * time.Hour
+
+	maxAutoBans = 50000
 )
 
 type BanInput struct {

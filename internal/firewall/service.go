@@ -185,6 +185,7 @@ type Service struct {
 	bootKnown        bool
 	bootRS           *ruleset
 	bootDelay        time.Duration
+	maxAuto          int
 	bootTimer        *time.Timer
 	bootRest         string
 	trial            bool
@@ -269,7 +270,7 @@ func (s *Service) activeEntries(ctx context.Context, now time.Time) ([]entry, er
 }
 
 func NewService(st *store.Store, nft NFT, env Env) *Service {
-	return &Service{workloads: make(chan struct{}, 1), dropWake: make(chan struct{}, 1), listen: listenNflog, sockets: hostSockets, st: st, nft: nft, env: env, now: time.Now, window: ConfirmWindow, bootDelay: bootDelay, trustedURL: TrustedBotsURL, netSeen: map[string]bool{}, netRepaired: map[string]time.Time{}, netFixed: map[string]bool{}}
+	return &Service{workloads: make(chan struct{}, 1), dropWake: make(chan struct{}, 1), listen: listenNflog, sockets: hostSockets, st: st, nft: nft, env: env, now: time.Now, window: ConfirmWindow, bootDelay: bootDelay, maxAuto: maxAutoBans, trustedURL: TrustedBotsURL, netSeen: map[string]bool{}, netRepaired: map[string]time.Time{}, netFixed: map[string]bool{}}
 }
 
 func (s *Service) load(ctx context.Context) (Config, *Pending, error) {
@@ -1429,30 +1430,34 @@ type addedEntry struct {
 
 func (s *Service) addEntries(ctx context.Context, set string, list []EntryInput) ([]addedEntry, error) {
 	s.mu.Lock()
-	out, err := s.addEntriesLocked(ctx, set, list)
+	out, evicted, err := s.addEntriesLocked(ctx, set, list)
 	changed := err == nil && slices.ContainsFunc(out, func(a addedEntry) bool { return a.entry != nil })
-	if changed {
+	if changed || len(evicted) > 0 {
 		s.entriesToBoot(ctx)
 	}
 	s.mu.Unlock()
+	for _, cidr := range evicted {
+		s.notifyLifted(ctx, set, &cidr, new(error))
+	}
 	if changed {
 		s.notifyEntries(ctx, set, &err)
 	}
 	return out, err
 }
 
-func (s *Service) addEntriesLocked(ctx context.Context, set string, list []EntryInput) (out []addedEntry, err error) {
+func (s *Service) addEntriesLocked(ctx context.Context, set string, list []EntryInput) (out []addedEntry, evicted []string, err error) {
 	now := s.now()
 	if _, err := s.st.Q.PurgeExpiredFirewallEntries(ctx, store.NullTime(now)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	used, err := s.usedPrefixes(ctx, set, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out = make([]addedEntry, len(list))
 	var rows []db.InsertFirewallEntryParams
 	var fresh []netip.Prefix
+	auto := 0
 	for i, in := range list {
 		p := prefixOf(in.CIDR)
 		hit, ok := overlapping(used, p)
@@ -1473,19 +1478,34 @@ func (s *Service) addEntriesLocked(ctx context.Context, set string, list []Entry
 		if in.TTL > 0 {
 			row.ExpiresAt = store.NullTime(now.Add(in.TTL).UTC().Truncate(time.Second))
 		}
+		if in.Source != sourceManual {
+			auto++
+		}
 		rows = append(rows, row)
 		e := entryOut(db.FirewallEntry(row))
 		out[i].entry = &e
 	}
 	if len(rows) == 0 {
-		return out, nil
+		return out, nil, nil
 	}
-	added, touched := make([]string, 0, len(rows)), make([]string, 0, len(rows))
+	drop, err := s.overflow(ctx, set, auto, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	added, dropped := make([]string, 0, len(rows)), make([]string, 0, len(drop))
+	touched := make([]string, 0, len(rows)+len(drop))
 	for _, r := range rows {
 		added, touched = append(added, r.ID), append(touched, r.Cidr)
 	}
+	for _, e := range drop {
+		dropped, evicted = append(dropped, e.ID), append(evicted, e.Cidr)
+	}
+	touched = append(touched, evicted...)
 	live := s.liveLocked(context.WithoutCancel(ctx))
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		if err := deleteEntries(ctx, q, dropped); err != nil {
+			return err
+		}
 		for _, r := range rows {
 			if err := q.InsertFirewallEntry(ctx, r); err != nil {
 				return err
@@ -1494,23 +1514,28 @@ func (s *Service) addEntriesLocked(ctx context.Context, set string, list []Entry
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !live {
-		return out, nil
+		return out, evicted, nil
 	}
-	if err = s.addElements(ctx, set, rows, now); err == nil {
-		return out, nil
+	if len(drop) > 0 {
+		err = s.syncSets(ctx, set, touched)
+	} else {
+		err = s.addElements(ctx, set, rows, now)
+	}
+	if err == nil {
+		return out, evicted, nil
 	}
 	derr := s.st.Tx(context.WithoutCancel(ctx), func(q *db.Queries) error {
 		return deleteEntries(context.WithoutCancel(ctx), q, added)
 	})
 	serr := s.syncSets(ctx, set, touched)
 	if derr == nil {
-		return nil, errors.Join(err, serr)
+		return nil, evicted, errors.Join(err, serr)
 	}
 	slog.Error("firewall entries kept after a failed nft add", "set", set, "entries", len(rows), "err", errors.Join(err, derr))
-	return out, nil
+	return out, evicted, nil
 }
 
 func (s *Service) usedPrefixes(ctx context.Context, set string, now time.Time) ([]netip.Prefix, error) {
@@ -1541,6 +1566,19 @@ func cidrOf(p netip.Prefix) string {
 		return p.Addr().String()
 	}
 	return p.String()
+}
+
+func (s *Service) overflow(ctx context.Context, set string, add int, now time.Time) ([]db.FirstExpiringFirewallEntriesRow, error) {
+	if add == 0 {
+		return nil, nil
+	}
+	n, err := s.st.Q.CountAutoFirewallEntries(ctx, db.CountAutoFirewallEntriesParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(now)})
+	over := int(n) + add - s.maxAuto
+	if err != nil || over <= 0 {
+		return nil, err
+	}
+	s.env.Drift.Note(drift.Item{Key: "firewall.bans_full", Code: "bans_full", Args: []string{strconv.Itoa(s.maxAuto)}, Link: "/firewall"}, driftNote)
+	return s.st.Q.FirstExpiringFirewallEntries(ctx, db.FirstExpiringFirewallEntriesParams{NodeID: store.LocalNode, SetName: set, ExpiresAt: store.NullTime(now), Limit: int64(over)})
 }
 
 func deleteEntries(ctx context.Context, q *db.Queries, ids []string) error {

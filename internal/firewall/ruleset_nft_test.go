@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -189,4 +190,66 @@ func TestNftResyncSets(t *testing.T) {
 		t.Fatalf("the resync touched the chains\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	nftLoad(t, "cleanup", resetScript())
+}
+
+func TestNftBans(t *testing.T) {
+	if os.Getenv("INGREST_NFT_NETNS") != "1" {
+		t.Skip("set INGREST_NFT_NETNS=1 and run as root inside unshare -n")
+	}
+	s := newService(t, OSNFT{})
+	s.env.Root = t.TempDir()
+	s.maxAuto = 300
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	confirmed(t, s, cfg)
+	if _, err := s.AddEntry(t.Context(), SetBlock, EntryInput{CIDR: "203.0.113.0/24"}, netip.Addr{}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string) {
+		t.Helper()
+		rows, err := s.Entries(t.Context(), SetBlock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, got []string
+		for _, r := range rows {
+			want = append(want, r.CIDR)
+		}
+		for _, fam := range []string{"4", "6"} {
+			out, err := (OSNFT{}).Run(t.Context(), "", "list", "set", "inet", Table, SetBlock+fam)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, elems, _ := strings.Cut(string(out), "elements = { ")
+			elems, _, _ = strings.Cut(elems, " }")
+			for e := range strings.SplitSeq(elems, ",") {
+				if f := strings.Fields(e); len(f) > 0 {
+					got = append(got, f[0])
+				}
+			}
+		}
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: kernel has %d addresses, database %d\n%v\n%v", step, len(got), len(want), got, want)
+		}
+	}
+	for step, size := range []int{1, 150, 100, 40, 1, 200} {
+		var list []BanInput
+		for i := range size {
+			list = append(list, BanInput{IP: benchAddr(i%2 == 0, step<<8|i), TTL: time.Hour, Source: "shield"})
+		}
+		if _, err := s.BanAll(t.Context(), list); err != nil {
+			t.Fatal(err)
+		}
+		check(fmt.Sprintf("batch %d", step))
+	}
+	rows, err := s.Entries(t.Context(), SetBlock)
+	if err != nil || len(rows) != 301 {
+		t.Fatalf("%d bans, want 300 and the one by hand: %v", len(rows), err)
+	}
+	if err := s.dropEntries(t.Context(), SetBlock, rows[:20]); err != nil {
+		t.Fatal(err)
+	}
+	check("lifted")
 }

@@ -30,6 +30,7 @@ type fwT interface {
 type fwEntry struct {
 	set, cidr, comment string
 	expires            time.Time
+	auto               int
 }
 
 type fwMachine struct {
@@ -46,6 +47,7 @@ type fwMachine struct {
 	pending    *Config
 	deadline   time.Time
 	entries    map[string]fwEntry
+	bans       int
 }
 
 var (
@@ -57,6 +59,7 @@ var (
 	fwElemList = regexp.MustCompile(`elements = \{ (.*) \}`)
 	fwBot      = "100.64.1.201"
 	fwBotPeer  = "100.64.1.10"
+	fwBans     = []string{"203.0.113.5", "203.0.113.77", "198.51.100.7", "198.51.100.8", "100.65.0.9", "192.0.2.50", "2001:db8:0:1::/64", "2001:db8:5:6::/64", "2001:db9:1:1::/64"}
 )
 
 func newFwMachine(t *testing.T) *fwMachine {
@@ -112,6 +115,7 @@ func (m *fwMachine) start() {
 	s.now = func() time.Time { return m.now }
 	s.window = 2 * time.Minute
 	s.bootDelay = 0
+	s.maxAuto = 4
 	s.trustedURL = "https://bots.invalid/trusted-bots.txt"
 	s.env.ListsDir = filepath.Join(m.root, "lists")
 	s.env.Country = func(ip netip.Addr) string {
@@ -413,6 +417,55 @@ func (m *fwMachine) refused(t *rapid.T, what string, err error, before string) {
 	}
 }
 
+func (m *fwMachine) exempt(cfg Config, cidr string) bool {
+	p := prefixOf(cidr)
+	return slices.ContainsFunc(cfg.Exceptions, func(e string) bool {
+		if code, ok := strings.CutPrefix(e, countryPrefix); ok {
+			return inAny(fwGeo[code], p.Addr())
+		}
+		return prefixOf(e).Overlaps(p)
+	})
+}
+
+func (m *fwMachine) listed(set string, p netip.Prefix) bool {
+	for _, e := range m.entries {
+		if e.set == set && (e.expires.IsZero() || e.expires.After(m.now)) && prefixOf(e.cidr).Overlaps(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *fwMachine) firstAuto() string {
+	first, n := "", 0
+	for id, e := range m.entries {
+		if e.auto == 0 || !e.expires.IsZero() && !e.expires.After(m.now) {
+			continue
+		}
+		n++
+		if strings.HasPrefix(id, "new ") {
+			continue
+		}
+		if first == "" {
+			first = id
+			continue
+		}
+		f := m.entries[first]
+		switch {
+		case e.expires.IsZero() != f.expires.IsZero():
+			if f.expires.IsZero() {
+				first = id
+			}
+		case e.expires.Before(f.expires) || e.expires.Equal(f.expires) && e.auto < f.auto:
+			first = id
+		}
+	}
+	if n <= m.s.maxAuto {
+		return ""
+	}
+	return first
+}
+
 func (m *fwMachine) entryID(t *rapid.T) string {
 	var ids []string
 	for id, e := range m.entries {
@@ -635,6 +688,11 @@ func (m *fwMachine) actions() map[string]func(*rapid.T) {
 					t.Fatalf("confirm: %v", err)
 				}
 				m.confirmed, m.pending = *m.pending, nil
+				for id, e := range m.entries {
+					if e.auto > 0 && m.exempt(m.confirmed, e.cidr) {
+						delete(m.entries, id)
+					}
+				}
 			}
 		},
 		"revert": func(t *rapid.T) {
@@ -710,12 +768,7 @@ func (m *fwMachine) actions() map[string]func(*rapid.T) {
 			comment := rapid.SampledFrom([]string{"", "office", "scanner\x1b"}).Draw(t, "comment")
 			ttl := time.Duration(rapid.SampledFrom([]int{0, 24, 48}).Draw(t, "ttl hours")) * time.Hour
 			p := prefixOf(cidr)
-			overlaps := false
-			for _, e := range m.entries {
-				if e.set == set && (e.expires.IsZero() || e.expires.After(m.now)) && prefixOf(e.cidr).Overlaps(p) {
-					overlaps = true
-				}
-			}
+			overlaps := m.listed(set, p)
 			before := m.snapshot(t)
 			e, err := m.s.AddEntry(m.ctx, set, EntryInput{CIDR: cidr, Comment: comment, TTL: ttl}, fwCaller)
 			if overlaps || set == SetBlock && p.Contains(fwCaller) {
@@ -730,6 +783,42 @@ func (m *fwMachine) actions() map[string]func(*rapid.T) {
 				expires = m.now.Add(ttl)
 			}
 			m.entries[e.ID] = fwEntry{set: set, cidr: e.CIDR, comment: cleanComment(comment), expires: expires}
+		},
+		"ban": func(t *rapid.T) {
+			ips := rapid.SliceOfNDistinct(rapid.SampledFrom(fwBans), 1, 4, rapid.ID).Draw(t, "addresses")
+			ttl := time.Duration(rapid.SampledFrom([]int{24, 48}).Draw(t, "ttl hours")) * time.Hour
+			var list []BanInput
+			var want []BanResult
+			for _, ip := range ips {
+				list = append(list, BanInput{IP: ip, TTL: ttl, Reason: "shield", Source: "shield"})
+				want = append(want, BanResult{Excepted: m.exempt(m.effective(), ip), Already: m.listed(SetBlock, prefixOf(ip))})
+			}
+			got, err := m.s.BanAll(m.ctx, list)
+			if err != nil {
+				t.Fatalf("ban %v: %v", ips, err)
+			}
+			for i, ip := range ips {
+				switch {
+				case got[i].Excepted != want[i].Excepted, !want[i].Excepted && got[i].Already != want[i].Already:
+					t.Fatalf("ban %s: %+v, want %+v", ip, got[i], want[i])
+				case !got[i].Excepted && !got[i].Already:
+					m.bans++
+					m.entries["new "+ip] = fwEntry{set: SetBlock, cidr: ip, comment: "shield", expires: m.now.Add(ttl), auto: m.bans}
+				}
+			}
+			for id := m.firstAuto(); id != ""; id = m.firstAuto() {
+				delete(m.entries, id)
+			}
+			rows, err := m.s.Entries(m.ctx, SetBlock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range rows {
+				if e, ok := m.entries["new "+r.CIDR]; ok {
+					delete(m.entries, "new "+r.CIDR)
+					m.entries[r.ID] = e
+				}
+			}
 		},
 		"editEntry": func(t *rapid.T) {
 			id := m.entryID(t)

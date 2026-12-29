@@ -38,6 +38,24 @@ func (q *Queries) AddFirewallCounters(ctx context.Context, arg AddFirewallCounte
 	return err
 }
 
+const countAutoFirewallEntries = `-- name: CountAutoFirewallEntries :one
+SELECT COUNT(*) FROM firewall_entries
+WHERE node_id = ? AND set_name = ? AND source != 'manual' AND (expires_at IS NULL OR expires_at > ?)
+`
+
+type CountAutoFirewallEntriesParams struct {
+	NodeID    string
+	SetName   string
+	ExpiresAt sql.NullTime
+}
+
+func (q *Queries) CountAutoFirewallEntries(ctx context.Context, arg CountAutoFirewallEntriesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAutoFirewallEntries, arg.NodeID, arg.SetName, arg.ExpiresAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteFirewallEntry = `-- name: DeleteFirewallEntry :execrows
 DELETE FROM firewall_entries WHERE id = ? AND node_id = ?
 `
@@ -53,6 +71,53 @@ func (q *Queries) DeleteFirewallEntry(ctx context.Context, arg DeleteFirewallEnt
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const firstExpiringFirewallEntries = `-- name: FirstExpiringFirewallEntries :many
+SELECT id, cidr FROM firewall_entries
+WHERE node_id = ? AND set_name = ? AND source != 'manual' AND (expires_at IS NULL OR expires_at > ?)
+ORDER BY expires_at IS NULL, expires_at, created_at, id
+LIMIT ?
+`
+
+type FirstExpiringFirewallEntriesParams struct {
+	NodeID    string
+	SetName   string
+	ExpiresAt sql.NullTime
+	Limit     int64
+}
+
+type FirstExpiringFirewallEntriesRow struct {
+	ID   string
+	Cidr string
+}
+
+func (q *Queries) FirstExpiringFirewallEntries(ctx context.Context, arg FirstExpiringFirewallEntriesParams) ([]FirstExpiringFirewallEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, firstExpiringFirewallEntries,
+		arg.NodeID,
+		arg.SetName,
+		arg.ExpiresAt,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FirstExpiringFirewallEntriesRow{}
+	for rows.Next() {
+		var i FirstExpiringFirewallEntriesRow
+		if err := rows.Scan(&i.ID, &i.Cidr); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFirewallBan = `-- name: GetFirewallBan :one

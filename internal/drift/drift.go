@@ -31,6 +31,9 @@ func (b *Board) Set(it Item) {
 }
 
 func (b *Board) Note(it Item, ttl time.Duration) {
+	if b == nil {
+		return
+	}
 	b.put(it, b.now().Add(ttl))
 }
 

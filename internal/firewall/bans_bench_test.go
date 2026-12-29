@@ -86,7 +86,7 @@ func benchService(b *testing.B, v6 bool, bans, listed int) *Service {
 func BenchmarkBan(b *testing.B) {
 	for _, v6 := range []bool{false, true} {
 		for _, listed := range []int{0, 20000, 200000} {
-			for _, bans := range []int{100, 1000, 10000, 40000, 50000} {
+			for _, bans := range []int{100, 1000, 10000, 40000, maxAutoBans} {
 				for _, batch := range []int{1, 1000} {
 					b.Run(fmt.Sprintf("v6=%v/listed=%d/bans=%d/batch=%d", v6, listed, bans, batch), func(b *testing.B) {
 						s := benchService(b, v6, bans, listed)
