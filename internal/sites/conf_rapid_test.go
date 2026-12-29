@@ -264,6 +264,26 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 				}
 			})
 		},
+		"accessRules": func(t *rapid.T) {
+			rules := rapid.Permutation([]AccessRule{{Action: "allow", Source: "10.0.0.0/8"}, {Action: "deny", Source: "10.99.0.0/16"}, {Action: "deny", Source: "10.98.0.0/16"}}).Draw(t, "rules")
+			n := rapid.IntRange(1, len(rules)).Draw(t, "count")
+			m.edit(func(s *Site) {
+				s.Spec.Access = &Access{Rules: append(rules[:n:n], AccessRule{Action: "deny", Source: "all"})}
+			})
+		},
+		"swapRegexRoutes": func(t *rapid.T) {
+			var regex []int
+			for i, l := range m.site(t).Spec.Locations {
+				if l.Match == "regex" {
+					regex = append(regex, i)
+				}
+			}
+			if len(regex) < 2 {
+				t.Skip("fewer than two regex routes")
+			}
+			a, b := regex[0], regex[len(regex)-1]
+			m.edit(func(s *Site) { s.Spec.Locations[a], s.Spec.Locations[b] = s.Spec.Locations[b], s.Spec.Locations[a] })
+		},
 		"security": func(t *rapid.T) {
 			m.edit(func(s *Site) {
 				if len(s.Spec.Security) == 0 {
@@ -413,6 +433,7 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 			m.c.checkHand(m.id, "app")
 			site, content := *m.site(t), m.c.config(m.id).Content
 			checkGuardedPaths(t, site, content)
+			checkRuleOrder(t, site, content)
 			if _, ok := unguardedFastCGI("app", content); !ok {
 				t.Fatalf("a FastCGI route runs PHP from upload folders:\n%s", content)
 			}
@@ -423,6 +444,36 @@ func (m *editMachine) actions() map[string]func(*rapid.T) {
 			}
 			m.c.checkMain(m.stream != "")
 		},
+	}
+}
+
+func checkRuleOrder(t *rapid.T, site Site, content string) {
+	t.Helper()
+	f := parsed(t, content)
+	var rules, want, regex, routes []string
+	for _, n := range serverBlock(f) {
+		switch {
+		case n.Name == "allow" || n.Name == "deny":
+			rules = append(rules, n.Name+" "+arg(n))
+		case regexLocation(n):
+			regex = append(regex, n.Values()[1])
+		}
+	}
+	if site.Spec.Access != nil {
+		for _, r := range site.Spec.Access.Rules {
+			want = append(want, r.Action+" "+r.Source)
+		}
+	}
+	if !slices.Equal(rules, want) {
+		t.Fatalf("access rules %v, settings %v:\n%s", rules, want, content)
+	}
+	for _, l := range site.Spec.Locations {
+		if l.Match == "regex" && !site.Spec.Maintenance {
+			routes = append(routes, l.Path)
+		}
+	}
+	if !slices.Equal(regex, routes) {
+		t.Fatalf("regex routes %v, settings %v:\n%s", regex, routes, content)
 	}
 }
 
