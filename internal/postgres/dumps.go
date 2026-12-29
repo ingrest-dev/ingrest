@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,7 +21,6 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
-	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 func dumpView(d db.PgDump) PgDump {
@@ -282,7 +279,7 @@ func (s *Service) dump(ctx context.Context, log Logger, d db.PgDump, raw bool) e
 	log.Logf("pg_dump %s %s → %s", strings.Join(flags, " "), d.Database, d.File)
 	start := time.Now()
 	cmd := append(append([]string{"pg_dump"}, flags...), "--no-password", "-d", dbConn(d.Database), "-f", "/dumps/"+d.File)
-	if err := s.runTool(ctx, r, toolSpec{cmd: cmd}, log); err != nil {
+	if err := s.tool(ctx, r, toolSpec{cmd: cmd}, log); err != nil {
 		return err
 	}
 	if st, err := os.Lstat(filepath.Join(s.dumpDir(r.ID), d.File)); err == nil {
@@ -362,7 +359,7 @@ type RestoreInput struct {
 	Path     string `json:"path,omitempty" maxLength:"4096" doc:"Absolute path of a file on the server, e.g. uploaded with the file manager"`
 	Database string `json:"database" minLength:"1" maxLength:"63"`
 	Mode     string `json:"mode" enum:"clean,new" doc:"clean restores into a temporary database and swaps it with the existing one after success (a safety dump is taken first; needs disk space for both); new creates the database"`
-	Owner    string `json:"owner,omitempty" maxLength:"63" doc:"new: owner role; default the instance user"`
+	Owner    string `json:"owner,omitempty" maxLength:"63" doc:"new: owner role. Without it, or with an owner that has superuser rights, a new role without login named like the database becomes the owner"`
 }
 
 type RestoreParams struct {
@@ -488,6 +485,19 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 	if _, err := conn.Exec(ctx, createReaderIfMissing); err != nil {
 		log.Logf("The dump may name the role %s, which cannot be created here: %v", readerRole, sqlErr(err))
 	}
+	owner, created, err := plainOwner(ctx, conn, p.Database, p.Owner)
+	if err != nil {
+		closeConn(conn)
+		return err
+	}
+	if created {
+		log.Logf("%s has administrator rights, so the new role %s owns the restored database and its objects", p.Owner, owner)
+		defer func() {
+			if err != nil {
+				s.dropPlainOwner(ctx, r, owner)
+			}
+		}()
+	}
 	target := restoreTmpPrefix + randomSuffix()
 	var props *dbProps
 	var create string
@@ -496,11 +506,11 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 			closeConn(conn)
 			return err
 		}
-		create = createDatabaseSQL(target, p.Owner, props)
+		create = createDatabaseSQL(target, owner, props)
 		log.Logf("Restoring into the temporary database %s; %s stays as it is until the restore succeeds", target, p.Database)
 	} else {
-		create = fmt.Sprintf("CREATE DATABASE %s OWNER %s", ident(target), ident(p.Owner))
-		log.Logf("Creating database %s owned by %s; the restore runs in %s until it succeeds", p.Database, p.Owner, target)
+		create = fmt.Sprintf("CREATE DATABASE %s OWNER %s", ident(target), ident(owner))
+		log.Logf("Creating database %s owned by %s; the restore runs in %s until it succeeds", p.Database, owner, target)
 	}
 	if err := s.noteTemp(ctx, r.ID, target, true); err != nil {
 		closeConn(conn)
@@ -529,6 +539,9 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 	statements := []string{"REVOKE CONNECT ON DATABASE " + ident(target) + " FROM PUBLIC"}
 	if props != nil {
 		statements = propStatements(target, props)
+		if props.connLimit() >= 0 {
+			statements = append(statements, "ALTER DATABASE "+ident(target)+" CONNECTION LIMIT -1")
+		}
 	}
 	for _, q := range statements {
 		if _, err := conn.Exec(ctx, q); err != nil {
@@ -537,48 +550,20 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 		}
 	}
 	closeConn(conn)
-	path := "/dumps/" + file
-	tolerant := format == "custom" || format == "tar"
-	var (
-		list     string
-		dumpedBy int
-	)
-	if tolerant {
-		var lerr error
-		if list, dumpedBy, lerr = s.restoreList(ctx, log, r, dir, file, target); lerr != nil {
-			return lerr
-		}
-		defer os.Remove(filepath.Join(dir, list))
-	} else {
-		dumpedBy = plainDumpedBy(dir, file, format == "gzip")
+	skipped, err := s.loadDump(ctx, log, r, dumpSource{dir: dir, file: file, format: format}, target, owner)
+	if err != nil {
+		return err
 	}
-	var cmd []string
-	if needsTimeoutStrip(int(r.Major), dumpedBy) {
-		log.Logf("PostgreSQL %d does not know transaction_timeout, which pg_dump 17 and newer set: the restore drops that line and runs through psql without parallel jobs", r.Major)
-		cmd = strippedRestoreCmd(restoreSource(format, path, "/dumps/"+list, p.Owner), dbConn(target), tolerant)
-	} else {
-		switch format {
-		case "custom", "tar":
-			cmd = []string{"pg_restore", "--no-password", "--no-owner", "--role=" + p.Owner, "-d", dbConn(target), "-L", "/dumps/" + list}
-			if format == "custom" {
-				cmd = append(cmd, "--jobs=4")
-			}
-			cmd = append(cmd, path)
-		case "gzip":
-			cmd = gzipRestoreCmd(path, dbConn(target))
-		default:
-			cmd = []string{"psql", "--no-password", "-v", "ON_ERROR_STOP=1", "-q", "-d", dbConn(target), "-f", path}
-		}
+	if err := s.finishSkipped(ctx, log, r, target, skipped); err != nil {
+		return err
 	}
-	log.Logf("%s", strings.Join(cmd[:min(len(cmd), 3)], " ")+" …")
-	out := &textx.TailWriter{Max: 1 << 20}
-	if err := s.runTool(ctx, r, toolSpec{cmd: cmd}, io.MultiWriter(log, out)); err != nil {
-		var te *ToolError
-		roles, ok := missingRoles(out.String())
-		if !tolerant || !errors.As(err, &te) || te.Code != 1 || !ok {
+	if props != nil && props.connLimit() >= 0 {
+		if err := s.withRow(ctx, r, "", func(c *pgx.Conn) error {
+			_, err := c.Exec(ctx, fmt.Sprintf("ALTER DATABASE %s CONNECTION LIMIT %d", ident(target), props.connLimit()))
+			return sqlErr(err)
+		}); err != nil {
 			return err
 		}
-		log.Logf("warning: restored without the grants of missing roles: %s; create the roles and repeat the grants", strings.Join(roles, "; "))
 	}
 	log.Logf("ANALYZE")
 	if err := s.with(ctx, r.ID, target, func(c *pgx.Conn, _ db.PgInstance) error {
@@ -599,48 +584,6 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 	s.changed("restorePgDatabase", r.Name)
 	return nil
 }
-
-var extensionEntry = regexp.MustCompile(`^\d+; \d+ \d+ (?:EXTENSION - |COMMENT - EXTENSION )(\S+)`)
-
-func (s *Service) restoreList(ctx context.Context, log Logger, r db.PgInstance, dir, file, database string) (string, int, error) {
-	var toc bytes.Buffer
-	if err := s.runTool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-l", "/dumps/" + file}}, &toc); err != nil {
-		return "", 0, fmt.Errorf("read dump contents: %w", err)
-	}
-	dumpedBy := dumpedByMajor(toc.Bytes())
-	var out strings.Builder
-	var exts []string
-	for line := range strings.Lines(toc.String()) {
-		if m := extensionEntry.FindStringSubmatch(line); m != nil {
-			if !strings.Contains(line, "COMMENT") && !slices.Contains(exts, m[1]) {
-				exts = append(exts, m[1])
-			}
-			out.WriteString(";" + line)
-			continue
-		}
-		out.WriteString(line)
-	}
-	if len(exts) > 0 {
-		log.Logf("Extensions: %s", strings.Join(exts, ", "))
-		if err := s.with(ctx, r.ID, database, func(c *pgx.Conn, _ db.PgInstance) error {
-			for _, e := range exts {
-				if err := createExtension(ctx, c, e); err != nil {
-					return fmt.Errorf("extension %s: %w", e, sqlErr(err))
-				}
-			}
-			return nil
-		}); err != nil {
-			return "", 0, err
-		}
-	}
-	name := file + ".list"
-	if err := s.writeOwned(dir, name, strings.NewReader(out.String()), 0o600, pgUID, pgUID); err != nil {
-		return "", 0, err
-	}
-	return name, dumpedBy, nil
-}
-
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func copyFile(src, dst string) error {
 	in, err := openRegular(filepath.Dir(src), filepath.Base(src))
@@ -683,7 +626,7 @@ func (s *Service) CheckDump(ctx context.Context, log Logger, id, path string) er
 		return err
 	}
 	defer os.Remove(filepath.Join(dir, file))
-	return s.runTool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-l", "/dumps/" + file}}, io.Discard)
+	return s.tool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-l", "/dumps/" + file}}, io.Discard)
 }
 
 func (s *Service) DumpTo(ctx context.Context, log Logger, id, database, format string, raw bool, dst string) error {

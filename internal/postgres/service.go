@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -76,6 +77,7 @@ type Service struct {
 	stoppedMu    sync.Mutex
 	tempMu       sync.Mutex
 	readerLocks  sync.Map
+	liveRuns     sync.Map
 	roleLocks    sync.Map
 	admins       sync.Map
 	dialAdmin    func(ctx context.Context, r db.PgInstance, p db.PgPooler, pw string) (*pgx.Conn, error)
@@ -110,6 +112,7 @@ type Service struct {
 	poolerCmd  func(ctx context.Context, r db.PgInstance, timeout time.Duration, command string) (bool, error)
 	streamed   func(ctx context.Context, r db.PgInstance) error
 	setLogin   func(ctx context.Context, cli *client.Client, r db.PgInstance, pw string) error
+	tool       func(ctx context.Context, r db.PgInstance, t toolSpec, out io.Writer) error
 
 	promoteTick  time.Duration
 	stall        time.Duration
@@ -137,6 +140,7 @@ func NewService(deps Deps) *Service {
 	s.poolerCmd = s.poolerCommand
 	s.streamed = s.waitStreaming
 	s.setLogin = loginStatement
+	s.tool = s.runTool
 	s.promoteTick, s.stall, s.fetchBackoff = promoteTick, promoteStall, 2*time.Second
 	s.rpcWait = rpcTimeout * time.Second
 	return s
@@ -201,20 +205,40 @@ func connString(host string, port int, user, password, dbname, sslmode string) s
 const adminSearchPath = "pg_catalog, pg_temp"
 
 func createExtension(ctx context.Context, conn *pgx.Conn, name string) error {
+	return createExtensionIn(ctx, conn, dumpExtension{name: name}, "")
+}
+
+func createExtensionIn(ctx context.Context, conn *pgx.Conn, e dumpExtension, owner string) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	schema, err := extensionSchema(ctx, tx)
-	if err != nil {
+	if e.schema == "" {
+		schema, err := extensionSchema(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, true)", ident(schema)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(e.name)); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)", e.schema).Scan(&exists); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, true)", ident(schema)); err != nil {
-		return err
+	stmts := []string{fmt.Sprintf("CREATE EXTENSION IF NOT EXISTS %s WITH SCHEMA %s", ident(e.name), ident(e.schema))}
+	if !exists {
+		stmts = []string{"CREATE SCHEMA " + ident(e.schema), stmts[0], fmt.Sprintf("ALTER SCHEMA %s OWNER TO %s", ident(e.schema), ident(owner))}
 	}
-	if _, err := tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(name)); err != nil {
-		return err
+	for _, q := range stmts {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -700,6 +724,7 @@ func (s *Service) Forget(ctx context.Context, id string) (string, error) {
 	}
 	if r.Kind == KindExternal {
 		s.dropReader(ctx, r)
+		s.dropLeftRuns(ctx, r)
 	}
 	if err := s.keepPitrKey(ctx, r); err != nil {
 		return "", err
@@ -709,7 +734,7 @@ func (s *Service) Forget(ctx context.Context, id string) (string, error) {
 	if err := s.deps.Store.Q.DeletePgInstance(ctx, id); err != nil {
 		return "", err
 	}
-	for _, key := range []string{tempKey(id), fenceKey(id), unfencedKey(id), pausedKey(id)} {
+	for _, key := range []string{tempKey(id), runKey(id), fenceKey(id), unfencedKey(id), pausedKey(id)} {
 		store.LogErr("forget instance setting", s.deps.Store.Q.DeleteSetting(ctx, key))
 	}
 	if ep != nil || sb != nil || eerr != nil || serr != nil {

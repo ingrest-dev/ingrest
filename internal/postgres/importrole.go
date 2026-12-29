@@ -53,7 +53,7 @@ func (s *Service) ImportRole(ctx context.Context, id, name, password string) (bo
 }
 
 func InternalRole(name string) bool {
-	return name == readerRole || name == poolerRole || strings.HasPrefix(name, replRolePrefix)
+	return name == readerRole || name == poolerRole || strings.HasPrefix(name, replRolePrefix) || strings.HasPrefix(name, runRolePrefix)
 }
 
 func (s *Service) CreateNow(ctx context.Context, log Logger, in PgCreateInput, hold func(context.Context, string) (func(), error)) (*PgInstance, error) {

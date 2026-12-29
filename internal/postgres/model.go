@@ -280,6 +280,9 @@ func validIdent(field, name string) error {
 	if strings.HasPrefix(name, replRolePrefix) {
 		return invalid(field, "names starting with %s are reserved for replicas", replRolePrefix)
 	}
+	if strings.HasPrefix(name, runRolePrefix) {
+		return invalid(field, "names starting with %s are reserved for the panel", runRolePrefix)
+	}
 	return nil
 }
 

@@ -84,32 +84,6 @@ func TestDetectRejectsWhatPsqlCannotRead(t *testing.T) {
 	}
 }
 
-func TestGzipRestoreReportsBrokenArchive(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run := func(gunzip, psql int) error {
-		write("gunzip", fmt.Sprintf("echo data\nexit %d\n", gunzip))
-		write("psql", fmt.Sprintf("cat >/dev/null\nexit %d\n", psql))
-		cmd := gzipRestoreCmd("/dumps/x.sql.gz", "dbname='a'")
-		c := exec.CommandContext(t.Context(), cmd[0], cmd[1:]...)
-		c.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "TMPDIR=" + dir}
-		return c.Run()
-	}
-	if err := run(0, 0); err != nil {
-		t.Fatal(err)
-	}
-	if run(1, 0) == nil {
-		t.Fatal("broken gunzip reported as success")
-	}
-	if run(0, 3) == nil {
-		t.Fatal("psql failure reported as success")
-	}
-}
-
 func TestCreateDatabaseSQL(t *testing.T) {
 	icu := &dbProps{tblspace: "pg_default", raw: map[string]any{
 		"encoding": "UTF8", "datcollate": "C.UTF-8", "datctype": "C.UTF-8", "datlocprovider": "i", "datlocale": "und", "daticurules": "&a<b", "datconnlimit": float64(7),
@@ -155,25 +129,6 @@ func TestPropStatements(t *testing.T) {
 	}
 	if got := propStatements("t", &dbProps{aclNull: true}); len(got) != 0 {
 		t.Fatalf("default acl touched: %q", got)
-	}
-}
-
-func TestMissingRoles(t *testing.T) {
-	out := `pg_restore: while PROCESSING TOC:
-pg_restore: error: could not execute query: ERROR:  role "app_ro" does not exist
-Command was: GRANT SELECT ON TABLE public.t TO app_ro;
-pg_restore: error: could not execute query: ERROR:  role "app_ro" does not exist
-pg_restore: warning: errors ignored on restore: 2
-`
-	roles, ok := missingRoles(out)
-	if !ok || len(roles) != 1 {
-		t.Fatalf("%v %v", roles, ok)
-	}
-	if _, ok := missingRoles(out + `pg_restore: error: could not execute query: ERROR:  no space left on device` + "\n"); ok {
-		t.Fatal("a real error was ignored")
-	}
-	if _, ok := missingRoles("pg_restore: warning: nothing\n"); ok {
-		t.Fatal("no error reported as ignorable")
 	}
 }
 
@@ -551,53 +506,6 @@ func TestDeletePitrPrevious(t *testing.T) {
 	}
 }
 
-func TestStrippedRestoreCmd(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := filepath.Join(dir, "got.sql")
-	const dump = "SET statement_timeout = 0;\nSET transaction_timeout = 0;\nCOPY t (v) FROM stdin;\nSET transaction_timeout = 0;\n\\.\n"
-	const want = "SET statement_timeout = 0;\nCOPY t (v) FROM stdin;\nSET transaction_timeout = 0;\n\\.\n"
-	run := func(tolerant bool, src int, psqlErr string, psql int) (string, string, error) {
-		write("src", fmt.Sprintf("printf '%%s' %s\nexit %d\n", shellQuote(dump), src))
-		write("psql", fmt.Sprintf("cat > %s\nprintf '%%s' %s >&2\nexit %d\n", shellQuote(got), shellQuote(psqlErr), psql))
-		cmd := strippedRestoreCmd("src", "dbname='a'", tolerant)
-		c := exec.CommandContext(t.Context(), "bash", append([]string{"-c", cmd[2]}, cmd[3:]...)...)
-		c.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "TMPDIR=" + dir}
-		var stderr strings.Builder
-		c.Stderr = &stderr
-		err := c.Run()
-		body, _ := os.ReadFile(got)
-		return string(body), stderr.String(), err
-	}
-	for _, tolerant := range []bool{false, true} {
-		body, _, err := run(tolerant, 0, "", 0)
-		if err != nil || body != want {
-			t.Fatalf("tolerant=%v: %q %v", tolerant, body, err)
-		}
-		if _, _, err := run(tolerant, 1, "", 0); err == nil {
-			t.Fatalf("tolerant=%v: broken source reported as success", tolerant)
-		}
-		if _, _, err := run(tolerant, 0, "", 3); err == nil {
-			t.Fatalf("tolerant=%v: psql failure reported as success", tolerant)
-		}
-	}
-	line := "psql:<stdin>:3: ERROR:  role \"x\" does not exist\n"
-	_, stderr, err := run(true, 0, line, 0)
-	if err == nil {
-		t.Fatal("errors from psql reported as success")
-	}
-	if stderr != line {
-		t.Fatalf("stderr %q", stderr)
-	}
-	if roles, ok := missingRoles(stderr); !ok || len(roles) != 1 {
-		t.Fatalf("psql missing role: %v %v", roles, ok)
-	}
-}
-
 func TestTimeoutStrip(t *testing.T) {
 	if got := dumpedByMajor([]byte("--\n-- Dumped by pg_dump version 18.6\n")); got != 18 {
 		t.Fatalf("plain %d", got)
@@ -612,35 +520,6 @@ func TestTimeoutStrip(t *testing.T) {
 	for _, c := range cases {
 		if got := needsTimeoutStrip(c.target, c.by); got != c.want {
 			t.Errorf("target %d dumped by %d: %v", c.target, c.by, got)
-		}
-	}
-	dir := t.TempDir()
-	head := "--\n-- PostgreSQL database dump\n--\n\n-- Dumped from database version 16.15\n-- Dumped by pg_dump version 18.6\n"
-	if err := os.WriteFile(filepath.Join(dir, "a.sql"), []byte(head), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var gz bytes.Buffer
-	zw := gzip.NewWriter(&gz)
-	_, _ = zw.Write([]byte(head))
-	_ = zw.Close()
-	if err := os.WriteFile(filepath.Join(dir, "a.sql.gz"), gz.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if plainDumpedBy(dir, "a.sql", false) != 18 || plainDumpedBy(dir, "a.sql.gz", true) != 18 || plainDumpedBy(dir, "none.sql", false) != 0 {
-		t.Fatal("dumped by")
-	}
-}
-
-func TestRestoreSource(t *testing.T) {
-	cases := map[string]string{
-		"custom": "'pg_restore' '--no-owner' '--role=app' '-L' '/dumps/l' '-f' '-' '/dumps/x'",
-		"tar":    "'pg_restore' '--no-owner' '--role=app' '-L' '/dumps/l' '-f' '-' '/dumps/x'",
-		"gzip":   "'gunzip' '-c' '/dumps/x'",
-		"plain":  "'cat' '/dumps/x'",
-	}
-	for format, want := range cases {
-		if got := restoreSource(format, "/dumps/x", "/dumps/l", "app"); got != want {
-			t.Errorf("%s: %s", format, got)
 		}
 	}
 }

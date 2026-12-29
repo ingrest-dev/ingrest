@@ -5588,7 +5588,7 @@ export default {
     },
     restore: {
       title: "Restore from a dump",
-      hint: "Custom and tar dumps are restored with pg_restore, .sql and .sql.gz with psql.",
+      hint: "Accepts custom and tar dumps, .sql and .sql.gz. The dump runs with the rights of the database owner, not of the administrator.",
       source: "Source",
       fromDump: "Panel dump",
       fromPath: "File on the server",
@@ -5604,7 +5604,7 @@ export default {
       target: "Target database",
       pickDatabase: "Pick a database",
       newName: "New database name",
-      defaultOwner: "Instance user",
+      defaultOwner: "New role named like the database",
       cleanWarn: "Objects in {{name}} are replaced with the dump contents.",
       run: "Restore",
     },

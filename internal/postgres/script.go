@@ -1,0 +1,504 @@
+package postgres
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const maxStatement = 1 << 30
+
+const identPattern = `("(?:[^"]|"")+"|[A-Za-z_\x80-\x{10FFFF}][\w$\x80-\x{10FFFF}]*)`
+
+var (
+	copyStdinRe   = regexp.MustCompile(`(?is)^COPY\s.*\sFROM\s+STDIN\b`)
+	stdStringsRe  = regexp.MustCompile(`(?i)^SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|\sTO\s)\s*'?(on|off)\b`)
+	createExtRe   = regexp.MustCompile(`(?is)^CREATE\s+EXTENSION\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `(?:\s+(?:WITH\s+)?SCHEMA\s+` + identPattern + `)?`)
+	createSchRe   = regexp.MustCompile(`(?is)^CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?` + identPattern + `\s*;?$`)
+	ownerToRe     = regexp.MustCompile(`(?is)^ALTER\s.+\sOWNER\s+TO\s+` + identPattern + `\s*;?$`)
+	panelDoneRe   = regexp.MustCompile(`(?is)^(?:COMMENT\s+ON\s+EXTENSION\s|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TRUSTED\s+)?(?:PROCEDURAL\s+)?LANGUAGE\s+"?plpgsql"?\s*;?$)`)
+	optionalRe    = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT\s+ON|SECURITY\s+LABEL|ALTER\s+DEFAULT\s+PRIVILEGES|SET\s+SESSION\s+AUTHORIZATION|(?:CREATE|ALTER)\s+(?:EVENT\s+TRIGGER|SUBSCRIPTION|PUBLICATION))\s`)
+	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = '[a-z, ]*'(?:, [a-z_]+ = '[a-z, ]*')*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
+	enableRLSRe   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s.+\sENABLE\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
+	timeoutRe     = regexp.MustCompile(`(?i)^SET\s+transaction_timeout\s`)
+	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
+)
+
+type sqlScript struct {
+	r         *bufio.Reader
+	line      int
+	stdString bool
+}
+
+func newScript(r io.Reader) *sqlScript {
+	s := &sqlScript{r: bufio.NewReaderSize(r, 1<<18), line: 1, stdString: true}
+	if bom, _ := s.r.Peek(3); bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
+		_, _ = s.r.Discard(3)
+	}
+	return s
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func (s *sqlScript) read() (byte, error) {
+	c, err := s.r.ReadByte()
+	if err == nil && c == '\n' {
+		s.line++
+	}
+	return c, err
+}
+
+func (s *sqlScript) peek() byte {
+	b, err := s.r.Peek(1)
+	if err != nil {
+		return 0
+	}
+	return b[0]
+}
+
+func (s *sqlScript) skipLine() error {
+	for {
+		c, err := s.read()
+		if err != nil || c == '\n' {
+			return err
+		}
+	}
+}
+
+func (s *sqlScript) skipComment() error {
+	for depth := 1; depth > 0; {
+		c, err := s.read()
+		if err != nil {
+			return err
+		}
+		switch {
+		case c == '*' && s.peek() == '/':
+			depth--
+			_, _ = s.read()
+		case c == '/' && s.peek() == '*':
+			depth++
+			_, _ = s.read()
+		}
+	}
+	return nil
+}
+
+func (s *sqlScript) quoted(b *bytes.Buffer, end byte, escapes bool) error {
+	for {
+		c, err := s.read()
+		if err != nil {
+			return err
+		}
+		b.WriteByte(c)
+		if b.Len() > maxStatement {
+			return errStatementSize
+		}
+		if c == end {
+			return nil
+		}
+		if escapes && c == '\\' {
+			if c, err = s.read(); err != nil {
+				return err
+			}
+			b.WriteByte(c)
+		}
+	}
+}
+
+func (s *sqlScript) dollarTag() string {
+	head, _ := s.r.Peek(130)
+	for i, c := range head {
+		if c == '$' {
+			return "$" + string(head[:i+1])
+		}
+		if !isIdentByte(c) || i == 0 && c >= '0' && c <= '9' {
+			break
+		}
+	}
+	return ""
+}
+
+func (s *sqlScript) dollarQuoted(b *bytes.Buffer, tag string) error {
+	_, _ = io.CopyN(b, s.r, int64(len(tag)-1))
+	start := b.Len()
+	for {
+		c, err := s.read()
+		if err != nil {
+			return err
+		}
+		b.WriteByte(c)
+		if b.Len() > maxStatement {
+			return errStatementSize
+		}
+		if c == '$' && b.Len()-start >= len(tag) && bytes.HasSuffix(b.Bytes(), []byte(tag)) {
+			return nil
+		}
+	}
+}
+
+var errStatementSize = errors.New("a statement of the dump is over 1 GiB")
+
+type bodyDepth struct {
+	words []string
+	depth int
+}
+
+func (d *bodyDepth) word(w string) {
+	w = strings.ToLower(w)
+	if len(d.words) < 4 {
+		d.words = append(d.words, w)
+	}
+	if !d.routine() {
+		return
+	}
+	switch {
+	case w == "begin", w == "case" && d.depth > 0:
+		d.depth++
+	case w == "end" && d.depth > 0:
+		d.depth--
+	}
+}
+
+func (d *bodyDepth) routine() bool {
+	if len(d.words) == 0 || d.words[0] != "create" {
+		return false
+	}
+	rest := d.words[1:]
+	if len(rest) > 1 && rest[0] == "or" && rest[1] == "replace" {
+		rest = rest[2:]
+	}
+	return len(rest) > 0 && (rest[0] == "function" || rest[0] == "procedure")
+}
+
+func (s *sqlScript) next() (string, error) {
+	var b bytes.Buffer
+	var body bodyDepth
+	parens := 0
+	done := func(err error) (string, error) {
+		if !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		if stmt := strings.TrimSpace(b.String()); stmt != "" {
+			return stmt, nil
+		}
+		return "", io.EOF
+	}
+	for {
+		c, err := s.read()
+		if err != nil {
+			return done(err)
+		}
+		if b.Len() > maxStatement {
+			return "", errStatementSize
+		}
+		switch {
+		case b.Len() == 0 && (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'):
+		case c == '-' && s.peek() == '-':
+			if err := s.skipLine(); err != nil {
+				return done(err)
+			}
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+		case c == '/' && s.peek() == '*':
+			_, _ = s.read()
+			if err := s.skipComment(); err != nil {
+				return done(err)
+			}
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+		case c == '\\':
+			line, err := s.r.ReadString('\n')
+			if err != nil && !errors.Is(err, io.EOF) {
+				return "", err
+			}
+			meta := strings.TrimSpace(line)
+			name, _, _ := strings.Cut(meta, " ")
+			if b.Len() > 0 || name != "restrict" && name != "unrestrict" {
+				return "", fmt.Errorf(`line %d: the file uses the psql command \%s; a restore runs only SQL, so take the command out of the file`, s.line, name)
+			}
+			if err == nil {
+				s.line++
+			}
+		case c == '\'':
+			escapes := !s.stdString
+			if n := b.Len(); n > 0 && (b.Bytes()[n-1]|0x20) == 'e' && (n == 1 || !isIdentByte(b.Bytes()[n-2])) {
+				escapes = true
+			}
+			b.WriteByte(c)
+			if err := s.quoted(&b, c, escapes); err != nil {
+				return done(err)
+			}
+		case c == '"':
+			b.WriteByte(c)
+			if err := s.quoted(&b, c, false); err != nil {
+				return done(err)
+			}
+		case c == '$':
+			b.WriteByte(c)
+			if tag := s.dollarTag(); tag != "" {
+				if err := s.dollarQuoted(&b, tag); err != nil {
+					return done(err)
+				}
+			}
+		case isIdentByte(c):
+			start := b.Len()
+			b.WriteByte(c)
+			for next := s.peek(); next != 0 && isIdentByte(next); next = s.peek() {
+				c, _ = s.read()
+				b.WriteByte(c)
+			}
+			if parens == 0 {
+				body.word(string(b.Bytes()[start:]))
+			}
+		case c == ';' && parens == 0 && body.depth == 0:
+			if b.Len() == 0 {
+				continue
+			}
+			b.WriteByte(c)
+			stmt := b.String()
+			if m := stdStringsRe.FindStringSubmatch(stmt); m != nil {
+				s.stdString = strings.EqualFold(m[1], "on")
+			}
+			return stmt, nil
+		default:
+			switch c {
+			case '(':
+				parens++
+			case ')':
+				parens = max(parens-1, 0)
+			}
+			b.WriteByte(c)
+		}
+	}
+}
+
+type copyRows struct {
+	s    *sqlScript
+	left []byte
+	mid  bool
+	over bool
+}
+
+func (s *sqlScript) rows() (*copyRows, error) {
+	if err := s.skipLine(); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return &copyRows{s: s}, nil
+}
+
+func (c *copyRows) Read(p []byte) (int, error) {
+	if len(c.left) == 0 {
+		if c.over {
+			return 0, io.EOF
+		}
+		chunk, err := c.s.r.ReadSlice('\n')
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+		c.over = errors.Is(err, io.EOF)
+		if err == nil {
+			c.s.line++
+		}
+		if !c.mid && string(bytes.TrimRight(chunk, "\r\n")) == `\.` {
+			c.over = true
+			return 0, io.EOF
+		}
+		c.mid = err != nil
+		c.left = chunk
+	}
+	n := copy(p, c.left)
+	c.left = c.left[n:]
+	return n, nil
+}
+
+func (c *copyRows) drain() error {
+	_, err := io.Copy(io.Discard, c)
+	return err
+}
+
+func unquoteIdent(name string) string {
+	if strings.HasPrefix(name, `"`) {
+		return strings.ReplaceAll(name[1:len(name)-1], `""`, `"`)
+	}
+	return strings.ToLower(name)
+}
+
+type dumpExtension struct{ name, schema string }
+
+func scriptExtensions(r io.Reader) ([]dumpExtension, error) {
+	s := newScript(r)
+	var out []dumpExtension
+	for {
+		stmt, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if copyStdinRe.MatchString(stmt) {
+			rows, err := s.rows()
+			if err == nil {
+				err = rows.drain()
+			}
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if m := createExtRe.FindStringSubmatch(stmt); m != nil {
+			e := dumpExtension{name: unquoteIdent(m[1])}
+			if m[2] != "" {
+				e.schema = unquoteIdent(m[2])
+			}
+			out = append(out, e)
+		}
+	}
+}
+
+type scriptFile struct {
+	io.Reader
+	f *os.File
+}
+
+func (f scriptFile) Close() error { return f.f.Close() }
+
+func openScript(dir, file string, gz bool) (io.ReadCloser, error) {
+	f, err := openRegular(dir, file)
+	if err != nil || !gz {
+		return f, err
+	}
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return scriptFile{Reader: zr, f: f}, nil
+}
+
+type skippedSQL struct{ stmt, reason string }
+
+func (k skippedSQL) String() string {
+	stmt := strings.Join(strings.Fields(k.stmt), " ")
+	if r := []rune(stmt); len(r) > 300 {
+		stmt = string(r[:300]) + "…"
+	}
+	return stmt + " (" + k.reason + ")"
+}
+
+type scriptResult struct {
+	skipped []skippedSQL
+	owners  []string
+}
+
+func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string) (scriptResult, error) {
+	var out scriptResult
+	var last []string
+	s := newScript(src)
+	pc := conn.PgConn()
+	for {
+		stmt, err := s.next()
+		if errors.Is(err, io.EOF) {
+			for _, stmt := range last {
+				if err := pc.Exec(ctx, stmt).Close(); err != nil {
+					return out, sqlErr(err)
+				}
+			}
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		if enableRLSRe.MatchString(stmt) {
+			last = append(last, stmt)
+			continue
+		}
+		if m := createSchRe.FindStringSubmatch(stmt); m != nil && slices.Contains(schemas, unquoteIdent(m[1])) {
+			continue
+		}
+		if m := ownerToRe.FindStringSubmatch(stmt); m != nil {
+			if role := unquoteIdent(m[1]); role != owner && !slices.Contains(out.owners, role) {
+				out.owners = append(out.owners, role)
+			}
+			continue
+		}
+		if createExtRe.MatchString(stmt) || panelDoneRe.MatchString(stmt) {
+			continue
+		}
+		if copyStdinRe.MatchString(stmt) {
+			rows, rerr := s.rows()
+			if rerr != nil {
+				return out, rerr
+			}
+			if _, err = pc.CopyFrom(ctx, rows, stmt); err == nil {
+				err = rows.drain()
+			}
+		} else {
+			err = pc.Exec(ctx, stmt).Close()
+		}
+		if err == nil {
+			continue
+		}
+		if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
+			if pe.Code == "42704" && timeoutRe.MatchString(stmt) {
+				continue
+			}
+			if missingRole.MatchString(pe.Message) || optionalRe.MatchString(stmt) && slices.Contains(optionalCodes, pe.Code) {
+				out.skipped = append(out.skipped, skippedSQL{stmt: stmt, reason: pe.Message})
+				continue
+			}
+			return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
+		}
+		return out, fmt.Errorf("before line %d: %w", s.line, err)
+	}
+}
+
+var refusedRe = regexp.MustCompile(`permission denied|[Mm]ust be |does not exist`)
+
+func skippedCommands(out string) ([]skippedSQL, bool) {
+	var found []skippedSQL
+	stmt := false
+	for line := range strings.Lines(out) {
+		text := strings.TrimRight(line, "\r\n")
+		switch {
+		case strings.Contains(text, "Command was: "):
+			if len(found) == 0 {
+				return nil, false
+			}
+			_, found[len(found)-1].stmt, _ = strings.Cut(text, "Command was: ")
+			stmt = true
+		case strings.Contains(strings.ToLower(text), "error:"):
+			if !refusedRe.MatchString(text) {
+				return nil, false
+			}
+			_, reason, _ := strings.Cut(text, "ERROR:")
+			found = append(found, skippedSQL{reason: strings.TrimSpace(reason)})
+			stmt = false
+		case text == "" || strings.HasPrefix(text, "pg_restore:"):
+			stmt = false
+		case stmt:
+			found[len(found)-1].stmt += "\n" + text
+		}
+	}
+	for _, k := range found {
+		if !missingRole.MatchString(k.reason) && !optionalRe.MatchString(k.stmt) {
+			return nil, false
+		}
+	}
+	return found, len(found) > 0
+}

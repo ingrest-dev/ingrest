@@ -143,18 +143,6 @@ func detectFormat(path string) (string, error) {
 	return "plain", nil
 }
 
-func gzipRestoreCmd(path, conn string) []string {
-	script := fmt.Sprintf(`s=$(mktemp)
-{ gunzip -c %s || echo failed > "$s"; } | psql --no-password -v ON_ERROR_STOP=1 -q -d %s
-rc=$?
-if [ -s "$s" ]; then rm -f "$s"; echo "gunzip failed" >&2; exit 1; fi
-rm -f "$s"
-exit $rc`, shellQuote(path), shellQuote(conn))
-	return []string{"sh", "-c", script}
-}
-
-const noTimeoutFilter = `awk 'd || NR > 50 || $0 != "SET transaction_timeout = 0;" { print; next } { d = 1 }'`
-
 var dumpedByLine = regexp.MustCompile(`Dumped by pg_dump version:? (\d+)`)
 
 func dumpedByMajor(head []byte) int {
@@ -166,65 +154,8 @@ func dumpedByMajor(head []byte) int {
 	return n
 }
 
-func plainDumpedBy(dir, file string, gz bool) int {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return 0
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(file)
-	if err != nil {
-		return 0
-	}
-	defer func() { _ = f.Close() }()
-	var src io.Reader = f
-	if gz {
-		zr, err := gzip.NewReader(f)
-		if err != nil {
-			return 0
-		}
-		defer func() { _ = zr.Close() }()
-		src = zr
-	}
-	head := make([]byte, 4096)
-	n, _ := io.ReadFull(src, head)
-	return dumpedByMajor(head[:n])
-}
-
 func needsTimeoutStrip(target, dumpedBy int) bool {
 	return target > 0 && target < 17 && (dumpedBy == 0 || dumpedBy >= 17)
-}
-
-func restoreSource(format, path, list, owner string) string {
-	switch format {
-	case "custom", "tar":
-		return shellJoin("pg_restore", "--no-owner", "--role="+owner, "-L", list, "-f", "-", path)
-	case "gzip":
-		return shellJoin("gunzip", "-c", path)
-	}
-	return shellJoin("cat", path)
-}
-
-func strippedRestoreCmd(src, conn string, tolerant bool) []string {
-	psql := "psql --no-password -q -d " + shellQuote(conn)
-	if !tolerant {
-		return []string{"sh", "-c", fmt.Sprintf("set -o pipefail\n%s | %s | %s -v ON_ERROR_STOP=1", src, noTimeoutFilter, psql)}
-	}
-	return []string{"sh", "-c", fmt.Sprintf(`set -o pipefail
-e=$(mktemp)
-{ %s | %s | %s 2>&1 >&3 | tee "$e" >&2; } 3>&1
-rc=$?
-if [ $rc -eq 0 ] && grep -q 'ERROR:' "$e"; then rc=1; fi
-rm -f "$e"
-exit $rc`, src, noTimeoutFilter, psql)}
-}
-
-func shellJoin(args ...string) string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		out[i] = shellQuote(a)
-	}
-	return strings.Join(out, " ")
 }
 
 type dbProps struct {
@@ -300,6 +231,13 @@ func (p *dbProps) text(keys ...string) string {
 	return ""
 }
 
+func (p *dbProps) connLimit() int {
+	if v, ok := p.raw["datconnlimit"].(float64); ok {
+		return int(v)
+	}
+	return -1
+}
+
 func createDatabaseSQL(name, owner string, p *dbProps) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "CREATE DATABASE %s OWNER %s TEMPLATE template0", ident(name), ident(owner))
@@ -333,8 +271,8 @@ func createDatabaseSQL(name, owner string, p *dbProps) string {
 	if p.tblspace != "" && p.tblspace != "pg_default" {
 		fmt.Fprintf(&b, " TABLESPACE %s", ident(p.tblspace))
 	}
-	if v, ok := p.raw["datconnlimit"].(float64); ok && v >= 0 {
-		fmt.Fprintf(&b, " CONNECTION LIMIT %d", int(v))
+	if v := p.connLimit(); v >= 0 {
+		fmt.Fprintf(&b, " CONNECTION LIMIT %d", v)
 	}
 	return b.String()
 }
@@ -441,10 +379,14 @@ func adminDB(r db.PgInstance, target string) string {
 func tempKey(id string) string { return "postgres.restore_temp." + id }
 
 func (s *Service) tempNames(ctx context.Context, id string) ([]string, error) {
+	return s.trackedNames(ctx, tempKey(id))
+}
+
+func (s *Service) trackedNames(ctx context.Context, key string) ([]string, error) {
 	var names []string
-	_, err := store.LoadJSON(ctx, s.deps.Store.Q, tempKey(id), &names)
+	_, err := store.LoadJSON(ctx, s.deps.Store.Q, key, &names)
 	if errors.Is(err, store.ErrDamaged) {
-		slog.Warn("unreadable list of restore databases, starting a new one", "instance", id, "err", err)
+		slog.Warn("unreadable list of temporary names, starting a new one", "setting", key, "err", err)
 		return nil, nil
 	}
 	if err != nil {
@@ -454,7 +396,11 @@ func (s *Service) tempNames(ctx context.Context, id string) ([]string, error) {
 }
 
 func (s *Service) noteTemp(ctx context.Context, id, name string, add bool) error {
-	return s.editTemps(ctx, id, func(names []string) []string {
+	return s.trackName(ctx, tempKey(id), name, add)
+}
+
+func (s *Service) trackName(ctx context.Context, key, name string, add bool) error {
+	return s.editNames(ctx, key, func(names []string) []string {
 		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
 		if add {
 			names = append(names, name)
@@ -467,23 +413,23 @@ func (s *Service) untrackTemps(ctx context.Context, id string, gone []string) er
 	if len(gone) == 0 {
 		return nil
 	}
-	return s.editTemps(ctx, id, func(names []string) []string {
+	return s.editNames(ctx, tempKey(id), func(names []string) []string {
 		return slices.DeleteFunc(names, func(n string) bool { return slices.Contains(gone, n) })
 	})
 }
 
-func (s *Service) editTemps(ctx context.Context, id string, edit func([]string) []string) error {
+func (s *Service) editNames(ctx context.Context, key string, edit func([]string) []string) error {
 	s.tempMu.Lock()
 	defer s.tempMu.Unlock()
-	names, err := s.tempNames(ctx, id)
+	names, err := s.trackedNames(ctx, key)
 	if err != nil {
 		return err
 	}
 	names = edit(names)
 	if len(names) == 0 {
-		return s.deps.Store.Q.DeleteSetting(ctx, tempKey(id))
+		return s.deps.Store.Q.DeleteSetting(ctx, key)
 	}
-	return store.SaveJSON(ctx, s.deps.Store.Q, tempKey(id), names)
+	return store.SaveJSON(ctx, s.deps.Store.Q, key, names)
 }
 
 func (s *Service) sweepRestores(ctx context.Context, log Logger, r db.PgInstance) {
@@ -636,23 +582,6 @@ func (s *Service) swapDatabase(ctx context.Context, log Logger, r db.PgInstance,
 }
 
 var missingRole = regexp.MustCompile(`role "[^"]+" does not exist`)
-
-func missingRoles(out string) ([]string, bool) {
-	var found []string
-	for line := range strings.Lines(out) {
-		if !strings.Contains(strings.ToLower(line), "error:") {
-			continue
-		}
-		m := missingRole.FindString(line)
-		if m == "" {
-			return nil, false
-		}
-		if !slices.Contains(found, m) {
-			found = append(found, m)
-		}
-	}
-	return found, len(found) > 0
-}
 
 func (s *Service) sweepDumpFiles(ctx context.Context) {
 	root := filepath.Join(s.deps.Data, "postgres")

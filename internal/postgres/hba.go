@@ -89,7 +89,7 @@ func hbaContent(preset, admin, maintenance string, extra []string, replication b
 		fmt.Fprintf(&b, "host replication all %s scram-sha-256\n", from)
 	}
 	if preset == hbaPresetOwn {
-		fmt.Fprintf(&b, "host all %s,%s samenet scram-sha-256\nhost sameuser all samenet scram-sha-256\n", admin, readerRole)
+		fmt.Fprintf(&b, "host all %s,%s,%s samenet scram-sha-256\nhost sameuser all samenet scram-sha-256\n", admin, readerRole, runHbaUser)
 		b.WriteString("local sameuser all scram-sha-256\n")
 	} else {
 		fmt.Fprintf(&b, "host all all %s scram-sha-256\n", from)

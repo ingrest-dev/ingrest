@@ -352,7 +352,7 @@ func (s *Service) Roles(ctx context.Context, id string) ([]PgRole, error) {
 			coalesce(array(SELECT d.datname FROM pg_database d, aclexplode(d.datacl) a WHERE a.grantee = r.oid AND a.privilege_type = 'CONNECT' AND d.datdba <> r.oid ORDER BY 1), '{}'),
 			coalesce(array(SELECT b.rolname FROM pg_auth_members m JOIN pg_roles b ON b.oid = m.roleid WHERE m.member = r.oid ORDER BY 1), '{}'),
 			coalesce(array(SELECT datname FROM pg_database WHERE datdba = r.oid AND NOT datistemplate ORDER BY 1), '{}')
-			FROM pg_roles r WHERE r.rolname !~ '^pg_' AND r.rolname !~ '^`+replRolePrefix+`' AND r.rolname NOT IN ('`+readerRole+`', '`+poolerRole+`') ORDER BY r.rolsuper DESC, r.rolname`)
+			FROM pg_roles r WHERE r.rolname !~ '^pg_' AND r.rolname !~ '^`+replRolePrefix+`' AND r.rolname !~ '^`+runRolePrefix+`' AND r.rolname NOT IN ('`+readerRole+`', '`+poolerRole+`') ORDER BY r.rolsuper DESC, r.rolname`)
 		if err != nil {
 			return err
 		}

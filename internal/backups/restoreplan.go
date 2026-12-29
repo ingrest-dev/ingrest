@@ -178,7 +178,7 @@ func (s *Service) planDatabase(ctx context.Context, pi *BackupRestorePlanItem, s
 		pi.Owner = src.Database
 	default:
 		pi.Owner = f.User
-		pi.Notes = append(pi.Notes, fmt.Sprintf("no role %s on this instance: the database is owned by %s; change the owner for the app", src.Database, f.User))
+		pi.Notes = append(pi.Notes, fmt.Sprintf("no role %s on this instance: %s or, if it has superuser rights, a new role without login owns the database; change the owner for the app", src.Database, f.User))
 	}
 	if pi.Blocker == "" && pi.Action == "new" && postgres.ValidDatabaseName(pi.Target) != nil {
 		pi.Blocker = "PostgreSQL refuses the name " + pi.Target + ": use lowercase letters, digits and _"

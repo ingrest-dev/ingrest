@@ -1,0 +1,135 @@
+package postgres
+
+import (
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func statements(t *testing.T, text string) []string {
+	t.Helper()
+	s := newScript(strings.NewReader(text))
+	var out []string
+	for {
+		stmt, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, stmt)
+		if copyStdinRe.MatchString(stmt) {
+			rows, err := s.rows()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, "data:"+string(data))
+		}
+	}
+}
+
+func TestScriptStatements(t *testing.T) {
+	long := strings.Repeat("x", 600<<10)
+	cases := map[string]struct {
+		in   string
+		want []string
+	}{
+		"comments":       {"-- a; b\n/* c; /* d; */ e; */ SELECT 1; -- tail\nSELECT/* ; */2;\n", []string{"SELECT 1;", "SELECT 2;"}},
+		"quotes":         {`SELECT 'a;''b', "c;""d"; SELECT E'\';', 'x\';`, []string{`SELECT 'a;''b', "c;""d";`, `SELECT E'\';', 'x\';`}},
+		"old strings":    {"SET standard_conforming_strings = off;\nSELECT 'it\\';s';\nSET standard_conforming_strings TO on;\nSELECT '\\';", []string{"SET standard_conforming_strings = off;", `SELECT 'it\';s';`, "SET standard_conforming_strings TO on;", `SELECT '\';`}},
+		"dollars":        {"DO $$ a; $x$ b; $$; SELECT $x$ $y$; $$ ;$x$, a$1;", []string{"DO $$ a; $x$ b; $$;", "SELECT $x$ $y$; $$ ;$x$, a$1;"}},
+		"standard body":  {"CREATE OR REPLACE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; SELECT 2; END; SELECT 3;", []string{"CREATE OR REPLACE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; SELECT 2; END;", "SELECT 3;"}},
+		"rule":           {"CREATE RULE r AS ON INSERT TO t DO ALSO (SELECT 1; SELECT 2); SELECT 3;", []string{"CREATE RULE r AS ON INSERT TO t DO ALSO (SELECT 1; SELECT 2);", "SELECT 3;"}},
+		"restrict":       {"\\restrict abc\n\nSELECT 1;\n\n\\unrestrict abc\n", []string{"SELECT 1;"}},
+		"copy":           {"COPY public.t (a, b) FROM stdin;\n1\t;'$$\n\\\\.\tx\n\\.\n\nSELECT 1;", []string{"COPY public.t (a, b) FROM stdin;", "data:1\t;'$$\n\\\\.\tx\n", "SELECT 1;"}},
+		"copy windows":   {"COPY t FROM stdin;\r\n1\r\n\\.\r\nSELECT 1;\r\n", []string{"COPY t FROM stdin;", "data:1\r\n", "SELECT 1;"}},
+		"copy long line": {"COPY t FROM stdin;\n" + long + "\n\\.\nSELECT 1;", []string{"COPY t FROM stdin;", "data:" + long + "\n", "SELECT 1;"}},
+		"no last end":    {"\ufeffSELECT 1;;\nSELECT 2", []string{"SELECT 1;", "SELECT 2"}},
+	}
+	for name, c := range cases {
+		if got := statements(t, c.in); !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %.200q\nwant %.200q", name, got, c.want)
+		}
+	}
+}
+
+func TestScriptRefusesPsqlCommands(t *testing.T) {
+	for _, in := range []string{"SELECT 1;\n\\i other.sql\n", "SELECT 1 \\gset\n", "\\set a 1\n"} {
+		if _, err := scriptExtensions(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), "the psql command") {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+}
+
+func TestScriptExtensions(t *testing.T) {
+	got, err := scriptExtensions(strings.NewReader("CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA public;\nCREATE EXTENSION \"uuid-ossp\" SCHEMA \"My Ext\" VERSION '1.1';\nCREATE EXTENSION citext;\nCOPY t FROM stdin;\nCREATE EXTENSION fake;\n\\.\nSELECT 'CREATE EXTENSION no;';\n"))
+	want := []dumpExtension{{"hstore", "public"}, {"uuid-ossp", "My Ext"}, {"citext", ""}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestSkippedCommands(t *testing.T) {
+	out := `pg_restore: while PROCESSING TOC:
+pg_restore: error: could not execute query: ERROR:  role "app_ro" does not exist
+Command was: GRANT SELECT ON TABLE public.t TO app_ro;
+
+
+pg_restore: from TOC entry 3430; 3466 16574 EVENT TRIGGER e postgres
+pg_restore: error: could not execute query: ERROR:  permission denied to create event trigger "e"
+HINT:  Must be superuser to create an event trigger.
+Command was: CREATE EVENT TRIGGER e ON ddl_command_end
+   EXECUTE FUNCTION public.f();
+
+
+pg_restore: error: could not execute query: ERROR:  role "app_ro" does not exist
+Command was: CREATE POLICY p ON public.t TO app_ro;
+
+
+pg_restore: warning: errors ignored on restore: 3
+`
+	got, ok := skippedCommands(out)
+	if !ok || len(got) != 3 || got[1].stmt != "CREATE EVENT TRIGGER e ON ddl_command_end\n   EXECUTE FUNCTION public.f();" {
+		t.Fatalf("%q %v", got, ok)
+	}
+	for name, text := range map[string]string{
+		"another error":   out + "pg_restore: error: could not execute query: ERROR:  no space left on device\n",
+		"a refused table": out + "pg_restore: error: could not execute query: ERROR:  permission denied for schema x\nCommand was: CREATE TABLE x.t (id int);\n",
+		"nothing":         "pg_restore: warning: nothing\n",
+	} {
+		if _, ok := skippedCommands(text); ok {
+			t.Errorf("%s was ignored", name)
+		}
+	}
+}
+
+func TestPublicationStatements(t *testing.T) {
+	for stmt, want := range map[string]bool{
+		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert, update, delete, truncate');`:                        true,
+		`CREATE PUBLICATION "P a" FOR ALL TABLES WITH (publish = 'insert', publish_generated_columns = 'stored');`:         true,
+		`ALTER PUBLICATION ps ADD TABLES IN SCHEMA public;`:                                                                true,
+		`CREATE PUBLICATION pa FOR ALL TABLES; SELECT 1;`:                                                                  false,
+		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert'); ALTER PUBLICATION ps ADD TABLES IN SCHEMA public`: false,
+		`GRANT SELECT ON t TO app;`: false,
+	} {
+		if got := publicationRe.MatchString(stmt); got != want {
+			t.Errorf("%s: %v", stmt, got)
+		}
+	}
+}
+
+func TestRestoreLists(t *testing.T) {
+	toc := "; Dumped by pg_dump version: 18.7\n6; 2615 16385 SCHEMA - ext app\n7; 2615 16386 SCHEMA - shop app\n2; 3079 16393 EXTENSION - hstore \n3592; 0 0 COMMENT - EXTENSION hstore \n223; 1259 16565 TABLE ext t app\n3600; 0 16565 ROW SECURITY ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
+	want := "; Dumped by pg_dump version: 18.7\n7; 2615 16386 SCHEMA - shop app\n223; 1259 16565 TABLE ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
+	got, last := restoreLists(toc, []string{"public", "ext"})
+	if got != want || last != "3600; 0 16565 ROW SECURITY ext t app\n" {
+		t.Fatalf("%q %q", got, last)
+	}
+}

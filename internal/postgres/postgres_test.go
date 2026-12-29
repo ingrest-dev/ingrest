@@ -63,9 +63,6 @@ func TestQuoting(t *testing.T) {
 	if got := literal("it's"); got != `'it''s'` {
 		t.Fatalf("literal %s", got)
 	}
-	if got := shellQuote("a'b"); got != `'a'\''b'` {
-		t.Fatalf("shell %s", got)
-	}
 }
 
 func TestImages(t *testing.T) {
@@ -191,7 +188,7 @@ func TestExtensionEntry(t *testing.T) {
 
 func TestHba(t *testing.T) {
 	c := hbaContent("own", "ingrest", "postgres", []string{"host shop shop 10.0.0.0/8 scram-sha-256"}, true, nil)
-	for _, want := range []string{"host replication all samenet scram-sha-256", "host all ingrest,ingrest_reader samenet scram-sha-256", "host sameuser all samenet scram-sha-256", "local all ingrest peer", "local sameuser all scram-sha-256"} {
+	for _, want := range []string{"host replication all samenet scram-sha-256", "host all ingrest,ingrest_reader,/^ingrest_run_ samenet scram-sha-256", "host sameuser all samenet scram-sha-256", "local all ingrest peer", "local sameuser all scram-sha-256"} {
 		if !strings.Contains(c, want+"\n") {
 			t.Fatalf("missing %q in\n%s", want, c)
 		}

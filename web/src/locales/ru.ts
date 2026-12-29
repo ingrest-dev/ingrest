@@ -5729,7 +5729,7 @@ export default {
     },
     restore: {
       title: "Восстановление из дампа",
-      hint: "Custom и tar восстанавливаются через pg_restore, .sql и .sql.gz — через psql.",
+      hint: "Подходят дампы custom и tar, .sql и .sql.gz. Дамп выполняется с правами владельца базы, а не администратора.",
       source: "Источник",
       fromDump: "Дамп панели",
       fromPath: "Файл на сервере",
@@ -5745,7 +5745,7 @@ export default {
       target: "Целевая база",
       pickDatabase: "Выберите базу",
       newName: "Имя новой базы",
-      defaultOwner: "Пользователь инстанса",
+      defaultOwner: "Новая роль с именем базы",
       cleanWarn: "Объекты в {{name}} будут заменены содержимым дампа.",
       run: "Восстановить",
     },

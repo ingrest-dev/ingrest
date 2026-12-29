@@ -173,7 +173,7 @@ func TestSQLErrorPosition(t *testing.T) {
 		if got := querySQLErr(c.err, c.sql).Error(); got != want {
 			t.Fatalf("%s: query error %q, want %q", c.name, got, want)
 		}
-		if got := execErr(c.err, &PgExecResult{}, 30, c.sql).Error(); got != want {
+		if got := execErr(c.err, &PgExecResult{}, 30, c.sql, nil).Error(); got != want {
 			t.Fatalf("%s: exec error %q, want %q", c.name, got, want)
 		}
 	}
@@ -182,7 +182,7 @@ func TestSQLErrorPosition(t *testing.T) {
 		t.Fatalf("permission error: %q", got)
 	}
 	ran := &PgExecResult{Results: []PgResult{{Tag: "INSERT 0 1"}}}
-	if got := execErr(syntax(16), ran, 30, sql).Error(); !strings.Contains(got, "(line 1, column 16); finished before it: INSERT 0 1") {
+	if got := execErr(syntax(16), ran, 30, sql, nil).Error(); !strings.Contains(got, "(line 1, column 16); finished before it: INSERT 0 1") {
 		t.Fatalf("exec error after a statement: %q", got)
 	}
 }

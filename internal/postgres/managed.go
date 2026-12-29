@@ -508,8 +508,17 @@ func (s *Service) ownVolumes(ctx context.Context, r db.PgInstance) ([]string, er
 }
 
 type toolSpec struct {
-	cmd []string
-	env []string
+	cmd    []string
+	env    []string
+	login  *runLogin
+	stdout io.Writer
+}
+
+func (t toolSpec) out(rest io.Writer) io.Writer {
+	if t.stdout != nil {
+		return t.stdout
+	}
+	return rest
 }
 
 func (s *Service) runTool(ctx context.Context, r db.PgInstance, t toolSpec, out io.Writer) error {
@@ -521,9 +530,13 @@ func (s *Service) runTool(ctx context.Context, r db.PgInstance, t toolSpec, out 
 	if err != nil {
 		return err
 	}
+	user, socket := r.Username, pgSocketMount
+	if t.login != nil && t.login.name != "" {
+		user, pw, socket = t.login.name, t.login.password, "127.0.0.1"
+	}
 	if r.Kind == KindManaged {
-		env := append([]string{"PGUSER=" + r.Username, "PGPASSWORD=" + pw, "PGHOST=/var/run/postgresql"}, t.env...)
-		return execIn(ctx, cli, ContainerName(r.Name), t.cmd, env, out)
+		env := append([]string{"PGUSER=" + user, "PGPASSWORD=" + pw, "PGHOST=" + socket}, t.env...)
+		return execTo(ctx, cli, ContainerName(r.Name), t.cmd, env, t.out(out), out)
 	}
 	image, err := toolImage(int(r.Major))
 	if err != nil {
@@ -536,8 +549,8 @@ func (s *Service) runTool(ctx context.Context, r db.PgInstance, t toolSpec, out 
 	if err != nil {
 		return err
 	}
-	env := append([]string{"PGHOST=" + r.Host, "PGPORT=" + strconv.Itoa(int(r.Port)), "PGUSER=" + r.Username, "PGPASSWORD=" + pw, "PGSSLMODE=" + r.Sslmode}, t.env...)
-	return runOnce(ctx, cli, image, t.cmd, env, dir, out)
+	env := append([]string{"PGHOST=" + r.Host, "PGPORT=" + strconv.Itoa(int(r.Port)), "PGUSER=" + user, "PGPASSWORD=" + pw, "PGSSLMODE=" + r.Sslmode}, t.env...)
+	return runOnce(ctx, cli, image, t.cmd, env, dir, t.out(out), out)
 }
 
 func toolImage(major int) (string, error) {
@@ -565,7 +578,11 @@ func (l logWriter) Logf(format string, args ...any) { fmt.Fprintf(l.w, format+"\
 func (l logWriter) Write(p []byte) (int, error)     { return l.w.Write(p) }
 
 func execIn(ctx context.Context, cli *client.Client, name string, cmd, env []string, out io.Writer) error {
-	code, err := engine.ExecStream(ctx, cli, name, engine.ExecOptions{Cmd: cmd, Env: env, User: "postgres", Stdout: out, Stderr: out})
+	return execTo(ctx, cli, name, cmd, env, out, out)
+}
+
+func execTo(ctx context.Context, cli *client.Client, name string, cmd, env []string, stdout, stderr io.Writer) error {
+	code, err := engine.ExecStream(ctx, cli, name, engine.ExecOptions{Cmd: cmd, Env: env, User: "postgres", Stdout: stdout, Stderr: stderr})
 	if err != nil && !errors.Is(err, engine.ErrOutput) {
 		return err
 	}
@@ -575,7 +592,7 @@ func execIn(ctx context.Context, cli *client.Client, name string, cmd, env []str
 	return nil
 }
 
-func runOnce(ctx context.Context, cli *client.Client, image string, cmd, env []string, dir string, out io.Writer) error {
+func runOnce(ctx context.Context, cli *client.Client, image string, cmd, env []string, dir string, stdout, stderr io.Writer) error {
 	cfg := &container.Config{Image: image, Cmd: cmd, Env: env, User: "postgres", Labels: map[string]string{labelSystem: "true", labelComp: "postgres-tool"}}
 	hc := &container.HostConfig{NetworkMode: "host", Mounts: []mount.Mount{{Type: mount.TypeBind, Source: dir, Target: "/dumps"}}}
 	res, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: hc})
@@ -588,17 +605,21 @@ func runOnce(ctx context.Context, cli *client.Client, image string, cmd, env []s
 	if _, err := cli.ContainerStart(ctx, res.ID, client.ContainerStartOptions{}); err != nil {
 		return err
 	}
-	logs, err := cli.ContainerLogs(ctx, res.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Follow: true})
-	if err != nil {
-		return err
-	}
-	defer logs.Close()
-	_, _ = stdcopy.StdCopy(out, out, logs)
-	code, err := waitExit(ctx, cli, res.ID)
+	code, err := followContainer(ctx, cli, res.ID, stdout, stderr)
 	if err == nil && code != 0 {
 		return &ToolError{Tool: cmd[0], Code: int(code)}
 	}
 	return err
+}
+
+func followContainer(ctx context.Context, cli *client.Client, id string, stdout, stderr io.Writer) (int64, error) {
+	logs, err := cli.ContainerLogs(ctx, id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Follow: true})
+	if err != nil {
+		return 0, err
+	}
+	defer logs.Close()
+	_, _ = stdcopy.StdCopy(stdout, stderr, logs)
+	return waitExit(ctx, cli, id)
 }
 
 type ToolError struct {
