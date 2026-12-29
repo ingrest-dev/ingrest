@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { LOCAL_NODE, NODE_HEADER, setCurrentNode } from "./node";
 import { answerLinkedPath, linkedPaths } from "./linkedPath";
+import { createDirectory } from "@/api/gen";
+import { LOCAL_NODE, NODE_HEADER, setCurrentNode } from "./node";
 import { uploadOne, useUploadItems, useUploads } from "./uploads";
 import { render } from "../../test/render";
 
@@ -48,15 +49,15 @@ class FakeRequest {
       method: this.method,
       url: this.url,
       node: this.headers[NODE_HEADER] ?? LOCAL_NODE,
-      real: atob(/real_path ([^,]*)/.exec(this.headers["Upload-Metadata"] ?? "")?.[1] ?? ""),
-      link: (path) => {
-        this.status = 409;
-        this.responseText = JSON.stringify({ code: "linked_path", errors: [{ value: path }] });
-        this.onload?.();
-      },
+      real: atob(/real_path (\S+?)(,|$)/.exec(this.headers["Upload-Metadata"] ?? "")?.[1] ?? ""),
       answer: () => {
         this.status = this.method === "POST" ? 201 : 204;
         this.reply = { "Upload-Offset": String(length), Location: `/files/${sent.length}` };
+        this.onload?.();
+      },
+      link: (path) => {
+        this.status = 409;
+        this.responseText = JSON.stringify({ code: "linked_path", errors: [{ value: path }] });
         this.onload?.();
       },
     });
@@ -159,4 +160,41 @@ it("a confirmed link counts only for its server", async () => {
   setCurrentNode("n1");
   add("c");
   expect(await next(5)).toMatchObject({ node: "n1", real: "/data/x" });
+});
+
+it("an upload and an action on another server ask separately about the same path", async () => {
+  const real = "/srv/sites/b";
+  const actions: string[] = [];
+  vi.stubGlobal("fetch", async (req: Request) => {
+    const node = req.headers.get(NODE_HEADER) ?? LOCAL_NODE;
+    const confirmed = new URL(req.url).searchParams.get("real_path") ?? "";
+    actions.push(`${node} ${confirmed}`);
+    return confirmed
+      ? new Response(null, { status: 204 })
+      : Response.json({ code: "linked_path", errors: [{ value: real }] }, { status: 409 });
+  });
+  await using _ = await render(<Probe />);
+  setCurrentNode("n1");
+  up.add({ files: [{ file: file("one"), rel: "" }], dirs: [] }, "/srv/sites/a/link");
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  setCurrentNode(LOCAL_NODE);
+  sent[0]!.link(real);
+  await vi.waitFor(() => expect(linkedPaths.get()).toHaveLength(1));
+  const action = createDirectory({ body: { path: "/srv/sites/a/link/d" } });
+  await vi.waitFor(() => expect(linkedPaths.get()).toHaveLength(2));
+  expect(linkedPaths.get().map((q) => q.paths)).toEqual([[real], [real]]);
+
+  answerLinkedPath(true);
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent.map((s) => [s.node, s.real])).toEqual([
+    ["n1", ""],
+    ["n1", real],
+  ]);
+  expect(actions).toEqual([`${LOCAL_NODE} `]);
+  expect(linkedPaths.get()).toHaveLength(1);
+
+  answerLinkedPath(false);
+  await expect(action).rejects.toMatchObject({ code: "linked_path" });
+  expect(actions).toHaveLength(1);
+  expect(sent).toHaveLength(2);
 });

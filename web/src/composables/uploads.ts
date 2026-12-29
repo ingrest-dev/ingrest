@@ -276,7 +276,7 @@ function start(id: number, overwrite: boolean, retried = false) {
       }
       if (p.linked && p.linked !== meta.real_path) {
         const key = dirKey(item);
-        if (p.linked === realDirs.get(key) || (await confirmLinkedPaths([p.linked]))) {
+        if (p.linked === realDirs.get(key) || (await confirmLinkedPaths(item.node, [p.linked]))) {
           realDirs.set(key, p.linked);
           start(id, overwrite, retried);
         } else {

@@ -95,7 +95,9 @@ client.interceptors.response.use(async (response, request, opts) => {
     last = await send(again.clone());
   }
   const paths = await linkedPathsIn(last);
-  if (!paths.length || leftNode(opts as Bound) || !(await confirmLinkedPaths(paths))) return last;
+  if (!paths.length || leftNode(opts as Bound)) return last;
+  const node = again.headers.get(NODE_HEADER) ?? LOCAL_NODE;
+  if (!(await confirmLinkedPaths(node, paths))) return last;
   const url = new URL(again.url);
   for (const path of paths) url.searchParams.append("real_path", path);
   const body = await again.blob();

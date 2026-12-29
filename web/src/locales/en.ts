@@ -5131,6 +5131,7 @@ export default {
       title: "This path leads elsewhere",
       message:
         "The path goes through a link that leads out of the site folder. The site itself may have made this link. Continue only if you expect to change files here:",
+      server: "Server: {{name}}",
       confirm: "Continue",
     },
     accounts: {

@@ -1,15 +1,18 @@
 import { createStore } from "@/lib/store";
 
 interface Question {
+  node: string;
   paths: string[];
   answer: (ok: boolean) => void;
 }
 
 export const linkedPaths = createStore<Question[]>([]);
 
-export function confirmLinkedPaths(paths: string[]): Promise<boolean> {
+export function confirmLinkedPaths(node: string, paths: string[]): Promise<boolean> {
   return new Promise((resolve) => {
-    const same = linkedPaths.get().find((q) => q.paths.join("\n") === paths.join("\n"));
+    const same = linkedPaths
+      .get()
+      .find((q) => q.node === node && q.paths.join("\n") === paths.join("\n"));
     if (same) {
       const { answer } = same;
       same.answer = (ok) => {
@@ -18,7 +21,7 @@ export function confirmLinkedPaths(paths: string[]): Promise<boolean> {
       };
       return;
     }
-    linkedPaths.set((list) => [...list, { paths, answer: resolve }]);
+    linkedPaths.set((list) => [...list, { node, paths, answer: resolve }]);
   });
 }
 

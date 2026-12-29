@@ -337,10 +337,16 @@ test("a no leaves the refusal with a readable message", async () => {
   expect(seen).toHaveLength(2);
 });
 
-test("one answer serves every request that waits for the same path", async () => {
-  const waiting = [["/a", "/b"], ["/a", "/b"], ["/a"]].map(confirmLinkedPaths);
-  expect(linkedPaths.get()).toHaveLength(2);
+test("one answer serves every request that waits for the same paths on the same server", async () => {
+  const waiting = [
+    confirmLinkedPaths("n1", ["/a", "/b"]),
+    confirmLinkedPaths("n1", ["/a", "/b"]),
+    confirmLinkedPaths("n1", ["/a"]),
+    confirmLinkedPaths(LOCAL_NODE, ["/a", "/b"]),
+  ];
+  expect(linkedPaths.get()).toHaveLength(3);
   answerLinkedPath(true);
   answerLinkedPath(false);
-  expect(await Promise.all(waiting)).toEqual([true, true, false]);
+  answerLinkedPath(false);
+  expect(await Promise.all(waiting)).toEqual([true, true, false, false]);
 });
