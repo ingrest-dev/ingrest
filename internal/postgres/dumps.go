@@ -243,7 +243,12 @@ func (s *Service) RunDump(ctx context.Context, log Logger, p DumpParams) error {
 	if err != nil {
 		return err
 	}
-	err = s.dump(ctx, log, d, false)
+	if d.Reason == dumpManual {
+		err = s.roomForDump(ctx, d)
+	}
+	if err == nil {
+		err = s.dump(ctx, log, d, false)
+	}
 	status := "succeeded"
 	var size int64
 	if err != nil {
@@ -256,6 +261,20 @@ func (s *Service) RunDump(ctx context.Context, log Logger, p DumpParams) error {
 	r, _ := s.row(context.WithoutCancel(ctx), d.InstanceID)
 	s.changed("dumpPgDatabase", r.Name)
 	return err
+}
+
+const dumpManual = "manual"
+
+func (s *Service) roomForDump(ctx context.Context, d db.PgDump) error {
+	r, err := s.row(ctx, d.InstanceID)
+	if err != nil {
+		return err
+	}
+	size, err := s.databaseSize(ctx, r, d.Database)
+	if err != nil {
+		return err
+	}
+	return hostres.CheckFree(s.dumpDir(r.ID), "dump of "+d.Database, size/4)
 }
 
 const dumpLockWait = "10min"

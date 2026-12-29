@@ -887,7 +887,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		if err != nil {
 			return nil, err
 		}
-		d, err := svc.NewDump(ctx, in.ID, in.Body.Database, in.Body.Format, "manual", auth.ActorOf(ctx))
+		d, err := svc.NewDump(ctx, in.ID, in.Body.Database, in.Body.Format, dumpManual, auth.ActorOf(ctx))
 		if err != nil {
 			return nil, apiErr(err)
 		}
