@@ -82,6 +82,7 @@ type Service struct {
 	wake      chan struct{}
 	every     time.Duration
 	keepDB    bool
+	started   time.Time
 	dirty     atomic.Bool
 }
 
@@ -106,7 +107,7 @@ func NewService(d Deps) *Service {
 	if d.OSVURL == "" {
 		d.OSVURL = upstream.OSV
 	}
-	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1)}
+	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1), started: time.Now()}
 }
 
 func (s *Service) dir(parts ...string) string {
@@ -342,6 +343,11 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 			}
 		}
 		scanned++
+		if ok && !run.full && stillTooLarge(row, tg) {
+			failed++
+			logf("%s: %s", tg.name, row.Error)
+			continue
+		}
 		n, err := s.scanTarget(ctx, t, tg)
 		if err != nil {
 			if tg.kind != KindImage {
@@ -381,6 +387,10 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		return run, fmt.Errorf("OSV check failed: %s", run.osvCheck.Error)
 	}
 	return run, nil
+}
+
+func stillTooLarge(row db.VulnTarget, tg target) bool {
+	return strings.Contains(row.Error, errTooLarge.Error()) && row.ImageID == tg.iid && row.ScannedAt.Valid && !tg.started.After(row.ScannedAt.Time)
 }
 
 func (s *Service) trivy(listOnly bool) (*trivy, error) {

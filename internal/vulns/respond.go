@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
@@ -178,6 +179,9 @@ func (s *Service) kick() {
 }
 
 func (s *Service) Loop(ctx context.Context) {
+	if err := (&trivy{work: s.dir("work")}).clean(s.started); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("old scan files", "err", err)
+	}
 	t := time.NewTicker(respondEvery)
 	defer t.Stop()
 	s.respondLoop(ctx, t.C, nil)
