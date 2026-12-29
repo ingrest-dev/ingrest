@@ -203,7 +203,13 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("read %s: %w; %w", src, err, errUnchanged)
 	}
 	target := pin.path()
-	size, err := s.treeSize(ctx, t, snapshot, src)
+	var kept []string
+	if clear {
+		if kept, err = keptPaths(target, keep); err != nil {
+			return fmt.Errorf("%w; %w", pin.named(err), errUnchanged)
+		}
+	}
+	size, err := s.treeSize(ctx, t, snapshot, src, kept)
 	if err != nil {
 		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
 	} else {
@@ -230,6 +236,50 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		}
 		return top.applyUnlessKept(pin, keep)
 	}))
+}
+
+func keptPaths(dir string, keep keepSet) ([]string, error) {
+	if len(keep) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return keptUnder(root, ".", keep)
+}
+
+func keptUnder(root *os.Root, dir string, keep keepSet) ([]string, error) {
+	ents, err := fs.ReadDir(root.FS(), dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		fi, err := e.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		id, ok := idOf(fi)
+		if !ok || !keep.has(id) {
+			continue
+		}
+		name := filepath.Join(dir, e.Name())
+		if keep[id] || !fi.IsDir() {
+			out = append(out, name)
+			continue
+		}
+		more, err := keptUnder(root, name, keep)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
 }
 
 const (
@@ -302,8 +352,8 @@ func (s *Service) stageFits(log Logger, c sizeCount, src string, parent *pinnedD
 	return true
 }
 
-func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) (sizeCount, error) {
-	var c sizeCount
+func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string, kept []string) (sizeCount, error) {
+	c := sizeCount{src: src, kept: kept}
 	if err := s.restic(ctx, t.repo, &c, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, src); err != nil {
 		return c, err
 	}
@@ -312,6 +362,8 @@ func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) 
 }
 
 type sizeCount struct {
+	src   string
+	kept  []string
 	buf   []byte
 	bytes int64
 	data  int64
@@ -334,6 +386,7 @@ func (c *sizeCount) add(line []byte) {
 	var n struct {
 		StructType string `json:"struct_type"`
 		Type       string `json:"type"`
+		Path       string `json:"path"`
 		Size       int64  `json:"size"`
 	}
 	if json.Unmarshal(line, &n) != nil || n.StructType != "node" {
@@ -342,7 +395,9 @@ func (c *sizeCount) add(line []byte) {
 	c.nodes++
 	c.bytes += stageBlock
 	if n.Type == "file" {
-		c.data += n.Size
+		if !slices.ContainsFunc(c.kept, func(rel string) bool { return fsutil.Within(filepath.Join(c.src, rel), n.Path) }) {
+			c.data += n.Size
+		}
 		c.bytes += (n.Size + stageBlock - 1) / stageBlock * stageBlock
 	}
 }

@@ -3,6 +3,7 @@ package backups
 import (
 	"archive/tar"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -489,6 +490,25 @@ func TestRestoreKeepsBackupFolders(t *testing.T) {
 	}
 	if _, ok := got["data/stray"]; ok {
 		t.Error("a file the snapshot lacks is still there")
+	}
+}
+
+func TestSnapshotSizeSkipsKeptFolders(t *testing.T) {
+	src := t.TempDir()
+	put(t, src, map[string]string{"a": "x", "data/state": "x", "data/disk/pack": "x", "data/disk2/pack": "x"})
+	keep := keyChain(filepath.Join(src, "data", "disk"))
+	kept, err := keptPaths(src, keep)
+	if err != nil || !slices.Equal(kept, []string{"data/disk"}) {
+		t.Fatalf("kept %v, %v", kept, err)
+	}
+	c := sizeCount{src: "/old/src", kept: kept}
+	for name, size := range map[string]int{"a": 1, "data/state": 10, "data/disk/pack": 100, "data/disk/sub/pack": 1000, "data/disk2/pack": 10000} {
+		if _, err := fmt.Fprintf(&c, `{"struct_type":"node","type":"file","path":"/old/src/%s","size":%d}`+"\n", name, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.data != 10011 || c.nodes != 5 || c.bytes <= 10011+100+1000 {
+		t.Fatalf("%d bytes to write, %d nodes, %d for a copy", c.data, c.nodes, c.bytes)
 	}
 }
 
