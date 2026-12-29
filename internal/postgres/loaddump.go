@@ -32,7 +32,7 @@ type dumpSource struct {
 
 func (d dumpSource) archive() bool { return d.format == "custom" || d.format == "tar" }
 
-func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d dumpSource, target, owner string) (skipped []skippedSQL, err error) {
+func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d dumpSource, target, live, owner string) (skipped []skippedSQL, err error) {
 	var (
 		exts     []dumpExtension
 		toc      string
@@ -46,9 +46,20 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 	} else if exts, err = d.extensions(); err != nil {
 		return nil, err
 	}
-	schemas, err := s.addExtensions(ctx, log, r, target, owner, exts)
+	schemas, lent, err := s.addExtensions(ctx, log, r, target, owner, exts)
 	if err != nil {
 		return nil, err
+	}
+	if len(lent) > 0 {
+		defer func() {
+			if err != nil {
+				return
+			}
+			err = s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
+				_, err := conn.Exec(ctx, wrapperRight("REVOKE", lent, "FROM", owner))
+				return sqlErr(err)
+			})
+		}()
 	}
 	run := &runLogin{owner: owner}
 	if err := s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
@@ -63,9 +74,15 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 	}
 	defer func() { s.dropRun(ctx, r, run) }()
 	log.Logf("Restoring as %s, without administrator rights", owner)
+	conn, err := s.connectRun(ctx, r, run, target, func(_ *pgconn.PgConn, n *pgconn.Notice) { log.Logf("%s: %s", n.Severity, n.Message) })
+	if err != nil {
+		return nil, err
+	}
+	defer closeConn(conn)
 	if d.archive() {
 		list, rowSec := restoreLists(toc, schemas)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
+			closeConn(conn)
 			if skipped, err = s.loadArchive(ctx, log, r, d, target, list, run); err != nil || rowSec == "" {
 				return skipped, err
 			}
@@ -79,16 +96,11 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		return nil, err
 	}
 	defer src.Close()
-	conn, err := s.connectRun(ctx, r, run, target, func(_ *pgconn.PgConn, n *pgconn.Notice) { log.Logf("%s: %s", n.Severity, n.Message) })
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn(conn)
 	res, err := runScript(ctx, conn, src, owner, schemas)
-	if len(res.owners) > 0 {
-		log.Logf("Objects of %s now belong to %s", strings.Join(res.owners, ", "), owner)
+	if err != nil {
+		return nil, withoutRights(err, owner)
 	}
-	return res.skipped, withoutRights(err, owner)
+	return res.skipped, s.giveOwners(ctx, log, r, target, live, run, res.owners)
 }
 
 func (d dumpSource) extensions() ([]dumpExtension, error) {
@@ -152,17 +164,17 @@ func restoreLists(toc string, schemas []string) (list, rowSecurity string) {
 	return out.String(), last.String()
 }
 
-func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance, target, owner string, exts []dumpExtension) ([]string, error) {
-	schemas := []string{"public"}
+func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance, target, owner string, exts []dumpExtension) (schemas, lent []string, err error) {
+	schemas = []string{"public"}
 	if len(exts) == 0 {
-		return schemas, nil
+		return schemas, nil, nil
 	}
 	names := make([]string, len(exts))
 	for i, e := range exts {
 		names[i] = e.name
 	}
 	log.Logf("Extensions: %s", strings.Join(names, ", "))
-	return schemas, s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
+	err = s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
 		for _, e := range exts {
 			if err := createExtensionIn(ctx, conn, e, owner); err != nil {
 				return fmt.Errorf("extension %s: %w", e.name, sqlErr(err))
@@ -171,8 +183,13 @@ func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance
 				schemas = append(schemas, e.schema)
 			}
 		}
+		if lent, err = lendWrappers(ctx, conn, owner); err != nil {
+			log.Logf("The restore cannot lend %s the foreign data wrappers of the dump: %v", owner, sqlErr(err))
+			lent = nil
+		}
 		return sqlErr(openConfigTables(ctx, conn, owner))
 	})
+	return schemas, lent, err
 }
 
 func openConfigTables(ctx context.Context, conn *pgx.Conn, owner string) error {

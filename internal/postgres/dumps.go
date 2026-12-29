@@ -576,7 +576,7 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 		}
 	}
 	closeConn(conn)
-	skipped, err := s.loadDump(ctx, log, r, dumpSource{dir: dir, file: file, format: format}, target, owner)
+	skipped, err := s.loadDump(ctx, log, r, dumpSource{dir: dir, file: file, format: format}, target, p.Database, owner)
 	if err != nil {
 		return err
 	}
@@ -589,6 +589,11 @@ func (s *Service) RunRestore(ctx context.Context, log Logger, p RestoreParams) (
 			return sqlErr(err)
 		}); err != nil {
 			return err
+		}
+	}
+	if p.Database == r.Dbname {
+		if err := s.poolerAuthIn(ctx, r, target); err != nil && !errors.Is(err, ErrPoolerOff) {
+			return fmt.Errorf("pooler login lookup: %w", err)
 		}
 	}
 	log.Logf("ANALYZE")

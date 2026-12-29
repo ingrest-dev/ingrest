@@ -151,13 +151,38 @@ func (s *Service) copyKey(src, dst string) error {
 	return s.chownFile(f, pgUID, pgUID)
 }
 
+func backupEntries(name string) []string {
+	return []string{path.Join(baseFolder, name), path.Join(baseFolder, name+baseSentinel)}
+}
+
+func copySize(w *walg, name string) (int64, error) {
+	i := slices.IndexFunc(w.env, func(e string) bool { return strings.HasPrefix(e, filePrefix) })
+	if i < 0 {
+		return 0, nil
+	}
+	root, err := os.OpenRoot(strings.TrimPrefix(w.env[i], filePrefix))
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = root.Close() }()
+	if !onFuse(root) {
+		return 0, nil
+	}
+	return backupSize(root, backupEntries(name))
+}
+
+func onFuse(root *os.Root) bool {
+	var st syscall.Statfs_t
+	return syscall.Statfs(root.Name(), &st) != nil || st.Type == fuseMagic
+}
+
 func shareBackup(dir, name, tmp string) ([]mount.Mount, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	entries := []string{path.Join(baseFolder, name), path.Join(baseFolder, name+baseSentinel)}
+	entries := backupEntries(name)
 	from := dir
 	if !openToAll(root, entries) {
 		if err := copyBackup(root, entries, tmp); err != nil {
@@ -180,8 +205,7 @@ func modeForAll(fi fs.FileInfo) fs.FileMode {
 }
 
 func openToAll(root *os.Root, entries []string) bool {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(root.Name(), &st); err != nil || st.Type == fuseMagic {
+	if onFuse(root) {
 		return false
 	}
 	for _, e := range entries {
@@ -210,29 +234,36 @@ func openToAll(root *os.Root, entries []string) bool {
 	return true
 }
 
-func copyBackup(root *os.Root, entries []string, tmp string) error {
-	walk := func(each func(p string, fi fs.FileInfo) error) error {
-		for _, e := range entries {
-			if err := fs.WalkDir(root.FS(), e, func(p string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				fi, err := d.Info()
-				if err != nil {
-					return err
-				}
-				return each(p, fi)
-			}); err != nil {
+func walkBackup(root *os.Root, entries []string, each func(p string, fi fs.FileInfo) error) error {
+	for _, e := range entries {
+		if err := fs.WalkDir(root.FS(), e, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
 				return err
 			}
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			return each(p, fi)
+		}); err != nil {
+			return err
 		}
-		return nil
 	}
+	return nil
+}
+
+func backupSize(root *os.Root, entries []string) (int64, error) {
 	var size int64
-	if err := walk(func(_ string, fi fs.FileInfo) error {
+	err := walkBackup(root, entries, func(_ string, fi fs.FileInfo) error {
 		size += fi.Size()
 		return nil
-	}); err != nil {
+	})
+	return size, err
+}
+
+func copyBackup(root *os.Root, entries []string, tmp string) error {
+	size, err := backupSize(root, entries)
+	if err != nil {
 		return err
 	}
 	if err := hostres.CheckFree(tmp, "copy of the base backup ("+fsutil.HumanBytes(size)+")", size); err != nil {
@@ -241,7 +272,7 @@ func copyBackup(root *os.Root, entries []string, tmp string) error {
 	if err := os.Mkdir(filepath.Join(tmp, baseFolder), 0o700); err != nil {
 		return err
 	}
-	return walk(func(p string, fi fs.FileInfo) error {
+	return walkBackup(root, entries, func(p string, fi fs.FileInfo) error {
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
 		if fi.IsDir() {
 			if err := os.Mkdir(dst, 0o700); err != nil {

@@ -43,7 +43,7 @@ func TestPoolerAuthLive(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := l.svc.ensurePoolerAuth(ctx, r, "pooler-pw-1"); err != nil {
+		if err := l.svc.ensurePoolerAuth(ctx, r, "", "pooler-pw-1"); err != nil {
 			t.Fatalf("ensure is repeatable: %v", err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestPoolerAuthLive(t *testing.T) {
 	if _, err := app.Exec(ctx, "SELECT * FROM ingrest.pooler_auth('zz_app')"); !errors.As(err, &pe) || pe.Code != "42501" {
 		t.Fatalf("an ordinary role must not call the lookup: %v", err)
 	}
-	if err := l.svc.ensurePoolerAuth(ctx, r, "pooler-pw-2"); err != nil {
+	if err := l.svc.ensurePoolerAuth(ctx, r, "", "pooler-pw-2"); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := pgx.Connect(ctx, connString(r.Host, int(r.Port), poolerRole, "pooler-pw-1", r.Dbname, "disable")); err == nil {

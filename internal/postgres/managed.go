@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -594,7 +595,7 @@ func execTo(ctx context.Context, cli *client.Client, name string, cmd, env []str
 
 func runOnce(ctx context.Context, cli *client.Client, image string, cmd, env []string, dir string, stdout, stderr io.Writer) error {
 	cfg := &container.Config{Image: image, Cmd: cmd, Env: env, User: "postgres", Labels: map[string]string{labelSystem: "true", labelComp: "postgres-tool"}}
-	hc := &container.HostConfig{NetworkMode: "host", Mounts: []mount.Mount{{Type: mount.TypeBind, Source: dir, Target: "/dumps"}}}
+	hc := &container.HostConfig{NetworkMode: "host", Mounts: []mount.Mount{{Type: mount.TypeBind, Source: dir, Target: "/dumps"}}, LogConfig: container.LogConfig{Type: "none"}}
 	res, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: hc})
 	if err != nil {
 		return err
@@ -602,10 +603,19 @@ func runOnce(ctx context.Context, cli *client.Client, image string, cmd, env []s
 	defer func() {
 		engine.ForceRemove(ctx, cli, res.ID, true)
 	}()
+	att, err := cli.ContainerAttach(ctx, res.ID, client.ContainerAttachOptions{Stream: true, Stdout: true, Stderr: true})
+	if err != nil {
+		return err
+	}
+	defer att.Close()
+	defer context.AfterFunc(ctx, att.Close)()
 	if _, err := cli.ContainerStart(ctx, res.ID, client.ContainerStartOptions{}); err != nil {
 		return err
 	}
-	code, err := followContainer(ctx, cli, res.ID, stdout, stderr)
+	if _, err := stdcopy.StdCopy(stdout, stderr, att.Reader); err != nil {
+		return cmp.Or(ctx.Err(), fmt.Errorf("read the output of %s: %w", cmd[0], err))
+	}
+	code, err := waitExit(ctx, cli, res.ID)
 	if err == nil && code != 0 {
 		return &ToolError{Tool: cmd[0], Code: int(code)}
 	}

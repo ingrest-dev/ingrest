@@ -35,6 +35,7 @@ var (
 	optionalRe    = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT\s+ON|SECURITY\s+LABEL|ALTER\s+DEFAULT\s+PRIVILEGES|SET\s+SESSION\s+AUTHORIZATION|(?:CREATE|ALTER)\s+(?:EVENT\s+TRIGGER|SUBSCRIPTION|PUBLICATION))\s`)
 	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = '[a-z, ]*'(?:, [a-z_]+ = '[a-z, ]*')*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
 	enableRLSRe   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s.+\sENABLE\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
+	guardedRe     = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT|SECURITY\s+LABEL|CREATE|ALTER|DROP|SET\s+SESSION\s+AUTHORIZATION|SET\s+transaction_timeout)\s`)
 	timeoutRe     = regexp.MustCompile(`(?i)^SET\s+transaction_timeout\s`)
 	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
 )
@@ -111,7 +112,12 @@ func (s *sqlScript) quoted(b *bytes.Buffer, end byte, escapes bool) error {
 			return errStatementSize
 		}
 		if c == end {
-			return nil
+			if s.peek() != end {
+				return nil
+			}
+			_, _ = s.read()
+			b.WriteByte(end)
+			continue
 		}
 		if escapes && c == '\\' {
 			if c, err = s.read(); err != nil {
@@ -408,9 +414,29 @@ func (k skippedSQL) String() string {
 	return stmt + " (" + k.reason + ")"
 }
 
+type ownerSQL struct{ stmt, role string }
+
 type scriptResult struct {
 	skipped []skippedSQL
-	owners  []string
+	owners  []ownerSQL
+}
+
+const scriptSavepoint = "ingrest_restore"
+
+func execScript(ctx context.Context, pc *pgconn.PgConn, stmt string) error {
+	if pc.TxStatus() != 'T' || !guardedRe.MatchString(stmt) {
+		return pc.Exec(ctx, stmt).Close()
+	}
+	if err := pc.Exec(ctx, "SAVEPOINT "+scriptSavepoint).Close(); err != nil {
+		return err
+	}
+	err := pc.Exec(ctx, stmt).Close()
+	if pc.TxStatus() == 'E' {
+		if back := pc.Exec(ctx, "ROLLBACK TO SAVEPOINT "+scriptSavepoint).Close(); back != nil {
+			return errors.Join(err, back)
+		}
+	}
+	return errors.Join(err, pc.Exec(ctx, "RELEASE SAVEPOINT "+scriptSavepoint).Close())
 }
 
 func keepSchemas(stmt string, schemas []string) string {
@@ -437,6 +463,9 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 	for {
 		stmt, err := s.next()
 		if errors.Is(err, io.EOF) {
+			if pc.TxStatus() != 'I' {
+				return out, errors.New("the file ends inside a transaction: its last COMMIT is missing, so nothing of that transaction would be kept")
+			}
 			for _, stmt := range last {
 				if err := pc.Exec(ctx, stmt).Close(); err != nil {
 					return out, sqlErr(err)
@@ -458,8 +487,8 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			continue
 		}
 		if m := ownerToRe.FindStringSubmatch(stmt); m != nil {
-			if role := unquoteIdent(m[1]); role != owner && !slices.Contains(out.owners, role) {
-				out.owners = append(out.owners, role)
+			if role := unquoteIdent(m[1]); role != owner {
+				out.owners = append(out.owners, ownerSQL{stmt: stmt, role: role})
 			}
 			continue
 		}
@@ -475,12 +504,15 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 				err = rows.drain()
 			}
 		} else {
-			err = pc.Exec(ctx, stmt).Close()
+			err = execScript(ctx, pc, stmt)
 		}
 		if err == nil {
 			continue
 		}
 		if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
+			if pc.TxStatus() == 'E' {
+				return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
+			}
 			if pe.Code == "42704" && timeoutRe.MatchString(stmt) {
 				continue
 			}

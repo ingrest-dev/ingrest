@@ -43,6 +43,7 @@ func TestScriptStatements(t *testing.T) {
 	}{
 		"comments":       {"-- a; b\n/* c; /* d; */ e; */ SELECT 1; -- tail\nSELECT/* ; */2;\n", []string{"SELECT 1;", "SELECT 2;"}},
 		"quotes":         {`SELECT 'a;''b', "c;""d"; SELECT E'\';', 'x\';`, []string{`SELECT 'a;''b', "c;""d";`, `SELECT E'\';', 'x\';`}},
+		"doubled quotes": {`SELECT E'it''s \'; a'; SELECT 'a''\'; SELECT "a""\";`, []string{`SELECT E'it''s \'; a';`, `SELECT 'a''\';`, `SELECT "a""\";`}},
 		"old strings":    {"SET standard_conforming_strings = off;\nSELECT 'it\\';s';\nSET standard_conforming_strings TO on;\nSELECT '\\';", []string{"SET standard_conforming_strings = off;", `SELECT 'it\';s';`, "SET standard_conforming_strings TO on;", `SELECT '\';`}},
 		"dollars":        {"DO $$ a; $x$ b; $$; SELECT $x$ $y$; $$ ;$x$, a$1;", []string{"DO $$ a; $x$ b; $$;", "SELECT $x$ $y$; $$ ;$x$, a$1;"}},
 		"standard body":  {"CREATE OR REPLACE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; SELECT 2; END; SELECT 3;", []string{"CREATE OR REPLACE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; SELECT 2; END;", "SELECT 3;"}},
@@ -147,5 +148,28 @@ func TestRestoreLists(t *testing.T) {
 	got, last := restoreLists(toc, []string{"public", "ext"})
 	if got != want || last != "3600; 0 16565 ROW SECURITY ext t app\n" {
 		t.Fatalf("%q %q", got, last)
+	}
+}
+
+func TestGiveOwnerStatements(t *testing.T) {
+	for stmt, want := range map[string]string{
+		`ALTER TABLE public.t OWNER TO app;`:                                      `ALTER TABLE public.t OWNER TO`,
+		`ALTER TABLE ONLY "My S"."a;b" OWNER TO "App";`:                           `ALTER TABLE ONLY "My S"."a;b" OWNER TO`,
+		`ALTER MATERIALIZED VIEW public.t OWNER TO app`:                           `ALTER MATERIALIZED VIEW public.t OWNER TO`,
+		`ALTER FUNCTION public.f(a integer, OUT b numeric(1,2)) OWNER TO app;`:    `ALTER FUNCTION public.f(a integer, OUT b numeric(1,2)) OWNER TO`,
+		`ALTER SCHEMA shop OWNER TO app;`:                                         `ALTER SCHEMA shop OWNER TO`,
+		`ALTER LARGE OBJECT 42 OWNER TO app;`:                                     `ALTER LARGE OBJECT 42 OWNER TO`,
+		`ALTER TABLE t OWNER TO app;`:                                             "",
+		`ALTER TABLE public.t ADD COLUMN n int DEFAULT public.f(), OWNER TO app;`: "",
+		`ALTER EVENT TRIGGER e OWNER TO app;`:                                     "",
+		`ALTER FUNCTION public.f() OWNER TO app; SELECT 1;`:                       "",
+	} {
+		got := ""
+		if m := giveOwnerRe.FindStringSubmatch(stmt); m != nil {
+			got = m[1]
+		}
+		if got != want {
+			t.Errorf("%s: %q", stmt, got)
+		}
 	}
 }

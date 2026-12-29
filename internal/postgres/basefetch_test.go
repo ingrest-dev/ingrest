@@ -119,7 +119,10 @@ func TestCopyBackupIsReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	entries := []string{baseFolder + "/" + name, baseFolder + "/" + name + baseSentinel}
+	entries := backupEntries(name)
+	if size, err := backupSize(root, entries); err != nil || size < 8 {
+		t.Fatalf("size %d %v", size, err)
+	}
 	tmp := t.TempDir()
 	if err := copyBackup(root, entries, tmp); err != nil {
 		t.Fatal(err)

@@ -242,6 +242,7 @@ func poolerAuthSQL(admin string) []string {
 	excluded := literal(admin) + ", " + literal(readerRole) + ", " + literal(poolerRole)
 	return []string{
 		"CREATE SCHEMA IF NOT EXISTS ingrest",
+		"ALTER SCHEMA ingrest OWNER TO " + ident(admin),
 		"REVOKE ALL ON SCHEMA ingrest FROM PUBLIC",
 		`CREATE OR REPLACE FUNCTION ingrest.pooler_auth(p_user text, OUT uname text, OUT phash text) RETURNS record
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -533,13 +534,16 @@ func (s *Service) RunPooler(ctx context.Context, log Logger, p PoolerParams) err
 	return invalid("action", "unknown action")
 }
 
-func (s *Service) ensurePoolerAuth(ctx context.Context, r db.PgInstance, pw string) error {
+func (s *Service) ensurePoolerAuth(ctx context.Context, r db.PgInstance, database, pw string) error {
 	verifier, err := scramVerifier(pw)
 	if err != nil {
 		return err
 	}
-	return s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
+	return s.withRow(ctx, r, database, func(conn *pgx.Conn) error {
 		return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			if err := dropForeignLookup(ctx, tx, r.Username); err != nil {
+				return sqlErr(err)
+			}
 			var exists bool
 			if err := tx.QueryRow(ctx, "SELECT count(*) > 0 FROM pg_roles WHERE rolname = $1", poolerRole).Scan(&exists); err != nil {
 				return err
@@ -558,6 +562,23 @@ func (s *Service) ensurePoolerAuth(ctx context.Context, r db.PgInstance, pw stri
 			return nil
 		})
 	})
+}
+
+func dropForeignLookup(ctx context.Context, tx pgx.Tx, admin string) error {
+	rows, err := tx.Query(ctx, "SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'ingrest' AND p.proname = 'pooler_auth' AND pg_get_userbyid(p.proowner) <> $1", admin)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		if _, err := tx.Exec(ctx, "DROP ROUTINE "+n+" CASCADE"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) ensurePoolerHba(ctx context.Context, log Logger, r db.PgInstance) error {
@@ -671,7 +692,7 @@ func (s *Service) applyPoolerAt(ctx context.Context, log Logger, r db.PgInstance
 		return err
 	}
 	log.Logf("Preparing role %s and the lookup function", poolerRole)
-	if err := s.ensurePoolerAuth(ctx, r, pw); err != nil {
+	if err := s.ensurePoolerAuth(ctx, r, "", pw); err != nil {
 		return err
 	}
 	if err := s.ensurePoolerHba(ctx, log, r); err != nil {
@@ -983,6 +1004,13 @@ func (s *Service) holdPooler(ctx context.Context, log Logger, r db.PgInstance) f
 }
 
 func (s *Service) refreshPoolerAuth(ctx context.Context, log Logger, r db.PgInstance) error {
+	if err := s.poolerAuthIn(ctx, r, ""); err != nil {
+		return err
+	}
+	return s.ensurePoolerHba(ctx, log, r)
+}
+
+func (s *Service) poolerAuthIn(ctx context.Context, r db.PgInstance, database string) error {
 	p, err := s.poolerRow(ctx, r.ID)
 	if err != nil {
 		return err
@@ -991,10 +1019,7 @@ func (s *Service) refreshPoolerAuth(ctx context.Context, log Logger, r db.PgInst
 	if err != nil {
 		return err
 	}
-	if err := s.ensurePoolerAuth(ctx, r, pw); err != nil {
-		return err
-	}
-	return s.ensurePoolerHba(ctx, log, r)
+	return s.ensurePoolerAuth(ctx, r, database, pw)
 }
 
 func (s *Service) quietDB(ctx context.Context, r db.PgInstance, database string, kill bool) (func(), error) {
