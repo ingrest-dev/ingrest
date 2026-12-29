@@ -303,7 +303,7 @@ func (s *Service) dump(ctx context.Context, log Logger, d db.PgDump, raw bool) e
 	cmd := append(append([]string{"pg_dump"}, flags...), "--no-password", "--lock-wait-timeout="+dumpLockWait, "-d", dbConn(d.Database), "-f", "/dumps/"+d.File)
 	out := &textx.TailWriter{Max: 64 << 10}
 	if err := s.tool(ctx, r, toolSpec{cmd: cmd}, io.MultiWriter(log, out)); err != nil {
-		if strings.Contains(out.String(), "LOCK TABLE") {
+		if text := out.String(); strings.Contains(text, "LOCK TABLE") && strings.Contains(text, "due to statement timeout") {
 			return fmt.Errorf("%w: a table stayed locked for %s; end the session that holds the lock and dump again", err, dumpLockWait)
 		}
 		return err

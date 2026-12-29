@@ -26,3 +26,14 @@ func TestDumpGivesUpOnALockedTable(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestDumpWithoutRightsIsNotCalledALock(t *testing.T) {
+	s, r := dumpRig(t)
+	s.tool = func(_ context.Context, _ db.PgInstance, _ toolSpec, out io.Writer) error {
+		_, _ = io.WriteString(out, "pg_dump: error: query failed: ERROR:  permission denied for table t\npg_dump: detail: Query was: LOCK TABLE public.t IN ACCESS SHARE MODE\n")
+		return &ToolError{Tool: "pg_dump", Code: 1}
+	}
+	if err := s.dump(t.Context(), nopLog{}, db.PgDump{InstanceID: r.ID, Database: "app", Format: "custom", File: "a.dump"}, false); err == nil || strings.Contains(err.Error(), "locked") {
+		t.Fatalf("error %v", err)
+	}
+}
