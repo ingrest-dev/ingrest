@@ -500,6 +500,22 @@ func (q *Queries) MCPCallAtRank(ctx context.Context, offset int64) (string, erro
 	return id, err
 }
 
+const mCPPlanBytes = `-- name: MCPPlanBytes :one
+SELECT CAST(coalesce(sum(length(args)), 0) AS INTEGER) FROM mcp_plans WHERE owner = ? AND created_at > ?
+`
+
+type MCPPlanBytesParams struct {
+	Owner     string
+	CreatedAt time.Time
+}
+
+func (q *Queries) MCPPlanBytes(ctx context.Context, arg MCPPlanBytesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, mCPPlanBytes, arg.Owner, arg.CreatedAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const pruneMCPCalls = `-- name: PruneMCPCalls :execrows
 DELETE FROM mcp_calls WHERE created_at < ?
 `

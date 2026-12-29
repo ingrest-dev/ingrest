@@ -8,6 +8,9 @@ SELECT * FROM mcp_plans WHERE id = ?;
 -- name: CountActiveMCPPlans :one
 SELECT count(*) FROM mcp_plans WHERE owner = ? AND status IN ('planned', 'pending', 'approved') AND expires_at > ?;
 
+-- name: MCPPlanBytes :one
+SELECT CAST(coalesce(sum(length(args)), 0) AS INTEGER) FROM mcp_plans WHERE owner = ? AND created_at > ?;
+
 -- name: ConsumeMCPPlan :execrows
 UPDATE mcp_plans SET status = 'executed'
 WHERE id = sqlc.arg(id) AND owner = sqlc.arg(owner) AND tool = sqlc.arg(tool) AND args_hash = sqlc.arg(args_hash)

@@ -16,11 +16,13 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
 	callsKeep    = 30 * 24 * time.Hour
 	callWriteMax = 2 * time.Second
+	maxCallName  = 128
 )
 
 var callsMaxRows int64 = 50_000
@@ -59,7 +61,7 @@ func (s *Server) recordCall(ctx context.Context, p *auth.Principal, r callRecord
 		r.node = ""
 	}
 	err := s.deps.Store.Q.InsertMCPCall(ctx, db.InsertMCPCallParams{
-		ID: uuid.Must(uuid.NewV7()).String(), CreatedAt: time.Now().UTC(), Actor: p.Actor, Tool: r.tool, Node: r.node,
+		ID: uuid.Must(uuid.NewV7()).String(), CreatedAt: time.Now().UTC(), Actor: p.Actor, Tool: textx.Cut(r.tool, maxCallName), Node: textx.Cut(r.node, maxCallName),
 		Status: int64(r.status), Failed: boolInt(failed), RequestBytes: int64(r.reqBytes), ResponseBytes: int64(replyBytes(r.res)),
 		DurationMs: time.Since(r.start).Milliseconds(),
 	})

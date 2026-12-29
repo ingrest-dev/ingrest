@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"math"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -13,6 +12,7 @@ const (
 	searchGroupLimit = 6
 	searchMaxLimit   = 50
 	searchTitleMax   = 80
+	maxQuery         = 1000
 )
 
 type searchDoc struct {
@@ -51,6 +51,7 @@ func stem(w string) string {
 
 func tokens(text string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for w := range strings.FieldsFuncSeq(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		if stopwords[w] {
 			continue
@@ -59,7 +60,8 @@ func tokens(text string) []string {
 			w = s
 		}
 		w = stem(w)
-		if !slices.Contains(out, w) {
+		if !seen[w] {
+			seen[w] = true
 			out = append(out, w)
 		}
 	}

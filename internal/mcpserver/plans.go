@@ -43,6 +43,8 @@ const (
 	statusNo    = "rejected"
 	statusDone  = "executed"
 	maxPreview  = 16 << 10
+	maxTarget   = 8 << 10
+	planBudget  = 64 << 20
 )
 
 var targetKeys = []string{"name", "domain", "title", "username", "image", "slug", "path", "key"}
@@ -189,15 +191,21 @@ func (s *Server) changed(op, target string) {
 }
 
 func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, canonical string, g gate) *mcp.CallToolResult {
-	if _, _, err := buildRequest(t, args); err != nil {
+	target, body, err := buildRequest(t, args)
+	if err != nil {
 		return errorResult(err.Error())
+	}
+	if len(target) > maxTarget {
+		return errorResult("no plan was made: an id or a query argument is too long")
+	}
+	if limit := cmp.Or(t.op.MaxBody, api.DefaultMaxBody); limit > 0 && int64(len(body)) > limit {
+		return errorResult(fmt.Sprintf("no plan was made: the arguments take %d bytes, this tool accepts %d", len(body), limit))
 	}
 	if err := t.op.Permit(p); err != nil {
 		return errorResult(err.Error())
 	}
 	var preview []byte
 	if !t.dryRun {
-		_, body, _ := buildRequest(t, args)
 		if out := t.invalidBody(body); out != nil {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(out)}}}
 		}
@@ -399,6 +407,13 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	}
 	if n >= maxPlans {
 		return errorResult("too many pending plans, try again later")
+	}
+	kept, err := s.deps.Store.Q.MCPPlanBytes(ctx, db.MCPPlanBytesParams{Owner: owner, CreatedAt: now.Add(-24 * time.Hour)})
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	if kept+int64(len(args)) > planBudget {
+		return errorResult(fmt.Sprintf("no plan was made: the plans of this connection took %d MB in the last 24 hours, the most it may keep; try again later or send less text", planBudget>>20))
 	}
 	waiting, err := s.deps.Store.Q.CountPendingMCPPlans(ctx, db.CountPendingMCPPlansParams{Owner: owner, ExpiresAt: now})
 	if err != nil {
