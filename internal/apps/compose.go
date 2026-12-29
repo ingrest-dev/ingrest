@@ -741,10 +741,8 @@ func (s *Service) seedShared(code, shared string, seeds []string) error {
 		if !filepath.IsLocal(rel) {
 			return fmt.Errorf("%s is outside the shared directory", rel)
 		}
-		for d := rel; d != "."; d = filepath.Dir(d) {
-			if fi, err := dst.Lstat(d); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-				return fmt.Errorf("shared %s is a symlink", d)
-			}
+		if link, err := compose.LinkIn(dst, rel); err != nil || link != "" {
+			return cmp.Or(err, linkErr(filepath.Join(shared, link)))
 		}
 		if _, err := dst.Lstat(rel); err == nil {
 			continue
@@ -879,11 +877,105 @@ func writeComposeRelease(dir string, m composeMeta, file []byte) error {
 	return os.WriteFile(filepath.Join(dir, composeRendered), file, 0o600)
 }
 
-func (s *Service) composeRun(ctx context.Context, runtime string, m *composeMeta, file []byte, out io.Writer, args ...string) error {
+var errBindLink = errors.New("containers of the app may have replaced it, put a real file or directory there and deploy again")
+
+func linkErr(p string) error { return fmt.Errorf("%s is a symlink: %w", p, errBindLink) }
+
+func bindSources(file []byte) ([]string, error) {
+	var f struct {
+		Services map[string]struct {
+			Volumes []struct {
+				Type   string `yaml:"type"`
+				Source string `yaml:"source"`
+			} `yaml:"volumes"`
+			LabelFiles []string `yaml:"label_file"`
+		} `yaml:"services"`
+		Volumes map[string]struct {
+			DriverOpts map[string]string `yaml:"driver_opts"`
+		} `yaml:"volumes"`
+		Secrets map[string]struct {
+			File string `yaml:"file"`
+		} `yaml:"secrets"`
+		Configs map[string]struct {
+			File string `yaml:"file"`
+		} `yaml:"configs"`
+	}
+	if err := yaml.Unmarshal(file, &f); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, svc := range f.Services {
+		for _, v := range svc.Volumes {
+			if v.Type == types.VolumeTypeBind {
+				out = append(out, v.Source)
+			}
+		}
+		out = append(out, svc.LabelFiles...)
+	}
+	for _, v := range f.Volumes {
+		out = append(out, v.DriverOpts["device"])
+	}
+	for _, sec := range f.Secrets {
+		out = append(out, sec.File)
+	}
+	for _, cfg := range f.Configs {
+		out = append(out, cfg.File)
+	}
+	for i, p := range out {
+		out[i] = strings.ReplaceAll(p, "$$", "$")
+	}
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(p string) bool { return !filepath.IsAbs(p) }), nil
+}
+
+func checkBinds(shared, code string, paths []string) error {
+	root, err := os.OpenRoot(shared)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if root != nil {
+		defer func() { _ = root.Close() }()
+	}
+	realCode, _ := resolvePath(code)
+	release := &hostPaths{code: code, disk: code, realDisk: realCode}
+	for _, p := range paths {
+		if rel, ok := within(shared, p); ok && root != nil {
+			link, err := compose.LinkIn(root, rel)
+			if err != nil {
+				return err
+			}
+			if link != "" {
+				return linkErr(filepath.Join(shared, link))
+			}
+		} else if _, ok := within(code, p); ok && !release.inRepo(p) {
+			return fmt.Errorf("%s leads outside the release: %w", p, errBindLink)
+		}
+	}
+	return nil
+}
+
+func (s *Service) settleBinds(ctx context.Context, rt engine.Runtime, app db.App, m *composeMeta, file []byte, out io.Writer) error {
+	paths, err := bindSources(file)
+	if err != nil {
+		return fmt.Errorf("read the mounts of the release: %w", err)
+	}
+	files, shared := s.appFiles(app.Name), filepath.Join(s.appFiles(app.Name), "shared")
+	paths = slices.DeleteFunc(paths, func(p string) bool { return !under(files, p) })
+	if err := checkBinds(shared, m.Code, paths); err != nil {
+		return err
+	}
+	stopped, err := compose.StopWriters(ctx, out, rt, m.Project, paths)
+	if err != nil || !stopped {
+		return err
+	}
+	return checkBinds(shared, m.Code, paths)
+}
+
+func (s *Service) composeRun(ctx context.Context, app db.App, run AppRun, m *composeMeta, file []byte, out io.Writer, args ...string) error {
 	if s.deps.Compose == nil {
 		return errors.New("docker compose is not available")
 	}
-	rt, err := s.runtimeOf(ctx, runtime)
+	rt, err := s.runtimeOf(ctx, run.Runtime)
 	if err != nil {
 		return err
 	}
@@ -893,7 +985,7 @@ func (s *Service) composeRun(ctx context.Context, runtime string, m *composeMeta
 			return err
 		}
 	}
-	cred, err := compose.Cred(runtime)
+	cred, err := compose.Cred(run.Runtime)
 	if err != nil {
 		return err
 	}
@@ -903,6 +995,11 @@ func (s *Service) composeRun(ctx context.Context, runtime string, m *composeMeta
 	}
 	if len(args) > 0 && args[0] == "up" {
 		compose.DropInterrupted(ctx, out, rt, m.Project, "", stopGraces(file))
+		if !run.HostAccess || app.ParentID != "" {
+			if err := s.settleBinds(ctx, rt, app, m, file, out); err != nil {
+				return err
+			}
+		}
 	}
 	return s.deps.Compose.Run(ctx, compose.Invocation{Project: m.Project, Dir: dir, File: composeRendered, Stdin: file, EnvFile: os.DevNull, Socket: rt.Socket(), Auths: auths, Args: args, Out: out, Cred: cred})
 }
@@ -1017,7 +1114,7 @@ func (d *deployRun) activateCompose(ctx context.Context, prev *db.AppRelease) er
 	wait := d.spec.Run.HealthTimeout
 	out := d.composeOut()
 	d.logf("$ docker compose up")
-	err = s.composeRun(ctx, d.spec.Run.Runtime, m, file, out, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never", "--wait", "--wait-timeout", strconv.Itoa(wait))
+	err = s.composeRun(ctx, d.app, d.spec.Run, m, file, out, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never", "--wait", "--wait-timeout", strconv.Itoa(wait))
 	if err == nil {
 		var cli *client.Client
 		if cli, err = d.composeClient(ctx); err == nil {
@@ -1026,8 +1123,12 @@ func (d *deployRun) activateCompose(ctx context.Context, prev *db.AppRelease) er
 	}
 	bctx := context.WithoutCancel(ctx)
 	if err != nil {
-		_ = s.composeRun(bctx, d.spec.Run.Runtime, m, file, out, "logs", "--no-color", "--tail", composeLogsOnFail)
-		d.rollbackCompose(bctx, prev, out)
+		_ = s.composeRun(bctx, d.app, d.spec.Run, m, file, out, "logs", "--no-color", "--tail", composeLogsOnFail)
+		if errors.Is(err, errBindLink) {
+			d.startPrevious(bctx, prev, out)
+		} else {
+			d.rollbackCompose(bctx, prev, out)
+		}
 		return err
 	}
 	if err := d.ensureSite(bctx, SiteRef{Address: addr, Routes: siteRoutes(m.Routes)}); err != nil {
@@ -1040,7 +1141,14 @@ func (d *deployRun) activateCompose(ctx context.Context, prev *db.AppRelease) er
 }
 
 func (d *deployRun) rollbackCompose(ctx context.Context, prev *db.AppRelease, out io.Writer) *composeMeta {
-	if !d.spec.Run.AutoRollback || prev == nil || prev.Path == "" {
+	if !d.spec.Run.AutoRollback {
+		return nil
+	}
+	return d.startPrevious(ctx, prev, out)
+}
+
+func (d *deployRun) startPrevious(ctx context.Context, prev *db.AppRelease, out io.Writer) *composeMeta {
+	if prev == nil || prev.Path == "" {
 		return nil
 	}
 	pm, pf, err := readComposeMeta(prev.Path)
@@ -1049,7 +1157,7 @@ func (d *deployRun) rollbackCompose(ctx context.Context, prev *db.AppRelease, ou
 		return nil
 	}
 	d.logf("Starting release #%d again", prev.Seq)
-	if err := d.s.composeRun(ctx, d.spec.Run.Runtime, pm, pf, out, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never"); err != nil {
+	if err := d.s.composeRun(ctx, d.app, d.spec.Run, pm, pf, out, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never"); err != nil {
 		d.logf("warning: the previous release did not start: %v", err)
 		return nil
 	}
@@ -1072,7 +1180,7 @@ func (s *Service) restoreCompose(ctx context.Context, app db.App, spec AppSpec, 
 	if err != nil {
 		return err
 	}
-	if err := s.composeRun(ctx, spec.Run.Runtime, m, file, io.Discard, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never"); err != nil {
+	if err := s.composeRun(ctx, app, spec.Run, m, file, io.Discard, "up", "--detach", "--remove-orphans", "--no-build", "--pull", "never"); err != nil {
 		return err
 	}
 	if app.SiteID != "" && cur.Address != "" && s.deps.EnsureSite != nil {
@@ -1134,7 +1242,7 @@ func (s *Service) downCompose(ctx context.Context, app db.App, spec AppSpec, vol
 	if volumes {
 		args = append(args, "--volumes")
 	}
-	return s.composeRun(ctx, spec.Run.Runtime, m, file, out, args...)
+	return s.composeRun(ctx, app, spec.Run, m, file, out, args...)
 }
 
 func composeBuildArgs(workdir string, svc *composeService) ([]string, []string, []string, error) {

@@ -2,8 +2,11 @@ package stacks
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/events"
@@ -93,5 +96,31 @@ func TestRecoverSkipsAStackGoneMeanwhile(t *testing.T) {
 	svc.recoverInterrupted(t.Context(), row.ID, prs)
 	if got := removedIDs(); len(got) != 0 {
 		t.Fatalf("recovery touched containers of a stack the panel no longer manages: %v", got)
+	}
+}
+
+func TestApplyChecksNamedMounts(t *testing.T) {
+	svc, row := newTestService(t)
+	var list []fakeContainer
+	svc.deps.Engines = fakeDocker(t, &list)
+	tool, calls := recordingCompose(t)
+	svc.deps.Tool = tool
+	writeTree(t, row.Dir, map[string]string{"compose.yml": composeA, "data/sub/file": "x"}, 0o640)
+	params := JobParams{StackID: row.ID, Mounts: []string{filepath.Join(row.Dir, "data", "sub"), filepath.Join(row.Dir, "later")}}
+	up := func(l string) bool { return strings.Contains(l, " up ") }
+	if err := svc.RunApply(t.Context(), io.Discard, params); err != nil || !slices.ContainsFunc(calls(), up) {
+		t.Fatalf("apply with plain folders: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(row.Dir, "data", "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(row.Dir, "data", "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunApply(t.Context(), io.Discard, params); err == nil || !strings.Contains(err.Error(), "is a symlink") || slices.ContainsFunc(calls(), up) {
+		t.Fatalf("apply over a replaced folder: %v", err)
+	}
+	if err := svc.RunApply(t.Context(), io.Discard, JobParams{StackID: row.ID}); err != nil {
+		t.Fatalf("apply of an own stack: %v", err)
 	}
 }

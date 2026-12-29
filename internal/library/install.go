@@ -920,17 +920,25 @@ func (s *Service) applyFiles(ctx context.Context, log Logger, r db.LibraryInstal
 		log.Logf("Stack files unchanged")
 		return nil
 	}
-	if err := s.deps.Stacks.RunApply(ctx, log, stacks.JobParams{StackID: r.StackID, VersionID: vid}); err != nil {
+	if err := s.applyVersion(ctx, log, r, vid, next); err != nil {
 		log.Logf("Apply failed, restoring the previous files: %v", err)
 		cctx := context.WithoutCancel(ctx)
 		if _, rvid, rerr := s.deps.Stacks.Save(cctx, r.StackID, stacks.StackApply{StackBundle: cur.StackBundle, Base: next.Hash(), Note: "library revert"}, actor); rerr != nil {
 			err = errors.Join(err, rerr, s.keepPooled(cctx, r, n))
 		} else if rvid != "" {
-			err = errors.Join(err, s.deps.Stacks.RunApply(cctx, log, stacks.JobParams{StackID: r.StackID, VersionID: rvid}))
+			err = errors.Join(err, s.applyVersion(cctx, log, r, rvid, cur.StackBundle))
 		}
 		return err
 	}
 	return nil
+}
+
+func (s *Service) applyVersion(ctx context.Context, log Logger, r db.LibraryInstall, vid string, b stacks.StackBundle) error {
+	mounts, err := s.mountPaths(ctx, r.Name, b.Simple())
+	if err != nil {
+		return err
+	}
+	return s.deps.Stacks.RunApply(ctx, log, stacks.JobParams{StackID: r.StackID, VersionID: vid, Mounts: mounts})
 }
 
 var errPasswordPending = errors.New("the new database password is stored, the stack is not updated yet")

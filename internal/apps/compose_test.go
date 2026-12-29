@@ -54,6 +54,7 @@ type fakeCompose struct {
 	mu    sync.Mutex
 	calls []string
 	last  map[string][]byte
+	onUp  func()
 }
 
 func (c *fakeCompose) Run(_ context.Context, inv compose.Invocation) error {
@@ -75,7 +76,13 @@ func (c *fakeCompose) Run(_ context.Context, inv compose.Invocation) error {
 		if name := c.d.leftover(inv.Project); name != "" {
 			return fmt.Errorf("container %s of an interrupted recreate holds the service", name)
 		}
-		return c.d.composeUp(inv.Project, f)
+		if err := c.d.composeUp(inv.Project, f); err != nil {
+			return err
+		}
+		if c.onUp != nil {
+			c.onUp()
+		}
+		return nil
 	case "down":
 		return c.d.composeUp(inv.Project, fakeComposeFile{})
 	case "logs":

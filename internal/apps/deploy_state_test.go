@@ -87,6 +87,7 @@ type fakeDocker struct {
 	pullErr   string
 	refs      map[string]bool
 	untagged  []string
+	onStop    func(name string)
 	cli       *client.Client
 }
 
@@ -309,7 +310,11 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 				match = match && c.Labels[k] == v
 			}
 			if match {
-				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels, "State": c.state(), "Created": c.Born})
+				mounts := []map[string]any{}
+				for _, m := range c.Mounts {
+					mounts = append(mounts, map[string]any{"Type": m.Type, "Source": m.Source, "Destination": m.Target, "RW": !m.ReadOnly})
+				}
+				out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Labels": c.Labels, "State": c.state(), "Created": c.Born, "Mounts": mounts})
 			}
 		}
 		reply(http.StatusOK, out)
@@ -351,6 +356,9 @@ func (f *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 			c.Restarts = f.restarts
 			w.WriteHeader(http.StatusNoContent)
 		case action == "stop":
+			if f.onStop != nil {
+				f.onStop(c.Name)
+			}
 			c.Running = false
 			if c.ln != nil {
 				_ = c.ln.Close()

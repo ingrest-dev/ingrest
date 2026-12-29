@@ -10,7 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -576,38 +576,44 @@ func noLinksOnDisk(proj *types.Project, dir string) error {
 	defer func() { _ = root.Close() }()
 	all := allServices(proj)
 	for _, name := range slices.Sorted(maps.Keys(all)) {
-		svc := all[name]
-		var paths []string
-		for _, v := range svc.Volumes {
-			if v.Type == "bind" {
-				paths = append(paths, v.Source)
+		for _, p := range servicePaths(all[name], dir) {
+			link, err := compose.LinkIn(root, strings.TrimPrefix(p, dir+"/"))
+			if err != nil {
+				return err
 			}
-		}
-		for _, f := range svc.EnvFiles {
-			paths = append(paths, f.Path)
-		}
-		for _, p := range paths {
-			rel, ok := strings.CutPrefix(p, dir+"/")
-			if !ok {
-				continue
-			}
-			cur := ""
-			for part := range strings.SplitSeq(rel, "/") {
-				cur = path.Join(cur, part)
-				fi, err := root.Lstat(cur)
-				if errors.Is(err, fs.ErrNotExist) {
-					break
-				}
-				if err != nil {
-					return err
-				}
-				if fi.Mode()&fs.ModeSymlink != 0 {
-					return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, cur)
-				}
+			if link != "" {
+				return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, link)
 			}
 		}
 	}
 	return nil
+}
+
+func servicePaths(svc types.ServiceConfig, dir string) []string {
+	var paths []string
+	for _, v := range svc.Volumes {
+		if v.Type == "bind" {
+			paths = append(paths, v.Source)
+		}
+	}
+	for _, f := range svc.EnvFiles {
+		paths = append(paths, f.Path)
+	}
+	return slices.DeleteFunc(paths, func(p string) bool { return !strings.HasPrefix(p, dir+"/") })
+}
+
+func (s *Service) mountPaths(ctx context.Context, name string, files stacks.Files) ([]string, error) {
+	dir := filepath.Join(s.deps.Stacks.Root(), name)
+	proj, err := stacks.LoadProject(ctx, name, dir, files)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, svc := range allServices(proj) {
+		paths = append(paths, servicePaths(svc, dir)...)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 func (m *LibraryManifest) serviceSandbox(name string, svc types.ServiceConfig, dir string) error {

@@ -165,4 +165,6 @@ type JobParams struct {
 	Purge     bool   `json:"purge,omitempty"`
 	Snapshot  bool   `json:"snapshot,omitempty"`
 	Actor     string `json:"actor,omitempty"`
+
+	Mounts []string `json:"-"`
 }

@@ -45,6 +45,7 @@ type fakeStacks struct {
 	unheld    []string
 	deleteErr error
 	deletes   []stacks.JobParams
+	applies   []stacks.JobParams
 }
 
 func (f *fakeStacks) Hold(_ context.Context, id string) (func(), error) {
@@ -107,6 +108,7 @@ func (f *fakeStacks) RunApply(_ context.Context, _ io.Writer, p stacks.JobParams
 	if !f.held[p.StackID] {
 		f.unheld = append(f.unheld, "apply "+p.StackID)
 	}
+	f.applies = append(f.applies, p)
 	if f.onApply != nil {
 		f.onApply(f.files(p.StackID))
 	}
@@ -1302,5 +1304,42 @@ compose: |
 		if (err == nil) != c.ok {
 			t.Fatalf("%s: ok %v, got %v", c.name, c.ok, err)
 		}
+	}
+}
+
+func TestChangesNameTheirMounts(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	app := func(version, folder string) string {
+		return strings.ReplaceAll(strings.Replace(localApp, "[data:/data]", "[data:/data, ./"+folder+":/files]", 1), "%s", version)
+	}
+	if _, err := e.svc.SaveLocalApp(ctx, app("1.0", "files/sub"), false); err != nil {
+		t.Fatal(err)
+	}
+	_, jp, err := e.svc.Install(ctx, LibraryInstallInput{Catalog: CatalogLocal, Slug: "notes", Name: "my-notes", Postgres: "pg1", Storage: "st1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RunInstall(ctx, &testLog{}, "admin", jp); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.svc.Installs(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SaveLocalApp(ctx, app("1.1", "files"), true); err != nil {
+		t.Fatal(err)
+	}
+	e.st.applies, e.st.applyErr = nil, errors.New("boom")
+	_, jp, err = e.svc.PrepareChange(ctx, list[0].ID, "upgrade", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RunChange(ctx, &testLog{}, "admin", jp); err == nil {
+		t.Fatal("a failed apply passed")
+	}
+	dir := filepath.Join(e.st.root, "my-notes")
+	if len(e.st.applies) != 2 || !slices.Equal(e.st.applies[0].Mounts, []string{filepath.Join(dir, "files")}) || !slices.Equal(e.st.applies[1].Mounts, []string{filepath.Join(dir, "files", "sub")}) {
+		t.Fatalf("applies %+v", e.st.applies)
 	}
 }
