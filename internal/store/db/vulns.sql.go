@@ -953,6 +953,20 @@ func (q *Queries) SetVulnFindingsIgnored(ctx context.Context, arg SetVulnFinding
 	return err
 }
 
+const setVulnTargetError = `-- name: SetVulnTargetError :exec
+UPDATE vuln_targets SET error = ? WHERE id = ?
+`
+
+type SetVulnTargetErrorParams struct {
+	Error string
+	ID    string
+}
+
+func (q *Queries) SetVulnTargetError(ctx context.Context, arg SetVulnTargetErrorParams) error {
+	_, err := q.db.ExecContext(ctx, setVulnTargetError, arg.Error, arg.ID)
+	return err
+}
+
 const setVulnTargetFingerprint = `-- name: SetVulnTargetFingerprint :exec
 UPDATE vuln_targets SET fingerprint = ?, inputs = ? WHERE id = ?
 `

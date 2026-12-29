@@ -17,6 +17,9 @@ UPDATE vuln_targets SET name = ?, runtime = ?, image = ?, image_id = ?, path = ?
 -- name: SetVulnTargetFingerprint :exec
 UPDATE vuln_targets SET fingerprint = ?, inputs = ? WHERE id = ?;
 
+-- name: SetVulnTargetError :exec
+UPDATE vuln_targets SET error = ? WHERE id = ?;
+
 -- name: TouchVulnTarget :exec
 UPDATE vuln_targets SET name = ?, sites = ?, exposed = ?, gone = 0 WHERE id = ?;
 

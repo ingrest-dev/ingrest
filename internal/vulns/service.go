@@ -82,8 +82,10 @@ type Service struct {
 	wake      chan struct{}
 	every     time.Duration
 	keepDB    bool
-	started   time.Time
-	dirty     atomic.Bool
+
+	maxFindings int
+	started     time.Time
+	dirty       atomic.Bool
 }
 
 func (s *Service) SetKeepDB(on bool) { s.keepDB = on }
@@ -107,7 +109,7 @@ func NewService(d Deps) *Service {
 	if d.OSVURL == "" {
 		d.OSVURL = upstream.OSV
 	}
-	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1), started: time.Now()}
+	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1), started: time.Now(), maxFindings: maxFindings}
 }
 
 func (s *Service) dir(parts ...string) string {
@@ -325,7 +327,7 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		}
 		seen[tg.key] = true
 		row, ok := known[tg.key]
-		same := ok && row.Error == "" && row.Fingerprint != "" && row.Fingerprint == fingerprint(tg, rowInputs(row))
+		same := ok && (row.Error == "" || partial(row)) && row.Fingerprint != "" && row.Fingerprint == fingerprint(tg, rowInputs(row))
 		if same && (!run.full || tg.kind == KindImage) {
 			if !dbChanged {
 				if err := s.touchTarget(ctx, row.ID, tg); err != nil {
