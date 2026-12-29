@@ -189,3 +189,85 @@ func TestPartialTargetIsNotScannedEveryTime(t *testing.T) {
 		t.Fatalf("%d scans, note %q", scans, row.Error)
 	}
 }
+
+func TestFindingsNoteKeepsAScanError(t *testing.T) {
+	s := newTestService(t)
+	s.maxFindings = 1
+	tg := target{key: "site:s1", kind: KindSite, name: "shop"}
+	if _, err := s.merge(t.Context(), tg, lockReport(vLodash)); err != nil {
+		t.Fatal(err)
+	}
+	id := targetRow(t, s, tg.key).ID
+	osv := func(n int) {
+		t.Helper()
+		cur := map[string]db.VulnFinding{}
+		for i := range n {
+			f := db.VulnFinding{VulnID: fmt.Sprintf("GHSA-%d", i), Source: SourceOSV, Pkg: "p", Version: "1", Severity: "low"}
+			cur[findingKey(f.VulnID, f.Pkg, f.Version, f.PkgPath)] = f
+		}
+		if err := s.storeFindings(t.Context(), id, cur, SourceOSV, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	osv(3)
+	if row := targetRow(t, s, tg.key); !partial(row) {
+		t.Fatalf("no note: %q", row.Error)
+	}
+	osv(1)
+	if row := targetRow(t, s, tg.key); row.Error != "" {
+		t.Fatalf("the note stayed: %q", row.Error)
+	}
+	if err := s.saveTarget(t.Context(), tg, nil, errScanMemory); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{3, 1} {
+		osv(n)
+		if row := targetRow(t, s, tg.key); row.Error != errScanMemory.Error() {
+			t.Fatalf("the scan error became %q", row.Error)
+		}
+	}
+}
+
+func TestLimitedTargetWaitsForAFullScan(t *testing.T) {
+	s, _ := gateService(t)
+	started := time.Now().Add(-time.Hour)
+	s.d.Containers = func(context.Context) ([]containers.ContainerSummary, error) {
+		return []containers.ContainerSummary{
+			{ID: "c1", Name: "big", Runtime: "docker", ImageID: "sha256:a", State: "running", StartedAt: &started},
+			{ID: "c2", Name: "web", Runtime: "docker", ImageID: "sha256:b", State: "running", StartedAt: &started},
+		}, nil
+	}
+	big, small := t.TempDir(), t.TempDir()
+	s.d.RootFS = func(_ context.Context, id string) (string, error) {
+		if id == "c1" {
+			return big, nil
+		}
+		return small, nil
+	}
+	scans := 0
+	s.runner = func(_ context.Context, c trivyCall) (int, []byte, error) {
+		if slices.Contains(c.Args, big) {
+			scans++
+			return 137, nil, errScanMemory
+		}
+		raw, err := json.Marshal(lockReport(vLodash))
+		if err != nil {
+			return 0, nil, err
+		}
+		return 0, nil, os.WriteFile(c.Args[slices.Index(c.Args, "--output")+1], raw, 0o600)
+	}
+	now := time.Now()
+	st := scanState{DBUpdatedAt: time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC), LastFull: &now}
+	src := DefaultSources()
+	src.KEV, src.EPSS, src.OSV, src.Host = false, false, false, false
+	s.SetKeepDB(true)
+	for i, step := range []struct {
+		full bool
+		want int
+	}{{true, 1}, {false, 1}, {false, 1}, {true, 2}} {
+		run, err := s.scan(t.Context(), st, src, step.full, func(string, ...any) {})
+		if err != nil || !run.evaluated || scans != step.want {
+			t.Fatalf("scan %d: %d scans, %+v %v", i, scans, run, err)
+		}
+	}
+}

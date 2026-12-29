@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,11 +51,11 @@ func TestLargeExportStopsAtTheLimit(t *testing.T) {
 		t.Fatalf("left behind: %v", left)
 	}
 	row, err := s.d.Store.Q.GetVulnTargetByKey(t.Context(), db.GetVulnTargetByKeyParams{NodeID: store.LocalNode, Key: tg.key})
-	if err != nil || !stillTooLarge(row, tg) {
+	if err != nil || !stillOverLimit(row, tg) {
 		t.Fatalf("%v %+v", err, row)
 	}
 	tg.started = time.Now().Add(time.Minute)
-	if stillTooLarge(row, tg) {
+	if stillOverLimit(row, tg) {
 		t.Fatal("a restarted container must be tried again")
 	}
 }
@@ -137,9 +138,12 @@ func TestTooLargeTargetWaitsForTheFullScan(t *testing.T) {
 	src.KEV, src.EPSS, src.OSV, src.Host = false, false, false, false
 	s.SetKeepDB(true)
 	for i, full := range []bool{true, false, false, true} {
-		run, _ := s.scan(t.Context(), st, src, full, func(string, ...any) {})
-		if run.evaluated {
-			t.Fatalf("scan %d must not count as complete", i)
+		run, err := s.scan(t.Context(), st, src, full, func(string, ...any) {})
+		if err != nil || !run.evaluated {
+			t.Fatalf("scan %d: a known limit holds the others back: %+v %v", i, run, err)
+		}
+		if row := targetRow(t, s, "ctr:docker@app:web"); !strings.Contains(row.Error, errTooLarge.Error()) {
+			t.Fatalf("scan %d: the target shows %q", i, row.Error)
 		}
 	}
 	if exports != 2 {

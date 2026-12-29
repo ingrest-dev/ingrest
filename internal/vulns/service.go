@@ -320,7 +320,7 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		logf("Checking %d targets for changes", len(targets))
 	}
 	seen := map[string]bool{}
-	var failed, scanned, rechecked int
+	var failed, limited, scanned, rechecked int
 	for _, tg := range targets {
 		if ctx.Err() != nil {
 			return run, ctx.Err()
@@ -339,14 +339,20 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 				rechecked++
 				if err := s.recheckTarget(ctx, t, tg, row.ID); err != nil {
 					failed++
+					if overLimit(err) {
+						limited++
+					}
 					logf("%s: %v", tg.name, err)
 				}
 				continue
 			}
 		}
 		scanned++
-		if ok && !run.full && stillTooLarge(row, tg) {
-			failed++
+		if ok && !run.full && stillOverLimit(row, tg) {
+			if tg.kind != KindImage {
+				failed++
+				limited++
+			}
 			logf("%s: %s", tg.name, row.Error)
 			continue
 		}
@@ -354,6 +360,9 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		if err != nil {
 			if tg.kind != KindImage {
 				failed++
+				if overLimit(err) {
+					limited++
+				}
 			}
 			logf("%s: %v", tg.name, err)
 			continue
@@ -381,8 +390,8 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 	if err := s.intel.load(); err != nil {
 		logf("Loading threat intelligence failed: %v", err)
 	}
-	run.evaluated = failed == 0
-	if failed > 0 && failed == scanned+rechecked {
+	run.evaluated = failed == limited
+	if failed > limited && failed == scanned+rechecked {
 		return run, errors.New("every target failed to scan")
 	}
 	if t.listOnly && run.osvCheck.Error != "" {
@@ -391,8 +400,14 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 	return run, nil
 }
 
-func stillTooLarge(row db.VulnTarget, tg target) bool {
-	return strings.Contains(row.Error, errTooLarge.Error()) && row.ImageID == tg.iid && row.ScannedAt.Valid && !tg.started.After(row.ScannedAt.Time)
+var limitErrors = []error{errTooLarge, errScanMemory, errReportSize}
+
+func overLimit(err error) bool {
+	return slices.ContainsFunc(limitErrors, func(limit error) bool { return errors.Is(err, limit) })
+}
+
+func stillOverLimit(row db.VulnTarget, tg target) bool {
+	return slices.ContainsFunc(limitErrors, func(limit error) bool { return strings.Contains(row.Error, limit.Error()) }) && row.ImageID == tg.iid && row.ScannedAt.Valid && !tg.started.After(row.ScannedAt.Time)
 }
 
 func (s *Service) trivy(listOnly bool) (*trivy, error) {

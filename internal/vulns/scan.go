@@ -175,6 +175,9 @@ func (s *Service) scanTarget(ctx context.Context, t *trivy, tg target) (int, err
 
 func (s *Service) recheckTarget(ctx context.Context, t *trivy, tg target, id string) error {
 	rep, err := t.rescan(ctx, s.reportPath(id))
+	if overLimit(err) {
+		return errors.Join(err, s.d.Store.Q.SetVulnTargetError(ctx, db.SetVulnTargetErrorParams{Error: textx.Clip(err.Error(), 500), ID: id}))
+	}
 	if err != nil {
 		return err
 	}
@@ -301,12 +304,25 @@ func (s *Service) merge(ctx context.Context, tg target, rep *report) (int, error
 func (s *Service) storeFindings(ctx context.Context, targetID string, cur map[string]db.VulnFinding, source string, closeMissing bool) error {
 	total := len(cur)
 	left := s.leaveOut(cur)
+	own := partialNote + " from " + source
 	return s.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if len(left) > 0 {
+		row, err := q.GetVulnTarget(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		note := row.Error
+		switch mine := strings.HasPrefix(note, own); {
+		case len(left) > 0:
 			if err := dropLeftOut(ctx, q, targetID, source, left); err != nil {
 				return err
 			}
-			note := fmt.Sprintf("%s: %d of %d findings are kept, the most severe and those with a fix first", partialNote, len(cur), total)
+			if note == "" || mine {
+				note = fmt.Sprintf("%s: %d of %d are kept, the most severe and those with a fix first", own, len(cur), total)
+			}
+		case mine && closeMissing:
+			note = ""
+		}
+		if note != row.Error {
 			if err := q.SetVulnTargetError(ctx, db.SetVulnTargetErrorParams{Error: note, ID: targetID}); err != nil {
 				return err
 			}
