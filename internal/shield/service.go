@@ -291,7 +291,7 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 			return nil, err
 		}
 		_ = validateConfig(&base, list)
-		if addsBans(base, next) || exposesToBans(base, next, list, s.deps.Now()) {
+		if was, will := base.rendered(), next.rendered(); addsBans(was, will) || exposesToBans(was, will, list, s.deps.Now()) {
 			return nil, ErrBanSudo
 		}
 	}
@@ -331,6 +331,14 @@ func (s *Service) mutate(ctx context.Context, opts Options, message string, fn f
 
 func (r ShieldRule) bans() bool {
 	return r.Ban && r.Action == ActionBlock && !r.Disabled && !r.LogOnly
+}
+
+func (c Config) rendered() Config {
+	c.Rules = slices.Clone(c.Rules)
+	for i, r := range c.Rules {
+		c.Rules[i].Disabled = r.Disabled || c.noFingerprint(r)
+	}
+	return c
 }
 
 func addsBans(cur, next Config) bool {

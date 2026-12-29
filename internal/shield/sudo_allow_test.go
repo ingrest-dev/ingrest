@@ -2,6 +2,7 @@ package shield
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -121,6 +122,27 @@ func TestExposingVisitorsToBansNeedsSudo(t *testing.T) {
 			step("allow above the preset", false, "PUT", "/shield/rules/order", order(ids...))
 			step("the preset again on top", true, "PUT", preset, scope)
 			step("preset off", false, "PUT", preset, off)
+			prints := "/shield/fingerprints"
+			tls := func(edits map[string]any) map[string]any {
+				body := ruleBody(map[string]any{"name": "tls", "conditions": []any{map[string]any{"field": "tls", "op": "in", "values": []string{"python"}}}})
+				maps.Copy(body, edits)
+				return body
+			}
+			step("fingerprints without such rules", false, "PUT", prints, on)
+			step("fingerprints off", false, "PUT", prints, off)
+			step("ban without fingerprints", false, "POST", "/shield/rules", tls(map[string]any{"ban": true, "sites": []string{siteA}}))
+			step("fingerprints start the ban", true, "PUT", prints, on)
+			step("fingerprints stop the ban", false, "PUT", prints, off)
+			partner := step("allow by fingerprint", false, "POST", "/shield/rules", tls(map[string]any{"name": "partner", "action": "allow"}))
+			for _, r := range state().Rules {
+				if r.Name == "tls" {
+					step("no ban by fingerprint", false, "DELETE", "/shield/rules/"+r.ID, nil)
+				}
+			}
+			step("fingerprints for the allow rule", false, "PUT", prints, on)
+			step("allow by fingerprint on top", false, "PUT", "/shield/rules/order", order(partner, office, ban))
+			step("fingerprints off drop the allow rule", true, "PUT", prints, off)
+
 			step("ban off", false, "PUT", "/shield/rules/"+ban+"/enabled", off)
 			step("delete allow without bans", false, "DELETE", "/shield/rules/"+office, nil)
 		})
@@ -134,7 +156,7 @@ func sameConfig(a, b Config) bool {
 		}
 		return out
 	}
-	return slices.Equal(ids(a), ids(b)) && a.Sites[siteA] == b.Sites[siteA] && a.Sites[siteB] == b.Sites[siteB] && (a.Attack == nil) == (b.Attack == nil)
+	return slices.Equal(ids(a), ids(b)) && a.Sites[siteA] == b.Sites[siteA] && a.Sites[siteB] == b.Sites[siteB] && a.Fingerprints == b.Fingerprints && (a.Attack == nil) == (b.Attack == nil)
 }
 
 func TestExpiredAttackEndsWithoutSudo(t *testing.T) {
@@ -166,21 +188,28 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	methods, countries := []string{"GET", "POST", "PUT"}, []string{"XA", "XB", "XC"}
 	list := []sites.Site{site(siteA, "shop"), site(siteB, "blog")}
-	matches := func(r ShieldRule, method, country string) bool {
+	stacks := []string{"python", "go"}
+	matches := func(r ShieldRule, method, country, tls string) bool {
 		return !slices.ContainsFunc(r.Conditions, func(c ShieldCondition) bool {
 			v := method
 			if c.Field == "country" {
 				v = country
 			}
+			if c.Field == "tls" {
+				v = tls
+			}
 			return slices.Contains(c.Values, v) == c.negated()
 		})
 	}
-	decide := func(c Config, at time.Time, site, method, country string) string {
+	decide := func(c Config, at time.Time, site, method, country, tls string) string {
 		if !c.actsOn(site, at) {
 			return ""
 		}
 		for _, r := range c.Rules {
-			if !r.Disabled && r.covers(site) && matches(r, method, country) {
+			if slices.ContainsFunc(r.Conditions, func(c ShieldCondition) bool { return c.Field == "tls" }) && !c.Fingerprints {
+				continue
+			}
+			if !r.Disabled && r.covers(site) && matches(r, method, country, tls) {
 				if r.bans() {
 					return "ban"
 				}
@@ -191,12 +220,15 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 	}
 	conditions := rapid.Custom(func(t *rapid.T) []ShieldCondition {
 		var out []ShieldCondition
-		for _, f := range rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"method", "country"}), 1, 2, rapid.ID[string]).Draw(t, "fields") {
+		for _, f := range rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"method", "country", "tls"}), 1, 2, rapid.ID[string]).Draw(t, "fields") {
 			pool := methods
 			if f == "country" {
 				pool = countries
 			}
-			out = append(out, ShieldCondition{Field: f, Op: rapid.SampledFrom([]string{"in", "not_in"}).Draw(t, "op"), Values: rapid.SliceOfNDistinct(rapid.SampledFrom(pool), 1, 3, rapid.ID[string]).Draw(t, "values")})
+			if f == "tls" {
+				pool = stacks
+			}
+			out = append(out, ShieldCondition{Field: f, Op: rapid.SampledFrom([]string{"in", "not_in"}).Draw(t, "op"), Values: rapid.SliceOfNDistinct(rapid.SampledFrom(pool), 1, len(pool), rapid.ID[string]).Draw(t, "values")})
 		}
 		return out
 	})
@@ -212,7 +244,7 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 	modes := rapid.SampledFrom([]string{ModeOff, ModeLog, ModeOn, ModeChallenge})
 	asked, quiet := 0, 0
 	rapid.Check(t, func(t *rapid.T) {
-		cur := Config{Sites: map[string]string{siteA: modes.Draw(t, "mode"), siteB: modes.Draw(t, "mode")}, Attack: ends.Draw(t, "attack")}
+		cur := Config{Sites: map[string]string{siteA: modes.Draw(t, "mode"), siteB: modes.Draw(t, "mode")}, Attack: ends.Draw(t, "attack"), Fingerprints: rapid.Bool().Draw(t, "fingerprints")}
 		for range rapid.IntRange(1, 4).Draw(t, "rules") {
 			r := ShieldRule{ID: NewID(), Action: rapid.SampledFrom([]string{ActionAllow, ActionLimit, ActionChallenge, ActionBlock, ActionBlock}).Draw(t, "action"), Sites: scope.Draw(t, "sites"), Conditions: conditions.Draw(t, "conditions"), Disabled: rapid.IntRange(0, 5).Draw(t, "disabled") == 0}
 			r.Ban = r.Action == ActionBlock && rapid.IntRange(0, 3).Draw(t, "plain") > 0
@@ -229,9 +261,11 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 			}
 			i := rapid.IntRange(0, len(next.Rules)-1).Draw(t, "rule")
 			r := &next.Rules[i]
-			switch rapid.SampledFrom([]string{"mode", "attack", "delete", "toggle", "sites", "conditions", "order"}).Draw(t, "edit") {
+			switch rapid.SampledFrom([]string{"mode", "attack", "delete", "toggle", "sites", "conditions", "order", "fingerprints"}).Draw(t, "edit") {
 			case "mode":
 				next.Sites[rapid.SampledFrom([]string{siteA, siteB}).Draw(t, "site")] = modes.Draw(t, "mode")
+			case "fingerprints":
+				next.Fingerprints = !next.Fingerprints
 			case "attack":
 				next.Attack = ends.Draw(t, "attack")
 			case "delete":
@@ -247,7 +281,8 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 				next.Rules[i], next.Rules[j] = next.Rules[j], next.Rules[i]
 			}
 		}
-		ask := addsBans(cur, next) || exposesToBans(cur, next, list, now)
+		was, will := cur.rendered(), next.rendered()
+		ask := addsBans(was, will) || exposesToBans(was, will, list, now)
 		if ask {
 			asked++
 			return
@@ -258,8 +293,10 @@ func TestNoBanReachesNewVisitorsUnasked(t *testing.T) {
 				for _, c := range countries {
 					for min := range 5 {
 						at := now.Add(time.Duration(min) * time.Minute)
-						if decide(cur, at, site, m, c) != "ban" && decide(next, at, site, m, c) == "ban" {
-							t.Fatalf("%s %s on %s gets banned unasked after %d min\nbefore %+v\nafter %+v", m, c, site, min, cur, next)
+						for _, tls := range stacks {
+							if decide(cur, at, site, m, c, tls) != "ban" && decide(next, at, site, m, c, tls) == "ban" {
+								t.Fatalf("%s %s %s on %s gets banned unasked after %d min\nbefore %+v\nafter %+v", m, c, tls, site, min, cur, next)
+							}
 						}
 					}
 				}

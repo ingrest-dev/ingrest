@@ -85,7 +85,7 @@ func (g *Guard) Inactive(r ShieldRule) string {
 		return "orphaned"
 	case !g.available(r):
 		return "geoip"
-	case !g.cfg.Fingerprints && usesFingerprints(r):
+	case g.cfg.noFingerprint(r):
 		return "fingerprints"
 	}
 	return ""
@@ -94,7 +94,7 @@ func (g *Guard) Inactive(r ShieldRule) string {
 func (g *Guard) rulesFor(s sites.Site) []int {
 	var out []int
 	for i, r := range g.cfg.Rules {
-		if r.Disabled || !g.available(r) || !g.cfg.Fingerprints && usesFingerprints(r) {
+		if r.Disabled || !g.available(r) || g.cfg.noFingerprint(r) {
 			continue
 		}
 		if len(r.Sites) > 0 && !slices.Contains(r.Sites, s.ID) {

@@ -145,11 +145,13 @@ export default function ShieldSettingsSheet({ open = false, onOpenChange }: Prop
         changed = true;
       }
       if (shield.data && shield.data.fingerprints !== fingerprints) {
-        await setShieldFingerprints({
-          body: {
-            enabled: fingerprints,
-          },
-        });
+        await withSudo(() =>
+          setShieldFingerprints({
+            body: {
+              enabled: fingerprints,
+            },
+          }),
+        );
         changed = true;
       }
       if (changed)

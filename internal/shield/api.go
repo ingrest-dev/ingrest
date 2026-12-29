@@ -425,7 +425,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldFingerprints", Method: http.MethodPut, Path: "/shield/fingerprints", Tag: tag, Scope: "shield:write", Idempotent: true,
+		ID: "setShieldFingerprints", Method: http.MethodPut, Path: "/shield/fingerprints", Tag: tag, Scope: "shield:write", Idempotent: true, SudoIf: "rules on TLS fingerprints ban visitors or stand above one that does",
 		Summary:     "Turn TLS fingerprints on or off",
 		Description: "The web server computes the JA4 fingerprint of every TLS client hello and logs it with each request of that connection to an enabled HTTP site whose server block the panel renders, whatever its Shield mode (sites with hand-written server blocks are skipped). It costs about 7 to 8 percent of CPU per new TLS connection. Requests that reach a site through a proxy trusted for the client address get no fingerprint, since it would describe the proxy.",
 	}, func(ctx context.Context, in *shieldFingerprintsIn) (*shieldChangeOut, error) {
