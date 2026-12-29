@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,7 +27,6 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
-
 	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
@@ -49,7 +49,13 @@ var targetKeys = []string{"name", "domain", "title", "username", "image", "slug"
 
 const maxAuditText = 512
 
-var assignRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
+const plainValue = "[^\\s;&|<>()$`'\"\\\\]"
+
+var (
+	secretLineRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
+	assignRe     = regexp.MustCompile("^[+\\-\\s]*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\\s*[=:]\\s*((?:(?i:bearer|basic)\\s+)?" + plainValue + "+|'[^']*'|\"[^\"$`\\\\]*\")")
+	urlSecretRe  = regexp.MustCompile("(?i)\\b([a-z][a-z0-9+.-]*://(?:[^/@\\s:]*:)?)([^/@\\s:;&|<>()$`'\"\\\\]+)@")
+)
 
 func pairName(m map[string]any) string {
 	for _, k := range []string{"key", "name"} {
@@ -89,7 +95,7 @@ func redactText(x string) string {
 	if strings.Contains(x, "\n") || len(x) > maxAuditText {
 		return fmt.Sprintf("***%d bytes", len(x))
 	}
-	if m := assignRe.FindStringSubmatch(x); m != nil && audit.SecretKey(m[1]) {
+	if m := secretLineRe.FindStringSubmatch(x); m != nil && audit.SecretKey(m[1]) {
 		return m[1] + "=***"
 	}
 	return audit.MaskURL(x)
@@ -98,11 +104,22 @@ func redactText(x string) string {
 func maskLines(x string) string {
 	lines := strings.Split(x, "\n")
 	for i, l := range lines {
-		if m := assignRe.FindStringSubmatch(strings.TrimLeft(l, "+- ")); m != nil && audit.SecretKey(m[1]) {
-			lines[i] = m[1] + "=***"
+		if m := assignRe.FindStringSubmatchIndex(l); m != nil && audit.SecretKey(l[m[2]:m[3]]) {
+			lines[i] = l[:m[4]] + hidden(l[m[4]:m[5]]) + l[m[5]:]
 		}
 	}
-	return audit.MaskURL(strings.Join(lines, "\n"))
+	return urlSecretRe.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(u string) string {
+		m := urlSecretRe.FindStringSubmatch(u)
+		return m[1] + hidden(m[2]) + "@"
+	})
+}
+
+func hidden(value string) string {
+	n := utf8.RuneCountInString(value)
+	if n == 0 {
+		return value
+	}
+	return fmt.Sprintf("***[%d hidden]", n)
 }
 
 func redact(v any) any { return mask(v, redactText, audit.SQL) }
