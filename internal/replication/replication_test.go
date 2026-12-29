@@ -43,6 +43,9 @@ func (f *fakeExec) Execute(_ context.Context, _ *auth.Principal, c api.Call) (in
 		return st, []byte(cmp.Or(f.body, `{"detail":"boom"}`)), nil
 	}
 	r, ok := f.reply[key]
+	if !ok && c.Method == http.MethodGet && c.Target == "/postgres" {
+		return f.list(c.Node)
+	}
 	if !ok && c.Method == http.MethodGet {
 		return http.StatusNotFound, []byte(`{"detail":"not found","code":"not_found"}`), nil
 	}
@@ -50,6 +53,23 @@ func (f *fakeExec) Execute(_ context.Context, _ *auth.Principal, c api.Call) (in
 		return http.StatusOK, []byte(raw), nil
 	}
 	out, _ := json.Marshal(r)
+	return http.StatusOK, out, nil
+}
+
+func (f *fakeExec) list(node string) (int, []byte, error) {
+	prefix := node + " GET /postgres/"
+	for key, st := range f.fail {
+		if id, ok := strings.CutPrefix(key, prefix); ok && !strings.Contains(id, "/") {
+			return st, []byte(`{"detail":"boom"}`), nil
+		}
+	}
+	items := []postgres.PgInstance{}
+	for key, r := range f.reply {
+		if id, ok := strings.CutPrefix(key, prefix); ok && !strings.Contains(id, "/") {
+			items = append(items, r.(postgres.PgInstance))
+		}
+	}
+	out, _ := json.Marshal(map[string]any{"items": items})
 	return http.StatusOK, out, nil
 }
 
@@ -70,7 +90,7 @@ func newRig(t *testing.T) (*Service, *fakeExec) {
 	}
 	f := &fakeExec{fail: map[string]int{}, down: map[string]bool{}, reply: map[string]any{
 		"local GET /postgres/" + primID:                              postgres.PgInstance{ID: primID, Name: "main", Major: 17, User: "postgres"},
-		"local GET /postgres/" + primID + "/replication":             postgres.PgReplication{Endpoint: &postgres.PgReplEndpoint{Advertise: "192.0.2.10", Port: 15432, Applied: true}},
+		"local GET /postgres/" + primID + "/replication":             postgres.PgReplication{Endpoint: &postgres.PgReplEndpoint{Advertise: "192.0.2.10", Port: 15432, Applied: true}, Replicas: []postgres.PgReplica{{ID: "r1", ReplicaInstance: repID, Label: "second / rep"}}},
 		"n2 POST /postgres/standbys":                                 postgres.PgStandbyPrepared{Instance: repID, CSR: "csr", Source: "198.51.100.4"},
 		"local POST /postgres/" + primID + "/replicas":               postgres.PgReplicaGrant{Replica: postgres.PgReplica{ID: "r1"}, Cert: "c", CA: "ca", Host: "192.0.2.10", Port: 15432, Slot: "s", User: "postgres", Password: "pw", DBName: "postgres", Major: 17},
 		"n2 POST /postgres/" + repID + "/standby/seed":               api.AcceptedBody{JobID: "j1"},
@@ -271,13 +291,17 @@ func TestPromote(t *testing.T) {
 		fenced  postgres.PgFence
 		gone    bool
 		dead    bool
+		body    string
 		wantErr string
+		code    string
 		want    postgres.PgPromoteInput
 	}{
 		"planned":           {fenced: postgres.PgFence{Clean: true, LSN: "1/28"}, want: postgres.PgPromoteInput{WaitLSN: "1/28"}},
 		"unclean stop":      {fenced: postgres.PgFence{}, wantErr: "did not stop cleanly"},
 		"unclean, dead":     {fenced: postgres.PgFence{}, dead: true, want: postgres.PgPromoteInput{PrimaryStopped: true}},
 		"fence fails":       {fence: http.StatusBadGateway, wantErr: "fence the primary"},
+		"node offline":      {fence: http.StatusBadGateway, body: `{"detail":"node second is unreachable","code":"node_unreachable"}`, wantErr: "primary_dead", code: "primary_unreachable"},
+		"node offline dead": {fence: http.StatusBadGateway, body: `{"detail":"node second is unreachable","code":"node_unreachable"}`, dead: true, want: postgres.PgPromoteInput{PrimaryStopped: true}},
 		"fence fails dead":  {fence: http.StatusBadGateway, dead: true, want: postgres.PgPromoteInput{PrimaryStopped: true}},
 		"primary gone":      {gone: true, wantErr: "primary_dead"},
 		"primary gone dead": {gone: true, dead: true, want: postgres.PgPromoteInput{PrimaryStopped: true}},
@@ -290,7 +314,7 @@ func TestPromote(t *testing.T) {
 			f.reply["local POST /postgres/"+primID+"/fence"] = tc.fenced
 			f.reply["n2 POST /postgres/"+repID+"/promote"] = api.AcceptedBody{JobID: "jp"}
 			if tc.fence != 0 {
-				f.fail["local POST /postgres/"+primID+"/fence"] = tc.fence
+				f.fail["local POST /postgres/"+primID+"/fence"], f.body = tc.fence, tc.body
 			}
 			if tc.gone {
 				delete(f.reply, "local GET /postgres/"+primID)
@@ -299,6 +323,9 @@ func TestPromote(t *testing.T) {
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("error %v", err)
+				}
+				if tc.code != "" && !isCode(err, tc.code) {
+					t.Fatalf("code of %v", err)
 				}
 				if f.saw("n2 POST /postgres/" + repID + "/promote") {
 					t.Fatal("promoted after an error")
@@ -341,8 +368,8 @@ func TestReconcileFencesOldPrimary(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, f := newRig(t)
-			f.reply["local GET /postgres"] = map[string]any{"items": []postgres.PgInstance{}}
-			f.reply["n2 GET /postgres"] = map[string]any{"items": []postgres.PgInstance{standbyOf("promoted", &at), {ID: "other", Name: "plain"}}}
+			f.reply["n2 GET /postgres/"+repID] = standbyOf("promoted", &at)
+			f.reply["n2 GET /postgres/other"] = postgres.PgInstance{ID: "other", Name: "plain"}
 			f.reply["local GET /postgres/"+primID] = tc.old
 			if err := s.Reconcile(t.Context(), false); err != nil {
 				t.Fatal(err)
@@ -368,7 +395,7 @@ func TestHostileNodeClaimingInstances(t *testing.T) {
 		f.reply["n0 GET /postgres/"+repID] = standbyOf("streaming", nil)
 		f.reply["n0 POST /postgres/"+primID+"/fence"] = postgres.PgFence{Clean: true, LSN: "0/0"}
 		f.reply["n0 PUT /postgres/"+repID+"/standby/login"] = map[string]string{}
-		f.reply["n0 GET /postgres"] = map[string]any{"items": []postgres.PgInstance{{ID: "evil", Name: "evil", Standby: &postgres.PgStandbyInfo{PrimaryInstance: primID, State: "promoted", PromotedAt: new(time.Now().Add(24 * time.Hour))}}}}
+		f.reply["n0 GET /postgres/fake"] = postgres.PgInstance{ID: "fake", Name: "fake", Standby: &postgres.PgStandbyInfo{PrimaryInstance: primID, State: "promoted", PromotedAt: new(time.Now().Add(24 * time.Hour))}}
 	}
 	untouched := func(step string) {
 		t.Helper()
@@ -401,13 +428,13 @@ func TestHostileNodeClaimingInstances(t *testing.T) {
 	}
 	untouched("resync by id")
 	f.calls = nil
-	f.reply["local GET /postgres"] = map[string]any{"items": []postgres.PgInstance{}}
-	f.reply["n2 GET /postgres"] = map[string]any{"items": []postgres.PgInstance{standbyOf("promoted", &at)}}
+	f.reply["n2 GET /postgres/"+repID] = standbyOf("promoted", &at)
 	f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, State: "running", User: "postgres"}
 	if err := s.Reconcile(t.Context(), false); err == nil || !strings.Contains(err.Error(), "several nodes") {
 		t.Fatalf("fence loop hid an ambiguous old primary: %v", err)
 	}
 	untouched("fence loop")
+	f.reply["n2 GET /postgres/"+repID] = standbyOf("streaming", nil)
 	f.calls = nil
 	if err := s.Resync(t.Context(), ReplResyncInput{PrimaryNode: store.LocalNode, PrimaryInstance: primID, ReplicaNode: "n2", ReplicaInstance: repID}); err != nil {
 		t.Fatalf("resync with pinned nodes: %v", err)
@@ -415,7 +442,7 @@ func TestHostileNodeClaimingInstances(t *testing.T) {
 	if f.saw("n0 PUT /postgres/"+repID+"/standby/login") || !f.saw("n2 PUT /postgres/"+repID+"/standby/login") {
 		t.Fatalf("pinned resync went to the wrong node: %+v", f.calls)
 	}
-	for _, k := range []string{"n0 GET /postgres/" + primID, "n0 GET /postgres/" + repID, "n0 GET /postgres"} {
+	for _, k := range []string{"n0 GET /postgres/" + primID, "n0 GET /postgres/" + repID, "n0 GET /postgres/fake"} {
 		delete(f.reply, k)
 	}
 	f.reply["n2 GET /postgres/"+repID] = standbyOf("streaming", nil)

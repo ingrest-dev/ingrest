@@ -90,7 +90,7 @@ var argNameFields = map[string]map[string]argName{
 		"replica_instance": {list: "postgres_list_instances", node: "replica_node"},
 	},
 	"promotePgReplication": {
-		"replica_node":     {list: "nodes_list"},
+		"primary_node": {list: "nodes_list"}, "replica_node": {list: "nodes_list"},
 		"replica_instance": {list: "postgres_list_instances", node: "replica_node"},
 	},
 	"installLibraryApp":  {"postgres": {list: "postgres_list_instances"}},

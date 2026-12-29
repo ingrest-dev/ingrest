@@ -767,6 +767,15 @@ type PgInstance struct {
 	PrevAt     string
 }
 
+type PgPair struct {
+	StandbyInstance string
+	StandbyNode     string
+	PrimaryInstance string
+	PrimaryNode     sql.NullString
+	CreatedAt       time.Time
+	PromotedAt      sql.NullTime
+}
+
 type PgPitr struct {
 	InstanceID     string
 	StorageID      string
