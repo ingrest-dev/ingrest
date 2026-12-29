@@ -23,6 +23,7 @@ var (
 	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*=\s*|\s+)[eE]?$`)
 	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s*=\s*)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'|[^\s'"\\;,()|$&<>*]+)`)
 	wordSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)(\s+)(''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+')`)
+	pairEndRe    = regexp.MustCompile(`^(?:'|\s*'?$|\s+[A-Za-z_]\w*\s*=)`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -190,13 +191,17 @@ func HideSQLSecrets(s string, hide func(string) string) string {
 
 func hideInLiteral(s string, hide func(string) string) string {
 	for _, re := range []*regexp.Regexp{pairSecretRe, wordSecretRe} {
-		s = re.ReplaceAllStringFunc(s, func(m string) string {
-			p := re.FindStringSubmatch(m)
-			if !SecretKey(p[1]) {
-				return m
+		var b strings.Builder
+		last := 0
+		for _, m := range re.FindAllStringSubmatchIndex(s, -1) {
+			value := s[m[6]:m[7]]
+			if !SecretKey(s[m[2]:m[3]]) || value[0] != '\'' && !pairEndRe.MatchString(s[m[7]:]) {
+				continue
 			}
-			return p[1] + p[2] + hide(p[3])
-		})
+			b.WriteString(s[last:m[6]] + hide(value))
+			last = m[7]
+		}
+		s = b.String() + s[last:]
 	}
 	return s
 }
