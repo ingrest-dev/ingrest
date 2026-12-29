@@ -32,6 +32,7 @@ const (
 	maxCounters   = 100000
 	eventsKeep    = 14 * 24 * time.Hour
 	eventsMax     = 200000
+	eventsTrim    = 10000
 	statsKeep     = 60 * 24 * time.Hour
 
 	SourceWeb = "web"
@@ -206,6 +207,8 @@ type Monitor struct {
 	pending    []ShieldEvent
 	dropped    int
 	flushFails int
+	untrimmed  int
+	maxEvents  int64
 	counters   *counterSet
 	banned     map[string]time.Time
 	bans       chan banRequest
@@ -238,6 +241,8 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		scopes:   map[string]string{},
 		scoped:   deps.Scopes == nil,
 		guarded:  deps.Protected == nil,
+
+		maxEvents: eventsMax,
 	}
 	m.protected = localNets
 	if deps.Edge != nil {
@@ -665,6 +670,9 @@ func (m *Monitor) flush(ctx context.Context) error {
 		return nil
 	}
 	err := m.save(ctx, evs, st, hits)
+	if err == nil {
+		m.trim(ctx, len(evs))
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err == nil {
@@ -678,6 +686,22 @@ func (m *Monitor) flush(ctx context.Context) error {
 	}
 	m.requeue(evs, st, hits)
 	return err
+}
+
+func (m *Monitor) trim(ctx context.Context, saved int) {
+	m.mu.Lock()
+	m.untrimmed += saved
+	due := m.untrimmed >= eventsTrim
+	if due {
+		m.untrimmed = 0
+	}
+	m.mu.Unlock()
+	if !due {
+		return
+	}
+	if _, err := m.st.Q.TrimShieldEvents(ctx, m.maxEvents); err != nil {
+		slog.Warn("trim shield events", "err", err)
+	}
 }
 
 func (m *Monitor) requeue(evs []ShieldEvent, st map[time.Time]*stats, hits map[hitKey]int64) {
@@ -768,7 +792,7 @@ func (m *Monitor) purge(ctx context.Context) {
 	now := m.now()
 	_, err := m.st.Q.PurgeShieldEvents(ctx, now.Add(-eventsKeep))
 	if err == nil {
-		_, err = m.st.Q.TrimShieldEvents(ctx, eventsMax)
+		_, err = m.st.Q.TrimShieldEvents(ctx, m.maxEvents)
 	}
 	if err == nil {
 		err = m.st.Q.PurgeShieldStats(ctx, now.Add(-statsKeep))

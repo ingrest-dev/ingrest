@@ -849,3 +849,34 @@ func TestPreviewSeeksThroughBufferedWorkers(t *testing.T) {
 		t.Fatalf("worker buffers out of order made the preview read all: matched %d of %d, truncated %v", res.Matched, want, res.Truncated)
 	}
 }
+
+func TestEventsStayUnderTheLimitBetweenPurges(t *testing.T) {
+	m := newMonitor(t)
+	const keep, flushes = 3000, 20
+	m.maxEvents = keep
+	last, most := "", 0
+	for i := range flushes {
+		for j := range maxPending {
+			last = fmt.Sprintf("/%d/%d", i, j)
+			m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: ActionChallenge, IP: "198.51.100.7", Site: "shop", URI: last})
+		}
+		if err := m.flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var rows int
+		if err := m.st.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM shield_events").Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		most = max(most, rows)
+	}
+	if most > keep+eventsTrim {
+		t.Fatalf("%d events kept of %d, want at most %d", most, flushes*maxPending, keep+eventsTrim)
+	}
+	var newest string
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT uri FROM shield_events ORDER BY id DESC LIMIT 1").Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if newest != last {
+		t.Fatalf("newest event %s, want %s", newest, last)
+	}
+}
