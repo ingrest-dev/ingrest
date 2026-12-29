@@ -222,6 +222,7 @@ type hiddenFiles struct {
 	left   []string
 	own    []string
 	roots  []string
+	empty  []string
 }
 
 func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root bool) (bool, error) {
@@ -232,19 +233,19 @@ func (h *hiddenFiles) skip(tree sourceTree, p string, info fs.FileInfo, root boo
 	if !ok {
 		return false, nil
 	}
-	keyed := true
+	whole := &h.roots
 	switch {
 	case info.Mode().IsRegular() && (id == h.key || tree.holds(p, info, h.secret)):
 		h.hits++
 	case h.live[id] || h.names[p] || root && h.insideLive(p):
-		h.own, keyed = append(h.own, p), false
+		h.own, whole = append(h.own, p), &h.empty
 	case h.paths[id] != "":
 		h.left = append(h.left, p)
 	default:
 		return false, nil
 	}
-	if root && keyed {
-		h.roots = append(h.roots, p)
+	if root {
+		*whole = append(*whole, p)
 	}
 	if info.IsDir() {
 		return true, filepath.SkipDir
@@ -810,6 +811,9 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 		if len(hide.roots) > 0 {
 			out.incomplete = append(out.incomplete, t.view.name+": nothing of "+strings.Join(hide.roots, ", ")+" was written")
 		}
+		if len(hide.empty) > 0 {
+			out.retention = t.view.name + ": nothing of " + strings.Join(hide.empty, ", ") + " was written: take it out of the set or choose a storage that may keep panel keys"
+		}
 	}
 	for _, p := range stats.skipped {
 		out.warnings = append(out.warnings, "skipped "+p)
@@ -821,13 +825,16 @@ func (s *Service) archiveTo(ctx context.Context, log Logger, set db.BackupSet, s
 		out.incomplete = append(out.incomplete, fmt.Sprintf("%s: %d file(s) could not be read", t.view.name, len(stats.skipped)))
 	}
 	log.Logf("Snapshot %s: %s read, %s written", snap, fsutil.HumanBytes(stats.bytes), fsutil.HumanBytes(out.sum.DataAdded))
-	if len(st.missing) > 0 || len(out.incomplete) > 0 {
+	switch {
+	case len(st.missing) > 0 || len(out.incomplete) > 0:
 		log.Logf("Retention skipped: the snapshot is incomplete")
-	} else {
+	case out.retention != "" && stats.files == 0:
+		log.Logf("Retention skipped: the snapshot is empty")
+	default:
 		log.Logf("Applying retention")
 		if err := s.archiveRetention(ctx, log, t.obj, set.ID, sp.Keep, snap); err != nil {
 			log.Logf("warning: retention: %v", err)
-			out.retention = t.view.name + ": retention: " + err.Error()
+			out.retention = strings.TrimPrefix(out.retention+"\n"+t.view.name+": retention: "+err.Error(), "\n")
 		}
 	}
 	s.archiveStats(ctx, log, set.ID, t)

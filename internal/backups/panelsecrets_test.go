@@ -75,10 +75,13 @@ func (r *panelRig) write(gen string) {
 	put(r.T, filepath.Dir(r.tls), map[string]string{"panel.key": gen + " own"})
 }
 
-func (r *panelRig) archive(to target, src string) (string, BackupItem, targetOutcome) {
+func (r *panelRig) archive(to target, src ...string) (string, BackupItem, targetOutcome) {
 	r.Helper()
 	ctx := r.Context()
-	spec := BackupSetSpec{Format: FormatArchive, Sources: []BackupSource{{Kind: SourcePath, Path: src}}, Keep: BackupKeep{Daily: 9}}
+	spec := BackupSetSpec{Format: FormatArchive, Keep: BackupKeep{Daily: 9}}
+	for _, p := range src {
+		spec.Sources = append(spec.Sources, BackupSource{Kind: SourcePath, Path: p})
+	}
 	row := db.BackupSet{ID: "set", Name: "set"}
 	staged, err := r.s.stage(ctx, &testLog{t: r.T}, row, spec)
 	if err != nil {
@@ -194,7 +197,7 @@ func TestPlainArchiveOfASecretItself(t *testing.T) {
 		if got := r.stored(snap, it); len(got) != 0 {
 			t.Errorf("%s: stored %v", src, got)
 		}
-		if len(out.incomplete) != 0 || len(out.warnings) != 1 || !strings.Contains(out.warnings[0], src) || strings.Contains(out.warnings[0], "master key") {
+		if len(out.incomplete) != 0 || !strings.Contains(out.retention, "nothing of "+src) || len(out.warnings) != 1 || !strings.Contains(out.warnings[0], src) || strings.Contains(out.warnings[0], "master key") {
 			t.Errorf("%s: incomplete %v, warnings %v", src, out.incomplete, out.warnings)
 		}
 	}
@@ -296,4 +299,40 @@ func TestEarlierPlainArchiveRestore(t *testing.T) {
 	want["etc/master.key"] = "live etc/master.key"
 	want["data/backups/safety/pack"] = "live data/backups/safety/pack"
 	r.check("a local storage puts everything back", want)
+}
+
+func TestRetentionBesideASecretSource(t *testing.T) {
+	r := newPanelRig(t)
+	keepOne := func(src ...string) int {
+		before := 0
+		for i := range 3 {
+			snap, _, out := r.archive(r.plain, src...)
+			if !strings.Contains(out.retention, "nothing of ") || len(out.incomplete) != 0 {
+				t.Fatalf("%v: %q %v", src, out.retention, out.incomplete)
+			}
+			snaps, err := listArchive(t.Context(), r.plain.obj, "set")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				before = len(snaps)
+			}
+			if !slices.ContainsFunc(snaps, func(s archiveSnap) bool { return s.ID == snap }) {
+				t.Fatalf("the new snapshot is gone")
+			}
+			if i == 2 {
+				return len(snaps) - before
+			}
+		}
+		return 0
+	}
+	certs := filepath.Join(r.root, "edge", "certs")
+	if got := keepOne(certs); got != 2 {
+		t.Fatalf("empty snapshots pushed out %d older ones", 2-got)
+	}
+	site := t.TempDir()
+	put(t, site, map[string]string{"index.html": "x"})
+	if got := keepOne(certs, site); got == 2 {
+		t.Fatal("retention does not run for the rest of the set")
+	}
 }
