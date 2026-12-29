@@ -19071,6 +19071,10 @@ export type DeleteContainerData = {
     };
     query?: {
         /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+        /**
          * Also remove anonymous volumes
          */
         volumes?: boolean;
@@ -19104,7 +19108,12 @@ export type GetContainerData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}';
 };
 
@@ -19134,7 +19143,12 @@ export type RecreateContainerData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}';
 };
 
@@ -19164,7 +19178,12 @@ export type RunContainerCommandData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/commands';
 };
 
@@ -19194,7 +19213,12 @@ export type GetContainerEnvData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/env';
 };
 
@@ -19224,7 +19248,12 @@ export type ExecContainerData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/exec';
 };
 
@@ -19254,7 +19283,12 @@ export type GetContainerFormData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/form';
 };
 
@@ -19284,7 +19318,12 @@ export type InspectContainerData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/inspect';
 };
 
@@ -19314,6 +19353,10 @@ export type GetContainerLogsData = {
         id: string;
     };
     query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
         since?: string;
         until?: string;
         stream?: 'stdout' | 'stderr';
@@ -19347,7 +19390,12 @@ export type GetContainerShellsData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/shells';
 };
 
@@ -19377,7 +19425,12 @@ export type UpdateContainerData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/update';
 };
 
@@ -19404,7 +19457,12 @@ export type SetContainerUpdatePolicyData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/update-policy';
 };
 
@@ -19432,7 +19490,12 @@ export type ContainerActionData = {
         id: string;
         action: 'start' | 'stop' | 'restart' | 'pause' | 'unpause' | 'kill';
     };
-    query?: never;
+    query?: {
+        /**
+         * Runtime of the container. Without it the id or name must match in exactly one runtime
+         */
+        runtime?: string;
+    };
     url: '/containers/{id}/{action}';
 };
 
@@ -20322,9 +20385,9 @@ export type ArchiveFilesData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/archive';
 };
@@ -20350,7 +20413,12 @@ export type ArchiveFilesResponse = ArchiveFilesResponses[keyof ArchiveFilesRespo
 export type ChmodFilesData = {
     body: FileChmodInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
+         */
+        real_path?: Array<string>;
+    };
     url: '/files/chmod';
 };
 
@@ -20375,7 +20443,12 @@ export type ChmodFilesResponse = ChmodFilesResponses[keyof ChmodFilesResponses];
 export type ChownFilesData = {
     body: FileChownInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
+         */
+        real_path?: Array<string>;
+    };
     url: '/files/chown';
 };
 
@@ -20432,9 +20505,9 @@ export type WriteFileData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/content';
 };
@@ -20462,9 +20535,9 @@ export type CopyFileData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/copy';
 };
@@ -20490,7 +20563,12 @@ export type CopyFileResponse = CopyFileResponses[keyof CopyFileResponses];
 export type DeleteFilesData = {
     body: FileDeleteInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
+         */
+        real_path?: Array<string>;
+    };
     url: '/files/delete';
 };
 
@@ -20547,9 +20625,9 @@ export type ExtractArchiveData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/extract';
 };
@@ -20577,9 +20655,9 @@ export type FetchFileUrlData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/fetch';
 };
@@ -20607,9 +20685,9 @@ export type CreateDirectoryData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/mkdir';
 };
@@ -20637,9 +20715,9 @@ export type MoveFileData = {
     path?: never;
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/move';
 };
@@ -20858,9 +20936,9 @@ export type RestoreTrashItemData = {
     };
     query?: {
         /**
-         * Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link
+         * Every real path named in the linked_path error: confirms a change that a link leads out of its site folder
          */
-        real_path?: string;
+        real_path?: Array<string>;
     };
     url: '/files/trash/{id}/restore';
 };
@@ -26416,7 +26494,7 @@ export type PreviewPruneData = {
     path?: never;
     query?: {
         /**
-         * Keep objects younger than this; -1 uses the age guard from the container settings
+         * Keep objects younger than this; -1 or no value uses the age guard from the container settings
          */
         min_age_hours?: number;
     };
@@ -26444,7 +26522,12 @@ export type PreviewPruneResponse = PreviewPruneResponses[keyof PreviewPruneRespo
 export type PruneData = {
     body: PruneInBody;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Keep objects younger than this; -1 or no value uses the age guard from the container settings
+         */
+        min_age_hours?: number;
+    };
     url: '/prune';
 };
 

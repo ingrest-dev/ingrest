@@ -43345,6 +43345,17 @@
         "operationId": "deleteContainer",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -43405,6 +43416,17 @@
         "operationId": "getContainer",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43464,6 +43486,17 @@
         "description": "Runs as a job: renames and stops the current container, creates and starts the new one and removes the old one. If the new container fails to start the old one is restored. The new container is cloned from the current one and only the fields changed in the form differ, so settings the form does not show are kept. Anonymous volumes are carried over by mount path.",
         "operationId": "recreateContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43537,6 +43570,17 @@
         "operationId": "runContainerCommand",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name, from listContainers",
             "in": "path",
             "name": "id",
@@ -43608,6 +43652,17 @@
         "operationId": "getContainerEnv",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43669,6 +43724,17 @@
         "description": "Returns a one-time ticket valid for 30 seconds. Connect to /api/v1/terminal/ws?ticket=…\u0026cols=…\u0026rows=… with a WebSocket: binary frames carry terminal data, text frames carry JSON control messages (resize from the client; ready, exit and error from the server). Sessions are recorded in asciinema format.",
         "operationId": "execContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43739,6 +43805,17 @@
         "operationId": "getContainerForm",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43799,6 +43876,17 @@
       "get": {
         "operationId": "inspectContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43862,6 +43950,17 @@
         "description": "Lines are prefixed with the RFC 3339 timestamp and, without a stream filter, the stream name. Output keeps the last 32 MB; X-Logs-Truncated says when earlier lines were dropped.",
         "operationId": "getContainerLogs",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -43971,6 +44070,17 @@
         "operationId": "getContainerShells",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -44032,6 +44142,17 @@
         "description": "Runs as a job. Named volumes are snapshotted first unless snapshot is false; the snapshot is taken while the container runs, so a database in it is only crash-consistent. Standalone containers are recreated with the same configuration and rolled back if the new one exits right away; services of panel-managed stacks are recreated with docker compose, after their bind volumes get the numeric user: of the service as owner.",
         "operationId": "updateContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -44104,6 +44225,17 @@
         "operationId": "setContainerUpdatePolicy",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -44173,6 +44305,17 @@
         "description": "System containers only allow restart.",
         "operationId": "containerAction",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -46111,14 +46254,17 @@
         "operationId": "archiveFiles",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46179,6 +46325,22 @@
       "post": {
         "description": "Setuid, setgid and sticky bits need sudo. Recursive changes skip panel data and .env files below the given folder: change a .env file on its own, with sudo. Keep site code read-only for the app (folders 755, files 644), give write access only to data folders such as uploads or cache, keep secrets such as .env at 640 with the app's group or 600 owned by the app's user, never use 777.",
         "operationId": "chmodFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46229,6 +46391,22 @@
       "post": {
         "description": "Keep site code owned by root; give the app's user only its data folders (uploads, cache, storage), never the whole site.",
         "operationId": "chownFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46340,14 +46518,17 @@
         "operationId": "writeFile",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46409,14 +46590,17 @@
         "operationId": "copyFile",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46470,6 +46654,22 @@
       "post": {
         "description": "Moves them to the trash, where they are kept for 7 days, unless permanent is set.",
         "operationId": "deleteFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46592,14 +46792,17 @@
         "operationId": "extractArchive",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46662,14 +46865,17 @@
         "operationId": "fetchFileURL",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46731,14 +46937,17 @@
         "operationId": "createDirectory",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -46793,14 +47002,17 @@
         "operationId": "moveFile",
         "parameters": [
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -47242,14 +47454,17 @@
             }
           },
           {
-            "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-            "explode": false,
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
             "in": "query",
             "name": "real_path",
             "schema": {
-              "description": "Real target path, as named in the linked_path error: confirms a write that leaves the sites directory through a link",
-              "maxLength": 4096,
-              "type": "string"
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
             }
           }
         ],
@@ -59485,13 +59700,12 @@
         "operationId": "previewPrune",
         "parameters": [
           {
-            "description": "Keep objects younger than this; -1 uses the age guard from the container settings",
+            "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
             "explode": false,
             "in": "query",
             "name": "min_age_hours",
             "schema": {
-              "default": -1,
-              "description": "Keep objects younger than this; -1 uses the age guard from the container settings",
+              "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
               "format": "int64",
               "maximum": 8760,
               "minimum": -1,
@@ -59544,6 +59758,21 @@
       "post": {
         "description": "Runs as a job: removes exactly what the preview lists when the job starts; the log reports failures per object and the result holds the totals.",
         "operationId": "prune",
+        "parameters": [
+          {
+            "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
+            "explode": false,
+            "in": "query",
+            "name": "min_age_hours",
+            "schema": {
+              "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
+              "format": "int64",
+              "maximum": 8760,
+              "minimum": -1,
+              "type": "integer"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -62404,13 +62633,13 @@
         "tags": [
           "Shield"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": true,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "shield:write",
         "x-ingrest-session": false,
-        "x-ingrest-sudo": false
+        "x-ingrest-sudo": true
       }
     },
     "/shield/waf/sites/{id}": {
@@ -70066,13 +70295,13 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "webserver:write",
         "x-ingrest-session": false,
-        "x-ingrest-sudo": false
+        "x-ingrest-sudo": true
       }
     },
     "/webserver/settings": {
@@ -70246,7 +70475,7 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
@@ -70329,7 +70558,7 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
