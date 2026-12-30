@@ -443,6 +443,69 @@ func TestRestoreOfAnArchiveInAnotherEncodingLive(t *testing.T) {
 	}
 }
 
+func TestRestoreIntoDatabasesOfOtherEncodingsLive(t *testing.T) {
+	name := "\xf2\xe0\xe1"
+	for encoding, dump := range map[string]string{"WIN1251": "WIN1251", "SQL_ASCII": "SQL_ASCII", "KOI8R": "WIN1251"} {
+		t.Run(encoding, func(t *testing.T) {
+			l := live(t)
+			l.localTools(t)
+			l.roles(t, map[string]string{"zz_app": "LOGIN"})
+			target := l.db + "_other"
+			r, err := l.svc.row(t.Context(), l.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := func(database, sql string) string {
+				t.Helper()
+				conn, err := l.svc.connect(t.Context(), r, database)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeConn(conn)
+				res := conn.PgConn().Exec(t.Context(), sql)
+				all, err := res.ReadAll()
+				if err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				if last := all[len(all)-1]; len(last.Rows) > 0 {
+					return string(last.Rows[0][0])
+				}
+				return ""
+			}
+			in("", "CREATE DATABASE "+target+" OWNER "+ident(l.db)+" TEMPLATE template0 ENCODING '"+encoding+"' LOCALE_PROVIDER libc LOCALE 'C'")
+			t.Cleanup(func() {
+				if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
+					_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+target+" WITH (FORCE)")
+					closeConn(conn)
+				}
+			})
+			in(target, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app")
+			own := ident(l.db)
+			body := "SET client_encoding = '" + dump + "';\nCREATE SCHEMA \"" + name + "\"; SET search_path = \"" + name + "\";\nCREATE TABLE \"" + name + "\" (id int); ALTER TABLE \"" + name + "\".\"" + name + "\" OWNER TO zz_app;\n" +
+				"GRANT SELECT ON \"" + name + "\" TO " + own + "; GRANT INSERT ON ALL TABLES IN SCHEMA \"" + name + "\" TO " + own + ";\n"
+			log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: target, Mode: "clean"})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			l.clean(t, encoding)
+			if got := in(target, "SELECT concat_ws(' ', pg_get_userbyid(relowner), has_table_privilege('"+l.db+"', c.oid, 'SELECT'), has_table_privilege('"+l.db+"', c.oid, 'INSERT')) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND nspname NOT IN ('pg_catalog', 'information_schema', 'public')"); got != "zz_app t t" || strings.Contains(log, "warning") {
+				t.Fatalf("got %s\n%s", got, log)
+			}
+			path := filepath.Join(t.TempDir(), "db.custom")
+			dumped := &jobLog{t: t}
+			if err := l.svc.DumpTo(t.Context(), dumped, l.id, target, "custom", false, path); err != nil {
+				t.Fatalf("%v\n%s", err, dumped.b.String())
+			}
+			if log, err := l.restore(t, RestoreInput{Path: path, Database: target, Mode: "clean"}); err != nil || strings.Contains(log, "warning") {
+				t.Fatalf("archive: %v\n%s", err, log)
+			}
+			if got := in(target, "SELECT concat_ws(' ', pg_get_userbyid(relowner), has_table_privilege('"+l.db+"', c.oid, 'SELECT')) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND nspname NOT IN ('pg_catalog', 'information_schema', 'public')"); got != "zz_app t" {
+				t.Fatalf("archive: got %s", got)
+			}
+		})
+	}
+}
+
 func TestRestoreReportsGrantsToMissingRolesLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)

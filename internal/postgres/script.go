@@ -51,7 +51,7 @@ var (
 
 var refusedClasses = []string{"0A", "0L", "0P", "22", "2B", "3F", "42"}
 
-const grantTargets = `SELECT pg_catalog.convert_to(name, 'UTF8') FROM (
+const grantTargets = `SELECT pg_catalog.convert_to(name, $3::pg_catalog.name) FROM (
 	SELECT pg_catalog.format('%I.%I', nspname, relname) AS name, relowner AS owner, nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END AS kind
 		FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'v', 'm', 'f', 'p', 'S')
 	UNION ALL SELECT pg_catalog.format('%I.%I(%s)', nspname, proname, pg_catalog.oidvectortypes(proargtypes)), proowner, nspname, CASE pg_catalog.to_jsonb(p)->>'prokind' WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END
@@ -59,7 +59,7 @@ const grantTargets = `SELECT pg_catalog.convert_to(name, 'UTF8') FROM (
 	WHERE nspname = ANY($1::pg_catalog.text[]) AND owner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
 		AND (kind = $2::pg_catalog.text OR $2::pg_catalog.text = 'ROUTINE' AND kind IN ('FUNCTION', 'PROCEDURE'))`
 
-const scriptPath = `SELECT pg_catalog.convert_to(pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.quote_ident(s) FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) s), ', '), 'UTF8')`
+const scriptPath = `SELECT pg_catalog.convert_to(pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.quote_ident(s) FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) s), ', '), $1::pg_catalog.name)`
 
 type sqlScript struct {
 	r         *bufio.Reader
@@ -488,9 +488,16 @@ func newGrant(stmt, owner string) (grantSQL, bool) {
 	return grantSQL{stmt: stmt, runs: []string{run}}, !defaultAclRe.MatchString(stmt) || forRoleRe.MatchString(stmt)
 }
 
-func toUTF8(ctx context.Context, conn *pgx.Conn, text string) (string, error) {
+func replayEncoding(conn *pgx.Conn) string {
+	if conn.PgConn().ParameterStatus("server_encoding") == "SQL_ASCII" {
+		return "SQL_ASCII"
+	}
+	return "UTF8"
+}
+
+func toReplay(ctx context.Context, conn *pgx.Conn, text string) (string, error) {
 	plain := !strings.ContainsFunc(text, func(r rune) bool { return r >= utf8.RuneSelf })
-	if plain || conn.PgConn().ParameterStatus("client_encoding") == "UTF8" || conn.PgConn().TxStatus() == 'E' {
+	if plain || slices.Contains([]string{conn.PgConn().ParameterStatus("client_encoding"), "SQL_ASCII"}, replayEncoding(conn)) || conn.PgConn().TxStatus() == 'E' {
 		return text, nil
 	}
 	var out []byte
@@ -555,7 +562,7 @@ func refusedGrant(err error) (string, bool) {
 
 func runGrant(ctx context.Context, conn *pgx.Conn, stmt, owner string, out *scriptResult) error {
 	pc := conn.PgConn()
-	text, err := toUTF8(ctx, conn, stmt)
+	text, err := toReplay(ctx, conn, stmt)
 	if err != nil {
 		return sqlErr(err)
 	}
@@ -580,7 +587,7 @@ func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
 		return nil
 	}
 	var path []byte
-	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec).Scan(&path); err != nil {
+	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec, replayEncoding(conn)).Scan(&path); err != nil {
 		return err
 	}
 	g.path = string(path)
@@ -593,7 +600,7 @@ func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
 		schemas = append(schemas, unquoteIdent(n))
 	}
 	kind := strings.ToUpper(m[2])
-	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind)
+	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind, replayEncoding(conn))
 	if err != nil {
 		return err
 	}
@@ -640,7 +647,7 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			continue
 		}
 		if _, ok := ownerChange(stmt); ok {
-			text, err := toUTF8(ctx, conn, stmt)
+			text, err := toReplay(ctx, conn, stmt)
 			if err != nil {
 				return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
 			}
