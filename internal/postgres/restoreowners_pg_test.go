@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,6 +213,87 @@ func TestRestoreOfAnArchiveFromAnotherOwnerLive(t *testing.T) {
 	l.value(t, "ALTER TABLE public.side OWNER TO "+own+"; ALTER DATABASE "+own+" OWNER TO zz_old")
 	restore("the same database owner", "main=zz_old side=zz_app")
 	l.value(t, "ALTER DATABASE "+own+" OWNER TO "+own+"; REASSIGN OWNED BY zz_old TO "+own)
+}
+
+func TestRestoreOfAScriptKeepsGrantsInOrderLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_reader": "LOGIN"})
+	body := `CREATE SCHEMA shop; CREATE SCHEMA later;
+CREATE TABLE shop.given (id int); ALTER TABLE shop.given OWNER TO zz_app;
+SET search_path = shop, pg_catalog;
+CREATE TABLE orders (id int); ALTER TABLE orders OWNER TO zz_app; GRANT SELECT ON TABLE orders TO zz_reader;
+SET search_path = '';
+ALTER DEFAULT PRIVILEGES IN SCHEMA later GRANT SELECT ON TABLES TO zz_reader;
+CREATE TABLE later.x (id int);
+GRANT SELECT ON TABLE shop.given TO zz_reader, ` + ident(l.db) + `;
+GRANT SELECT ON TABLE shop.given TO zz_nobody_here;
+`
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	l.clean(t, "script")
+	facts := "SELECT concat_ws(' ', pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = 'shop.given'::regclass)), has_table_privilege('zz_reader', 'shop.orders', 'SELECT'), has_table_privilege('zz_reader', 'later.x', 'SELECT'), has_table_privilege('zz_reader', 'shop.given', 'SELECT'), has_table_privilege(current_database()::name, 'shop.given', 'SELECT'), has_table_privilege(current_database()::name, 'shop.given', 'INSERT'))"
+	if got := l.value(t, facts); got != "zz_app t t t t f" {
+		t.Fatalf("got %s\n%s", got, log)
+	}
+	if strings.Count(log, "zz_nobody_here") != 2 {
+		t.Fatalf("the grant to a missing role is not named once:\n%s", log)
+	}
+}
+
+func TestRestoreRunsGrantsWithoutAdminRightsLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_made": "LOGIN"})
+	body := "SET standard_conforming_strings = off;\nCREATE TABLE public.a (id int);\nALTER TABLE public.a OWNER TO zz_app;\n" +
+		"GRANT SELECT ON public.a TO zz_app /* */ GRANTED BY E'x\\'; RESET ROLE; ALTER ROLE zz_made SUPERUSER; --';\n" +
+		"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO zz_app 'x\\'; RESET ROLE; ALTER ROLE zz_made SUPERUSER; --';\n"
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	l.clean(t, "grants")
+	if got := l.value(t, "SELECT rolsuper FROM pg_roles WHERE rolname = 'zz_made'"); got != "f" {
+		t.Fatalf("the dump changed a role: %v\n%s", err, log)
+	}
+	r, err := l.svc.row(t.Context(), l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := l.svc.newRun(t.Context(), r, l.db, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.svc.dropRun(context.Background(), r, run)
+	conn, err := l.svc.connectRun(t.Context(), r, run, l.db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConn(conn)
+	if refused, err := execOne(t.Context(), conn, "SELECT 1; SELECT 2"); err != nil || refused == nil {
+		t.Fatalf("two statements in one: %v %v", refused, err)
+	}
+	if refused, err := execOne(t.Context(), conn, "ALTER ROLE zz_made SUPERUSER"); err != nil || refused == nil {
+		t.Fatalf("the session has administrator rights: %v %v", refused, err)
+	}
+}
+
+func TestRestoreGivesManyObjectsLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN"})
+	l.exec(t, "SET max_parallel_workers_per_gather = 0; SET ROLE zz_app; SELECT count(lo_create(0)) FROM generate_series(1, 6000); COMMIT; RESET ROLE; GRANT CREATE ON SCHEMA public TO zz_app; SET ROLE zz_app")
+	for i := range 6 {
+		l.exec(t, fmt.Sprintf("DO $$ BEGIN FOR i IN 1..1500 LOOP EXECUTE format('CREATE TABLE public.t%%s_%%s (id int)', %d, i); END LOOP; END $$", i))
+	}
+	l.exec(t, "RESET ROLE")
+	log, err := l.restore(t, RestoreInput{Path: l.dumpFile(t, "custom"), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%.4000s", err, log)
+	}
+	l.clean(t, "many")
+	if got := l.value(t, "SELECT (SELECT count(*) FROM pg_class WHERE relkind = 'r' AND pg_get_userbyid(relowner) = 'zz_app') || ' ' || (SELECT count(*) FROM pg_largeobject_metadata WHERE pg_get_userbyid(lomowner) = 'zz_app')"); got != "9000 6000" {
+		t.Fatalf("got %s\n%.4000s", got, log)
+	}
 }
 
 func TestRestoreOfADumpWithItsOwnTransactionLive(t *testing.T) {

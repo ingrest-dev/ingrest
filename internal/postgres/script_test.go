@@ -202,12 +202,16 @@ func TestScriptOwners(t *testing.T) {
 	}
 }
 
-func TestLocalGrant(t *testing.T) {
+func TestRepeatableGrants(t *testing.T) {
 	for stmt, want := range map[string]bool{
 		"GRANT SELECT ON TABLE public.t TO app;":                          true,
 		"REVOKE ALL ON FUNCTION public.f(a integer) FROM PUBLIC;":         true,
 		`GRANT UPDATE("a b") ON TABLE public.t TO app;`:                   true,
 		"ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT ALL ON TABLES TO x;": true,
+		"GRANT SELECT ON orders TO app;":                                  false,
+		"GRANT SELECT ON ALL TABLES IN SCHEMA shop TO app;":               false,
+		"GRANT SELECT ON shop.orders TO app;":                             true,
+		"GRANT USAGE ON SCHEMA shop TO app;":                              true,
 		"GRANT app TO other;":                                             false,
 		"GRANT CONNECT ON DATABASE shop TO app;":                          false,
 		`GRANT ALL ON\nDATABASE"shop" TO app;`:                            false,
@@ -216,7 +220,7 @@ func TestLocalGrant(t *testing.T) {
 		"GRANT SET ON PARAMETER work_mem TO app;":                         false,
 		"CREATE TABLE public.t (id int);":                                 false,
 	} {
-		if got := localGrant(strings.ReplaceAll(stmt, `\n`, "\n")); got != want {
+		if got := repeatable(strings.ReplaceAll(stmt, `\n`, "\n")); got != want {
 			t.Errorf("%s: %v", stmt, got)
 		}
 	}

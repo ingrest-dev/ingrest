@@ -24,7 +24,7 @@ var (
 	extensionEntry = regexp.MustCompile(`^\d+; \d+ \d+ (?:EXTENSION - |COMMENT - EXTENSION )(\S+)`)
 	rowSecEntry    = regexp.MustCompile(`^\d+; \d+ \d+ ROW SECURITY `)
 	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+) \S*$`)
-	grantEntry     = regexp.MustCompile(`^\d+; \d+ \d+ (?:DEFAULT )?ACL `)
+	defaultEntry   = regexp.MustCompile(`^\d+; \d+ \d+ DEFAULT ACL `)
 	rowsEntry      = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|BLOBS) `)
 	dbNameLine     = regexp.MustCompile(`(?m)^;\s+dbname: (.*?)\r?$`)
 	dbEntry        = regexp.MustCompile(`(?m)^\d+; 1262 \d+ DATABASE - (.*?)\r?$`)
@@ -84,7 +84,7 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 	defer closeConn(conn)
 	if d.archive() {
 		if len(owners.changes) > 0 {
-			toc = withoutEntries(toc, grantEntry)
+			toc = without(toc, defaultEntry)
 		}
 		list, rowSec := restoreLists(toc, schemas)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
@@ -101,7 +101,7 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		return nil, err
 	}
 	defer src.Close()
-	res, err := runScript(ctx, conn, src, owner, schemas, run.name != "")
+	res, err := runScript(ctx, conn, src, owner, schemas)
 	if err != nil {
 		return nil, withoutRights(err, owner)
 	}
@@ -175,7 +175,7 @@ func (s *Service) archiveContents(ctx context.Context, r db.PgInstance, d dumpSo
 }
 
 func (s *Service) archiveOwners(ctx context.Context, r db.PgInstance, d dumpSource, toc, owner string) (dumpOwners, error) {
-	name, drop, err := s.writeList(d, withoutEntries(toc, rowsEntry))
+	name, drop, err := s.writeList(d, without(toc, rowsEntry))
 	if err != nil {
 		return dumpOwners{}, err
 	}
@@ -202,7 +202,7 @@ func (s *Service) archiveOwners(ctx context.Context, r db.PgInstance, d dumpSour
 	return owners, nil
 }
 
-func withoutEntries(toc string, entry *regexp.Regexp) string {
+func without(toc string, entry *regexp.Regexp) string {
 	var out strings.Builder
 	for line := range strings.Lines(toc) {
 		if !entry.MatchString(line) {

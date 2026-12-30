@@ -14,6 +14,8 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
+const maxOwnerWarnings = 100
+
 const qualifiedPattern = identPattern + `\s*\.\s*` + identPattern
 
 var (
@@ -53,52 +55,71 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if len(owners.changes) == 0 {
 		return skipped, nil
 	}
-	if err := s.giveOwners(ctx, log, r, target, live, run, owners.changes, owners.moved); err != nil {
+	conn, err := s.connectRun(ctx, r, run, target, nil)
+	if err != nil {
 		return nil, err
 	}
-	left, err := s.applyGrants(ctx, r, target, run, owners.grants)
-	return append(skipped, left...), err
-}
-
-func (s *Service) applyGrants(ctx context.Context, r db.PgInstance, target string, run *runLogin, grants []string) (left []skippedSQL, err error) {
-	if len(grants) == 0 {
-		return nil, nil
+	defer closeConn(conn)
+	as := "NONE"
+	if run.name != "" {
+		as = ident(run.name)
 	}
-	return left, s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
-		return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+ident(run.name)); err != nil {
-				return sqlErr(err)
-			}
-			for _, stmt := range grants {
-				err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
-					_, err := sp.Exec(ctx, stmt)
-					return err
-				})
-				if err == nil {
-					continue
-				}
-				if _, ok := errors.AsType[*pgconn.PgError](err); !ok {
-					return err
-				}
-				left = append(left, skippedSQL{stmt: stmt, reason: sqlErr(err).Error()})
-			}
-			return nil
-		})
-	})
+	for _, q := range []string{"SET ROLE " + as, "SET synchronous_commit = off"} {
+		if _, err := conn.Exec(ctx, q); err != nil {
+			return nil, sqlErr(err)
+		}
+	}
+	if err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved); err != nil {
+		return nil, err
+	}
+	if run.name == "" {
+		return skipped, nil
+	}
+	return repeatGrants(ctx, conn, owners.grants, skipped)
 }
 
-func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, target, live string, run *runLogin, owners []ownerSQL, moved bool) error {
+func execOne(ctx context.Context, conn *pgx.Conn, stmt string) (refused, err error) {
+	err = conn.PgConn().ExecParams(ctx, stmt, nil, nil, nil, nil).Read().Err
+	if _, ok := errors.AsType[*pgconn.PgError](err); ok && !conn.IsClosed() {
+		return sqlErr(err), nil
+	}
+	return nil, err
+}
+
+func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []string, skipped []skippedSQL) ([]skippedSQL, error) {
+	repeated := make([]bool, len(skipped))
+	var left []skippedSQL
+	for _, stmt := range grants {
+		refused, err := execOne(ctx, conn, stmt)
+		if err != nil {
+			return nil, err
+		}
+		body := strings.TrimSuffix(stmt, ";")
+		for i, k := range skipped {
+			repeated[i] = repeated[i] || strings.Contains(k.stmt, body)
+		}
+		if refused != nil {
+			left = append(left, skippedSQL{stmt: stmt, reason: refused.Error()})
+		}
+	}
+	var out []skippedSQL
+	for i, k := range skipped {
+		if !repeated[i] {
+			out = append(out, k)
+		}
+	}
+	return append(out, left...), nil
+}
+
+func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, conn *pgx.Conn, target, live string, run *runLogin, owners []ownerSQL, moved bool) error {
 	var names []string
 	for _, o := range owners {
 		if !slices.Contains(names, o.role) {
 			names = append(names, o.role)
 		}
 	}
-	if len(names) == 0 {
-		return nil
-	}
-	return s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
-		rows, err := conn.Query(ctx, ownerFacts, names, live, target)
+	return s.withRow(ctx, r, target, func(admin *pgx.Conn) error {
+		rows, err := admin.Query(ctx, ownerFacts, names, live, target)
 		if err != nil {
 			return sqlErr(err)
 		}
@@ -114,18 +135,32 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, t
 			if i >= 0 {
 				why = facts[i].refusal(moved)
 			}
+			var grants []string
+			if why == "" {
+				if grants, err = lendCreate(ctx, admin, target, run, name); err != nil {
+					why = sqlErr(err).Error()
+				}
+			}
 			if why != "" {
 				log.Logf("warning: objects of %s now belong to %s: %s", name, run.owner, why)
 				continue
 			}
 			mine := slices.DeleteFunc(slices.Clone(owners), func(o ownerSQL) bool { return o.role != name })
-			left, err := giveTo(ctx, conn, target, run, facts[i], mine)
+			left, err := giveTo(ctx, conn, name, mine)
 			if err != nil {
-				log.Logf("warning: objects of %s now belong to %s: %v", name, run.owner, sqlErr(err))
-				continue
+				return err
 			}
+			kept, err := settleOwner(ctx, admin, run, facts[i], grants)
+			if err != nil {
+				return sqlErr(err)
+			}
+			left = append(left, kept...)
 			log.Logf("%s owns %d objects as in the dump", name, len(mine)-len(left))
-			for _, k := range left {
+			for i, k := range left {
+				if i == maxOwnerWarnings {
+					log.Logf("warning: %d more objects stay with %s", len(left)-i, run.owner)
+					break
+				}
 				log.Logf("warning: stays with %s: %s", run.owner, k)
 			}
 		}
@@ -133,64 +168,54 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, t
 	})
 }
 
-func giveTo(ctx context.Context, conn *pgx.Conn, target string, run *runLogin, to ownerFact, stmts []ownerSQL) (left []skippedSQL, err error) {
-	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		grants, err := missingCreate(ctx, tx, target, to.name)
-		if err != nil {
+func lendCreate(ctx context.Context, admin *pgx.Conn, target string, run *runLogin, to string) (grants []string, err error) {
+	err = pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+		if grants, err = missingCreate(ctx, tx, target, to); err != nil {
 			return err
 		}
-		exec := func(sqls ...string) error {
-			for _, q := range sqls {
-				if _, err := tx.Exec(ctx, q); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
 		if run.name != "" {
-			if err := exec("GRANT " + ident(to.name) + " TO " + ident(run.name)); err != nil {
+			if _, err := tx.Exec(ctx, "GRANT "+ident(to)+" TO "+ident(run.name)); err != nil {
 				return err
 			}
 		}
 		for _, on := range grants {
-			if err := exec("GRANT CREATE ON " + on + " TO " + ident(to.name)); err != nil {
+			if _, err := tx.Exec(ctx, "GRANT CREATE ON "+on+" TO "+ident(to)); err != nil {
 				return err
 			}
 		}
-		if run.name != "" {
-			if err := exec("SET LOCAL ROLE " + ident(run.name)); err != nil {
-				return err
-			}
+		return nil
+	})
+	return grants, err
+}
+
+func giveTo(ctx context.Context, conn *pgx.Conn, to string, stmts []ownerSQL) (left []skippedSQL, err error) {
+	for _, o := range stmts {
+		m := giveOwnerRe.FindStringSubmatch(o.stmt)
+		if m == nil {
+			left = append(left, skippedSQL{stmt: o.stmt, reason: "the restore does not change the owner of this kind of object"})
+			continue
 		}
-		for _, o := range stmts {
-			m := giveOwnerRe.FindStringSubmatch(o.stmt)
-			if m == nil {
-				left = append(left, skippedSQL{stmt: o.stmt, reason: "the restore does not change the owner of this kind of object"})
-				continue
-			}
-			if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
-				_, err := sp.Exec(ctx, m[1]+" "+ident(to.name))
-				return err
-			}); err != nil {
-				if ctx.Err() != nil {
-					return err
-				}
-				left = append(left, skippedSQL{stmt: o.stmt, reason: sqlErr(err).Error()})
-			}
+		refused, err := execOne(ctx, conn, m[1]+" "+ident(to))
+		if err != nil {
+			return nil, err
 		}
-		if err := exec("RESET ROLE"); err != nil {
-			return err
+		if refused != nil {
+			left = append(left, skippedSQL{stmt: o.stmt, reason: refused.Error()})
 		}
+	}
+	return left, nil
+}
+
+func settleOwner(ctx context.Context, admin *pgx.Conn, run *runLogin, to ownerFact, grants []string) (kept []skippedSQL, err error) {
+	err = pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
 		if to.elsewhere {
-			kept, err := takeDefiners(ctx, tx, to.name, run.owner)
-			if err != nil {
+			if kept, err = takeDefiners(ctx, tx, to.name, run.owner); err != nil {
 				return err
 			}
-			left = append(left, kept...)
 		}
 		return revokeCreate(ctx, tx, grants, to.name)
 	})
-	return left, err
+	return kept, err
 }
 
 func missingCreate(ctx context.Context, tx pgx.Tx, target, role string) ([]string, error) {
