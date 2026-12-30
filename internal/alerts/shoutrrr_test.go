@@ -520,14 +520,14 @@ func TestShoutrrrEditKeepsSecretsHome(t *testing.T) {
 		t.Fatalf("case of a default kept: %+v %v", na, err)
 	}
 
-	mail, err := s.CreateChannel(ctx, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"host": "smtp.example.com", "port": "587", "username": "u", "password": "SECRETPW", "fromaddress": "p@example.com", "toaddresses": "a@example.com", "auth": "OAuth2", "clientid": "c", "clientsecret": "CLIENTSECRET", "refreshtoken": "REFRESHTOKEN", "tokenurl": "https://oauth.example.com/token"}})
+	mail, err := s.CreateChannel(ctx, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"host": "smtp.example.com", "port": "587", "requirestarttls": "Yes", "username": "u", "password": "SECRETPW", "fromaddress": "p@example.com", "toaddresses": "a@example.com", "auth": "OAuth2", "clientid": "c", "clientsecret": "CLIENTSECRET", "refreshtoken": "REFRESHTOKEN", "tokenurl": "https://oauth.example.com/token"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"tokenurl": "https://evil.example.com/token"}}); !strings.HasPrefix(fieldOf(err), "fields.") || fieldOf(err) == "fields.tokenurl" {
 		t.Fatalf("token URL change keeps the OAuth2 secrets: %v", err)
 	}
-	for _, f := range []map[string]string{{"encryption": "None"}, {"usestarttls": "No"}} {
+	for _, f := range []map[string]string{{"encryption": "None"}, {"usestarttls": "No"}, {"requirestarttls": "No"}} {
 		if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: f}); err == nil || !strings.HasPrefix(fieldOf(err), "fields.") {
 			t.Fatalf("smtp %v keeps the secrets: %v", f, err)
 		}
