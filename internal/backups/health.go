@@ -20,6 +20,7 @@ type Health struct {
 	CreatedAt   time.Time
 	LastSuccess *time.Time
 	Failures    []HealthFailure
+	Device      bool
 }
 
 type HealthFailure struct {
@@ -85,6 +86,7 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 		if hold != nil && sp.Schedule != "" && s.now().Sub(hold.At) > restoreHoldAlert {
 			h.Failures = append(h.Failures, HealthFailure{Kind: "held", Error: "scheduled backups are paused since the panel was restored from a backup; resume them on the Backups page", At: hold.At})
 		}
+		h.Device = deviceSet(r, storages)
 		ok, err := s.deps.Store.Q.LastSucceededBackupRun(ctx, r.ID)
 		switch {
 		case err == nil:
@@ -101,7 +103,7 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 			if err != nil {
 				return nil, err
 			}
-			if last.Status == "succeeded" {
+			if last.Status == "succeeded" || h.Device && strings.Contains(last.Error, ErrDeviceOffline.Error()) {
 				continue
 			}
 			msg := last.Error

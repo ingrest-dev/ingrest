@@ -200,7 +200,7 @@ func previousConfirmed(dir string) bool {
 }
 
 func (w *swapper) load() (*SwapJournal, error) {
-	raw, err := os.ReadFile(w.journal())
+	raw, err := os.ReadFile(w.journal()) //nolint:gosec
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -1011,8 +1011,8 @@ func dropSwapCopies(target, data string) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(filepath.Join(target, j.Database+suffix+postRestore))
 	}
-	_ = os.RemoveAll(w.prevAside())
-	_ = os.RemoveAll(w.prevPost())
+	_ = os.RemoveAll(w.prevAside()) //nolint:gosec
+	_ = os.RemoveAll(w.prevPost())  //nolint:gosec
 }
 
 func SwapConfigPaths(cfg string) []string {

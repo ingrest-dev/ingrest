@@ -3,6 +3,7 @@ import { userEvent } from "vite-plus/test/browser";
 import type { BackupSet, BackupStorage } from "@/api/gen";
 import { enableMapSet } from "immer";
 import { useEffect, useState } from "react";
+import { updateSession } from "@/session";
 import { render } from "../../../test/render";
 import SetSheet from "./SetSheet";
 
@@ -14,13 +15,13 @@ function respond(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 }
 
-function Opened({ set }: { set?: BackupSet }) {
+function Opened({ set, list = storages }: { set?: BackupSet; list?: BackupStorage[] }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const id = setTimeout(() => setOpen(true));
     return () => clearTimeout(id);
   }, []);
-  return <SetSheet set={set} storages={storages} open={open} onOpenChange={setOpen} />;
+  return <SetSheet set={set} storages={list} open={open} onOpenChange={setOpen} />;
 }
 
 const storage = (id: string, name: string, kind: string) =>
@@ -36,12 +37,16 @@ const storage = (id: string, name: string, kind: string) =>
     },
   }) as BackupStorage;
 const storages = [storage("s-local", "disk", "local"), storage("s-rest", "rest-box", "rest")];
+const computer = {
+  ...storage("s-pc", "MacBook", "device"),
+  device: { platform: "darwin", connected: false },
+} as BackupStorage;
 
 beforeEach(() => {
   sent = [];
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = new URL(input.url);
-    if (input.method === "POST" && url.pathname.endsWith("/backups/sets")) {
+    if (input.method !== "GET" && url.pathname.includes("/backups/sets")) {
       const body = await input.json();
       sent.push(body.spec);
       return new Response(JSON.stringify({ status: 422, detail: "held for the test" }), {
@@ -113,5 +118,50 @@ describe("backup set format", () => {
       .element(screen.getByText("restic repository", { exact: true }))
       .not.toBeInTheDocument();
     await expect.element(screen.getByText("Check files", { exact: true })).toBeVisible();
+  });
+});
+
+describe("backup to a computer", () => {
+  const set = {
+    id: "set-pc",
+    name: "MacBook",
+    enabled: true,
+    spec: {
+      sources: [{ kind: "panel" }, { kind: "path", path: "/srv/sites" }],
+      storages: ["s-pc"],
+      schedule: "0 3 * * *",
+      keep: { hourly: 0, daily: 1, weekly: 0, monthly: 0 },
+      excludes: ["*.log"],
+      notify: true,
+    },
+  } as unknown as BackupSet;
+
+  it("is not offered to other sets", async () => {
+    await using screen = await render(<Opened list={[computer, ...storages]} />);
+    await expect.element(screen.getByRole("button", { name: "disk" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "MacBook" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "disk" }).element().getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("edits only what the server decides", async () => {
+    updateSession({ sudoUntil: Date.now() + 600_000 });
+    await using screen = await render(<Opened set={set} list={[computer, ...storages]} />);
+    await expect.element(screen.getByText("/srv/sites", { exact: true })).toBeVisible();
+    for (const gone of ["Format", "Storages", "Retention", "restic check", "Test restore"])
+      expect(document.body.textContent).not.toContain(gone);
+    await expect.element(screen.getByLabelText("Exclude", { exact: false })).toHaveValue("*.log");
+    expect(document.querySelector("#set-pre, #set-post")).toBeNull();
+    await screen.getByText("Weekly", { exact: true }).click();
+    await screen.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({
+      storages: ["s-pc"],
+      schedule: "0 3 * * 0",
+      excludes: ["*.log"],
+      sources: [{ kind: "path", path: "/srv/sites" }, { kind: "panel" }],
+    });
+    updateSession({ sudoUntil: 0 });
   });
 });

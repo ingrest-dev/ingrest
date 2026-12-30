@@ -99,3 +99,12 @@ UPDATE backup_runs SET status = 'succeeded', snapshot = ?, error = '', finished_
 
 -- name: LastSucceededBackupRun :one
 SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'succeeded' ORDER BY id DESC LIMIT 1;
+
+-- name: LastStoredBackupRun :one
+SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status IN ('succeeded', 'partial') ORDER BY id DESC LIMIT 1;
+
+-- name: CountFailedBackupRuns :one
+SELECT count(*) FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'failed' AND id > ?;
+
+-- name: ListBackupStoragesOfKind :many
+SELECT * FROM backup_storages WHERE node_id = ? AND kind = ? ORDER BY name;

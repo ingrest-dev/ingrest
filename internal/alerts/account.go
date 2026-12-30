@@ -81,6 +81,8 @@ func accountText(lang string, r db.AuditLog) (string, string, string, bool) {
 			return "", "", "", false
 		}
 		title, link = tr(lang, "account.pair_backups", d.Name), "/tokens"
+	case "createBackupDevice":
+		title, link = tr(lang, "account.backup_device", d.Name), "/backups"
 	case "approveOAuthRequest":
 		if !risky {
 			return "", "", "", false

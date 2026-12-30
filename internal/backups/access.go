@@ -30,7 +30,7 @@ func (s *Service) StorageAccessState(ctx context.Context) StorageAccessState {
 		return out
 	}
 	for _, st := range sts {
-		if st.Kind == KindLocal {
+		if st.Kind == KindLocal || st.Kind == KindDevice {
 			continue
 		}
 		out.Needed = true
@@ -56,6 +56,9 @@ func (s *Service) StorageAccessFile(ctx context.Context) ([]byte, bool, error) {
 	b.WriteString("# or: RCLONE_CONFIG=<this file> rclone ls <remote>:<path>\n")
 	complete := true
 	for _, st := range sts {
+		if st.Kind == KindDevice {
+			continue
+		}
 		v, err := s.open(st)
 		if err != nil {
 			return nil, false, err

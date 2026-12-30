@@ -1433,7 +1433,7 @@ func TestSourceOverlap(t *testing.T) {
 		{spec(s.backupsDir()), true},
 	} {
 		in := c.in
-		err := s.checkRefs(ctx, in.Spec)
+		err := s.checkRefs(ctx, in.Spec, "")
 		if (err != nil) != c.fail {
 			t.Errorf("%v: %v", in.Spec.Sources, err)
 		}

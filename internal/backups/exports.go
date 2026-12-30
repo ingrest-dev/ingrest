@@ -88,7 +88,7 @@ func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, erro
 	switch kind {
 	case exportAccess:
 		for _, st := range sts {
-			if st.Kind != KindLocal {
+			if st.Kind != KindLocal && st.Kind != KindDevice {
 				state, err := s.openState(st)
 				if err != nil {
 					state.Epoch = "unreadable"
@@ -101,10 +101,13 @@ func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		for _, set := range slices.DeleteFunc(sets, archiveSet) {
+		for _, set := range slices.DeleteFunc(sets, func(set db.BackupSet) bool { return archiveSet(set) || deviceSet(set, sts) }) {
 			add("set", set.ID, []byte(set.Name), []byte(set.Spec), set.Password)
 		}
 		for _, st := range sts {
+			if st.Kind == KindDevice {
+				continue
+			}
 			var secret []byte
 			if st.Kind == KindRclone {
 				secret = st.Secret

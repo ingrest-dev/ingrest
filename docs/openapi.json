@@ -2942,6 +2942,327 @@
         ],
         "type": "object"
       },
+      "BackupDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "due": {
+            "description": "A backup waits for the channel",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_run": {
+            "$ref": "#/components/schemas/BackupDeviceRun"
+          },
+          "last_success_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "darwin",
+              "windows",
+              "linux"
+            ],
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "running": {
+            "$ref": "#/components/schemas/BackupDeviceRunning"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BackupSource"
+            },
+            "type": "array"
+          },
+          "wanted": {
+            "description": "Somebody reads the copies of this computer in the panel",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "name",
+          "platform",
+          "enabled",
+          "sources",
+          "excludes",
+          "schedule",
+          "connected",
+          "due",
+          "wanted"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "password": {
+            "description": "Password of the restic repository; shown only once",
+            "type": "string"
+          },
+          "repository": {
+            "description": "Folder of the restic repository inside the folder the app keeps copies in",
+            "type": "string"
+          },
+          "storage_key": {
+            "description": "Goes into X-Ingrest-Storage-Key; shown only once",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "storage_key",
+          "password"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "name": {
+            "description": "Name of the computer; a number is added when it is taken",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "darwin",
+              "windows",
+              "linux"
+            ],
+            "type": "string"
+          },
+          "schedule": {
+            "description": "Five cron fields or @hourly, @daily, @weekly in the server time zone; empty: only by hand",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BackupSource"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "sources",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceRun": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "Bytes added to the repository",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Bytes processed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "started_at",
+          "added",
+          "total",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceRunning": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "backup",
+              "check",
+              "test",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Chosen unless the user decides otherwise",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes, when known",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/BackupSource"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "default"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceState": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "darwin",
+              "windows",
+              "linux"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "connected"
+        ],
+        "type": "object"
+      },
+      "BackupDeviceUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BackupSource"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "sources",
+          "excludes",
+          "schedule"
+        ],
+        "type": "object"
+      },
       "BackupEnabledInBody": {
         "additionalProperties": false,
         "properties": {
@@ -4232,6 +4553,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "device": {
+            "$ref": "#/components/schemas/BackupDeviceState",
+            "description": "device: state of the computer"
+          },
           "encrypt": {
             "description": "rclone: archive sets are encrypted with rclone crypt",
             "type": "boolean"
@@ -4257,12 +4582,14 @@
             "type": "string"
           },
           "kind": {
+            "description": "device: a computer with Ingrest Desktop, made by the app",
             "enum": [
               "local",
               "s3",
               "sftp",
               "rest",
-              "rclone"
+              "rclone",
+              "device"
             ],
             "type": "string"
           },
@@ -8668,6 +8995,21 @@
           "last_used_at",
           "expires_at",
           "current"
+        ],
+        "type": "object"
+      },
+      "DeviceSourcesOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackupDeviceSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -39712,6 +40054,374 @@
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": true,
         "x-ingrest-scope": "backups:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device": {
+      "post": {
+        "description": "Creates a storage of kind device and a backup set of its own. The server writes the copies through a channel the app opens; the app decides how long they are kept. Commands before and after a backup are not accepted here.",
+        "operationId": "createBackupDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupDeviceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDeviceCreated"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start keeping backups on a computer with Ingrest Desktop",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device/sources": {
+      "get": {
+        "operationId": "listBackupDeviceSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSourcesOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "What a computer with Ingrest Desktop can keep copies of",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device/{id}": {
+      "delete": {
+        "operationId": "deleteBackupDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "storage_key from createBackupDevice",
+            "in": "header",
+            "name": "X-Ingrest-Storage-Key",
+            "schema": {
+              "description": "storage_key from createBackupDevice",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Stop keeping backups on a computer; the copies on it stay",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      },
+      "get": {
+        "operationId": "getBackupDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "storage_key from createBackupDevice",
+            "in": "header",
+            "name": "X-Ingrest-Storage-Key",
+            "schema": {
+              "description": "storage_key from createBackupDevice",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDevice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Backups on a computer: settings, the next and the last run",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      },
+      "put": {
+        "operationId": "updateBackupDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Ingrest-Storage-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupDeviceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDevice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change what is backed up to a computer and when",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device/{id}/run": {
+      "post": {
+        "operationId": "runBackupDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "storage_key from createBackupDevice",
+            "in": "header",
+            "name": "X-Ingrest-Storage-Key",
+            "schema": {
+              "description": "storage_key from createBackupDevice",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDevice"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Back up to a computer now; its channel must be open",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": true,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
         "x-ingrest-session": false,
         "x-ingrest-sudo": false
       }

@@ -45,6 +45,9 @@ func (s *Service) Start(ctx context.Context, setID, kind, trigger, actor string,
 	if err != nil {
 		return nil, "", err
 	}
+	if err := s.deviceReady(ctx, r); err != nil {
+		return nil, "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	act, err := s.deps.Store.Q.ActiveBackupRuns(ctx)
@@ -194,6 +197,9 @@ func (s *Service) targets(ctx context.Context, set db.BackupSet, sp BackupSetSpe
 			st, err := s.objStoreFor(ctx, v)
 			out = append(out, target{view: v, obj: st, set: set.ID, err: err})
 			continue
+		}
+		if only != "" {
+			s.wantDevice(v)
 		}
 		r, err := s.repoAt(v, set.ID, pw)
 		out = append(out, target{view: v, repo: r, err: err})
@@ -715,7 +721,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	}
 	var err error
 	for i := 0; ; i++ {
-		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) {
+		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) || errors.Is(err, ErrDeviceOffline) || errors.Is(err, errDeviceFull) {
 			break
 		}
 		log.Logf("Attempt %d failed: %v; retrying in %s", i+1, err, s.delay[i])
@@ -733,7 +739,9 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	} else if len(lost) > 0 {
 		out.incomplete = append(out.incomplete, t.view.name+": excluded from the snapshot: "+strings.Join(lost, ", "))
 	}
-	if len(st.missing) > 0 || len(out.incomplete) > 0 {
+	if t.view.kind == KindDevice {
+		log.Logf("Old copies are removed by the app on the computer")
+	} else if len(st.missing) > 0 || len(out.incomplete) > 0 {
 		log.Logf("Retention skipped: the snapshot is incomplete")
 	} else {
 		log.Logf("Applying retention")
@@ -1860,8 +1868,13 @@ func (s *Service) tick(ctx context.Context) {
 	for _, a := range act {
 		busy[a.SetID] = true
 	}
+	devices := s.deviceSets(ctx)
 	now := s.now()
 	for _, r := range rows {
+		if dev, ok := devices[r.ID]; ok {
+			s.tickDevice(ctx, r, dev, now, held || busy[r.ID])
+			continue
+		}
 		if r.Enabled != 1 || busy[r.ID] {
 			continue
 		}

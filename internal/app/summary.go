@@ -14,7 +14,7 @@ import (
 
 func (a *App) summaryDeps() summary.Deps {
 	return summary.Deps{
-		Store: a.Store, Host: a.summaryHost, Address: a.HostAddr.Main, Metrics: a.summaryMetrics, Incidents: a.summaryIncidents, Backup: a.summaryBackup,
+		Store: a.Store, Host: a.summaryHost, Address: a.HostAddr.Main, Metrics: a.summaryMetrics, Incidents: a.summaryIncidents, Backup: a.summaryBackup, Devices: a.summaryDevices,
 		Fingerprint: func() string { return a.Controller.Fingerprint() },
 		Remote: func(id string) (summary.Remote, bool) {
 			st, ok := a.Controller.Status(id)
@@ -83,4 +83,13 @@ func (a *App) summaryBackup(ctx context.Context) (*summary.SummaryBackup, error)
 		out.At = &last
 	}
 	return out, nil
+}
+
+func (a *App) summaryDevices(ctx context.Context) ([]summary.SummaryDevice, error) {
+	list, err := a.Backups.DeviceSignals(ctx)
+	out := make([]summary.SummaryDevice, 0, len(list))
+	for _, d := range list {
+		out = append(out, summary.SummaryDevice{ID: d.ID, Due: d.Due, Wanted: d.Wanted})
+	}
+	return out, err
 }

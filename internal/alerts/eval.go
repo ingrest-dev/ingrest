@@ -980,6 +980,8 @@ func (s *Service) evalContainers(ctx context.Context, r AlertRule, ec evalCtx) (
 	return out, nil
 }
 
+const deviceBackupHours = 7 * 24
+
 func (s *Service) evalBackup(ctx context.Context, r AlertRule, ec evalCtx) ([]finding, error) {
 	p := r.Params
 	if s.deps.Backups == nil {
@@ -1001,14 +1003,18 @@ func (s *Service) evalBackup(ctx context.Context, r AlertRule, ec evalCtx) ([]fi
 		if p.Threshold <= 0 || !h.Scheduled {
 			continue
 		}
+		limit := int(p.Threshold)
+		if h.Device {
+			limit = max(limit, deviceBackupHours)
+		}
 		last := h.CreatedAt
 		detail := tr(ec.lang, "backup.never")
 		if h.LastSuccess != nil {
 			last = *h.LastSuccess
 			detail = tr(ec.lang, "backup.last", last.In(ec.loc).Format("2006-01-02 15:04"))
 		}
-		if ec.now.Sub(last) > time.Duration(p.Threshold)*time.Hour {
-			out = append(out, finding{Key: h.ID + ":age", Title: tr(ec.lang, "backup.age", h.Name, int(p.Threshold)), Detail: detail, Link: link})
+		if ec.now.Sub(last) > time.Duration(limit)*time.Hour {
+			out = append(out, finding{Key: h.ID + ":age", Title: tr(ec.lang, "backup.age", h.Name, limit), Detail: detail, Link: link})
 		}
 	}
 	return out, nil

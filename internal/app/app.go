@@ -531,7 +531,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	postgres.Register(a.Server.Registry(), a.PG, a.Jobs)
 	a.Metrics.AddSource(a.PG.PoolerGauges)
 	a.Backups = backups.NewService(backups.Deps{
-		Store: st, Box: box, Tools: a.Tools, Runner: a.Jobs, PG: a.PG, Containers: a.Ctrs, Data: cfg.Paths.Data,
+		Store: st, Box: box, Tools: a.Tools, Runner: a.Jobs, PG: a.PG, Databases: a.PG, Containers: a.Ctrs, Data: cfg.Paths.Data, Sockets: filepath.Join(cfg.Paths.Run, "devices"),
 		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), Secrets: liveSecrets(cfg, ap.Certs), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
@@ -813,6 +813,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Uploads = files.NewUploads(a.Files, a.Audit, func(path string) {
 		hub.Publish(api.Change{Op: "uploadFile", Tag: "Files", Target: path, Scope: "files:write"})
 	})
+	a.Server.Mount(backups.DeviceChannelPath, http.HandlerFunc(a.Backups.DeviceChannel))
 	a.Server.Mount(files.UploadPath, a.Uploads)
 	a.Server.Mount(files.UploadPath+"/*", a.Uploads)
 	nodesChanged := func(op, target string) {

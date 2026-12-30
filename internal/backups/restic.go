@@ -27,6 +27,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ingrest-dev/ingrest/internal/backups/devlink"
 	"github.com/ingrest-dev/ingrest/internal/backups/rclone"
 	"github.com/ingrest-dev/ingrest/internal/tools"
 )
@@ -145,6 +146,7 @@ type repo struct {
 	probe    bool
 	readOnly bool
 	sources  []string
+	device   *liveDevice
 }
 
 func (r *repo) backing(sources []string) *repo {
@@ -234,6 +236,15 @@ func (s *Service) repoAt(st storageView, sub, password string) (*repo, error) {
 		r.url = "rclone:" + remote.Name + ":" + join(c.Path)
 		r.env = append(append(r.env, rclone.BaseEnv(s.backupsDir("rclone-cache"), s.rcloneConfig(st))...), remote.Env()...)
 		r.rclone = true
+	case KindDevice:
+		live, err := s.liveDevice(st.id, sub)
+		if err != nil {
+			return nil, err
+		}
+		if !live.port.Online() {
+			return nil, ErrDeviceOffline
+		}
+		r.url, r.device = live.port.URL(), live
 	default:
 		return nil, fmt.Errorf("unknown storage kind %q", st.kind)
 	}
@@ -344,6 +355,11 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 	if err != nil {
 		return err
 	}
+	if r.device != nil {
+		var stop context.CancelFunc
+		ctx, stop = r.device.port.Watch(ctx, s.devices.grace)
+		defer stop()
+	}
 	ctx, release, err := s.hold(ctx, r.view, 0, log)
 	if err != nil {
 		return err
@@ -369,6 +385,12 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 	s.afterProcess(ctx, r.view, stderr, err != nil)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
+		if errors.Is(context.Cause(ctx), devlink.ErrOffline) {
+			return ErrDeviceOffline
+		}
+		if r.device != nil && strings.Contains(stderr.buf.String(), "(507)") {
+			return errDeviceFull
+		}
 		if ctx.Err() != nil {
 			if last := lastLine(stderr.buf.String()); last != "" {
 				return fmt.Errorf("%w: %s", ctx.Err(), last)
@@ -428,6 +450,12 @@ func (s *Service) probe(ctx context.Context, st storageView) error {
 	}
 	if st.kind == KindLocal {
 		return probeLocal(st.cfg.Path)
+	}
+	if st.kind == KindDevice {
+		if !s.deviceOnline(st.id) {
+			return ErrDeviceOffline
+		}
+		return nil
 	}
 	r, err := s.repoAt(st, ".ingrest-probe", "probe")
 	if err != nil {

@@ -288,6 +288,7 @@ export default {
       footer: "After 5 failed attempts sign-in is locked",
     },
     errors: {
+      device_offline: "The computer is not connected: open Ingrest Desktop on it",
       invalid_credentials: "Invalid username or password",
       linked_path: "Nothing was changed: the path leads through a link out of the site folder",
       invalid_code: "Invalid code",
@@ -6144,6 +6145,21 @@ export default {
     },
   },
   backups: {
+    device: {
+      excludes: "Excludes",
+      connected: "Connected",
+      offline: "Not connected",
+      keep: "in the app",
+      platforms: {
+        darwin: "Computer · macOS",
+        windows: "Computer · Windows",
+        linux: "Computer · Linux",
+      },
+      setHint:
+        "What the server copies to this computer and when. Ingrest Desktop decides there how long copies are kept.",
+      away: "The computer is not connected. Open Ingrest Desktop on it, and its copies will appear here.",
+      deleteWarn: "The server stops sending backups to this computer. Copies already on it stay.",
+    },
     safety: {
       title: "Snapshots before changes",
       tab: "Copies",

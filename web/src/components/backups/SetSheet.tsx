@@ -41,7 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { notifySuccess } from "@/composables/feedback";
 import { useSubmit } from "@/composables/submit";
 import { withSudo } from "@/composables/sudo";
-import { kindIcons, sourceIcons, sourceKey } from "./backups";
+import { kindIcons, ownStorages, setDevice, sourceIcons, sourceKey } from "./backups";
 import SkeletonRows from "@/components/SkeletonRows";
 
 type Item = {
@@ -124,6 +124,7 @@ export default function SetSheet({
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const editing = !!set;
+  const device = set ? setDevice(set, storages) : undefined;
   async function loadSources() {
     setLoading(true);
     const out: Group[] = [];
@@ -253,7 +254,11 @@ export default function SetSheet({
         pause: new Set(sp?.sources.filter((x) => x.pause).map(sourceKey) ?? []),
         extraPaths: sp?.sources.filter((x) => x.kind === "path").map((x) => x.path ?? "") ?? [],
         newPath: "",
-        storages: sp ? [...sp.storages] : storages.slice(0, 1).map((x) => x.id),
+        storages: sp
+          ? [...sp.storages]
+          : ownStorages(storages)
+              .slice(0, 1)
+              .map((x) => x.id),
         preset: preset ? preset.value : "custom",
         custom: preset ? "" : schedule,
         keep: {
@@ -309,7 +314,9 @@ export default function SetSheet({
     });
   }
   const archive = form.format === "archive";
-  const usable = storages.filter((s) => !archive || s.features.archive);
+  const usable = device
+    ? storages.filter((s) => set?.spec.storages.includes(s.id))
+    : ownStorages(storages).filter((s) => !archive || s.features.archive);
   const allItems = groups.flatMap((g) => itemsOf(g));
   const chosen = allItems.filter((i) => form.selected.has(i.key));
   const totalSize = chosen.reduce((s, i) => s + (i.size ?? 0), 0);
@@ -426,7 +433,9 @@ export default function SetSheet({
                 })
               : t("backups.set.createTitle")}
           </SheetTitle>
-          <SheetDescription>{t("backups.set.hint")}</SheetDescription>
+          <SheetDescription>
+            {device ? t("backups.device.setHint") : t("backups.set.hint")}
+          </SheetDescription>
         </SheetHeader>
         <SheetBody className="gap-4 p-5">
           <form
@@ -452,30 +461,32 @@ export default function SetSheet({
                 />
                 {errors.name ? <FieldError>{errors.name}</FieldError> : null}
               </Field>
-              <Field data-invalid={!!errors.format}>
-                <FieldLabel>{t("backups.set.format")}</FieldLabel>
-                {editing ? (
-                  <span className="text-sm">{t(`backups.set.formats.${form.format}`)}</span>
-                ) : (
-                  <SegmentedControl
-                    value={form.format}
-                    onValueChange={(v) =>
-                      updateForm((d) => {
-                        d.format = v === "archive" ? "archive" : "restic";
-                      })
-                    }
-                    options={[
-                      { value: "restic", label: t("backups.set.formats.restic") },
-                      { value: "archive", label: t("backups.set.formats.archive") },
-                    ]}
-                  />
-                )}
-                <FieldDescription>
-                  {t(`backups.set.formatHints.${form.format}`)}
-                  {editing ? ` ${t("backups.set.formatFixed")}` : ""}
-                </FieldDescription>
-                {errors.format ? <FieldError>{errors.format}</FieldError> : null}
-              </Field>
+              {device ? null : (
+                <Field data-invalid={!!errors.format}>
+                  <FieldLabel>{t("backups.set.format")}</FieldLabel>
+                  {editing ? (
+                    <span className="text-sm">{t(`backups.set.formats.${form.format}`)}</span>
+                  ) : (
+                    <SegmentedControl
+                      value={form.format}
+                      onValueChange={(v) =>
+                        updateForm((d) => {
+                          d.format = v === "archive" ? "archive" : "restic";
+                        })
+                      }
+                      options={[
+                        { value: "restic", label: t("backups.set.formats.restic") },
+                        { value: "archive", label: t("backups.set.formats.archive") },
+                      ]}
+                    />
+                  )}
+                  <FieldDescription>
+                    {t(`backups.set.formatHints.${form.format}`)}
+                    {editing ? ` ${t("backups.set.formatFixed")}` : ""}
+                  </FieldDescription>
+                  {errors.format ? <FieldError>{errors.format}</FieldError> : null}
+                </Field>
+              )}
               <Field data-invalid={!!errors.sources}>
                 <div className="flex items-baseline justify-between gap-2">
                   <FieldLabel>{t("backups.set.sources")}</FieldLabel>
@@ -608,31 +619,33 @@ export default function SetSheet({
                 )}
                 {errors.sources ? <FieldError>{errors.sources}</FieldError> : null}
               </Field>
-              <Field data-invalid={!!errors.storages}>
-                <FieldLabel>{t("backups.set.storages")}</FieldLabel>
-                <div className="flex flex-wrap gap-1.5">
-                  {usable.map((s) => (
-                    <Chip
-                      key={s.id}
-                      selected={form.storages.includes(s.id)}
-                      onClick={() => {
-                        toggleStorage(s.id);
-                      }}
-                    >
-                      <Dynamic is={kindIcons[s.kind]} />
-                      {s.name}
-                    </Chip>
-                  ))}
-                </div>
-                <FieldDescription>
-                  {!usable.length
-                    ? t("backups.set.noStorages")
-                    : archive
-                      ? t("backups.set.archiveStoragesHint")
-                      : t("backups.set.storagesHint")}
-                </FieldDescription>
-                {errors.storages ? <FieldError>{errors.storages}</FieldError> : null}
-              </Field>
+              {device ? null : (
+                <Field data-invalid={!!errors.storages}>
+                  <FieldLabel>{t("backups.set.storages")}</FieldLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {usable.map((s) => (
+                      <Chip
+                        key={s.id}
+                        selected={form.storages.includes(s.id)}
+                        onClick={() => {
+                          toggleStorage(s.id);
+                        }}
+                      >
+                        <Dynamic is={kindIcons[s.kind]} />
+                        {s.name}
+                      </Chip>
+                    ))}
+                  </div>
+                  <FieldDescription>
+                    {!usable.length
+                      ? t("backups.set.noStorages")
+                      : archive
+                        ? t("backups.set.archiveStoragesHint")
+                        : t("backups.set.storagesHint")}
+                  </FieldDescription>
+                  {errors.storages ? <FieldError>{errors.storages}</FieldError> : null}
+                </Field>
+              )}
               <Field data-invalid={!!errors.schedule}>
                 <FieldLabel>{t("backups.set.schedule")}</FieldLabel>
                 <SegmentedControl
@@ -670,104 +683,110 @@ export default function SetSheet({
                 </span>
                 {errors.schedule ? <FieldError>{errors.schedule}</FieldError> : null}
               </Field>
-              <Field data-invalid={!!errors.keep}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <FieldLabel>{t("backups.set.retention")}</FieldLabel>
-                  <span className="text-muted-foreground text-xs">
-                    {"≈ "}
-                    {t("backups.set.snapshots", { count: keepTotal })}
-                    {" · "}
-                    {t("backups.set.depth", {
-                      d: keepDepth,
-                    })}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {keeps.map((k) => (
-                    <div key={k.key} className="flex flex-col gap-1.5">
-                      <span className="text-muted-foreground text-sm">{k.label()}</span>
-                      <ButtonGroup className="w-full">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`${k.label()} −`}
-                          onClick={() => {
-                            step(k.key, -1);
-                          }}
-                        >
-                          <Minus />
-                        </Button>
-                        <ButtonGroupText className="bg-background flex-1 justify-center px-2 font-normal tabular-nums">
-                          {form.keep[k.key]}
-                        </ButtonGroupText>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`${k.label()} +`}
-                          onClick={() => {
-                            step(k.key, 1);
-                          }}
-                        >
-                          <Plus />
-                        </Button>
-                      </ButtonGroup>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex h-4 items-end gap-px">
-                  {bars.map((on, i) => (
-                    <div
-                      key={i}
-                      className={cn([
-                        "flex-1 rounded-xs",
-                        on ? "bg-foreground h-4" : "bg-border h-1.5",
-                      ])}
-                    />
-                  ))}
-                </div>
-                <FieldDescription>{t("backups.set.barsHint")}</FieldDescription>
-                {errors.keep ? <FieldError>{errors.keep}</FieldError> : null}
-              </Field>
+              {device ? null : (
+                <Field data-invalid={!!errors.keep}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <FieldLabel>{t("backups.set.retention")}</FieldLabel>
+                    <span className="text-muted-foreground text-xs">
+                      {"≈ "}
+                      {t("backups.set.snapshots", { count: keepTotal })}
+                      {" · "}
+                      {t("backups.set.depth", {
+                        d: keepDepth,
+                      })}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {keeps.map((k) => (
+                      <div key={k.key} className="flex flex-col gap-1.5">
+                        <span className="text-muted-foreground text-sm">{k.label()}</span>
+                        <ButtonGroup className="w-full">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={`${k.label()} −`}
+                            onClick={() => {
+                              step(k.key, -1);
+                            }}
+                          >
+                            <Minus />
+                          </Button>
+                          <ButtonGroupText className="bg-background flex-1 justify-center px-2 font-normal tabular-nums">
+                            {form.keep[k.key]}
+                          </ButtonGroupText>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={`${k.label()} +`}
+                            onClick={() => {
+                              step(k.key, 1);
+                            }}
+                          >
+                            <Plus />
+                          </Button>
+                        </ButtonGroup>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex h-4 items-end gap-px">
+                    {bars.map((on, i) => (
+                      <div
+                        key={i}
+                        className={cn([
+                          "flex-1 rounded-xs",
+                          on ? "bg-foreground h-4" : "bg-border h-1.5",
+                        ])}
+                      />
+                    ))}
+                  </div>
+                  <FieldDescription>{t("backups.set.barsHint")}</FieldDescription>
+                  {errors.keep ? <FieldError>{errors.keep}</FieldError> : null}
+                </Field>
+              )}
               <div className="flex flex-col gap-3">
                 <span className="text-sm font-medium">{t("backups.set.extra")}</span>
-                <label className="flex cursor-pointer items-start justify-between gap-4">
-                  <span className="flex flex-col">
-                    <span className="text-sm">
-                      {archive ? t("backups.set.archiveCheck") : "restic check"}
-                    </span>
-                    <span className="text-muted-foreground text-sm">
-                      {archive ? t("backups.set.archiveCheckHint") : t("backups.set.checkHint")}
-                    </span>
-                  </span>
-                  <Switch
-                    checked={form.check}
-                    onCheckedChange={(v) =>
-                      updateForm((d) => {
-                        d.check = v;
-                      })
-                    }
-                    className="mt-px"
-                  />
-                </label>
-                <label className="flex cursor-pointer items-start justify-between gap-4">
-                  <span className="flex flex-col">
-                    <span className="text-sm">{t("backups.set.test")}</span>
-                    <span className="text-muted-foreground text-sm">
-                      {archive ? t("backups.set.archiveTestHint") : t("backups.set.testHint")}
-                    </span>
-                  </span>
-                  <Switch
-                    checked={form.test}
-                    onCheckedChange={(v) =>
-                      updateForm((d) => {
-                        d.test = v;
-                      })
-                    }
-                    className="mt-px"
-                  />
-                </label>
+                {device ? null : (
+                  <>
+                    <label className="flex cursor-pointer items-start justify-between gap-4">
+                      <span className="flex flex-col">
+                        <span className="text-sm">
+                          {archive ? t("backups.set.archiveCheck") : "restic check"}
+                        </span>
+                        <span className="text-muted-foreground text-sm">
+                          {archive ? t("backups.set.archiveCheckHint") : t("backups.set.checkHint")}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={form.check}
+                        onCheckedChange={(v) =>
+                          updateForm((d) => {
+                            d.check = v;
+                          })
+                        }
+                        className="mt-px"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-start justify-between gap-4">
+                      <span className="flex flex-col">
+                        <span className="text-sm">{t("backups.set.test")}</span>
+                        <span className="text-muted-foreground text-sm">
+                          {archive ? t("backups.set.archiveTestHint") : t("backups.set.testHint")}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={form.test}
+                        onCheckedChange={(v) =>
+                          updateForm((d) => {
+                            d.test = v;
+                          })
+                        }
+                        className="mt-px"
+                      />
+                    </label>
+                  </>
+                )}
                 <label className="flex cursor-pointer items-start justify-between gap-4">
                   <span className="flex flex-col">
                     <span className="text-sm">{t("backups.set.notify")}</span>
@@ -807,7 +826,7 @@ export default function SetSheet({
               </div>
               <Collapsible defaultOpen={!!(form.excludes || form.pre || form.post)}>
                 <CollapsibleTrigger className="group flex items-center gap-1.5 text-sm font-medium">
-                  {t("backups.set.advanced")}
+                  {device ? t("backups.device.excludes") : t("backups.set.advanced")}
                   <ChevronDown className="size-4 transition-transform group-data-panel-open:rotate-180" />
                 </CollapsibleTrigger>
                 <CollapsibleContent>
@@ -830,34 +849,38 @@ export default function SetSheet({
                       />
                       {errors.excludes ? <FieldError>{errors.excludes}</FieldError> : null}
                     </Field>
-                    <Field>
-                      <FieldLabel htmlFor="set-pre">{t("backups.set.pre")}</FieldLabel>
-                      <Input
-                        className="font-mono"
-                        id="set-pre"
-                        value={form.pre}
-                        onChange={(e) =>
-                          updateForm((d) => {
-                            d.pre = e.target.value;
-                          })
-                        }
-                        placeholder="docker exec app /app/bin/dump /data/dump.sql"
-                      />
-                      <FieldDescription>{t("backups.set.preHint")}</FieldDescription>
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="set-post">{t("backups.set.post")}</FieldLabel>
-                      <Input
-                        className="font-mono"
-                        id="set-post"
-                        value={form.post}
-                        onChange={(e) =>
-                          updateForm((d) => {
-                            d.post = e.target.value;
-                          })
-                        }
-                      />
-                    </Field>
+                    {device ? null : (
+                      <>
+                        <Field>
+                          <FieldLabel htmlFor="set-pre">{t("backups.set.pre")}</FieldLabel>
+                          <Input
+                            className="font-mono"
+                            id="set-pre"
+                            value={form.pre}
+                            onChange={(e) =>
+                              updateForm((d) => {
+                                d.pre = e.target.value;
+                              })
+                            }
+                            placeholder="docker exec app /app/bin/dump /data/dump.sql"
+                          />
+                          <FieldDescription>{t("backups.set.preHint")}</FieldDescription>
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="set-post">{t("backups.set.post")}</FieldLabel>
+                          <Input
+                            className="font-mono"
+                            id="set-post"
+                            value={form.post}
+                            onChange={(e) =>
+                              updateForm((d) => {
+                                d.post = e.target.value;
+                              })
+                            }
+                          />
+                        </Field>
+                      </>
+                    )}
                   </FieldGroup>
                 </CollapsibleContent>
               </Collapsible>

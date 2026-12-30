@@ -1259,6 +1259,110 @@ export type BackupContentsOutBody = {
     unsigned?: boolean;
 };
 
+export type BackupDevice = {
+    connected: boolean;
+    /**
+     * A backup waits for the channel
+     */
+    due: boolean;
+    enabled: boolean;
+    excludes: Array<string>;
+    id: string;
+    last_run?: BackupDeviceRun;
+    last_success_at?: string;
+    name: string;
+    next_at?: string;
+    platform: 'darwin' | 'windows' | 'linux';
+    repository: string;
+    running?: BackupDeviceRunning;
+    schedule: string;
+    sources: Array<BackupSource>;
+    /**
+     * Somebody reads the copies of this computer in the panel
+     */
+    wanted: boolean;
+};
+
+export type BackupDeviceCreated = {
+    id: string;
+    /**
+     * Password of the restic repository; shown only once
+     */
+    password: string;
+    /**
+     * Folder of the restic repository inside the folder the app keeps copies in
+     */
+    repository: string;
+    /**
+     * Goes into X-Ingrest-Storage-Key; shown only once
+     */
+    storage_key: string;
+};
+
+export type BackupDeviceInput = {
+    excludes?: Array<string>;
+    /**
+     * Name of the computer; a number is added when it is taken
+     */
+    name: string;
+    platform: 'darwin' | 'windows' | 'linux';
+    /**
+     * Five cron fields or @hourly, @daily, @weekly in the server time zone; empty: only by hand
+     */
+    schedule: string;
+    sources: Array<BackupSource>;
+};
+
+export type BackupDeviceRun = {
+    /**
+     * Bytes added to the repository
+     */
+    added: number;
+    error?: string;
+    finished_at?: string;
+    id: string;
+    started_at: string;
+    status: 'succeeded' | 'partial' | 'failed';
+    /**
+     * Bytes processed
+     */
+    total: number;
+    warnings: Array<string>;
+};
+
+export type BackupDeviceRunning = {
+    id: string;
+    kind: 'backup' | 'check' | 'test' | 'restore';
+    started_at: string;
+};
+
+export type BackupDeviceSource = {
+    /**
+     * Chosen unless the user decides otherwise
+     */
+    default: boolean;
+    name: string;
+    note?: string;
+    /**
+     * Bytes, when known
+     */
+    size?: number;
+    source: BackupSource;
+};
+
+export type BackupDeviceState = {
+    connected: boolean;
+    platform: 'darwin' | 'windows' | 'linux';
+};
+
+export type BackupDeviceUpdate = {
+    enabled: boolean;
+    excludes: Array<string>;
+    name: string;
+    schedule: string;
+    sources: Array<BackupSource>;
+};
+
 export type BackupEnabledInBody = {
     enabled: boolean;
 };
@@ -1812,6 +1916,10 @@ export type BackupStorage = {
     checked_at?: string;
     created_at: string;
     /**
+     * device: state of the computer
+     */
+    device?: BackupDeviceState;
+    /**
      * rclone: archive sets are encrypted with rclone crypt
      */
     encrypt?: boolean;
@@ -1824,7 +1932,10 @@ export type BackupStorage = {
     has_secret: boolean;
     host?: string;
     id: string;
-    kind: 'local' | 's3' | 'sftp' | 'rest' | 'rclone';
+    /**
+     * device: a computer with Ingrest Desktop, made by the app
+     */
+    kind: 'local' | 's3' | 'sftp' | 'rest' | 'rclone' | 'device';
     name: string;
     /**
      * rclone: options without secrets
@@ -3648,6 +3759,10 @@ export type DeviceItem = {
     ip: string;
     last_used_at: string;
     user_agent: string;
+};
+
+export type DeviceSourcesOutBody = {
+    items: Array<BackupDeviceSource>;
 };
 
 export type DevicesOutBody = {
@@ -17366,6 +17481,185 @@ export type GetBackupsResponses = {
 };
 
 export type GetBackupsResponse = GetBackupsResponses[keyof GetBackupsResponses];
+
+export type CreateBackupDeviceData = {
+    body: BackupDeviceInput;
+    path?: never;
+    query?: never;
+    url: '/backups/device';
+};
+
+export type CreateBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateBackupDeviceError = CreateBackupDeviceErrors[keyof CreateBackupDeviceErrors];
+
+export type CreateBackupDeviceResponses = {
+    /**
+     * Created
+     */
+    201: BackupDeviceCreated;
+};
+
+export type CreateBackupDeviceResponse = CreateBackupDeviceResponses[keyof CreateBackupDeviceResponses];
+
+export type ListBackupDeviceSourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/device/sources';
+};
+
+export type ListBackupDeviceSourcesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupDeviceSourcesError = ListBackupDeviceSourcesErrors[keyof ListBackupDeviceSourcesErrors];
+
+export type ListBackupDeviceSourcesResponses = {
+    /**
+     * OK
+     */
+    200: DeviceSourcesOutBody;
+};
+
+export type ListBackupDeviceSourcesResponse = ListBackupDeviceSourcesResponses[keyof ListBackupDeviceSourcesResponses];
+
+export type DeleteBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type DeleteBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupDeviceError = DeleteBackupDeviceErrors[keyof DeleteBackupDeviceErrors];
+
+export type DeleteBackupDeviceResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupDeviceResponse = DeleteBackupDeviceResponses[keyof DeleteBackupDeviceResponses];
+
+export type GetBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type GetBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetBackupDeviceError = GetBackupDeviceErrors[keyof GetBackupDeviceErrors];
+
+export type GetBackupDeviceResponses = {
+    /**
+     * OK
+     */
+    200: BackupDevice;
+};
+
+export type GetBackupDeviceResponse = GetBackupDeviceResponses[keyof GetBackupDeviceResponses];
+
+export type UpdateBackupDeviceData = {
+    body: BackupDeviceUpdate;
+    headers?: {
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type UpdateBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type UpdateBackupDeviceError = UpdateBackupDeviceErrors[keyof UpdateBackupDeviceErrors];
+
+export type UpdateBackupDeviceResponses = {
+    /**
+     * OK
+     */
+    200: BackupDevice;
+};
+
+export type UpdateBackupDeviceResponse = UpdateBackupDeviceResponses[keyof UpdateBackupDeviceResponses];
+
+export type RunBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}/run';
+};
+
+export type RunBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RunBackupDeviceError = RunBackupDeviceErrors[keyof RunBackupDeviceErrors];
+
+export type RunBackupDeviceResponses = {
+    /**
+     * Accepted
+     */
+    202: BackupDevice;
+};
+
+export type RunBackupDeviceResponse = RunBackupDeviceResponses[keyof RunBackupDeviceResponses];
 
 export type GetBackupExportData = {
     body?: never;

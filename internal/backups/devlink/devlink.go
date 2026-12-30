@@ -136,7 +136,7 @@ func (p *Port) Online() bool {
 	return p.sess != nil
 }
 
-func (p *Port) Attach(ctx context.Context, sess *yamux.Session) error {
+func (p *Port) Attach(ctx context.Context, sess *yamux.Session, up func()) error {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -150,6 +150,9 @@ func (p *Port) Attach(ctx context.Context, sess *yamux.Session) error {
 		_ = old.Close()
 	}
 	p.tr.CloseIdleConnections()
+	if up != nil {
+		up()
+	}
 	select {
 	case <-sess.CloseChan():
 	case <-ctx.Done():

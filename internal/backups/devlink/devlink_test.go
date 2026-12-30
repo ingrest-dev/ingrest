@@ -49,7 +49,7 @@ func newRig(t *testing.T) *rig {
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ctx := context.WithoutCancel(req.Context())
 		if sess, err := devlink.Accept(ctx, w, req); err == nil {
-			_ = r.port.Attach(ctx, sess)
+			_ = r.port.Attach(ctx, sess, nil)
 		}
 	}))
 	t.Cleanup(panel.Close)

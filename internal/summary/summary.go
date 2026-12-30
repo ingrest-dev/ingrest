@@ -58,6 +58,7 @@ type Deps struct {
 	Metrics     func(ctx context.Context) (cpu *float64, memory, disk *SummaryUsage)
 	Incidents   func(ctx context.Context) ([]SummaryIncident, error)
 	Backup      func(ctx context.Context) (*SummaryBackup, error)
+	Devices     func(ctx context.Context) ([]SummaryDevice, error)
 }
 
 type Service struct{ d Deps }
@@ -75,6 +76,9 @@ func (s *Service) Local(ctx context.Context) Part {
 	}
 	if p.Backup, err = s.d.Backup(ctx); err != nil {
 		slog.Warn("summary: last backup", "err", err)
+	}
+	if p.Devices, err = s.d.Devices(ctx); err != nil {
+		slog.Warn("summary: computers that keep backups", "err", err)
 	}
 	p.tidy()
 	return p

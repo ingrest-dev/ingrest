@@ -24,6 +24,8 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
+var deviceOps = []string{"createBackupDevice", "updateBackupDevice", "runBackupDevice", "deleteBackupDevice"}
+
 var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "pairApp", "setup"}
 
 var denialCodes = []string{"unauthorized", "scope", "sudo_required", "session_required"}
@@ -83,7 +85,11 @@ func (k *contract) token(scopes ...string) string {
 	if raw, ok := k.tokens[key]; ok {
 		return raw
 	}
-	raw, _, err := k.a.Auth.CreateToken(k.t.Context(), auth.TokenSpec{Name: fmt.Sprintf("contract %d", len(k.tokens)), Scopes: scopes})
+	spec := auth.TokenSpec{Name: fmt.Sprintf("contract %d", len(k.tokens)), Scopes: scopes}
+	if slices.Contains(scopes, auth.ScopeBackupsDevice) {
+		spec.App = "linux"
+	}
+	raw, _, err := k.a.Auth.CreateToken(k.t.Context(), spec)
 	if err != nil {
 		k.t.Fatalf("token %v: %v", scopes, err)
 	}
@@ -150,7 +156,7 @@ func TestEveryOperationKeepsItsAuthContract(t *testing.T) {
 		if op.Destructive && op.ReadOnly {
 			t.Errorf("%s: destructive and read-only", op.ID)
 		}
-		if !op.ReadOnly && !op.SessionOnly && !strings.HasSuffix(op.Scope, ":write") {
+		if !op.ReadOnly && !op.SessionOnly && !strings.HasSuffix(op.Scope, ":write") && !slices.Contains(deviceOps, op.ID) {
 			t.Errorf("%s: changes state with scope %q", op.ID, op.Scope)
 		}
 	}

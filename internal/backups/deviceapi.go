@@ -1,0 +1,248 @@
+package backups
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/ingrest-dev/ingrest/internal/api"
+	"github.com/ingrest-dev/ingrest/internal/audit"
+	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/backups/devlink"
+	"github.com/ingrest-dev/ingrest/internal/fielderr"
+)
+
+const (
+	StorageKeyHeader  = "X-Ingrest-Storage-Key"
+	DeviceChannelPath = api.Prefix + "/backups/device/{id}/channel"
+)
+
+type deviceIn struct {
+	ID  string `path:"id" format:"uuid"`
+	Key string `header:"X-Ingrest-Storage-Key" maxLength:"128" doc:"storage_key from createBackupDevice"`
+}
+
+type deviceCreateIn struct {
+	Body BackupDeviceInput
+}
+
+type deviceCreateOut struct {
+	Body *BackupDeviceCreated
+}
+
+type deviceUpdateIn struct {
+	ID   string `path:"id" format:"uuid"`
+	Key  string `header:"X-Ingrest-Storage-Key" maxLength:"128"`
+	Body BackupDeviceUpdate
+}
+
+type deviceOut struct {
+	Body *BackupDevice
+}
+
+type deviceSourcesOut struct {
+	Body struct {
+		Items []BackupDeviceSource `json:"items"`
+	}
+}
+
+func deviceErr(err error) error {
+	var fe *fielderr.Error
+	switch {
+	case errors.Is(err, ErrDeviceKey):
+		return api.Forbidden("storage_key", err.Error())
+	case errors.Is(err, ErrDeviceLimit):
+		return api.Conflict("device_limit", err.Error())
+	case errors.Is(err, ErrBusy):
+		return api.Conflict("busy", err.Error())
+	case errors.As(err, &fe):
+		return api.Invalid("invalid", "body."+strings.TrimPrefix(fe.Field, "spec."), fe.Msg, fe.Error())
+	}
+	return apiErr(err)
+}
+
+func (s *Service) DeviceSources(ctx context.Context) []BackupDeviceSource {
+	out := []BackupDeviceSource{}
+	if s.deps.Databases != nil {
+		list, err := s.deps.Databases.List(ctx)
+		if err != nil {
+			slog.Warn("backup sources: PostgreSQL", "err", err)
+		}
+		for _, inst := range list {
+			if inst.State != "running" {
+				continue
+			}
+			dbs, err := s.deps.Databases.Databases(ctx, inst.ID)
+			if err != nil {
+				slog.Warn("backup sources: databases", "instance", inst.Name, "err", err)
+				continue
+			}
+			for _, d := range dbs {
+				if !d.System {
+					out = append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePG, Instance: inst.ID, Database: d.Name}, Name: inst.Name + "/" + d.Name, Size: &d.Size, Default: true})
+				}
+			}
+		}
+	}
+	if s.deps.Containers != nil {
+		list, err := s.deps.Containers.ListVolumes(ctx)
+		if err != nil {
+			slog.Warn("backup sources: volumes", "err", err)
+		}
+		for _, v := range list {
+			if v.System || strings.Contains(v.Runtime, "@") || v.Anonymous && len(v.Containers) == 0 {
+				continue
+			}
+			names := make([]string, 0, len(v.Containers))
+			for _, c := range v.Containers {
+				names = append(names, c.Name)
+			}
+			it := BackupDeviceSource{Source: BackupSource{Kind: SourceVolume, Runtime: "docker", Volume: v.Name}, Name: v.Name, Note: strings.Join(names, ", "), Default: true}
+			if v.Size >= 0 {
+				it.Size = &v.Size
+			}
+			out = append(out, it)
+		}
+	}
+	for _, dir := range s.deps.ForeignRoots {
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+			out = append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePath, Path: dir}, Name: dir, Default: true})
+		}
+	}
+	return append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePanel}, Name: panelLabel, Default: true})
+}
+
+func registerDevices(r *api.Registry, svc *Service, tag string) {
+	const path = "/backups/device"
+	api.Register(r, api.Op{
+		ID: "listBackupDeviceSources", Method: http.MethodGet, Path: path + "/sources", Tag: tag, Scope: auth.ScopeBackupsDevice, ReadOnly: true, NoMCP: true,
+		Summary: "What a computer with Ingrest Desktop can keep copies of",
+	}, func(ctx context.Context, _ *struct{}) (*deviceSourcesOut, error) {
+		out := &deviceSourcesOut{}
+		out.Body.Items = svc.DeviceSources(ctx)
+		return out, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "createBackupDevice", Method: http.MethodPost, Path: path, Tag: tag, Scope: auth.ScopeBackupsDevice, NoMCP: true, Status: http.StatusCreated,
+		Summary:     "Start keeping backups on a computer with Ingrest Desktop",
+		Description: "Creates a storage of kind device and a backup set of its own. The server writes the copies through a channel the app opens; the app decides how long they are kept. Commands before and after a backup are not accepted here.",
+	}, func(ctx context.Context, in *deviceCreateIn) (*deviceCreateOut, error) {
+		out, name, err := svc.CreateDevice(ctx, in.Body)
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		audit.SetTarget(ctx, name)
+		audit.Detail(ctx, "name", name)
+		audit.Detail(ctx, "platform", in.Body.Platform)
+		audit.Detail(ctx, "sources", len(in.Body.Sources))
+		return &deviceCreateOut{Body: out}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "getBackupDevice", Method: http.MethodGet, Path: path + "/{id}", Tag: tag, Scope: auth.ScopeBackupsDevice, ReadOnly: true, NoMCP: true,
+		Summary: "Backups on a computer: settings, the next and the last run",
+	}, func(ctx context.Context, in *deviceIn) (*deviceOut, error) {
+		d, err := svc.Device(ctx, in.ID, in.Key)
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		return &deviceOut{Body: d}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "updateBackupDevice", Method: http.MethodPut, Path: path + "/{id}", Tag: tag, Scope: auth.ScopeBackupsDevice, NoMCP: true, Idempotent: true,
+		Summary: "Change what is backed up to a computer and when",
+	}, func(ctx context.Context, in *deviceUpdateIn) (*deviceOut, error) {
+		d, err := svc.UpdateDevice(ctx, in.ID, in.Key, in.Body)
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		audit.SetTarget(ctx, d.Name)
+		audit.Detail(ctx, "enabled", d.Enabled)
+		audit.Detail(ctx, "sources", len(d.Sources))
+		return &deviceOut{Body: d}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "runBackupDevice", Method: http.MethodPost, Path: path + "/{id}/run", Tag: tag, Scope: auth.ScopeBackupsDevice, NoMCP: true, Status: http.StatusAccepted, External: true,
+		Summary: "Back up to a computer now; its channel must be open",
+	}, func(ctx context.Context, in *deviceIn) (*deviceOut, error) {
+		_, name, err := svc.RunDevice(ctx, in.ID, in.Key, auth.ActorOf(ctx))
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		audit.SetTarget(ctx, name)
+		d, err := svc.Device(ctx, in.ID, in.Key)
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		return &deviceOut{Body: d}, nil
+	})
+
+	api.Register(r, api.Op{
+		ID: "deleteBackupDevice", Method: http.MethodDelete, Path: path + "/{id}", Tag: tag, Scope: auth.ScopeBackupsDevice, NoMCP: true, Status: http.StatusNoContent,
+		Summary: "Stop keeping backups on a computer; the copies on it stay",
+	}, func(ctx context.Context, in *deviceIn) (*struct{}, error) {
+		name, err := svc.DeleteDevice(ctx, in.ID, in.Key)
+		if err != nil {
+			return nil, deviceErr(err)
+		}
+		audit.SetTarget(ctx, name)
+		return nil, nil
+	})
+}
+
+func (s *Service) DeviceChannel(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	refuse := func(err error) {
+		var se *api.Error
+		if !errors.As(err, &se) {
+			slog.Error("backup device channel", "err", err)
+			se = api.NewError(http.StatusInternalServerError, "internal", "internal error")
+		}
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(se.GetStatus())
+		_ = json.NewEncoder(w).Encode(se)
+	}
+	p := auth.PrincipalFrom(ctx)
+	switch {
+	case p == nil:
+		refuse(api.Unauthorized())
+		return
+	case !p.Allows(auth.ScopeBackupsDevice):
+		refuse(api.Forbidden("scope", "the token has no scope "+auth.ScopeBackupsDevice))
+		return
+	}
+	st, set, err := s.deviceRow(ctx, chi.URLParam(r, "id"), r.Header.Get(StorageKeyHeader))
+	if err != nil {
+		refuse(deviceErr(err))
+		return
+	}
+	live, err := s.liveDevice(st.ID, set.ID)
+	if err != nil {
+		refuse(err)
+		return
+	}
+	if _, err := s.storageRow(ctx, st.ID); err != nil {
+		s.dropDevice(st.ID)
+		refuse(deviceErr(err))
+		return
+	}
+	sess, err := devlink.Accept(ctx, w, r)
+	if err != nil {
+		slog.Debug("backup device channel", "storage", st.ID, "err", err)
+		return
+	}
+	_ = live.port.Attach(ctx, sess, func() {
+		s.changed("backupDeviceConnected", st.Name)
+		s.poke()
+	})
+	s.changed("backupDeviceDisconnected", st.Name)
+}

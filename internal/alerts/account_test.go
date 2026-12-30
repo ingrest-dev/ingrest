@@ -3,6 +3,7 @@ package alerts
 import (
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -78,6 +79,9 @@ func TestAccountChangesSequence(t *testing.T) {
 	op("pairApp", 201, map[string]any{"name": "laptop", "scopes": []string{"nodes:read", "alerts:read"}})
 	op("pairApp", 410, map[string]any{"name": "laptop", "scopes": []string{"nodes:read", "backups:device"}})
 	step("tokens without new wide scopes stay quiet")
+	op("createBackupDevice", 409, map[string]any{"name": "PC"})
+	op("createBackupDevice", 201, map[string]any{"name": "PC", "sources": 3})
+	step("a computer that keeps backups", `The computer "PC" now keeps backups of this server`)
 
 	op("createToken", 201, map[string]any{"name": "ops", "scopes": []string{"*", "sudo"}})
 	op("updateToken", 200, map[string]any{"name": "ci", "scopes": []string{"sites:write", "*", "mcp:destructive"}, "added": []string{"sites:write", "mcp:destructive"}})
@@ -90,6 +94,12 @@ func TestAccountChangesSequence(t *testing.T) {
 		`MCP client "panel-mcp" was allowed with *`, `API token "deploy" was created with *:write`)
 	_, resolved, _ = s.Incidents(ctx, 100)
 	for _, r := range resolved {
+		if strings.HasPrefix(r.Title, "The computer") {
+			if r.Link != "/backups" {
+				t.Fatalf("%q links to %q", r.Title, r.Link)
+			}
+			continue
+		}
 		if want := map[bool]string{true: "/tokens", false: "/settings#security"}[r.Title[:3] == "API" || r.Title[:3] == "MCP" || r.Title[:3] == "The" && r.Title[4:7] == "app"]; r.Link != want {
 			t.Fatalf("%q links to %q", r.Title, r.Link)
 		}

@@ -139,7 +139,7 @@ func (q *Queries) LastAuditID(ctx context.Context) (string, error) {
 const listAccountChanges = `-- name: ListAccountChanges :many
 SELECT id, created_at, source, actor, ip, operation, target, status, details, prev_hash, hash FROM audit_log
 WHERE id > ?1 AND status < 400
-  AND (operation IN ('changePassword', 'disableTOTP', 'finishTOTPReplace', 'finishPasskeyRegistration', 'deletePasskey', 'regenerateRecoveryCodes', 'createToken', 'updateToken', 'approveOAuthRequest', 'pairApp')
+  AND (operation IN ('changePassword', 'disableTOTP', 'finishTOTPReplace', 'finishPasskeyRegistration', 'deletePasskey', 'regenerateRecoveryCodes', 'createToken', 'updateToken', 'approveOAuthRequest', 'pairApp', 'createBackupDevice')
     OR operation IN ('finishPasskeyLogin', 'finishPasskeySudo') AND json_extract(details, '$.clone_warning') = 1)
 ORDER BY id
 LIMIT 20

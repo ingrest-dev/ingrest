@@ -22,6 +22,7 @@ import {
   listBackupSnapshots,
   runBackupSet,
   setBackupSetEnabled,
+  type BackupDeviceState,
   type BackupItem,
   type BackupSet,
   type BackupSnapshot,
@@ -69,13 +70,21 @@ import SkeletonRows from "@/components/SkeletonRows";
 
 type Props = {
   set: BackupSet;
+  device?: BackupDeviceState;
 } & {
   open: boolean;
   onOpenChange?: (value: boolean) => void;
   onEdit?: () => void;
   onDelete?: () => void;
 };
-export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDelete }: Props) {
+export default function SetDetailSheet({
+  set,
+  device,
+  open,
+  onOpenChange,
+  onEdit,
+  onDelete,
+}: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [view, setView] = useState<"detail" | "runs" | "restore">("detail");
@@ -111,7 +120,7 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
     [],
   );
   const snaps = useQuery({
-    queryKey: ["backup-snapshots", set.id, storage, at],
+    queryKey: ["backup-snapshots", set.id, storage, at, ...(device ? [device.connected] : [])],
     queryFn: async () =>
       (
         await listBackupSnapshots({
@@ -127,6 +136,7 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
     enabled: !!storage,
     staleTime: 30_000,
   });
+  const away = !!device && !device.connected;
   const last = set.last_run;
   const failed = !set.running && last && (last.status === "failed" || last.status === "partial");
   const errorLines = (last?.error ?? "").split("\n").filter(Boolean);
@@ -304,26 +314,30 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                         <Play />
                         {t("backups.run.now")}
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={!!set.running}
-                        onClick={() => {
-                          void run("check");
-                        }}
-                      >
-                        <Stethoscope />
-                        {set.spec.format === "archive"
-                          ? t("backups.run.checkArchive")
-                          : t("backups.run.check")}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={!!set.running}
-                        onClick={() => {
-                          void run("test");
-                        }}
-                      >
-                        <ShieldCheck />
-                        {t("backups.run.test")}
-                      </DropdownMenuItem>
+                      {device ? null : (
+                        <>
+                          <DropdownMenuItem
+                            disabled={!!set.running}
+                            onClick={() => {
+                              void run("check");
+                            }}
+                          >
+                            <Stethoscope />
+                            {set.spec.format === "archive"
+                              ? t("backups.run.checkArchive")
+                              : t("backups.run.check")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={!!set.running}
+                            onClick={() => {
+                              void run("test");
+                            }}
+                          >
+                            <ShieldCheck />
+                            {t("backups.run.test")}
+                          </DropdownMenuItem>
+                        </>
+                      )}
                       <DropdownMenuItem
                         onClick={() => {
                           setView("runs");
@@ -472,7 +486,9 @@ export default function SetDetailSheet({ set, open, onOpenChange, onEdit, onDele
                   </FieldDescription>
                 </Field>
               ) : null}
-              {snaps.isError ? (
+              {away ? (
+                <EmptyRow>{t("backups.device.away")}</EmptyRow>
+              ) : snaps.isError ? (
                 <ErrorAlert className="m-5 w-auto">{describeError(snaps.error)}</ErrorAlert>
               ) : snaps.isPending ? (
                 <SkeletonRows count={4} className="gap-3 p-5" row="h-11" />
