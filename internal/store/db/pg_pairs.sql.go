@@ -118,15 +118,16 @@ func (q *Queries) SetPgPairPrimaryNode(ctx context.Context, arg SetPgPairPrimary
 
 const setPgPairPromoted = `-- name: SetPgPairPromoted :exec
 UPDATE pg_pairs SET promoted_at = ?1
-WHERE standby_instance = ?2 AND (promoted_at IS NULL OR promoted_at < ?1)
+WHERE standby_instance = ?2 AND (promoted_at IS NULL OR promoted_at < ?1 OR promoted_at > ?3)
 `
 
 type SetPgPairPromotedParams struct {
 	PromotedAt      sql.NullTime
 	StandbyInstance string
+	Now             sql.NullTime
 }
 
 func (q *Queries) SetPgPairPromoted(ctx context.Context, arg SetPgPairPromotedParams) error {
-	_, err := q.db.ExecContext(ctx, setPgPairPromoted, arg.PromotedAt, arg.StandbyInstance)
+	_, err := q.db.ExecContext(ctx, setPgPairPromoted, arg.PromotedAt, arg.StandbyInstance, arg.Now)
 	return err
 }

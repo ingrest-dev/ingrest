@@ -187,7 +187,7 @@ func (s *Service) confirm(ctx context.Context, inv *inventory, n db.Node, standb
 	}
 	if promoted.Valid && !p.PromotedAt.Valid {
 		p.PromotedAt = promoted
-		return p, s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: promoted, StandbyInstance: p.StandbyInstance})
+		return p, s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{Now: store.NullTime(store.Now()), PromotedAt: promoted, StandbyInstance: p.StandbyInstance})
 	}
 	return p, nil
 }
@@ -220,7 +220,7 @@ func (s *Service) savePair(ctx context.Context, p db.PgPair, recorded bool) erro
 }
 
 func (s *Service) savePromoted(ctx context.Context, standby string) {
-	store.LogErr("record a promotion", s.st.Q.SetPgPairPromoted(context.WithoutCancel(ctx), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(store.Now()), StandbyInstance: standby}))
+	store.LogErr("record a promotion", s.st.Q.SetPgPairPromoted(context.WithoutCancel(ctx), db.SetPgPairPromotedParams{Now: store.NullTime(store.Now()), PromotedAt: store.NullTime(store.Now()), StandbyInstance: standby}))
 }
 
 func (s *Service) dropPair(ctx context.Context, standby string) {
@@ -291,7 +291,7 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 			}
 			if at, ok := promotionTime(p, it.Standby, seen); ok {
 				p.PromotedAt = store.NullTime(at)
-				if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
+				if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{Now: store.NullTime(store.Now()), PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
 					errs = append(errs, err)
 				}
 			}

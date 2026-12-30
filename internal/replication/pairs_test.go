@@ -189,7 +189,7 @@ func TestUnfenceAfterAFailedPromotion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, f := pairedRig(t)
-			if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(now.Add(tc.accepted)), StandbyInstance: repID}); err != nil {
+			if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{Now: store.NullTime(store.Now()), PromotedAt: store.NullTime(now.Add(tc.accepted)), StandbyInstance: repID}); err != nil {
 				t.Fatal(err)
 			}
 			unfenced, promoted := now.Add(tc.unfenced), now.Add(tc.promoted)
@@ -226,8 +226,8 @@ func TestPromotionTimeIsWhenTheStateWasRead(t *testing.T) {
 func TestPromotionTimeNeverGoesBack(t *testing.T) {
 	s, _ := pairedRig(t)
 	now := store.Now()
-	for _, step := range []struct{ write, want time.Duration }{{0, 0}, {-10 * time.Second, 0}, {10 * time.Second, 10 * time.Second}} {
-		if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(now.Add(step.write)), StandbyInstance: repID}); err != nil {
+	for _, step := range []struct{ write, want time.Duration }{{-time.Minute, -time.Minute}, {-2 * time.Minute, -time.Minute}, {-30 * time.Second, -30 * time.Second}, {time.Hour, time.Hour}, {0, 0}, {-time.Second, 0}} {
+		if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{Now: store.NullTime(store.Now()), PromotedAt: store.NullTime(now.Add(step.write)), StandbyInstance: repID}); err != nil {
 			t.Fatal(err)
 		}
 		if p := pairRow(t, s); !p.PromotedAt.Time.Equal(now.Add(step.want)) {
