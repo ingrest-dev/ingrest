@@ -167,7 +167,7 @@ func TestUpgrade(t *testing.T) {
 }
 
 const (
-	fpmImage       = "php:8.6.0-fpm-alpine@sha256:31d659619113bbf45ca69dfb04c7220f095c2b814d58ea373204aaa237eeb2a1"
+	fpmImage       = "php:8.6.1-fpm-alpine@sha256:c4b07d9447585a52c9a8436ef86b416be68c9ba69cc6cfc174ad5a274be76499"
 	upgradePHPHost = "upphp.test.lan"
 	upgradePHPConf = "/opt/ingrest/edge/conf/current/http.d/upphp.conf"
 	upgradeOwnPHP  = "\n    location = /api.php {\n        fastcgi_pass upphp_fpm;\n        fastcgi_keep_conn on;\n" +

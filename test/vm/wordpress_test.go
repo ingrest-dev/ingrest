@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	wpImage      = "wordpress:7.1.5-php8.5-fpm-alpine@sha256:7d161794e2fec88472eaa641a83e6a391e2dc5246b57932946e75e1069de5c10"
-	wpCLIImage   = "wordpress:cli-3.0.1-php8.5@sha256:840acdec1a7658ba4c12065fe48a02f0caf28f001d40e89db827200261912c58"
-	mariadbImage = "mariadb:11.8.10@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24"
+	wpImage      = "wordpress:7.2.0-php8.5-fpm-alpine@sha256:56cc249f07e5b368343609d236eb6d186d6a9574718001be318347a3748f8307"
+	wpCLIImage   = "wordpress:cli-3.0.1-php8.5@sha256:dad6b68666e92fc17b28ea4ac87f5385f60c9a5904e79c8f5340e1051145755f"
+	mariadbImage = "mariadb:11.8.10@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
 	wpFPMPort    = 19931
 	wpRoot       = "/srv/sites/wp/app"
 )

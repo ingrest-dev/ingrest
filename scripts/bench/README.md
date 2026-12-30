@@ -50,7 +50,7 @@ published after the date; the archives in git were built with `2026-12-15T11:31:
 npm install --package-lock-only --ignore-scripts --before=<date>
 ```
 
-The script installs with `npm ci`, which checks every package against the lockfile, in `node:26.15.0-trixie-slim` (pinned by digest,
+The script installs with `npm ci`, which checks every package against the lockfile, in `node:26.15.1-trixie-slim` (pinned by digest,
 Astro telemetry off). The lockfile stays out of git: nothing in the repository installs from it. A rebuilt archive is a new site: do
 not compare its numbers with older runs. `astro/precompress.mjs` writes `.gz` (level 9), `.br` (quality 11) and `.zst` (level 19) next
 to every text file of at least 256 bytes and lists the files in `paths.txt` (path, has copies, size).

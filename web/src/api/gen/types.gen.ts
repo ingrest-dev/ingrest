@@ -641,7 +641,7 @@ export type AppBuild = {
      */
     dockerfile?: string;
     /**
-     * Static builder: image to build in, default node:26.14.0-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4
+     * Static builder: image to build in, default node:26.15.1-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4
      */
     image?: string;
     /**

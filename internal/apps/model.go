@@ -70,7 +70,7 @@ type AppBuild struct {
 	Install    string   `json:"install,omitempty" maxLength:"1024" doc:"Install command; railpack detects it when empty"`
 	Command    string   `json:"command,omitempty" maxLength:"1024" doc:"Build command; railpack detects it when empty"`
 	Output     string   `json:"output,omitempty" maxLength:"255" doc:"Static builder: directory with the build result; default dist"`
-	Image      string   `json:"image,omitempty" maxLength:"255" doc:"Static builder: image to build in, default node:26.14.0-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4"`
+	Image      string   `json:"image,omitempty" maxLength:"255" doc:"Static builder: image to build in, default node:26.15.1-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4"`
 	CPU        float64  `json:"cpu,omitempty" minimum:"0" maximum:"64" doc:"CPU limit for the build; 0 means no limit"`
 	Memory     int      `json:"memory,omitempty" minimum:"0" maximum:"262144" doc:"Memory limit for the build in MiB; 0 means no limit"`
 	NoCache    bool     `json:"no_cache,omitempty" doc:"Build without the BuildKit layer cache"`

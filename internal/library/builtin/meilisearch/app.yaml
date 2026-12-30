@@ -1,6 +1,6 @@
 slug: meilisearch
 name: Meilisearch
-version: 1.60.1
+version: 1.60.2
 category: development
 description: Fast typo-tolerant search with facets and filters behind an API key.
 website: https://www.meilisearch.com
@@ -18,7 +18,7 @@ notes: Create search and admin API keys with the master key; do not use the mast
 compose: |
   services:
     meilisearch:
-      image: getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3
+      image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
       restart: unless-stopped
       ports:
         - 127.0.0.1:${INGREST_PORT}:7700

@@ -135,7 +135,7 @@ export default function BuildFields() {
                     d.image = e.target.value;
                   })
                 }
-                placeholder="node:26.14.0-alpine"
+                placeholder="node:26.15.1-alpine"
                 spellCheck="false"
               />
               {err("spec.build.image") ? (

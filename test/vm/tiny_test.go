@@ -36,7 +36,7 @@ func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) {
 	}
 }
 
-const tinyNode = "node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3"
+const tinyNode = "node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 
 const tinyDockerfile = `FROM ` + tinyNode + ` AS build
 WORKDIR /src
