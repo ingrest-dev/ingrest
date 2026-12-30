@@ -93,6 +93,16 @@ func TestKeepSchemas(t *testing.T) {
 	}
 }
 
+func skippedCommands(out string) ([]skippedSQL, bool) {
+	l := &restoreLog{}
+	for len(out) > 0 {
+		n := min(7, len(out))
+		_, _ = l.Write([]byte(out[:n]))
+		out = out[n:]
+	}
+	return l.skipped()
+}
+
 func TestSkippedCommands(t *testing.T) {
 	out := `pg_restore: while PROCESSING TOC:
 pg_restore: error: could not execute query: ERROR:  role "app_ro" does not exist
@@ -119,6 +129,8 @@ pg_restore: warning: errors ignored on restore: 3
 	for name, text := range map[string]string{
 		"another error":   out + "pg_restore: error: could not execute query: ERROR:  no space left on device\n",
 		"a refused table": out + "pg_restore: error: could not execute query: ERROR:  permission denied for schema x\nCommand was: CREATE TABLE x.t (id int);\n",
+		"lost rows":       out + "pg_restore: error: COPY failed for table \"t\": ERROR:  role \"bob\" does not exist\nCONTEXT:  COPY t, line 1, column r: \"bob\"\n",
+		"a lost table":    out + "pg_restore: error: could not execute query: ERROR:  role \"bob\" does not exist\nCommand was: CREATE TABLE public.t (r regrole DEFAULT 'bob'::regrole);\n",
 		"nothing":         "pg_restore: warning: nothing\n",
 	} {
 		if _, ok := skippedCommands(text); ok {
@@ -129,11 +141,12 @@ pg_restore: warning: errors ignored on restore: 3
 
 func TestPublicationStatements(t *testing.T) {
 	for stmt, want := range map[string]bool{
-		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert, update, delete, truncate');`:                        true,
-		`CREATE PUBLICATION "P a" FOR ALL TABLES WITH (publish = 'insert', publish_generated_columns = 'stored');`:         true,
-		`ALTER PUBLICATION ps ADD TABLES IN SCHEMA public;`:                                                                true,
-		`CREATE PUBLICATION pa FOR ALL TABLES; SELECT 1;`:                                                                  false,
-		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert'); ALTER PUBLICATION ps ADD TABLES IN SCHEMA public`: false,
+		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert, update, delete, truncate');`:                                                                       true,
+		`CREATE PUBLICATION "P a" FOR ALL TABLES WITH (publish = 'insert', publish_generated_columns = 'stored');`:                                                        true,
+		`CREATE PUBLICATION p FOR ALL TABLES WITH (publish = 'insert, update, delete, truncate', publish_via_partition_root = true, publish_generated_columns = stored);`: true,
+		`ALTER PUBLICATION ps ADD TABLES IN SCHEMA public;`:                                                                                                               true,
+		`CREATE PUBLICATION pa FOR ALL TABLES; SELECT 1;`:                                                                                                                 false,
+		`CREATE PUBLICATION pa FOR ALL TABLES WITH (publish = 'insert'); ALTER PUBLICATION ps ADD TABLES IN SCHEMA public`:                                                false,
 		`GRANT SELECT ON t TO app;`: false,
 	} {
 		if got := publicationRe.MatchString(stmt); got != want {
@@ -143,8 +156,8 @@ func TestPublicationStatements(t *testing.T) {
 }
 
 func TestRestoreLists(t *testing.T) {
-	toc := "; Dumped by pg_dump version: 18.7\n6; 2615 16385 SCHEMA - ext app\n7; 2615 16386 SCHEMA - shop app\n2; 3079 16393 EXTENSION - hstore \n3592; 0 0 COMMENT - EXTENSION hstore \n223; 1259 16565 TABLE ext t app\n3600; 0 16565 ROW SECURITY ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
-	want := "; Dumped by pg_dump version: 18.7\n7; 2615 16386 SCHEMA - shop app\n223; 1259 16565 TABLE ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
+	toc := "; Dumped by pg_dump version: 18.7\n6; 2615 16385 SCHEMA - ext app\n7; 2615 16386 SCHEMA - shop app\n8; 2615 16387 SCHEMA - ext odd role\n9; 2615 16388 SCHEMA - extra app\n2; 3079 16393 EXTENSION - hstore \n3592; 0 0 COMMENT - EXTENSION hstore \n223; 1259 16565 TABLE ext t app\n3600; 0 16565 ROW SECURITY ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
+	want := "; Dumped by pg_dump version: 18.7\n7; 2615 16386 SCHEMA - shop app\n9; 2615 16388 SCHEMA - extra app\n223; 1259 16565 TABLE ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
 	got, last := restoreLists(toc, []string{"public", "ext"})
 	if got != want || last != "3600; 0 16565 ROW SECURITY ext t app\n" {
 		t.Fatalf("%q %q", got, last)
@@ -241,6 +254,20 @@ func TestNewGrant(t *testing.T) {
 		g, again := newGrant(stmt, "mine")
 		if again != (want != "") || again && g.runs[0] != want {
 			t.Errorf("%s: %v %q", stmt, again, g.runs[0])
+		}
+	}
+}
+
+func TestSplitOwner(t *testing.T) {
+	for stmt, want := range map[string][2]string{
+		"ALTER TABLE public.t OWNER TO app;":                                                    {"", "ALTER TABLE public.t OWNER TO app;"},
+		"ALTER TABLE public.t ADD COLUMN n int, OWNER TO app;":                                  {"ALTER TABLE public.t ADD COLUMN n int", "ALTER TABLE public.t OWNER TO app"},
+		"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int, OWNER TO \"My App\";": {"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int", "ALTER TABLE ONLY \"a b\".\"c,d\" OWNER TO \"My App\""},
+		"ALTER TABLE owners ADD COLUMN owner_id int, OWNER TO app":                              {"ALTER TABLE owners ADD COLUMN owner_id int", "ALTER TABLE owners OWNER TO app"},
+		"ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;":                           {"", "ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;"},
+	} {
+		if rest, change := splitOwner(stmt); rest != want[0] || change != want[1] {
+			t.Errorf("%s: %q %q", stmt, rest, change)
 		}
 	}
 }

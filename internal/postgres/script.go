@@ -3,6 +3,7 @@ package postgres
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -18,7 +19,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const maxStatement = 1 << 30
+const (
+	maxStatement = 1 << 30
+	maxLogLine   = 1 << 20
+)
 
 const identPattern = `("(?:[^"]|"")+"|[A-Za-z_\x80-\x{10FFFF}][\w$\x80-\x{10FFFF}]*)`
 
@@ -34,8 +38,12 @@ var (
 	ownerToRe     = regexp.MustCompile(`(?is)^ALTER\s.+\sOWNER\s+TO\s+` + identPattern + `\s*;?$`)
 	panelDoneRe   = regexp.MustCompile(`(?is)^(?:COMMENT\s+ON\s+EXTENSION\s|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TRUSTED\s+)?(?:PROCEDURAL\s+)?LANGUAGE\s+"?plpgsql"?\s*;?$)`)
 	optionalRe    = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT\s+ON|SECURITY\s+LABEL|ALTER\s+DEFAULT\s+PRIVILEGES|SET\s+SESSION\s+AUTHORIZATION|(?:CREATE|ALTER)\s+(?:EVENT\s+TRIGGER|SUBSCRIPTION|PUBLICATION))\s`)
-	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = '[a-z, ]*'(?:, [a-z_]+ = '[a-z, ]*')*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
-	enableRLSRe   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s.+\sENABLE\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
+	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = (?:'[a-z, ]*'|[a-z]+)(?:, [a-z_]+ = (?:'[a-z, ]*'|[a-z]+))*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
+	rowSecRe      = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)\s+(ENABLE|DISABLE)\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
+	alsoOwnerRe   = regexp.MustCompile(`(?is)^((ALTER\s+(?:TABLE|FOREIGN\s+TABLE|MATERIALIZED\s+VIEW|INDEX|VIEW|SEQUENCE)\s+)(?:IF\s+EXISTS\s+)?((?:ONLY\s+)?` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)\s.+?)\s*,\s*(OWNER\s+TO\s+` + identPattern + `)\s*;?$`)
+	needsRoleRe   = regexp.MustCompile(`(?is)^(?:ALTER|DROP|SET|CREATE\s+(?:POLICY|USER\s+MAPPING|SCHEMA))\s`)
+	rowsIntoRe    = regexp.MustCompile(`(?is)^(?:COPY|INSERT\s+INTO)\s+` + identPattern + `\s*\.\s*` + identPattern)
+	setvalRe      = regexp.MustCompile(`(?is)^SELECT\s+pg_catalog\.setval\s*\(\s*'((?:[^']|'')+)'`)
 	guardedRe     = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT|SECURITY\s+LABEL|CREATE|ALTER|DROP|SET\s+SESSION\s+AUTHORIZATION|SET\s+transaction_timeout)\s`)
 	grantRe       = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE)\s.*?\bON\b`)
 	allGrantRe    = regexp.MustCompile(`(?is)^((?:GRANT|REVOKE)\s.*?\bON\s+)ALL\s+(TABLE|SEQUENCE|FUNCTION|PROCEDURE|ROUTINE)S\s+IN\s+SCHEMA\s+(` + identPattern + `(?:\s*,\s*` + identPattern + `)*)(\s+(?:TO|FROM)\s.*)$`)
@@ -49,7 +57,7 @@ var (
 	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
 )
 
-var refusedClasses = []string{"0A", "0L", "0P", "22", "2B", "3F", "42"}
+var refusedClasses = []string{"01", "0A", "0L", "0P", "22", "2B", "3F", "42"}
 
 const grantTargets = `SELECT pg_catalog.convert_to(name, $3::pg_catalog.name) FROM (
 	SELECT pg_catalog.format('%I.%I', nspname, relname) AS name, relowner AS owner, nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END AS kind
@@ -507,14 +515,21 @@ func (o ownerSQL) recoded(ctx context.Context, conn *pgx.Conn) (ownerSQL, error)
 	if err != nil {
 		return o, err
 	}
-	role, err := recoded(ctx, conn, o.role, "UTF8")
-	return ownerSQL{stmt: head + ident(role), role: role}, err
+	role := o.role
+	if conn.PgConn().ParameterStatus("client_encoding") != serverEncoding(conn) {
+		if role, err = recoded(ctx, conn, role, "UTF8"); err != nil && !unreadable(err) {
+			return o, err
+		}
+		role = cmp.Or(role, o.role)
+	}
+	return ownerSQL{stmt: head + ident(role), role: role}, nil
 }
 
 type dumpOwners struct {
 	changes []ownerSQL
 	grants  []grantSQL
 	moved   bool
+	check   bool
 
 	encoding string
 }
@@ -558,6 +573,72 @@ func keepSchemas(stmt string, schemas []string) string {
 	return m[1] + strings.Join(left, ", ") + m[len(m)-1] + ";"
 }
 
+func optional(stmt string, pe *pgconn.PgError) bool {
+	return missingRole.MatchString(pe.Message) && (needsRoleRe.MatchString(stmt) || optionalRe.MatchString(stmt)) ||
+		optionalRe.MatchString(stmt) && slices.Contains(optionalCodes, pe.Code)
+}
+
+type closedTable struct {
+	schema, name, quoted string
+}
+
+const closedReason = "it belongs to an extension, and the restore has no administrator rights"
+
+func closedTarget(stmt string, closed []closedTable) string {
+	into, value := rowsIntoRe.FindStringSubmatch(stmt), setvalRe.FindStringSubmatch(stmt)
+	for _, c := range closed {
+		if into != nil && unquoteIdent(into[1]) == c.schema && unquoteIdent(into[2]) == c.name ||
+			value != nil && strings.ReplaceAll(value[1], "''", "'") == c.quoted {
+			return "the content of " + c.quoted
+		}
+	}
+	return ""
+}
+
+type rowSecurity struct{ tables []uint32 }
+
+func (l *rowSecurity) defers(ctx context.Context, conn *pgx.Conn, stmt string) (bool, error) {
+	m := rowSecRe.FindStringSubmatch(stmt)
+	if m == nil || conn.PgConn().TxStatus() == 'E' {
+		return false, nil
+	}
+	var id *uint32
+	if err := conn.QueryRow(ctx, "SELECT pg_catalog.to_regclass($1::pg_catalog.text)::pg_catalog.oid", pgx.QueryExecModeExec, m[1]).Scan(&id); err != nil || id == nil {
+		return false, err
+	}
+	l.tables = slices.DeleteFunc(l.tables, func(t uint32) bool { return t == *id })
+	if !strings.EqualFold(m[len(m)-1], "ENABLE") {
+		return false, nil
+	}
+	l.tables = append(l.tables, *id)
+	return true, nil
+}
+
+func (l *rowSecurity) enable(ctx context.Context, conn *pgx.Conn) error {
+	for _, id := range l.tables {
+		var name *string
+		err := conn.QueryRow(ctx, "SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = $1::pg_catalog.oid", pgx.QueryExecModeExec, id).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := conn.PgConn().Exec(ctx, "ALTER TABLE "+*name+" ENABLE ROW LEVEL SECURITY").Close(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func splitOwner(stmt string) (rest, owner string) {
+	m := alsoOwnerRe.FindStringSubmatch(stmt)
+	if m == nil {
+		return "", stmt
+	}
+	return m[1], m[2] + m[3] + " " + m[6]
+}
+
 func refusedGrant(err error) (string, bool) {
 	pe, ok := errors.AsType[*pgconn.PgError](err)
 	if !ok {
@@ -568,7 +649,11 @@ func refusedGrant(err error) (string, bool) {
 
 func runGrant(ctx context.Context, conn *pgx.Conn, stmt, owner string, out *scriptResult) error {
 	pc := conn.PgConn()
+	_ = takeRefusal(pc)
 	failed := execScript(ctx, pc, stmt)
+	if n := takeRefusal(pc); failed == nil && n != nil {
+		failed = n
+	}
 	reason, refused := refusedGrant(failed)
 	if failed != nil && (!refused || pc.TxStatus() == 'E') {
 		return sqlErr(failed)
@@ -630,9 +715,9 @@ func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
 	return nil
 }
 
-func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string) (scriptResult, error) {
+func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, ext extensionPlan) (scriptResult, error) {
 	var out scriptResult
-	var last []string
+	var security rowSecurity
 	s := newScript(src)
 	pc := conn.PgConn()
 	for {
@@ -641,27 +726,29 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			if pc.TxStatus() != 'I' {
 				return out, errors.New("the file ends inside a transaction: its last COMMIT is missing, so nothing of that transaction would be kept")
 			}
-			for _, stmt := range last {
-				if err := pc.Exec(ctx, stmt).Close(); err != nil {
-					return out, sqlErr(err)
-				}
-			}
-			return out, nil
+			return out, sqlErr(security.enable(ctx, conn))
 		}
 		if err != nil {
 			return out, err
 		}
-		if enableRLSRe.MatchString(stmt) {
-			last = append(last, stmt)
+		if deferred, err := security.defers(ctx, conn, stmt); err != nil {
+			return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
+		} else if deferred {
 			continue
 		}
-		if m := createSchRe.FindStringSubmatch(stmt); m != nil && slices.Contains(schemas, unquoteIdent(m[1])) {
+		if m := createSchRe.FindStringSubmatch(stmt); m != nil && slices.Contains(ext.schemas, unquoteIdent(m[1])) {
 			continue
 		}
-		if stmt = keepSchemas(stmt, schemas); stmt == "" || dropExtRe.MatchString(stmt) {
+		if stmt = keepSchemas(stmt, ext.schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
-		if o, ok := ownerChange(stmt); ok {
+		rest, change := splitOwner(stmt)
+		if o, ok := ownerChange(change); ok {
+			if rest != "" {
+				if err := execScript(ctx, pc, rest); err != nil {
+					return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
+				}
+			}
 			if o, err = o.recoded(ctx, conn); err != nil {
 				return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
 			}
@@ -677,6 +764,21 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			continue
 		}
 		if createExtRe.MatchString(stmt) || panelDoneRe.MatchString(stmt) {
+			continue
+		}
+		if what := closedTarget(stmt, ext.closed); what != "" {
+			if copyStdinRe.MatchString(stmt) {
+				rows, err := s.rows()
+				if err == nil {
+					err = rows.drain()
+				}
+				if err != nil {
+					return out, err
+				}
+			}
+			if k := (skippedSQL{stmt: what, reason: closedReason}); !slices.Contains(out.skipped, k) {
+				out.skipped = append(out.skipped, k)
+			}
 			continue
 		}
 		if copyStdinRe.MatchString(stmt) {
@@ -700,7 +802,7 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			if pe.Code == "42704" && timeoutRe.MatchString(stmt) {
 				continue
 			}
-			if missingRole.MatchString(pe.Message) || optionalRe.MatchString(stmt) && slices.Contains(optionalCodes, pe.Code) {
+			if optional(stmt, pe) {
 				out.skipped = append(out.skipped, skippedSQL{stmt: stmt, reason: pe.Message})
 				continue
 			}
@@ -712,35 +814,61 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 
 var refusedRe = regexp.MustCompile(`permission denied|[Mm]ust be |does not exist`)
 
-func skippedCommands(out string) ([]skippedSQL, bool) {
-	var found []skippedSQL
-	stmt := false
-	for line := range strings.Lines(out) {
-		text := strings.TrimRight(line, "\r\n")
-		switch {
-		case strings.Contains(text, "Command was: "):
-			if len(found) == 0 {
-				return nil, false
+type restoreLog struct {
+	found                []skippedSQL
+	line                 []byte
+	inStmt, bad, refused bool
+}
+
+func (l *restoreLog) Write(p []byte) (int, error) {
+	n := len(p)
+	for {
+		at := bytes.IndexByte(p, '\n')
+		if at < 0 {
+			if len(l.line) < maxLogLine {
+				l.line = append(l.line, p...)
 			}
-			_, found[len(found)-1].stmt, _ = strings.Cut(text, "Command was: ")
-			stmt = true
-		case strings.Contains(strings.ToLower(text), "error:"):
-			if !refusedRe.MatchString(text) {
-				return nil, false
-			}
-			_, reason, _ := strings.Cut(text, "ERROR:")
-			found = append(found, skippedSQL{reason: strings.TrimSpace(reason)})
-			stmt = false
-		case text == "" || strings.HasPrefix(text, "pg_restore:"):
-			stmt = false
-		case stmt:
-			found[len(found)-1].stmt += "\n" + text
+			return n, nil
 		}
+		l.read(strings.TrimRight(string(append(l.line, p[:at]...)), "\r"))
+		l.line, p = l.line[:0], p[at+1:]
 	}
-	for _, k := range found {
-		if !missingRole.MatchString(k.reason) && !optionalRe.MatchString(k.stmt) {
+}
+
+func (l *restoreLog) read(text string) {
+	switch {
+	case strings.Contains(text, "Command was: "):
+		if len(l.found) == 0 {
+			l.bad = true
+			return
+		}
+		_, l.found[len(l.found)-1].stmt, _ = strings.Cut(text, "Command was: ")
+		l.inStmt = true
+	case l.inStmt && text != "" && !strings.HasPrefix(text, "pg_restore:"):
+		l.found[len(l.found)-1].stmt += "\n" + text
+	case strings.Contains(strings.ToLower(text), "error:"):
+		if !refusedRe.MatchString(text) {
+			l.bad = true
+			return
+		}
+		l.refused = true
+		_, reason, _ := strings.Cut(text, "ERROR:")
+		l.found = append(l.found, skippedSQL{reason: strings.TrimSpace(reason)})
+		l.inStmt = false
+	case text == "" || strings.HasPrefix(text, "pg_restore:"):
+		l.inStmt = false
+	}
+}
+
+func (l *restoreLog) skipped() ([]skippedSQL, bool) {
+	if len(l.line) > 0 {
+		l.read(string(l.line))
+		l.line = nil
+	}
+	for _, k := range l.found {
+		if !optionalRe.MatchString(k.stmt) && (!missingRole.MatchString(k.reason) || !needsRoleRe.MatchString(k.stmt)) {
 			return nil, false
 		}
 	}
-	return found, len(found) > 0
+	return l.found, !l.bad && len(l.found) > 0
 }

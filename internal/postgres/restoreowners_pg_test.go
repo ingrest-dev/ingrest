@@ -443,6 +443,38 @@ func TestRestoreOfAnArchiveInAnotherEncodingLive(t *testing.T) {
 	}
 }
 
+func (l *liveDB) otherDB(t *testing.T, name, owner, encoding string) func(database, sql string) string {
+	t.Helper()
+	r, err := l.svc.row(t.Context(), l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(database, sql string) string {
+		t.Helper()
+		conn, err := l.svc.connect(t.Context(), r, database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeConn(conn)
+		all, err := conn.PgConn().Exec(t.Context(), sql).ReadAll()
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		if last := all[len(all)-1]; len(last.Rows) > 0 {
+			return string(last.Rows[0][0])
+		}
+		return ""
+	}
+	in("", "CREATE DATABASE "+ident(name)+" OWNER "+owner+" TEMPLATE template0 ENCODING '"+encoding+"' LOCALE_PROVIDER libc LOCALE 'C'")
+	t.Cleanup(func() {
+		if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
+			_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)")
+			closeConn(conn)
+		}
+	})
+	return in
+}
+
 func TestRestoreIntoDatabasesOfOtherEncodingsLive(t *testing.T) {
 	name := "\xf2\xe0\xe1"
 	for encoding, dump := range map[string]string{"WIN1251": "WIN1251", "SQL_ASCII": "SQL_ASCII", "KOI8R": "WIN1251", "LATIN1": "LATIN1"} {
@@ -451,34 +483,7 @@ func TestRestoreIntoDatabasesOfOtherEncodingsLive(t *testing.T) {
 			l.localTools(t)
 			l.roles(t, map[string]string{"zz_app": "LOGIN"})
 			target := l.db + "_other"
-			r, err := l.svc.row(t.Context(), l.id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			in := func(database, sql string) string {
-				t.Helper()
-				conn, err := l.svc.connect(t.Context(), r, database)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer closeConn(conn)
-				res := conn.PgConn().Exec(t.Context(), sql)
-				all, err := res.ReadAll()
-				if err != nil {
-					t.Fatalf("%s: %v", sql, err)
-				}
-				if last := all[len(all)-1]; len(last.Rows) > 0 {
-					return string(last.Rows[0][0])
-				}
-				return ""
-			}
-			in("", "CREATE DATABASE "+target+" OWNER "+ident(l.db)+" TEMPLATE template0 ENCODING '"+encoding+"' LOCALE_PROVIDER libc LOCALE 'C'")
-			t.Cleanup(func() {
-				if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
-					_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+target+" WITH (FORCE)")
-					closeConn(conn)
-				}
-			})
+			in := l.otherDB(t, target, ident(l.db), encoding)
 			in(target, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app")
 			own := ident(l.db)
 			body := "SET client_encoding = '" + dump + "';\nCREATE SCHEMA \"" + name + "\"; SET search_path = \"" + name + "\";\nCREATE TABLE \"" + name + "\" (id int); ALTER TABLE \"" + name + "\".\"" + name + "\" OWNER TO zz_app;\n" +
@@ -513,33 +518,7 @@ func TestRestoreIntoOtherEncodingsWithNamedRolesLive(t *testing.T) {
 			l.localTools(t)
 			l.roles(t, map[string]string{`"роль"`: "LOGIN", `"владелец"`: "LOGIN", "zz_app": "LOGIN"})
 			target := l.db + "_база"
-			r, err := l.svc.row(t.Context(), l.id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			in := func(database, sql string) string {
-				t.Helper()
-				conn, err := l.svc.connect(t.Context(), r, database)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer closeConn(conn)
-				all, err := conn.PgConn().Exec(t.Context(), sql).ReadAll()
-				if err != nil {
-					t.Fatalf("%s: %v", sql, err)
-				}
-				if last := all[len(all)-1]; len(last.Rows) > 0 {
-					return string(last.Rows[0][0])
-				}
-				return ""
-			}
-			in("", "CREATE DATABASE "+ident(target)+` OWNER "владелец" TEMPLATE template0 ENCODING '`+encoding+"' LOCALE_PROVIDER libc LOCALE 'C'")
-			t.Cleanup(func() {
-				if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
-					_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident(target)+" WITH (FORCE)")
-					closeConn(conn)
-				}
-			})
+			in := l.otherDB(t, target, `"владелец"`, encoding)
 			in("", "GRANT ALL ON DATABASE postgres TO zz_app")
 			in(target, `CREATE TABLE public.old (id int); CREATE TABLE public.older (id int); ALTER TABLE public.older OWNER TO zz_app`)
 			if encoding != "EUC_JP" {

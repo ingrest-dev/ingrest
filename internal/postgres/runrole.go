@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,6 +112,16 @@ func (s *Service) newRun(ctx context.Context, r db.PgInstance, owner string, ttl
 	})
 }
 
+const refusalKey = "refusal"
+
+var grantWarnings = []string{"01006", "01007"}
+
+func takeRefusal(pc *pgconn.PgConn) *pgconn.PgError {
+	pe, _ := pc.CustomData()[refusalKey].(*pgconn.PgError)
+	delete(pc.CustomData(), refusalKey)
+	return pe
+}
+
 func (s *Service) connectRun(ctx context.Context, r db.PgInstance, run *runLogin, database string, notice pgconn.NoticeHandler) (*pgx.Conn, error) {
 	user, pw := run.name, run.password
 	if user == "" {
@@ -125,7 +136,14 @@ func (s *Service) connectRun(ctx context.Context, r db.PgInstance, run *runLogin
 		return nil, err
 	}
 	cfg.RuntimeParams["role"] = run.owner
-	cfg.OnNotice = notice
+	cfg.OnNotice = func(c *pgconn.PgConn, n *pgconn.Notice) {
+		if slices.Contains(grantWarnings, n.Code) {
+			c.CustomData()[refusalKey] = (*pgconn.PgError)(n)
+		}
+		if notice != nil {
+			notice(c, n)
+		}
+	}
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if noHbaRule(err) && r.Kind == KindManaged && s.refreshHba(ctx, r) {
 		conn, err = pgx.ConnectConfig(ctx, cfg)

@@ -23,8 +23,9 @@ import (
 var (
 	extensionEntry = regexp.MustCompile(`^\d+; \d+ \d+ (?:EXTENSION - |COMMENT - EXTENSION )(\S+)`)
 	rowSecEntry    = regexp.MustCompile(`^\d+; \d+ \d+ ROW SECURITY `)
-	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+) \S*$`)
+	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+)$`)
 	defaultEntry   = regexp.MustCompile(`^\d+; \d+ \d+ DEFAULT ACL `)
+	contentEntry   = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|SEQUENCE SET) (.*)`)
 	rowsEntry      = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|BLOBS) `)
 	dbNameLine     = regexp.MustCompile(`(?m)^;\s+dbname: (.*?)\r?$`)
 	dbEntry        = regexp.MustCompile(`(?m)^\d+; 1262 \d+ DATABASE - (.*?)\r?$`)
@@ -50,17 +51,17 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 	} else if exts, err = d.extensions(); err != nil {
 		return nil, err
 	}
-	schemas, lent, err := s.addExtensions(ctx, log, r, target, owner, exts)
+	ext, err := s.addExtensions(ctx, log, r, target, owner, exts)
 	if err != nil {
 		return nil, err
 	}
-	if len(lent) > 0 {
+	if len(ext.lent) > 0 {
 		defer func() {
 			if err != nil {
 				return
 			}
 			err = s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
-				_, err := conn.Exec(ctx, wrapperRight("REVOKE", lent, "FROM", owner))
+				_, err := conn.Exec(ctx, wrapperRight("REVOKE", ext.lent, "FROM", owner))
 				return sqlErr(err)
 			})
 		}()
@@ -76,6 +77,7 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 			log.Logf("warning: the owners in the dump cannot be read, so all its objects belong to %s: %v", owner, err)
 		}
 	}
+	owners.check = len(exts) > 0 && len(owners.grants) > 0
 	log.Logf("Restoring as %s, without administrator rights", owner)
 	conn, err := s.connectRun(ctx, r, run, target, func(_ *pgconn.PgConn, n *pgconn.Notice) { log.Logf("%s: %s", n.Severity, n.Message) })
 	if err != nil {
@@ -86,7 +88,14 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		if len(owners.changes) > 0 {
 			toc = without(toc, defaultEntry)
 		}
-		list, rowSec := restoreLists(toc, schemas)
+		var closed []skippedSQL
+		toc, closed = withoutClosed(toc, ext.closed)
+		defer func() {
+			if err == nil {
+				skipped = append(closed, skipped...)
+			}
+		}()
+		list, rowSec := restoreLists(toc, ext.schemas)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
 			closeConn(conn)
 			if skipped, err = s.loadLists(ctx, log, r, d, target, run, list, rowSec); err != nil {
@@ -101,7 +110,7 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		return nil, err
 	}
 	defer src.Close()
-	res, err := runScript(ctx, conn, src, owner, schemas)
+	res, err := runScript(ctx, conn, src, owner, ext)
 	if err != nil {
 		return nil, withoutRights(err, owner)
 	}
@@ -241,7 +250,7 @@ func restoreLists(toc string, schemas []string) (list, rowSecurity string) {
 		switch {
 		case rowSecEntry.MatchString(line):
 			last.WriteString(line)
-		case extensionEntry.MatchString(line), m != nil && slices.Contains(schemas, m[1]):
+		case extensionEntry.MatchString(line), m != nil && slices.ContainsFunc(schemas, func(n string) bool { return strings.HasPrefix(m[1]+" ", n+" ") }):
 		default:
 			out.WriteString(line)
 		}
@@ -249,10 +258,30 @@ func restoreLists(toc string, schemas []string) (list, rowSecurity string) {
 	return out.String(), last.String()
 }
 
-func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance, target, owner string, exts []dumpExtension) (schemas, lent []string, err error) {
-	schemas = []string{"public"}
+func withoutClosed(toc string, closed []closedTable) (string, []skippedSQL) {
+	var out strings.Builder
+	var skipped []skippedSQL
+	for line := range strings.Lines(toc) {
+		m := contentEntry.FindStringSubmatch(line)
+		at := slices.IndexFunc(closed, func(c closedTable) bool { return m != nil && strings.HasPrefix(m[1], c.schema+" "+c.name+" ") })
+		if at < 0 {
+			out.WriteString(line)
+			continue
+		}
+		skipped = append(skipped, skippedSQL{stmt: "the content of " + closed[at].quoted, reason: closedReason})
+	}
+	return out.String(), skipped
+}
+
+type extensionPlan struct {
+	schemas, lent []string
+	closed        []closedTable
+}
+
+func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance, target, owner string, exts []dumpExtension) (plan extensionPlan, err error) {
+	plan.schemas = []string{"public"}
 	if len(exts) == 0 {
-		return schemas, nil, nil
+		return plan, nil
 	}
 	names := make([]string, len(exts))
 	for i, e := range exts {
@@ -264,30 +293,50 @@ func (s *Service) addExtensions(ctx context.Context, log Logger, r db.PgInstance
 			if err := createExtensionIn(ctx, conn, e, owner); err != nil {
 				return fmt.Errorf("extension %s: %w", e.name, sqlErr(err))
 			}
-			if e.schema != "" && !slices.Contains(schemas, e.schema) {
-				schemas = append(schemas, e.schema)
+			if e.schema != "" && !slices.Contains(plan.schemas, e.schema) {
+				plan.schemas = append(plan.schemas, e.schema)
 			}
 		}
-		if lent, err = lendWrappers(ctx, conn, owner); err != nil {
+		if plan.lent, err = lendWrappers(ctx, conn, owner); err != nil {
 			log.Logf("The restore cannot lend %s the foreign data wrappers of the dump: %v", owner, sqlErr(err))
-			lent = nil
+			plan.lent = nil
 		}
-		return sqlErr(openConfigTables(ctx, conn, owner))
+		if err := openConfigTables(ctx, conn, owner); err != nil {
+			return sqlErr(err)
+		}
+		plan.closed, err = closedTables(ctx, conn, owner)
+		return sqlErr(err)
 	})
-	return schemas, lent, err
+	return plan, err
 }
 
 func openConfigTables(ctx context.Context, conn *pgx.Conn, owner string) error {
-	rows, err := conn.Query(ctx, `SELECT c.oid::regclass::text FROM pg_extension e JOIN pg_class c ON c.oid = ANY(e.extconfig) WHERE e.extname LIKE 'postgis%' AND c.relkind = 'r'`)
+	rows, err := conn.Query(ctx, `SELECT format(CASE c.relkind WHEN 'S' THEN 'GRANT USAGE, SELECT, UPDATE ON SEQUENCE %I.%I' ELSE 'GRANT SELECT, INSERT ON TABLE %I.%I' END, n.nspname, c.relname)
+		FROM pg_extension e JOIN pg_class c ON c.oid = ANY(e.extconfig) JOIN pg_namespace n ON n.oid = c.relnamespace WHERE e.extname LIKE 'postgis%' AND c.relkind IN ('r', 'S')`)
 	if err != nil {
 		return err
 	}
-	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(tables) == 0 {
+	grants, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		return err
 	}
-	_, err = conn.Exec(ctx, "GRANT SELECT, INSERT ON "+strings.Join(tables, ", ")+" TO "+ident(owner))
-	return err
+	for _, g := range grants {
+		if _, err := conn.Exec(ctx, g+" TO "+ident(owner)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func closedTables(ctx context.Context, conn *pgx.Conn, owner string) ([]closedTable, error) {
+	rows, err := conn.Query(ctx, `SELECT DISTINCT n.nspname::text, c.relname::text, format('%I.%I', n.nspname, c.relname) FROM pg_extension e JOIN pg_class c ON c.oid = ANY(e.extconfig) JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE CASE c.relkind WHEN 'S' THEN NOT has_sequence_privilege($1::name, c.oid, 'UPDATE') ELSE NOT has_table_privilege($1::name, c.oid, 'INSERT') END`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (c closedTable, err error) {
+		return c, row.Scan(&c.schema, &c.name, &c.quoted)
+	})
 }
 
 func (s *Service) loadArchive(ctx context.Context, log Logger, r db.PgInstance, d dumpSource, target, entries string, run *runLogin) ([]skippedSQL, error) {
@@ -301,16 +350,16 @@ func (s *Service) loadArchive(ctx context.Context, log Logger, r db.PgInstance, 
 		cmd = append(cmd, "--jobs=4")
 	}
 	log.Logf("%s …", strings.Join(cmd[:3], " "))
-	out := &textx.TailWriter{Max: 1 << 20}
+	out := &restoreLog{}
 	err = s.tool(ctx, r, toolSpec{cmd: append(cmd, "/dumps/"+d.file), login: run}, io.MultiWriter(log, out))
+	skipped, ok := out.skipped()
 	if err == nil {
 		return nil, nil
 	}
-	te, failed := errors.AsType[*ToolError](err)
-	if skipped, ok := skippedCommands(out.String()); ok && failed && te.Code == 1 {
+	if te, failed := errors.AsType[*ToolError](err); ok && failed && te.Code == 1 {
 		return skipped, nil
 	}
-	if refusedRe.MatchString(out.String()) {
+	if out.refused {
 		return nil, noRights(err, run.owner)
 	}
 	return nil, err

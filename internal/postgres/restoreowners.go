@@ -54,7 +54,7 @@ func (f ownerFact) refusal(moved bool) string {
 }
 
 func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance, target, live string, run *runLogin, owners dumpOwners, skipped []skippedSQL) ([]skippedSQL, error) {
-	if len(owners.changes) == 0 {
+	if len(owners.changes) == 0 && !owners.check {
 		return skipped, nil
 	}
 	conn, err := s.connectRun(ctx, r, run, target, nil)
@@ -71,9 +71,11 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 			return nil, sqlErr(err)
 		}
 	}
-	if err := owners.recode(ctx, conn, run.owner); err != nil {
+	lost, err := owners.recode(ctx, conn, run.owner)
+	if err != nil {
 		return nil, sqlErr(err)
 	}
+	skipped = append(skipped, lost...)
 	changed, err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved)
 	if err != nil {
 		return nil, err
@@ -81,7 +83,35 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if run.name == "" && !changed {
 		return skipped, nil
 	}
-	return repeatGrants(ctx, conn, owners.grants, skipped)
+	if skipped, err = repeatGrants(ctx, conn, owners.grants, skipped); err != nil {
+		return nil, err
+	}
+	return skipped, s.leaveOwners(ctx, r, run)
+}
+
+func (s *Service) leaveOwners(ctx context.Context, r db.PgInstance, run *runLogin) error {
+	if run.name == "" {
+		return nil
+	}
+	return s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
+		rows, err := conn.Query(ctx, "SELECT DISTINCT pg_get_userbyid(m.roleid)::text FROM pg_auth_members m JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = $1", run.name)
+		if err != nil {
+			return sqlErr(err)
+		}
+		roles, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return sqlErr(err)
+		}
+		for _, role := range roles {
+			if role == run.owner {
+				continue
+			}
+			if _, err := conn.Exec(ctx, "REVOKE "+ident(role)+" FROM "+ident(run.name)); err != nil {
+				return sqlErr(err)
+			}
+		}
+		return nil
+	})
 }
 
 func setEncoding(ctx context.Context, conn *pgx.Conn, name string) error {
@@ -89,17 +119,16 @@ func setEncoding(ctx context.Context, conn *pgx.Conn, name string) error {
 	return err
 }
 
-func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) error {
+func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) (lost []skippedSQL, err error) {
 	if d.encoding == "" || strings.EqualFold(d.encoding, serverEncoding(conn)) {
-		return nil
+		return nil, nil
 	}
-	err := setEncoding(ctx, conn, d.encoding)
-	if err != nil {
-		return err
+	if err = setEncoding(ctx, conn, d.encoding); err != nil {
+		return nil, err
 	}
 	for i, o := range d.changes {
 		if d.changes[i], err = o.recoded(ctx, conn); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	d.changes = slices.DeleteFunc(d.changes, func(o ownerSQL) bool { return o.role == owner })
@@ -107,16 +136,17 @@ func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) e
 	for _, g := range d.grants {
 		text, err := recoded(ctx, conn, g.runs[0], serverEncoding(conn))
 		if unreadable(err) {
+			lost = append(lost, skippedSQL{stmt: g.stmt, reason: sqlErr(err).Error()})
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		g.runs = []string{text}
 		grants = append(grants, g)
 	}
 	d.grants = grants
-	return setEncoding(ctx, conn, serverEncoding(conn))
+	return lost, setEncoding(ctx, conn, serverEncoding(conn))
 }
 
 func execOne(ctx context.Context, conn *pgx.Conn, stmt string, args ...string) (refused *pgconn.PgError, err error) {
@@ -124,11 +154,12 @@ func execOne(ctx context.Context, conn *pgx.Conn, stmt string, args ...string) (
 	for i, a := range args {
 		values[i] = []byte(a)
 	}
+	_ = takeRefusal(conn.PgConn())
 	err = conn.PgConn().ExecParams(ctx, stmt, values, nil, nil, nil).Read().Err
 	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && !conn.IsClosed() {
 		return pe, nil
 	}
-	return nil, err
+	return takeRefusal(conn.PgConn()), err
 }
 
 func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []grantSQL, skipped []skippedSQL) ([]skippedSQL, error) {
