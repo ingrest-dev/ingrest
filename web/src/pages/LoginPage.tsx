@@ -10,6 +10,7 @@ import {
   loginTotp,
   type StepOutBody,
 } from "@/api/gen";
+import { ApiError } from "@/api/http";
 import AuthShell from "@/components/AuthShell";
 import CodeView from "@/components/CodeView";
 import PasswordInput from "@/components/PasswordInput";
@@ -98,7 +99,11 @@ export default function LoginPage() {
       await signedIn(data.csrf_token);
       done();
     } catch (err) {
-      setError(describeError(err));
+      setError(
+        err instanceof ApiError && err.code === "invalid_credentials"
+          ? t("auth.passkeyRejected")
+          : describeError(err),
+      );
     } finally {
       setBusy("");
     }

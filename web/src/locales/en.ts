@@ -275,6 +275,7 @@ export default {
     passkeyStepTitle: "Confirm with a passkey",
     passkeyStepHint: "This account has a passkey, so the password alone does not sign in.",
     passkeyElsewhere: "Passkeys work only at {{domain}}. Open the panel there to sign in.",
+    passkeyRejected: "The panel does not know this passkey. Try again and choose another one.",
     passkeyLost:
       "Lost every passkey? Run sudo ingrest reset-2fa on the server: sign-in then needs only the password.",
     panel: {

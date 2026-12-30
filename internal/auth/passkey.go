@@ -94,11 +94,27 @@ func (s *Service) BeginPasskeyLogin(ctx context.Context, ip string) (*protocol.C
 	if d := s.limiter.Blocked(ip); d > 0 {
 		return nil, "", &LockedError{RetryAfter: d}
 	}
-	assertion, sd, err := wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+	verify := webauthn.WithUserVerification(protocol.VerificationRequired)
+	bound := s.passedPassword(ip)
+	begin := func() (*protocol.CredentialAssertion, *webauthn.SessionData, error) {
+		return wa.BeginDiscoverableLogin(verify)
+	}
+	if bound {
+		user, err := s.loadAdminUser(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(user.creds) > 0 {
+			begin = func() (*protocol.CredentialAssertion, *webauthn.SessionData, error) {
+				return wa.BeginLogin(user, verify)
+			}
+		}
+	}
+	assertion, sd, err := begin()
 	if err != nil {
 		return nil, "", err
 	}
-	id := s.newChallenge(&challenge{kind: kindPasskeyLogin, ip: ip, webauthn: sd, bound: s.passedPassword(ip)})
+	id := s.newChallenge(&challenge{kind: kindPasskeyLogin, ip: ip, webauthn: sd, bound: bound})
 	return assertion, id, nil
 }
 
@@ -132,13 +148,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, ip, userAgent, challen
 	if err != nil {
 		return nil, err
 	}
-	handler := func(_, userHandle []byte) (webauthn.User, error) {
-		if !bytes.Equal(userHandle, user.WebAuthnID()) {
-			return nil, ErrInvalidCredentials
-		}
-		return user, nil
-	}
-	_, cred, err := wa.ValidatePasskeyLogin(handler, *c.webauthn, parsed)
+	cred, err := validatePasskey(wa, user, *c.webauthn, parsed)
 	if err != nil {
 		failed = true
 		return nil, ErrInvalidCredentials
@@ -147,6 +157,19 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, ip, userAgent, challen
 		return nil, err
 	}
 	return s.completeLogin(ctx, c, ip, userAgent)
+}
+
+func validatePasskey(wa *webauthn.WebAuthn, user *adminUser, sd webauthn.SessionData, parsed *protocol.ParsedCredentialAssertionData) (*webauthn.Credential, error) {
+	if len(sd.UserID) > 0 {
+		return wa.ValidateLogin(user, sd, parsed)
+	}
+	_, cred, err := wa.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
+		if !bytes.Equal(userHandle, user.WebAuthnID()) {
+			return nil, ErrInvalidCredentials
+		}
+		return user, nil
+	}, sd, parsed)
+	return cred, err
 }
 
 func (s *Service) saveCredential(ctx context.Context, cred *webauthn.Credential) error {
