@@ -65,15 +65,8 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 			})
 		}()
 	}
-	run := &runLogin{owner: owner}
-	if err := s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
-		rights, err := rightsOf(ctx, conn, target)
-		if err != nil || !rights.adminSuper {
-			return err
-		}
-		run, err = s.newRun(ctx, r, owner, 0)
-		return err
-	}); err != nil {
+	run, err := s.restoreLogin(ctx, r, target, owner)
+	if err != nil {
 		return nil, err
 	}
 	defer func() { s.dropRun(ctx, r, run) }()
@@ -96,15 +89,8 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		list, rowSec := restoreLists(toc, schemas)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
 			closeConn(conn)
-			if skipped, err = s.loadArchive(ctx, log, r, d, target, list, run); err != nil {
-				return skipped, err
-			}
-			if rowSec != "" {
-				more, err := s.loadArchive(ctx, log, r, d, target, rowSec, run)
-				if err != nil {
-					return nil, err
-				}
-				skipped = append(skipped, more...)
+			if skipped, err = s.loadLists(ctx, log, r, d, target, run, list, rowSec); err != nil {
+				return nil, err
 			}
 			return s.finishOwners(ctx, log, r, target, live, run, owners, skipped)
 		}
@@ -123,6 +109,33 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		owners = res.owners
 	}
 	return s.finishOwners(ctx, log, r, target, live, run, owners, res.skipped)
+}
+
+func (s *Service) restoreLogin(ctx context.Context, r db.PgInstance, target, owner string) (*runLogin, error) {
+	run := &runLogin{owner: owner}
+	err := s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
+		rights, err := rightsOf(ctx, conn, target)
+		if err != nil || !rights.adminSuper {
+			return err
+		}
+		run, err = s.newRun(ctx, r, owner, 0)
+		return err
+	})
+	return run, err
+}
+
+func (s *Service) loadLists(ctx context.Context, log Logger, r db.PgInstance, d dumpSource, target string, run *runLogin, lists ...string) (skipped []skippedSQL, err error) {
+	for _, list := range lists {
+		if list == "" {
+			continue
+		}
+		left, err := s.loadArchive(ctx, log, r, d, target, list, run)
+		if err != nil {
+			return nil, err
+		}
+		skipped = append(skipped, left...)
+	}
+	return skipped, nil
 }
 
 func (d dumpSource) extensions() ([]dumpExtension, error) {
