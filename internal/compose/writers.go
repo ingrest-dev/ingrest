@@ -20,6 +20,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/ingrest-dev/ingrest/internal/engine"
+	"github.com/ingrest-dev/ingrest/internal/jobs"
 )
 
 func LinkIn(root *os.Root, rel string) (string, error) {
@@ -42,7 +43,7 @@ func LinkIn(root *os.Root, rel string) (string, error) {
 
 const (
 	restartWait  = 5 * time.Minute
-	canceledWait = 15 * time.Second
+	shutdownWait = 12 * time.Second
 )
 
 type Stopped struct {
@@ -59,10 +60,11 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 		return
 	}
 	limit := restartWait
-	if ctx.Err() != nil {
-		limit = canceledWait
+	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), jobs.ErrCanceled) {
+		limit = shutdownWait
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	base := context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(base, limit)
 	defer cancel()
 	left := slices.Clone(w.items)
 	slices.Reverse(left)
@@ -75,12 +77,13 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 		res := w.api.ContainerWait(ctx, last[0].ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
 		select {
 		case <-res.Result:
+			left = append(last, left...)
 		case err := <-res.Error:
-			if err != nil {
-				_, _ = fmt.Fprintf(w.out, "warning: %s is still stopping: %v\n", canonicalName(last[0]), err)
-			}
+			_, _ = fmt.Fprintf(w.out, "warning: %s is still stopping and stays off: %v\n", canonicalName(last[0]), err)
 		}
-		_, errs = w.startAll(ctx, append(last, left...), check)
+		ctx, cancel := context.WithTimeout(base, limit/4)
+		defer cancel()
+		_, errs = w.startAll(ctx, left, check)
 	}
 	for _, err := range errs {
 		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)

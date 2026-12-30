@@ -271,9 +271,11 @@ func TestCanceledJobStaysCanceledWhateverItReturns(t *testing.T) {
 		st, _, b := setup(t)
 		r := NewRunner(st, b, 1)
 		started := make(chan struct{})
+		var cause error
 		r.Register(Kind{Name: "tool", Handler: func(ctx context.Context, _ *Run) (any, error) {
 			close(started)
 			<-ctx.Done()
+			cause = context.Cause(ctx)
 			return nil, errors.New("docker compose up exited with code -1")
 		}})
 		start(t, r)
@@ -287,6 +289,9 @@ func TestCanceledJobStaysCanceledWhateverItReturns(t *testing.T) {
 		}
 		if got := waitDone(t, r, j.ID); got.Status != StatusCanceled {
 			t.Fatalf("status %s", got.Status)
+		}
+		if !errors.Is(cause, ErrCanceled) {
+			t.Fatalf("cause %v, want the job canceled and not a panel stop", cause)
 		}
 	})
 }

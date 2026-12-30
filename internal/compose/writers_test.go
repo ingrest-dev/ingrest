@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
+
+	"github.com/ingrest-dev/ingrest/internal/jobs"
 )
 
 func TestStopWriters(t *testing.T) {
@@ -52,6 +54,10 @@ func TestStopWriters(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/wait"):
 			<-exited
+			if missing == id {
+				http.Error(w, `{"message":"timed out"}`, http.StatusInternalServerError)
+				return
+			}
 			started = append(started, "waited for "+id)
 			_, _ = io.WriteString(w, `{"StatusCode":0}`)
 		case strings.HasSuffix(r.URL.Path, "/start") && id == missing:
@@ -128,6 +134,13 @@ func TestStopWriters(t *testing.T) {
 	w, out = stop(ctx, true, "parent")
 	w.Restart(ctx, fine)
 	expect("canceled while stopping", out, "", "parent", "waited for looping", "looping")
+
+	missing = "looping"
+	ctx, stopJob := context.WithCancelCause(t.Context())
+	onStop = func() { stopJob(jobs.ErrCanceled) }
+	w, out = stop(ctx, true, "parent")
+	w.Restart(ctx, fine)
+	expect("still stopping", out, "looping is still stopping and stays off", "parent")
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil

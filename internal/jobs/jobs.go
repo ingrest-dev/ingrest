@@ -41,6 +41,7 @@ var (
 	ErrUnknownKind = errors.New("unknown job kind")
 	ErrNotFound    = errors.New("job not found")
 	ErrFinished    = errors.New("job already finished")
+	ErrCanceled    = errors.New("job canceled")
 )
 
 type Handler func(ctx context.Context, run *Run) (any, error)
@@ -528,7 +529,8 @@ func (r *Runner) dispatch(ctx context.Context, rows []db.Job) {
 		}
 		r.locks[row.LockKey] = true
 		r.running++
-		jctx, cancel := context.WithCancel(ctx)
+		jctx, stop := context.WithCancelCause(ctx)
+		cancel := func() { stop(ErrCanceled) }
 		r.cancels[row.ID] = cancel
 		r.started[row.ID] = time.Now()
 		r.mu.Unlock()
