@@ -205,6 +205,10 @@ func openToAll(root *os.Root, entries []string) bool {
 	if err := syscall.Statfs(root.Name(), &st); err != nil || st.Type == fuseMagic {
 		return false
 	}
+	closed := slices.ContainsFunc([]string{".", baseFolder}, func(dir string) bool {
+		fi, err := root.Stat(dir)
+		return err == nil && fi.Mode().Perm()&0o001 == 0
+	})
 	for _, e := range entries {
 		if err := fs.WalkDir(root.FS(), e, func(p string, _ fs.DirEntry, err error) error {
 			if err != nil {
@@ -216,6 +220,9 @@ func openToAll(root *os.Root, entries []string) bool {
 			}
 			if !fi.IsDir() && !fi.Mode().IsRegular() {
 				return errors.New("unexpected file type")
+			}
+			if !closed {
+				return fs.ErrPermission
 			}
 			if err := root.Chmod(p, modeForAll(fi)); err != nil {
 				return err
