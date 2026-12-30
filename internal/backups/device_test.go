@@ -137,11 +137,16 @@ func (r *deviceRig) settled() *BackupDevice {
 
 func (r *deviceRig) ran(status, msg string, ago time.Duration) {
 	r.Helper()
+	r.ranFor(status, msg, "", ago)
+}
+
+func (r *deviceRig) ranFor(status, msg, reason string, ago time.Duration) {
+	r.Helper()
 	id, at := uuid.Must(uuid.NewV7()).String(), r.s.now().Add(-ago).UTC()
 	if err := r.s.deps.Store.Q.InsertBackupRun(r.Context(), db.InsertBackupRunParams{ID: id, SetID: r.made.Repository, Kind: "backup", Trigger: "schedule", Status: "running", StartedAt: at}); err != nil {
 		r.Fatal(err)
 	}
-	r.s.finish(r.Context(), id, at, result{status: status, err: msg})
+	r.s.finish(r.Context(), id, at, result{status: status, err: msg, reason: reason})
 	if _, err := r.s.deps.Store.DB.ExecContext(r.Context(), "UPDATE backup_runs SET finished_at = ? WHERE id = ?", at, id); err != nil {
 		r.Fatal(err)
 	}
@@ -341,6 +346,57 @@ func TestDeviceDue(t *testing.T) {
 	due("done", false)
 	r.skip(72 * time.Hour)
 	due("missed days are one run", true)
+	r.ran("succeeded", "", 0)
+	r.skip(25 * time.Hour)
+	for range 3 {
+		r.ranFor("failed", "gone", ReasonDeviceOffline, 0)
+		due("the link was lost: the next connection continues", true)
+	}
+	r.ran("failed", "disk", 0)
+	due("lost links do not make the pause shorter", false)
+	r.skip(time.Minute)
+	due("lost links do not make the pause longer", true)
+	r.ranFor("failed", "canceled", ReasonCanceled, 0)
+	due("a cancelled run is not started again", false)
+	r.skip(time.Hour)
+	due("an hour after the cancel", false)
+	r.skip(24 * time.Hour)
+	due("the next slot after the cancel", true)
+}
+
+func TestStoppedRunReason(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	if got := stopReason(ctx); got != "" {
+		t.Fatalf("a running job: %q", got)
+	}
+	cancel()
+	if got := stopReason(ctx); got != ReasonCanceled {
+		t.Fatalf("a cancelled job: %q", got)
+	}
+	r := newDeviceRig(t)
+	got := make(chan string, 1)
+	runner := jobs.NewRunner(r.s.deps.Store, events.NewBroker(), 1)
+	started := make(chan struct{})
+	runner.Register(jobs.Kind{Name: "wait", Handler: func(ctx context.Context, _ *jobs.Run) (any, error) {
+		close(started)
+		<-ctx.Done()
+		got <- stopReason(ctx)
+		return nil, ctx.Err()
+	}})
+	panel, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := runner.Start(panel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Submit(t.Context(), jobs.Spec{Kind: "wait"}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	stop()
+	if why := <-got; why != "" {
+		t.Fatalf("a panel restart looks like a cancel: %q", why)
+	}
+	runner.Wait()
 }
 
 func TestDeviceHealth(t *testing.T) {
@@ -354,7 +410,7 @@ func TestDeviceHealth(t *testing.T) {
 		}
 		return list[0]
 	}
-	r.ran("failed", ErrDeviceOffline.Error(), time.Hour)
+	r.ranFor("failed", "gone", ReasonDeviceOffline, time.Hour)
 	if h := health(); !h.Device || !h.Notify || !h.Scheduled || len(h.Failures) != 0 {
 		t.Fatalf("a closed laptop is a failure: %+v", h)
 	}
@@ -476,7 +532,7 @@ func TestDeviceBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = r.settled()
-	if d.LastRun.Status != "failed" || !strings.Contains(d.LastRun.Error, ErrDeviceOffline.Error()) || d.Connected {
+	if d.LastRun.Status != "failed" || d.LastRun.Reason != ReasonDeviceOffline || d.Connected {
 		t.Fatalf("cut backup %+v", d.LastRun)
 	}
 	if h, _ := r.s.Health(ctx); len(h) != 1 || len(h[0].Failures) != 0 {
@@ -508,7 +564,7 @@ func TestDeviceBackup(t *testing.T) {
 	if _, _, err := r.s.RunDevice(ctx, r.made.ID, r.made.StorageKey, ""); err != nil {
 		t.Fatal(err)
 	}
-	if d = r.settled(); d.LastRun.Status != "failed" || !strings.Contains(d.LastRun.Error, errDeviceFull.Error()) {
+	if d = r.settled(); d.LastRun.Status != "failed" || d.LastRun.Reason != ReasonDeviceFull {
 		t.Fatalf("full computer %+v", d.LastRun)
 	}
 }

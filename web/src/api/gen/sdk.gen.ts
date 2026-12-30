@@ -1442,7 +1442,7 @@ export const listBackupOffers = <ThrowOnError extends boolean = true>(options?: 
 /**
  * Offer the copies of another server, kept on this computer
  *
- * The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel.
+ * The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel. Offering the same copies with the same password again keeps the id and gives a new key.
  */
 export const createBackupOffer = <ThrowOnError extends boolean = true>(options: Options<CreateBackupOfferData, ThrowOnError>): RequestResult<CreateBackupOfferResponses, CreateBackupOfferErrors, ThrowOnError> => (options.client ?? client).post<CreateBackupOfferResponses, CreateBackupOfferErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

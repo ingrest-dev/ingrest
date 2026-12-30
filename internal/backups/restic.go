@@ -388,7 +388,7 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 		if errors.Is(context.Cause(ctx), devlink.ErrOffline) {
 			return ErrDeviceOffline
 		}
-		if r.device != nil && strings.Contains(stderr.buf.String(), "(507)") {
+		if r.device != nil && ee.ExitCode() != exitIncomplete && strings.Contains(stderr.buf.String(), "unexpected HTTP response (507)") {
 			return errDeviceFull
 		}
 		if ctx.Err() != nil {

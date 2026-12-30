@@ -227,6 +227,7 @@ type BackupRun struct {
 	FinishedAt sql.NullTime
 	DurationMs int64
 	Details    string
+	Reason     string
 }
 
 type BackupSet struct {

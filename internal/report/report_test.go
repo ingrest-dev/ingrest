@@ -380,6 +380,7 @@ func TestHighlightThresholds(t *testing.T) {
 			{Name: "daily", Scheduled: true, CreatedAt: now.Add(-100 * time.Hour), LastSuccess: new(now.Add(-72 * time.Hour))},
 			{Name: "fresh", Scheduled: true, CreatedAt: now.Add(-100 * time.Hour), LastSuccess: new(now.Add(-time.Hour))},
 			{Name: "manual", CreatedAt: now.Add(-1000 * time.Hour)},
+			{Name: "laptop", Device: true, Scheduled: true, CreatedAt: now.Add(-1000 * time.Hour), LastSuccess: new(now.Add(-6 * 24 * time.Hour))},
 		},
 	}
 	rep := build(t, as("*:read"), w.sources(), "1d")

@@ -71,7 +71,7 @@ INSERT INTO backup_runs (id, set_id, kind, trigger, actor, status, job_id, start
 UPDATE backup_runs SET job_id = ? WHERE id = ?;
 
 -- name: FinishBackupRun :exec
-UPDATE backup_runs SET status = ?, snapshot = ?, added = ?, total = ?, files = ?, warnings = ?, error = ?, finished_at = ?, duration_ms = ? WHERE id = ?;
+UPDATE backup_runs SET status = ?, snapshot = ?, added = ?, total = ?, files = ?, warnings = ?, error = ?, reason = ?, finished_at = ?, duration_ms = ? WHERE id = ?;
 
 -- name: SetBackupRunDetails :exec
 UPDATE backup_runs SET details = ? WHERE id = ?;
@@ -103,8 +103,11 @@ SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'suc
 -- name: LastStoredBackupRun :one
 SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status IN ('succeeded', 'partial') ORDER BY id DESC LIMIT 1;
 
+-- name: LastAnsweredBackupRun :one
+SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND (status IN ('succeeded', 'partial') OR reason = 'canceled') ORDER BY id DESC LIMIT 1;
+
 -- name: CountFailedBackupRuns :one
-SELECT count(*) FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'failed' AND id > ?;
+SELECT count(*) FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'failed' AND reason != 'device_offline' AND id > ?;
 
 -- name: ListBackupStoragesOfKind :many
 SELECT * FROM backup_storages WHERE node_id = ? AND kind = ? ORDER BY name;

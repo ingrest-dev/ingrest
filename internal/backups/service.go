@@ -746,7 +746,7 @@ func (s *Service) TestStoredStorage(ctx context.Context, id string, in BackupSto
 func runView(r db.BackupRun) *BackupRun {
 	out := &BackupRun{
 		ID: r.ID, SetID: r.SetID, Kind: r.Kind, Trigger: r.Trigger, Actor: r.Actor, Status: r.Status, JobID: r.JobID, Snapshot: r.Snapshot,
-		Added: r.Added, Total: r.Total, Files: r.Files, Error: r.Error, StartedAt: r.StartedAt, Duration: float64(r.DurationMs) / 1000, Warnings: []string{},
+		Added: r.Added, Total: r.Total, Files: r.Files, Error: r.Error, Reason: r.Reason, StartedAt: r.StartedAt, Duration: float64(r.DurationMs) / 1000, Warnings: []string{},
 	}
 	if r.Warnings != "" {
 		_ = json.Unmarshal([]byte(r.Warnings), &out.Warnings)

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
@@ -980,8 +981,6 @@ func (s *Service) evalContainers(ctx context.Context, r AlertRule, ec evalCtx) (
 	return out, nil
 }
 
-const deviceBackupHours = 7 * 24
-
 func (s *Service) evalBackup(ctx context.Context, r AlertRule, ec evalCtx) ([]finding, error) {
 	p := r.Params
 	if s.deps.Backups == nil {
@@ -1005,7 +1004,7 @@ func (s *Service) evalBackup(ctx context.Context, r AlertRule, ec evalCtx) ([]fi
 		}
 		limit := int(p.Threshold)
 		if h.Device {
-			limit = max(limit, deviceBackupHours)
+			limit = max(limit, int(backups.DeviceStale/time.Hour))
 		}
 		last := h.CreatedAt
 		detail := tr(ec.lang, "backup.never")

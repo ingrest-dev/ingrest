@@ -74,8 +74,8 @@ func (a *App) summaryBackup(ctx context.Context) (*summary.SummaryBackup, error)
 	out := &summary.SummaryBackup{OK: true}
 	var last time.Time
 	for _, s := range sets {
-		if s.LastSuccess != nil && s.LastSuccess.After(last) {
-			last = *s.LastSuccess
+		if s.LastStored != nil && s.LastStored.After(last) {
+			last = *s.LastStored
 		}
 		out.OK = out.OK && !slices.ContainsFunc(s.Failures, func(f backups.HealthFailure) bool { return f.Kind == "backup" })
 	}
@@ -87,9 +87,12 @@ func (a *App) summaryBackup(ctx context.Context) (*summary.SummaryBackup, error)
 
 func (a *App) summaryDevices(ctx context.Context) ([]summary.SummaryDevice, error) {
 	list, err := a.Backups.DeviceSignals(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]summary.SummaryDevice, 0, len(list))
 	for _, d := range list {
 		out = append(out, summary.SummaryDevice{ID: d.ID, Due: d.Due, Wanted: d.Wanted})
 	}
-	return out, err
+	return out, nil
 }

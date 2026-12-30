@@ -30,6 +30,10 @@ export function ownStorages(storages: BackupStorage[]): BackupStorage[] {
   return storages.filter((s) => s.kind !== "device");
 }
 
+export function cutShort(run?: BackupRun | null): boolean {
+  return run?.reason === "device_offline";
+}
+
 export function setDevice(set: BackupSet, storages: BackupStorage[]) {
   return storages.find((s) => s.kind === "device" && set.spec.storages.includes(s.id))?.device;
 }

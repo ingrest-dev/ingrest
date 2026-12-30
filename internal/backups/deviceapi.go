@@ -2,7 +2,6 @@ package backups
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -202,11 +201,8 @@ func refuseChannel(w http.ResponseWriter, err error) {
 	var se *api.Error
 	if !errors.As(err, &se) {
 		slog.Error("backup device channel", "err", err)
-		se = api.NewError(http.StatusInternalServerError, "internal", "internal error")
 	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(se.GetStatus())
-	_ = json.NewEncoder(w).Encode(se)
+	api.WriteProblem(w, err)
 }
 
 func channelAllowed(ctx context.Context) error {
@@ -250,7 +246,9 @@ func (s *Service) DeviceChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.storageRow(ctx, st.ID); err != nil {
-		s.dropDevice(st.ID)
+		if errors.Is(err, ErrNotFound) {
+			s.dropDevice(st.ID)
+		}
 		refuseChannel(w, deviceErr(err))
 		return
 	}

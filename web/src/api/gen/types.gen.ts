@@ -1321,6 +1321,10 @@ export type BackupDeviceRun = {
     error?: string;
     finished_at?: string;
     id: string;
+    /**
+     * Why the run stopped, when it is one of the known cases
+     */
+    reason?: 'canceled' | 'device_offline' | 'device_full';
     started_at: string;
     status: 'succeeded' | 'partial' | 'failed';
     /**
@@ -1794,6 +1798,10 @@ export type BackupRun = {
     id: string;
     job_id?: string;
     kind: 'backup' | 'check' | 'test' | 'restore';
+    /**
+     * Why the run stopped, when it is one of the known cases
+     */
+    reason?: 'canceled' | 'device_offline' | 'device_full';
     /**
      * Restore runs: what was asked and what each item became
      */
@@ -10165,7 +10173,7 @@ export type ReportBackups = {
      */
     skipped?: 'scope' | 'off';
     /**
-     * Scheduled sets without a successful run for 48 hours
+     * Scheduled sets without a successful run for 48 hours, or 7 days when a computer keeps the copies
      */
     stale?: Array<ReportBackupSet>;
 };

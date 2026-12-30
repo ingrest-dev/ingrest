@@ -258,7 +258,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		}, Canceled: func(ctx context.Context, j *jobs.Job) {
 			var p RunParams
 			if err := json.Unmarshal(j.Params, &p); err == nil {
-				svc.finish(ctx, p.Run, j.CreatedAt, result{status: "failed", err: "canceled before start"})
+				svc.finish(ctx, p.Run, j.CreatedAt, result{status: "failed", err: "canceled before start", reason: ReasonCanceled})
 			}
 		}})
 	}

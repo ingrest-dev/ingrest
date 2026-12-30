@@ -319,6 +319,7 @@ type BackupRun struct {
 	Files      int64                 `json:"files"`
 	Warnings   []string              `json:"warnings"`
 	Error      string                `json:"error,omitempty"`
+	Reason     string                `json:"reason,omitempty" enum:"canceled,device_offline,device_full" doc:"Why the run stopped, when it is one of the known cases"`
 	StartedAt  time.Time             `json:"started_at"`
 	FinishedAt *time.Time            `json:"finished_at,omitempty"`
 	Duration   float64               `json:"duration" doc:"Seconds"`

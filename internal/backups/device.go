@@ -27,6 +27,11 @@ import (
 
 const (
 	DeviceKeyPrefix = "igs_"
+	DeviceStale     = 7 * 24 * time.Hour
+
+	ReasonCanceled      = "canceled"
+	ReasonDeviceOffline = "device_offline"
+	ReasonDeviceFull    = "device_full"
 
 	deviceGrace  = 5 * time.Minute
 	deviceWanted = 5 * time.Minute
@@ -82,6 +87,7 @@ type BackupDeviceRun struct {
 	ID         string     `json:"id"`
 	Status     string     `json:"status" enum:"succeeded,partial,failed"`
 	Error      string     `json:"error,omitempty"`
+	Reason     string     `json:"reason,omitempty" enum:"canceled,device_offline,device_full" doc:"Why the run stopped, when it is one of the known cases"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	Added      int64      `json:"added" doc:"Bytes added to the repository"`
@@ -222,15 +228,15 @@ func deviceSet(set db.BackupSet, storages []db.BackupStorage) bool {
 	return err == nil && len(sp.Storages) == 1 && slices.ContainsFunc(storages, func(st db.BackupStorage) bool { return st.ID == sp.Storages[0] && st.Kind == KindDevice })
 }
 
-func (s *Service) deviceSets(ctx context.Context) map[string]string {
+func (s *Service) deviceSets(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
 	devices, err := s.deps.Store.Q.ListBackupStoragesOfKind(ctx, db.ListBackupStoragesOfKindParams{NodeID: store.LocalNode, Kind: KindDevice})
 	if err != nil || len(devices) == 0 {
-		return out
+		return out, err
 	}
 	sets, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	for _, set := range sets {
 		if deviceSet(set, devices) {
@@ -238,7 +244,7 @@ func (s *Service) deviceSets(ctx context.Context) map[string]string {
 			out[set.ID] = sp.Storages[0]
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Service) deviceReady(ctx context.Context, set db.BackupSet) error {
@@ -263,7 +269,7 @@ func deviceSpec(sp *BackupSetSpec, storage string) {
 
 func (s *Service) deviceNext(ctx context.Context, set db.BackupSet, sp BackupSetSpec) (time.Time, error) {
 	next, after := set.CreatedAt, ""
-	last, err := s.deps.Store.Q.LastStoredBackupRun(ctx, set.ID)
+	last, err := s.deps.Store.Q.LastAnsweredBackupRun(ctx, set.ID)
 	switch {
 	case err == nil:
 		after = last.ID
@@ -282,6 +288,9 @@ func (s *Service) deviceNext(ctx context.Context, set db.BackupSet, sp BackupSet
 	run, err := s.deps.Store.Q.LastBackupRunOfKind(ctx, db.LastBackupRunOfKindParams{SetID: set.ID, Kind: "backup"})
 	if err != nil {
 		return time.Time{}, err
+	}
+	if run.Reason == ReasonDeviceOffline {
+		return next, nil
 	}
 	ended := run.StartedAt
 	if run.FinishedAt.Valid {
@@ -320,7 +329,10 @@ func (s *Service) tickDevice(ctx context.Context, set db.BackupSet, device strin
 
 func (s *Service) DeviceSignals(ctx context.Context) ([]DeviceSignal, error) {
 	out := []DeviceSignal{}
-	devices := s.deviceSets(ctx)
+	devices, err := s.deviceSets(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if len(devices) == 0 {
 		return out, nil
 	}
@@ -487,7 +499,7 @@ func (s *Service) Device(ctx context.Context, id, key string) (*BackupDevice, er
 	out.Due = v.NextRun != nil && v.Running == nil && !v.NextRun.After(s.now())
 	if last := v.LastRun; last != nil {
 		out.LastRun = &BackupDeviceRun{
-			ID: last.ID, Status: last.Status, Error: last.Error, StartedAt: last.StartedAt, FinishedAt: last.FinishedAt, Added: last.Added, Total: last.Total, Warnings: last.Warnings,
+			ID: last.ID, Status: last.Status, Error: last.Error, Reason: last.Reason, StartedAt: last.StartedAt, FinishedAt: last.FinishedAt, Added: last.Added, Total: last.Total, Warnings: last.Warnings,
 		}
 	}
 	ok, err := s.deps.Store.Q.LastSucceededBackupRun(ctx, set.ID)

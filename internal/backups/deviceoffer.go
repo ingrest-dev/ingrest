@@ -87,21 +87,42 @@ func closeOffers(list []*deviceOffer) {
 	}
 }
 
+func (s *Service) renewOffer(repo string, in BackupOfferInput, key string) *BackupOfferCreated {
+	s.devices.mu.Lock()
+	defer s.devices.mu.Unlock()
+	for id, o := range s.devices.offers {
+		if o.repo == repo && subtle.ConstantTimeCompare([]byte(o.password), []byte(in.Password)) == 1 {
+			o.view.Name, o.view.Server = offerNames(in)
+			o.keyHash, o.seen = textx.SHA256Hex([]byte(key)), s.now()
+			return &BackupOfferCreated{ID: id, StorageKey: key}
+		}
+	}
+	return nil
+}
+
+func offerNames(in BackupOfferInput) (name, server string) {
+	return cleanDeviceName(in.Name), textx.Clip(textx.Printable(in.Server), 64)
+}
+
 func (s *Service) OfferDevice(ctx context.Context, in BackupOfferInput) (*BackupOfferCreated, error) {
 	s.sweepOffers()
 	repo, err := uuid.Parse(in.Repository)
 	if err != nil {
 		return nil, invalid("repository", "not a repository id")
 	}
-	id := uuid.Must(uuid.NewV7()).String()
 	key := DeviceKeyPrefix + randutil.Token(32)
+	if again := s.renewOffer(repo.String(), in, key); again != nil {
+		return again, nil
+	}
+	id := uuid.Must(uuid.NewV7()).String()
 	port, err := devlink.OpenReadOnly(context.WithoutCancel(ctx), filepath.Join(s.deps.Sockets, id+".sock"), repo.String())
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
+	name, server := offerNames(in)
 	o := &deviceOffer{
-		view: BackupOffer{ID: id, Name: cleanDeviceName(in.Name), Server: textx.Clip(textx.Printable(in.Server), 64), CreatedAt: now.UTC(), Keys: offerPrefix + id},
+		view: BackupOffer{ID: id, Name: name, Server: server, CreatedAt: now.UTC(), Keys: offerPrefix + id},
 		repo: repo.String(), password: in.Password, keyHash: textx.SHA256Hex([]byte(key)), seen: now, port: port,
 	}
 	var old []*deviceOffer
@@ -233,7 +254,7 @@ func registerOffers(r *api.Registry, svc *Service, tag string) {
 	api.Register(r, api.Op{
 		ID: "createBackupOffer", Method: http.MethodPost, Path: path, Tag: tag, Scope: auth.ScopeBackupsDevice, NoMCP: true, Status: http.StatusCreated,
 		Summary:     "Offer the copies of another server, kept on this computer",
-		Description: "The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel.",
+		Description: "The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel. Offering the same copies with the same password again keeps the id and gives a new key.",
 	}, func(ctx context.Context, in *offerCreateIn) (*offerCreateOut, error) {
 		if err := LocalOnly(ctx); err != nil {
 			return nil, err

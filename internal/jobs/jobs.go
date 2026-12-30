@@ -293,6 +293,19 @@ func WithPanelStop(panel context.Context) context.Context {
 	return context.WithValue(panel, panelKey{}, panel.Done())
 }
 
+func PanelStopping(ctx context.Context) bool {
+	panel, ok := ctx.Value(panelKey{}).(<-chan struct{})
+	if !ok {
+		return false
+	}
+	select {
+	case <-panel:
+		return true
+	default:
+		return false
+	}
+}
+
 func Outlive(ctx context.Context, limit, stopping time.Duration) (context.Context, context.CancelFunc) {
 	panel, ok := ctx.Value(panelKey{}).(<-chan struct{})
 	if !ok {

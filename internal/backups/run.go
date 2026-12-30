@@ -95,6 +95,7 @@ type result struct {
 	files    int64
 	warnings []string
 	err      string
+	reason   string
 	soft     bool
 	details  *BackupRestoreDetails
 }
@@ -120,6 +121,23 @@ func (s *Service) restoreDetails(ctx context.Context, p RunParams) *BackupRestor
 	return runView(r).Restore
 }
 
+func stopReason(job context.Context) string {
+	if job.Err() == nil || jobs.PanelStopping(job) {
+		return ""
+	}
+	return ReasonCanceled
+}
+
+func failReason(err error) string {
+	switch {
+	case errors.Is(err, ErrDeviceOffline):
+		return ReasonDeviceOffline
+	case errors.Is(err, errDeviceFull):
+		return ReasonDeviceFull
+	}
+	return ""
+}
+
 func (s *Service) finish(ctx context.Context, runID string, started time.Time, res result) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -130,7 +148,7 @@ func (s *Service) finish(ctx context.Context, runID string, started time.Time, r
 	now := time.Now().UTC()
 	err := s.deps.Store.Q.FinishBackupRun(ctx, db.FinishBackupRunParams{
 		Status: res.status, Snapshot: res.snapshot, Added: res.added, Total: res.total, Files: res.files,
-		Warnings: string(w), Error: res.err, FinishedAt: sql.NullTime{Time: now, Valid: true}, DurationMs: now.Sub(started).Milliseconds(), ID: runID,
+		Warnings: string(w), Error: res.err, Reason: res.reason, FinishedAt: sql.NullTime{Time: now, Valid: true}, DurationMs: now.Sub(started).Milliseconds(), ID: runID,
 	})
 	if err != nil {
 		slog.Error("finish backup run", "err", err)
@@ -245,9 +263,10 @@ func (s *Service) Handle(ctx context.Context, log Logger, p RunParams) error {
 		s.finish(ctx, p.Run, started, result{status: "failed", err: err.Error()})
 		return err
 	}
+	job := ctx
 	ctx, release, err := s.holdIDs(ctx, sp.Storages, 0, log)
 	if err != nil {
-		s.finish(ctx, p.Run, started, result{status: "failed", err: "canceled"})
+		s.finish(ctx, p.Run, started, result{status: "failed", err: "canceled", reason: stopReason(job)})
 		return err
 	}
 	defer release()
@@ -269,7 +288,7 @@ func (s *Service) Handle(ctx context.Context, log Logger, p RunParams) error {
 		res = result{status: "failed", err: "unknown run kind " + run.Kind}
 	}
 	if ctx.Err() != nil && res.status != "succeeded" {
-		res.status, res.err = "failed", "canceled"
+		res.status, res.err, res.reason = "failed", "canceled", stopReason(job)
 	}
 	s.finish(ctx, p.Run, started, res)
 	switch {
@@ -613,12 +632,12 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 	res := result{warnings: st.warnings}
 	errs := slices.Clone(st.missing)
 	var retention []string
-	ok := 0
+	ok, reason := 0, ""
 	for _, t := range tgts {
 		log.Logf("== %s", t.view.name)
 		if t.err != nil {
 			log.Logf("error: %v", t.err)
-			errs = append(errs, t.view.name+": "+t.err.Error())
+			errs, reason = append(errs, t.view.name+": "+t.err.Error()), failReason(t.err)
 			continue
 		}
 		var out targetOutcome
@@ -630,7 +649,7 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 		res.warnings = append(res.warnings, out.warnings...)
 		if err != nil {
 			log.Logf("error: %s: %v", t.view.name, err)
-			errs = append(errs, t.view.name+": "+err.Error())
+			errs, reason = append(errs, t.view.name+": "+err.Error()), failReason(err)
 			continue
 		}
 		ok++
@@ -650,7 +669,7 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 	res.err = strings.Join(all, "\n")
 	switch {
 	case ok == 0:
-		res.status = "failed"
+		res.status, res.reason = "failed", reason
 	case len(errs) > 0:
 		res.status = "partial"
 	case len(retention) > 0:
@@ -1869,7 +1888,13 @@ func (s *Service) tick(ctx context.Context) {
 		busy[a.SetID] = true
 	}
 	s.sweepOffers()
-	devices := s.deviceSets(ctx)
+	devices, err := s.deviceSets(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("list computers that keep backups", "err", err)
+		}
+		return
+	}
 	now := s.now()
 	for _, r := range rows {
 		if dev, ok := devices[r.ID]; ok {

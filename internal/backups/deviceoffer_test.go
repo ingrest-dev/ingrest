@@ -45,8 +45,19 @@ func TestOffers(t *testing.T) {
 	if _, err := r.s.offer(first.ID, "igs_x"); !errors.Is(err, ErrDeviceKey) {
 		t.Fatalf("a wrong key: %v", err)
 	}
+	port := r.s.devices.offers[first.ID].port
+	again, err := r.s.OfferDevice(t.Context(), BackupOfferInput{Name: "MacBook", Server: "old", Repository: repo, Password: "p"})
+	if err != nil || again.ID != first.ID || again.StorageKey == first.StorageKey || !port.Online() || r.s.devices.offers[first.ID].port != port {
+		t.Fatalf("a repeated offer cuts the channel: %+v %v", again, err)
+	}
+	if _, err := r.s.offer(first.ID, first.StorageKey); !errors.Is(err, ErrDeviceKey) {
+		t.Fatalf("the old key still works: %v", err)
+	}
 	next := &devlinktest.Device{Dir: r.pc.Dir}
-	second := r.offer(repo, "p", next)
+	second := r.offer(repo, "other", next)
+	if second.ID == first.ID || port.Online() {
+		t.Fatal("another password reuses the channel")
+	}
 	if list := r.s.Offers(); len(list) != 1 || list[0].ID != second.ID || list[0].Server != "old" || list[0].Keys != offerPrefix+second.ID {
 		t.Fatalf("the same copy is offered twice: %+v", list)
 	}

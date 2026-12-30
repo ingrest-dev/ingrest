@@ -3112,6 +3112,15 @@
           "id": {
             "type": "string"
           },
+          "reason": {
+            "description": "Why the run stopped, when it is one of the known cases",
+            "enum": [
+              "canceled",
+              "device_offline",
+              "device_full"
+            ],
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -4243,6 +4252,15 @@
               "check",
               "test",
               "restore"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the run stopped, when it is one of the known cases",
+            "enum": [
+              "canceled",
+              "device_offline",
+              "device_full"
             ],
             "type": "string"
           },
@@ -23991,7 +24009,7 @@
             "type": "string"
           },
           "stale": {
-            "description": "Scheduled sets without a successful run for 48 hours",
+            "description": "Scheduled sets without a successful run for 48 hours, or 7 days when a computer keeps the copies",
             "items": {
               "$ref": "#/components/schemas/ReportBackupSet"
             },
@@ -40259,7 +40277,7 @@
         "x-ingrest-sudo": false
       },
       "post": {
-        "description": "The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel.",
+        "description": "The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel. Offering the same copies with the same password again keeps the id and gives a new key.",
         "operationId": "createBackupOffer",
         "requestBody": {
           "content": {

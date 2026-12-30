@@ -19,6 +19,7 @@ type Health struct {
 	Scheduled   bool
 	CreatedAt   time.Time
 	LastSuccess *time.Time
+	LastStored  *time.Time
 	Failures    []HealthFailure
 	Device      bool
 }
@@ -95,6 +96,13 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 		case !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}
+		stored, err := s.deps.Store.Q.LastStoredBackupRun(ctx, r.ID)
+		switch {
+		case err == nil:
+			h.LastStored = nullTime(stored.FinishedAt)
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
 		for _, kind := range []string{"backup", "check", "test"} {
 			last, err := s.deps.Store.Q.LastBackupRunOfKind(ctx, db.LastBackupRunOfKindParams{SetID: r.ID, Kind: kind})
 			if errors.Is(err, sql.ErrNoRows) {
@@ -103,7 +111,7 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 			if err != nil {
 				return nil, err
 			}
-			if last.Status == "succeeded" || h.Device && strings.Contains(last.Error, ErrDeviceOffline.Error()) {
+			if last.Status == "succeeded" || last.Reason == ReasonDeviceOffline {
 				continue
 			}
 			msg := last.Error
