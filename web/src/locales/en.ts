@@ -3107,10 +3107,10 @@ export default {
     pair: {
       button: "Connect app",
       title: "Connect Ingrest Desktop",
-      hint: "The app on your computer gets its own token. It reads servers, alerts, metrics and events and changes nothing.",
-      backups: "Let this computer keep backups",
+      hint: "The app on your computer gets its own token. It only reads servers, alerts, metrics and events, unless you also let it keep backups.",
+      backups: "Let the computer with the app keep backups",
       backupsHint:
-        "The app can then receive full copies of this server and its nodes: databases, site files and secrets. Turn it on only for a computer you trust.",
+        "The app can then set up its own backup and receive full copies of this server and its nodes: databases, site files and secrets. Turn it on only for a computer you trust.",
       create: "Create link",
       linkHint: "The app will connect to {{address}}.",
       open: "Open in the app",
@@ -6146,6 +6146,10 @@ export default {
   },
   backups: {
     device: {
+      cut: "cut short, the computer went away",
+      cutTitle: "The computer went away during the last backup",
+      cutHint:
+        "The rest is copied once it is connected again. What it already has is not sent twice.",
       excludes: "Excludes",
       connected: "Connected",
       offline: "Not connected",
@@ -6293,6 +6297,7 @@ export default {
         find: "Find backups",
       },
       offers: {
+        find: "Find backups on {{name}}",
         title: "Computers",
         hint: "Copies of other servers that Ingrest Desktop offers from a computer. This server only reads them.",
         server: "Backups of {{server}}",

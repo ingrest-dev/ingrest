@@ -406,6 +406,16 @@ it("shows computers that keep copies", async () => {
       id,
       name,
       repos: [{ storage_id: `st-${id}`, storage_name: name }],
+      last_run: connected
+        ? undefined
+        : {
+            status: "failed",
+            kind: "backup",
+            started_at: "2026-12-30T03:00:00Z",
+            error: "Desktop: the computer is not connected: open Ingrest Desktop on it",
+            reason: "device_offline",
+            warnings: [],
+          },
       spec: { ...set.spec, storages: [`st-${id}`] },
     });
   };
@@ -419,6 +429,7 @@ it("shows computers that keep copies", async () => {
   expect(row("MacBook")).toContain("in the app");
   expect(row("Desktop")).toContain("Not connected");
   expect(row("files")).toContain("d7");
+  expect(row("Desktop")).toContain("cut short");
   await screen.getByRole("tab", { name: "Storages", exact: false }).click();
   await expect.element(screen.getByText("Computer · macOS")).toBeVisible();
   await expect.element(screen.getByText("Computer · Linux")).toBeVisible();

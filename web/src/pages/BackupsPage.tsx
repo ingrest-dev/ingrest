@@ -50,6 +50,7 @@ import StorageSheet from "@/components/backups/StorageSheet";
 import { protectionSummary } from "@/components/backups/StorageProtection";
 import {
   keepLabel,
+  cutShort,
   kindIcons,
   ownStorages,
   runIcons,
@@ -249,11 +250,6 @@ export default function BackupsPage(_props: Props) {
       failed: false,
     };
   }
-  function deviceNote(s: BackupSet) {
-    const device = setDevice(s, storages);
-    if (!device) return "";
-    return device.connected ? t("backups.device.connected") : t("backups.device.offline");
-  }
   function protectionIssues(s: BackupStorage) {
     if (!s.protected || s.protection?.state !== "failed") return "";
     return s.protection.problems
@@ -330,6 +326,12 @@ export default function BackupsPage(_props: Props) {
         spin: true,
       };
     const when = formatRun(r.started_at);
+    if (cutShort(r))
+      return {
+        tone: "text-muted-foreground",
+        text: `${when} · ${t("backups.device.cut")}`,
+        spin: false,
+      };
     let detail: string;
     if (r.status === "failed") detail = (r.error ?? "").split("\n")[0] ?? "";
     else if (r.status === "partial" || r.warnings.length)
@@ -746,10 +748,21 @@ export default function BackupsPage(_props: Props) {
                                 ? describeSchedule(s.spec.schedule)
                                 : t("backups.set.schedules.manual")}
                             </span>
-                            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                              <ArrowRight className="size-3" />
-                              {deviceNote(s) || storageNames(s)}
-                            </span>
+                            {setDevice(s, storages) ? (
+                              <StatusBadge
+                                tone={setDevice(s, storages)?.connected ? "ok" : "off"}
+                                className="mt-0.5 self-start"
+                              >
+                                {setDevice(s, storages)?.connected
+                                  ? t("backups.device.connected")
+                                  : t("backups.device.offline")}
+                              </StatusBadge>
+                            ) : (
+                              <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                                <ArrowRight className="size-3" />
+                                {storageNames(s)}
+                              </span>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="max-w-[260px]">
@@ -770,7 +783,12 @@ export default function BackupsPage(_props: Props) {
                             <span className="truncate">{lastLine(s).text}</span>
                           </span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground font-mono text-xs whitespace-nowrap">
+                        <TableCell
+                          className={cn(
+                            "text-muted-foreground text-xs whitespace-nowrap",
+                            !setDevice(s, storages) && "font-mono",
+                          )}
+                        >
                           {setDevice(s, storages)
                             ? t("backups.device.keep")
                             : keepLabel(s.spec.keep)}

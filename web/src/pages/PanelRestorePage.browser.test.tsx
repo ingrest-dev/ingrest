@@ -1769,9 +1769,11 @@ it("opens a copy offered by a computer", async () => {
   await expect.element(screen.getByText("Backups of web-1")).toBeVisible();
   await expect.element(screen.getByText("Not connected")).toBeVisible();
   const buttons = () =>
-    [...document.querySelectorAll<HTMLButtonElement>("li button")].map((b) => b.disabled);
+    [...document.querySelectorAll<HTMLButtonElement>("button[aria-label^='Find backups on']")].map(
+      (b) => b.disabled,
+    );
   expect(buttons()).toEqual([false, true]);
-  document.querySelector<HTMLButtonElement>("li button")!.click();
+  await screen.getByRole("button", { name: "Find backups on MacBook" }).click();
   await expect.element(screen.getByText(sources[1].set, { exact: true })).toBeVisible();
   expect(calls.find((c) => c.path === "/backups/panel-restore/inspect")!.body).toEqual({
     keys: "computer:o1",

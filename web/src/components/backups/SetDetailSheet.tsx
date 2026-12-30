@@ -15,6 +15,7 @@ import {
   Stethoscope,
   Trash2,
   TriangleAlert,
+  Unplug,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -60,7 +61,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/kit/spinner";
 import { formatServerTime, validLocalInput } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
-import { sourceIcons, storageNames } from "./backups";
+import { cutShort, sourceIcons, storageNames } from "./backups";
 import RunsView from "./RunsView";
 import { downloadBackup } from "./download";
 import { panelOnly, panelRestoreTo } from "./restore";
@@ -380,6 +381,12 @@ export default function SetDetailSheet({
                     onFinished={finished}
                   />
                 </div>
+              ) : cutShort(last) ? (
+                <Alert className="mx-5 mt-5 w-auto">
+                  <Unplug />
+                  <AlertTitle>{t("backups.device.cutTitle")}</AlertTitle>
+                  <AlertDescription>{t("backups.device.cutHint")}</AlertDescription>
+                </Alert>
               ) : failed ? (
                 <Alert
                   variant={last!.status === "failed" ? "destructive" : "warning"}
