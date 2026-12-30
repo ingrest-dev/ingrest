@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -39,9 +40,10 @@ var (
 	grantRe       = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE)\s.*?\bON\b`)
 	allGrantRe    = regexp.MustCompile(`(?is)^((?:GRANT|REVOKE)\s.*?\bON\s+)ALL\s+(TABLE|SEQUENCE|FUNCTION|PROCEDURE|ROUTINE)S\s+IN\s+SCHEMA\s+(` + identPattern + `(?:\s*,\s*` + identPattern + `)*)(\s+(?:TO|FROM)\s.*)$`)
 	defaultAclRe  = regexp.MustCompile(`(?is)^ALTER\s+DEFAULT\s+PRIVILEGES\s`)
-	forRoleRe     = regexp.MustCompile(`(?is)^ALTER\s+DEFAULT\s+PRIVILEGES\s+FOR\s+(?:ROLE|USER)\s`)
-	sessionRoleRe = regexp.MustCompile(`(?i)\b(?:CURRENT_USER|CURRENT_ROLE|SESSION_USER)\b`)
-	encodingRe    = regexp.MustCompile(`(?i)^SET\s+(?:SESSION\s+)?client_encoding\s*(?:=|\sTO\s)\s*'?([\w-]+)`)
+	forRoleRe     = regexp.MustCompile(`(?is)^ALTER\s+DEFAULT\s+PRIVILEGES\s(?:IN\s+SCHEMA\s.*?\s)?\s*FOR\s+(?:ROLE|USER)\s`)
+	sessionRoleRe = regexp.MustCompile(`(?i)"(?:[^"]|"")*"|\b(?:CURRENT_USER|CURRENT_ROLE|SESSION_USER)\b`)
+	grantedByRe   = regexp.MustCompile(`(?is)\s+GRANTED\s+BY\s+` + identPattern + `(\s+(?:CASCADE|RESTRICT))?\s*;?$`)
+	encodingRe    = regexp.MustCompile(`(?i)^SET\s+client_encoding\s*=\s*'([\w-]+)';?$`)
 	sharedGrantRe = regexp.MustCompile(`(?i)\bON\s+(?:DATABASE|TABLESPACE|PARAMETER)\b`)
 	timeoutRe     = regexp.MustCompile(`(?i)^SET\s+transaction_timeout\s`)
 	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
@@ -49,13 +51,15 @@ var (
 
 var refusedClasses = []string{"0A", "0L", "0P", "22", "2B", "3F", "42"}
 
-const grantTargets = `SELECT format('%I.%I', nspname, relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = relnamespace
-	WHERE nspname = ANY($1::text[]) AND relowner = $3::regrole AND CASE $2::text WHEN 'TABLE' THEN relkind IN ('r', 'v', 'm', 'f', 'p') WHEN 'SEQUENCE' THEN relkind = 'S' END
-UNION ALL SELECT format('%I.%I(%s)', nspname, proname, oidvectortypes(proargtypes)) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = pronamespace
-	WHERE nspname = ANY($1::text[]) AND proowner = $3::regrole AND CASE $2::text WHEN 'ROUTINE' THEN true
-		WHEN 'FUNCTION' THEN to_jsonb(p)->>'prokind' IS DISTINCT FROM 'p' WHEN 'PROCEDURE' THEN to_jsonb(p)->>'prokind' = 'p' END`
+const grantTargets = `SELECT pg_catalog.convert_to(name, 'UTF8') FROM (
+	SELECT pg_catalog.format('%I.%I', nspname, relname) AS name, relowner AS owner, nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END AS kind
+		FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'v', 'm', 'f', 'p', 'S')
+	UNION ALL SELECT pg_catalog.format('%I.%I(%s)', nspname, proname, pg_catalog.oidvectortypes(proargtypes)), proowner, nspname, CASE pg_catalog.to_jsonb(p)->>'prokind' WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END
+		FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = pronamespace) x
+	WHERE nspname = ANY($1::pg_catalog.text[]) AND owner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
+		AND (kind = $2::pg_catalog.text OR $2::pg_catalog.text = 'ROUTINE' AND kind IN ('FUNCTION', 'PROCEDURE'))`
 
-const scriptPath = `SELECT pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.quote_ident(s) FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) s), ', ')`
+const scriptPath = `SELECT pg_catalog.convert_to(pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.quote_ident(s) FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) s), ', '), 'UTF8')`
 
 type sqlScript struct {
 	r         *bufio.Reader
@@ -458,7 +462,7 @@ func scriptOwners(r io.Reader, owner string) (out dumpOwners, err error) {
 		if o, ok := ownerChange(stmt); ok && o.role != owner {
 			out.changes = append(out.changes, o)
 		} else if repeatable(stmt) {
-			if g, again := newGrant(stmt); again {
+			if g, again := newGrant(stmt, owner); again {
 				out.grants = append(out.grants, g)
 			}
 		} else if m := encodingRe.FindStringSubmatch(stmt); m != nil {
@@ -473,9 +477,25 @@ type grantSQL struct {
 	wide       bool
 }
 
-func newGrant(stmt string) (grantSQL, bool) {
-	again := !sessionRoleRe.MatchString(stmt) && (!defaultAclRe.MatchString(stmt) || forRoleRe.MatchString(stmt))
-	return grantSQL{stmt: stmt, runs: []string{stmt}}, again
+func newGrant(stmt, owner string) (grantSQL, bool) {
+	run := grantedByRe.ReplaceAllString(stmt, "$2")
+	run = sessionRoleRe.ReplaceAllStringFunc(run, func(word string) string {
+		if word[0] == '"' {
+			return word
+		}
+		return ident(owner)
+	})
+	return grantSQL{stmt: stmt, runs: []string{run}}, !defaultAclRe.MatchString(stmt) || forRoleRe.MatchString(stmt)
+}
+
+func toUTF8(ctx context.Context, conn *pgx.Conn, text string) (string, error) {
+	plain := !strings.ContainsFunc(text, func(r rune) bool { return r >= utf8.RuneSelf })
+	if plain || conn.PgConn().ParameterStatus("client_encoding") == "UTF8" || conn.PgConn().TxStatus() == 'E' {
+		return text, nil
+	}
+	var out []byte
+	err := conn.QueryRow(ctx, "SELECT pg_catalog.convert_to($1::pg_catalog.text, 'UTF8')", pgx.QueryExecModeExec, text).Scan(&out)
+	return string(out), err
 }
 
 type dumpOwners struct {
@@ -535,50 +555,55 @@ func refusedGrant(err error) (string, bool) {
 
 func runGrant(ctx context.Context, conn *pgx.Conn, stmt, owner string, out *scriptResult) error {
 	pc := conn.PgConn()
-	if g, again := newGrant(stmt); again && pc.TxStatus() != 'E' {
-		if err := g.pin(ctx, conn, owner); err != nil {
+	text, err := toUTF8(ctx, conn, stmt)
+	if err != nil {
+		return sqlErr(err)
+	}
+	if g, again := newGrant(text, owner); again && pc.TxStatus() != 'E' {
+		if err := g.pin(ctx, conn, stmt); err != nil {
 			return sqlErr(err)
 		}
 		out.owners.grants = append(out.owners.grants, g)
 	}
-	err := execScript(ctx, pc, stmt)
-	if err == nil {
+	if err = execScript(ctx, pc, stmt); err == nil {
 		return nil
 	}
 	if reason, ok := refusedGrant(err); ok && pc.TxStatus() != 'E' {
-		out.skipped = append(out.skipped, skippedSQL{stmt: stmt, reason: reason})
+		out.skipped = append(out.skipped, skippedSQL{stmt: text, reason: reason})
 		return nil
 	}
 	return sqlErr(err)
 }
 
-func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, owner string) error {
-	if defaultAclRe.MatchString(g.stmt) {
+func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
+	if defaultAclRe.MatchString(raw) {
 		return nil
 	}
-	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec).Scan(&g.path); err != nil {
+	var path []byte
+	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec).Scan(&path); err != nil {
 		return err
 	}
-	m := allGrantRe.FindStringSubmatch(g.stmt)
-	if m == nil {
+	g.path = string(path)
+	source, m := allGrantRe.FindStringSubmatch(raw), allGrantRe.FindStringSubmatch(g.runs[0])
+	if source == nil || m == nil {
 		return nil
 	}
 	var schemas []string
-	for _, n := range identRunRe.FindAllString(m[3], -1) {
+	for _, n := range identRunRe.FindAllString(source[3], -1) {
 		schemas = append(schemas, unquoteIdent(n))
 	}
 	kind := strings.ToUpper(m[2])
-	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind, ident(owner))
+	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind)
 	if err != nil {
 		return err
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	names, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
 	if err != nil {
 		return err
 	}
 	g.wide, g.runs = true, nil
 	for _, n := range names {
-		g.runs = append(g.runs, m[1]+kind+" "+n+m[len(m)-1])
+		g.runs = append(g.runs, m[1]+kind+" "+string(n)+m[len(m)-1])
 	}
 	return nil
 }
@@ -614,14 +639,15 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 		if stmt = keepSchemas(stmt, schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
-		if o, ok := ownerChange(stmt); ok {
-			if o.role != owner {
+		if _, ok := ownerChange(stmt); ok {
+			text, err := toUTF8(ctx, conn, stmt)
+			if err != nil {
+				return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
+			}
+			if o, _ := ownerChange(text); o.role != owner {
 				out.owners.changes = append(out.owners.changes, o)
 			}
 			continue
-		}
-		if m := encodingRe.FindStringSubmatch(stmt); m != nil {
-			out.owners.encoding = m[1]
 		}
 		if repeatable(stmt) {
 			if err := runGrant(ctx, conn, stmt, owner, &out); err != nil {

@@ -295,6 +295,29 @@ CREATE TABLE plain (id int);
 }
 
 func TestRestoreWithoutASuperuserGivesOwnersLive(t *testing.T) {
+	for name, c := range map[string]struct{ body, facts, want string }{
+		"objects": {
+			body: `CREATE SCHEMA s; ALTER SCHEMA s OWNER TO zz_app;
+CREATE TABLE s.t (id int); ALTER TABLE s.t OWNER TO zz_app; GRANT SELECT ON TABLE s.t TO OWN; GRANT USAGE ON SCHEMA s TO OWN;
+CREATE FUNCTION s.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION s.f() OWNER TO zz_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO zz_app; GRANT INSERT ON s.t TO CURRENT_USER;
+`,
+			facts: "SELECT concat_ws(' ', pg_get_userbyid(relowner), (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 's'), (SELECT pg_get_userbyid(proowner) = current_database() FROM pg_proc WHERE proname = 'f' AND pronamespace = 's'::regnamespace), has_table_privilege(current_database()::name, 's.t', 'SELECT, INSERT'), has_schema_privilege(current_database()::name, 's', 'USAGE'), has_schema_privilege('zz_app', 'public', 'CREATE'), (SELECT string_agg(pg_get_userbyid(defaclrole), ',') = current_database() FROM pg_default_acl), (SELECT relacl::text LIKE '%zz_admin%' FROM pg_class WHERE oid = 's.t'::regclass)) FROM pg_class WHERE oid = 's.t'::regclass",
+			want:  "zz_app zz_app t t t f t f",
+		},
+		"only a function that goes back": {
+			body: `CREATE FUNCTION public.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION public.f() OWNER TO zz_app;
+REVOKE ALL ON FUNCTION public.f() FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.f() TO zz_app;
+`,
+			facts: "SELECT concat_ws(' ', pg_get_userbyid(proowner) = current_database(), has_function_privilege('zz_app', oid, 'EXECUTE'), has_function_privilege('zz_admin', oid, 'EXECUTE')) FROM pg_proc WHERE proname = 'f'",
+			want:  "t t t",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { restoreAsPlainAdmin(t, c.body, c.facts, c.want) })
+	}
+}
+
+func restoreAsPlainAdmin(t *testing.T, body, facts, want string) {
 	l := live(t)
 	l.localTools(t)
 	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_admin": "LOGIN CREATEDB CREATEROLE PASSWORD 'postgres'"})
@@ -311,16 +334,12 @@ func TestRestoreWithoutASuperuserGivesOwnersLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.id = inst.ID
-	body := `CREATE SCHEMA s; ALTER SCHEMA s OWNER TO zz_app;
-CREATE TABLE s.t (id int); ALTER TABLE s.t OWNER TO zz_app; GRANT SELECT ON TABLE s.t TO ` + own + `; GRANT USAGE ON SCHEMA s TO ` + own + `;
-CREATE FUNCTION s.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION s.f() OWNER TO zz_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO zz_app; GRANT SELECT ON s.t TO CURRENT_USER;
-`
+	body = strings.ReplaceAll(body, "OWN;", own+";")
 	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}
-	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 's'), (SELECT pg_get_userbyid(proowner) = current_database() FROM pg_proc WHERE proname = 'f' AND pronamespace = 's'::regnamespace), has_table_privilege(current_database()::name, 's.t', 'SELECT'), has_schema_privilege(current_database()::name, 's', 'USAGE'), has_schema_privilege('zz_app', 'public', 'CREATE'), (SELECT string_agg(pg_get_userbyid(defaclrole), ',') = current_database() FROM pg_default_acl), (SELECT relacl::text LIKE '%zz_admin%' FROM pg_class WHERE oid = 's.t'::regclass)) FROM pg_class WHERE oid = 's.t'::regclass"); got != "zz_app zz_app t t t f t f" {
+	if got := l.value(t, facts); got != want {
 		t.Fatalf("got %s\n%s", got, log)
 	}
 }
@@ -349,20 +368,103 @@ SET search_path = shop, pg_catalog; GRANT SELECT ON ALL TABLES IN SCHEMA shop TO
 	}
 }
 
-func TestRestoreOfAScriptInAnotherEncodingLive(t *testing.T) {
+func (l *liveDB) cyrillic(t *testing.T) string {
+	t.Helper()
+	l.roles(t, map[string]string{"zz_app": "LOGIN", `"роль"`: "LOGIN", `"владелец"`: "LOGIN"})
+	l.exec(t, `CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app; CREATE TABLE public.older (id int); ALTER TABLE public.older OWNER TO "роль"; ALTER DATABASE `+ident(l.db)+` OWNER TO "владелец"; GRANT CREATE ON SCHEMA public TO "роль"`)
+	t.Cleanup(func() {
+		r, err := l.svc.row(context.Background(), l.id)
+		if err != nil {
+			return
+		}
+		if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
+			_, _ = conn.Exec(context.Background(), "ALTER DATABASE "+ident(l.db)+" OWNER TO "+ident(l.db))
+			closeConn(conn)
+		}
+	})
+	return `SELECT string_agg(concat_ws(' ', relname, pg_get_userbyid(relowner), has_table_privilege('владелец', c.oid, 'SELECT'), has_table_privilege('владелец', c.oid, 'INSERT')), ', ' ORDER BY relname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND nspname IN ('схема', 'вторая')`
+}
+
+func TestRestoreOfAScriptInOtherEncodingsLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)
-	l.roles(t, map[string]string{"zz_app": "LOGIN"})
-	l.exec(t, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app")
-	name := "\xf1\xf5\xe5\xec\xe0"
-	body := "SET client_encoding = 'WIN1251';\nCREATE SCHEMA \"" + name + "\"; SET search_path = \"" + name + "\", pg_catalog;\nCREATE TABLE \"" + name + "\" (id int); ALTER TABLE \"" + name + "\".\"" + name + "\" OWNER TO zz_app;\nGRANT SELECT ON \"" + name + "\" TO " + ident(l.db) + ";\n"
+	facts := l.cyrillic(t)
+	old := func(text string) string {
+		var out []byte
+		for _, r := range text {
+			switch {
+			case r >= 'а' && r <= 'я':
+				out = append(out, byte(r-'а')+0xe0)
+			default:
+				out = append(out, byte(r))
+			}
+		}
+		return string(out)
+	}
+	body := "SET client_encoding = 'WIN1251';\n" + old(`CREATE SCHEMA "схема"; SET search_path = "схема", pg_catalog;
+CREATE TABLE "таблица" (id int); ALTER TABLE "схема"."таблица" OWNER TO "роль";
+CREATE TABLE "широкая" (id int); ALTER TABLE "схема"."широкая" OWNER TO zz_app;
+GRANT SELECT ON ALL TABLES IN SCHEMA "схема" TO "владелец"; GRANT INSERT ON "таблица" TO CURRENT_USER GRANTED BY CURRENT_USER;
+`) + `SET client_encoding TO DEFAULT; SET client_encoding = 'UTF8';
+CREATE SCHEMA "вторая"; SET search_path = "вторая"; CREATE TABLE "другая" (id int); ALTER TABLE "вторая"."другая" OWNER TO "роль"; GRANT SELECT ON "другая" TO "владелец";
+SET client_encoding TO DEFAULT;
+`
 	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}
 	l.clean(t, "encoding")
-	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), has_table_privilege(current_database()::name, oid, 'SELECT')) FROM pg_class WHERE relname = 'схема'"); got != "zz_app t" {
+	if got := l.value(t, facts); got != "другая роль t f, таблица роль t t, широкая zz_app t f" || strings.Contains(log, "warning") {
 		t.Fatalf("got %s\n%s", got, log)
+	}
+}
+
+func TestRestoreOfAnArchiveInAnotherEncodingLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	facts := l.cyrillic(t)
+	l.exec(t, `CREATE SCHEMA "схема" AUTHORIZATION "владелец"; CREATE TABLE "схема"."таблица" (id int); ALTER TABLE "схема"."таблица" OWNER TO "роль"; GRANT SELECT ON "схема"."таблица" TO "владелец"; CREATE TABLE "схема"."своя" (id int); ALTER TABLE "схема"."своя" OWNER TO "владелец"`)
+	want := l.value(t, facts)
+	for _, format := range []string{"custom", "tar", "plain"} {
+		t.Setenv("PGCLIENTENCODING", "WIN1251")
+		path := l.dumpFile(t, format)
+		t.Setenv("PGCLIENTENCODING", "")
+		if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), "WIN1251") {
+			t.Fatalf("%s: the dump is not in WIN1251: %v", format, err)
+		}
+		log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", format, err, log)
+		}
+		l.clean(t, format)
+		if got := l.value(t, facts); got != want || want != "своя владелец t t, таблица роль t f" {
+			t.Fatalf("%s: got %s, want %s\n%s", format, got, want, log)
+		}
+	}
+}
+
+func TestRestoreReportsGrantsToMissingRolesLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_reader": "LOGIN"})
+	l.exec(t, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app")
+	body := `CREATE SCHEMA shop; CREATE TABLE shop.t (id int); ALTER TABLE shop.t OWNER TO zz_app;
+GRANT SELECT ON ALL TABLES IN SCHEMA shop TO zz_nobody_here;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA shop TO zz_nobody_there;
+ALTER DEFAULT PRIVILEGES IN SCHEMA shop FOR ROLE zz_app GRANT SELECT ON TABLES TO zz_reader;
+`
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	l.clean(t, "missing roles")
+	for _, role := range []string{"zz_nobody_here", "zz_nobody_there"} {
+		if strings.Count(log, "SCHEMA shop TO "+role) != 1 {
+			t.Fatalf("the grant to %s is not named once:\n%s", role, log)
+		}
+	}
+	if got := l.value(t, "SELECT string_agg(pg_get_userbyid(defaclrole) || defaclacl::text, ',') FROM pg_default_acl"); !strings.Contains(got, "zz_app{") || !strings.Contains(got, "zz_reader=r/zz_app") || strings.Contains(log, "DEFAULT PRIVILEGES") {
+		t.Fatalf("default privileges %s\n%s", got, log)
 	}
 }
 

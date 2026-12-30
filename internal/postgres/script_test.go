@@ -225,3 +225,22 @@ func TestRepeatableGrants(t *testing.T) {
 		}
 	}
 }
+
+func TestNewGrant(t *testing.T) {
+	for stmt, want := range map[string]string{
+		"GRANT SELECT ON shop.t TO app;":                                                 "GRANT SELECT ON shop.t TO app;",
+		"GRANT SELECT ON shop.t TO app GRANTED BY CURRENT_USER;":                         "GRANT SELECT ON shop.t TO app",
+		"REVOKE SELECT ON shop.t FROM app GRANTED BY \"a b\" CASCADE;":                   "REVOKE SELECT ON shop.t FROM app CASCADE",
+		"GRANT SELECT ON shop.t TO current_user, app;":                                   "GRANT SELECT ON shop.t TO \"mine\", app;",
+		"GRANT SELECT ON \"current_user\" TO \"a session_user\", SESSION_USER;":          "GRANT SELECT ON \"current_user\" TO \"a session_user\", \"mine\";",
+		"ALTER DEFAULT PRIVILEGES IN SCHEMA a, b FOR ROLE app GRANT ALL ON TABLES TO x;": "ALTER DEFAULT PRIVILEGES IN SCHEMA a, b FOR ROLE app GRANT ALL ON TABLES TO x;",
+		"ALTER DEFAULT PRIVILEGES FOR USER app IN SCHEMA a GRANT ALL ON TABLES TO x;":    "ALTER DEFAULT PRIVILEGES FOR USER app IN SCHEMA a GRANT ALL ON TABLES TO x;",
+		"ALTER DEFAULT PRIVILEGES IN SCHEMA a GRANT ALL ON TABLES TO x;":                 "",
+		"ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO x;":                             "",
+	} {
+		g, again := newGrant(stmt, "mine")
+		if again != (want != "") || again && g.runs[0] != want {
+			t.Errorf("%s: %v %q", stmt, again, g.runs[0])
+		}
+	}
+}

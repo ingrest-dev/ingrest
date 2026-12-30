@@ -22,7 +22,7 @@ var (
 	giveOwnerRe = regexp.MustCompile(`(?is)^(ALTER\s+(?:(?:TABLE|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|TYPE|DOMAIN)\s+(?:ONLY\s+)?` + qualifiedPattern +
 		`|(?:FUNCTION|PROCEDURE|AGGREGATE)\s+` + qualifiedPattern + `\s*\([^;]*\)|SCHEMA\s+` + identPattern + `|LARGE\s+OBJECT\s+\d+)\s+OWNER\s+TO)\s+` + identPattern + `\s*;?$`)
 	giveSchemaRe = regexp.MustCompile(`(?i)^ALTER\s+SCHEMA\s`)
-	goneCodes    = []string{"3F000", "42704", "42883", "42P01"}
+	goneCodes    = []string{"3F000", "42883", "42P01"}
 	dumpWrappers = []string{"postgres_fdw", "dblink_fdw"}
 )
 
@@ -66,23 +66,48 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if run.name != "" {
 		as = ident(run.name)
 	}
-	setup := []string{"SET ROLE " + as, "SET synchronous_commit = off"}
-	if owners.encoding != "" {
-		setup = append(setup, "SET client_encoding = "+literal(owners.encoding))
-	}
-	for _, q := range setup {
+	for _, q := range []string{"SET ROLE " + as, "SET synchronous_commit = off"} {
 		if _, err := conn.Exec(ctx, q); err != nil {
 			return nil, sqlErr(err)
 		}
 	}
-	given, err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved)
+	if err := owners.recode(ctx, conn, run.owner); err != nil {
+		return nil, sqlErr(err)
+	}
+	changed, err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved)
 	if err != nil {
 		return nil, err
 	}
-	if run.name == "" && given == 0 {
+	if run.name == "" && !changed {
 		return skipped, nil
 	}
 	return repeatGrants(ctx, conn, owners.grants, skipped)
+}
+
+func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) error {
+	if d.encoding == "" || strings.EqualFold(d.encoding, "UTF8") {
+		return nil
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('client_encoding', $1, false)", d.encoding); err != nil {
+		return err
+	}
+	var err error
+	for i, o := range d.changes {
+		if o.stmt, err = toUTF8(ctx, conn, o.stmt); err != nil {
+			return err
+		}
+		d.changes[i], _ = ownerChange(o.stmt)
+	}
+	d.changes = slices.DeleteFunc(d.changes, func(o ownerSQL) bool { return o.role == owner })
+	for _, g := range d.grants {
+		for i := range g.runs {
+			if g.runs[i], err = toUTF8(ctx, conn, g.runs[i]); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = conn.Exec(ctx, "SET client_encoding = 'UTF8'")
+	return err
 }
 
 func execOne(ctx context.Context, conn *pgx.Conn, stmt string, args ...string) (refused *pgconn.PgError, err error) {
@@ -106,11 +131,14 @@ func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []grantSQL, skippe
 		if err != nil {
 			return nil, err
 		}
-		body := strings.TrimSuffix(g.stmt, ";")
+		body, known := strings.TrimSuffix(g.stmt, ";"), false
 		for i, k := range skipped {
-			repeated[i] = repeated[i] || strings.Contains(k.stmt, body)
+			if strings.Contains(k.stmt, body) {
+				known = true
+				repeated[i] = repeated[i] || !g.wide
+			}
 		}
-		if refused != nil {
+		if refused != nil && (!g.wide || !known) {
 			left = append(left, skippedSQL{stmt: g.stmt, reason: refused.Message})
 		}
 	}
@@ -142,7 +170,7 @@ func repeatGrant(ctx context.Context, conn *pgx.Conn, g grantSQL, path *string) 
 	return first, nil
 }
 
-func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, conn *pgx.Conn, target, live string, run *runLogin, owners []ownerSQL, moved bool) (given int, err error) {
+func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, conn *pgx.Conn, target, live string, run *runLogin, owners []ownerSQL, moved bool) (changed bool, err error) {
 	var names []string
 	for _, o := range owners {
 		if !slices.Contains(names, o.role) {
@@ -189,10 +217,10 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, c
 			}
 			gifts = append(gifts, g)
 		}
-		given, err = handOver(ctx, log, admin, conn, run, gifts)
+		changed, err = handOver(ctx, log, admin, conn, run, gifts)
 		return err
 	})
-	return given, err
+	return changed, err
 }
 
 type ownerGift struct {
@@ -201,13 +229,14 @@ type ownerGift struct {
 	objects, schemas []ownerSQL
 	lent             []string
 	left             []skippedSQL
+	changed          bool
 }
 
-func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLogin, gifts []*ownerGift) (given int, err error) {
+func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLogin, gifts []*ownerGift) (changed bool, err error) {
 	onDatabase := func(on string) bool { return strings.HasPrefix(on, "DATABASE ") }
 	for _, g := range gifts {
 		if err := g.give(ctx, conn, g.objects); err != nil {
-			return 0, err
+			return false, err
 		}
 		if !g.elsewhere {
 			continue
@@ -218,25 +247,25 @@ func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLo
 			return err
 		})
 		if err != nil {
-			return 0, fmt.Errorf("take back the SECURITY DEFINER functions of %s: %w", g.role, sqlErr(err))
+			return false, fmt.Errorf("take back the SECURITY DEFINER functions of %s: %w", g.role, sqlErr(err))
 		}
 	}
 	for _, g := range gifts {
 		if err := revokeCreate(ctx, admin, slices.DeleteFunc(slices.Clone(g.lent), onDatabase), g.role); err != nil {
-			return 0, sqlErr(err)
+			return false, sqlErr(err)
 		}
 	}
 	for _, g := range gifts {
 		if err := g.give(ctx, conn, g.schemas); err != nil {
-			return 0, err
+			return false, err
 		}
 		if i := slices.IndexFunc(g.lent, onDatabase); i >= 0 {
 			if err := revokeCreate(ctx, admin, g.lent[i:i+1], g.role); err != nil {
-				return 0, sqlErr(err)
+				return false, sqlErr(err)
 			}
 		}
 		count := len(g.objects) + len(g.schemas) - len(g.left)
-		given += count
+		changed = changed || g.changed
 		log.Logf("%s owns %d objects as in the dump", g.role, count)
 		for i, k := range g.left {
 			if i == maxOwnerWarnings {
@@ -246,7 +275,7 @@ func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLo
 			log.Logf("warning: stays with %s: %s", run.owner, k)
 		}
 	}
-	return given, nil
+	return changed, nil
 }
 
 func lendCreate(ctx context.Context, admin *pgx.Conn, target string, run *runLogin, to string) (grants []string, err error) {
@@ -282,7 +311,9 @@ func (g *ownerGift) give(ctx context.Context, conn *pgx.Conn, stmts []ownerSQL) 
 		}
 		if refused != nil {
 			g.left = append(g.left, skippedSQL{stmt: o.stmt, reason: sqlErr(refused).Error()})
+			continue
 		}
+		g.changed = true
 	}
 	return nil
 }
