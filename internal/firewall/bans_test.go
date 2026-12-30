@@ -240,9 +240,15 @@ func TestFullBanListSurvivesFailedReload(t *testing.T) {
 		t.Fatal("a failed reload was accepted")
 	}
 	r.nft.checkFn = nil
-	delete(r.want, "198.51.100.1")
+	r.verify(t, "failed reload")
 	r.s.guard(t.Context(), 1)
 	r.verify(t, "guard after a failed reload")
+	if len(r.lifted) > 0 {
+		t.Fatalf("kept bans reported as lifted: %v", r.lifted)
+	}
+	r.ban(t, day, "198.51.100.9")
+	delete(r.want, "198.51.100.1")
+	r.verify(t, "replaced once nft works")
 	if !slices.Equal(r.lifted, []string{"198.51.100.1"}) {
 		t.Fatalf("replaced bans: %v", r.lifted)
 	}

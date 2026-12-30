@@ -24,7 +24,7 @@ SELECT COUNT(*) FROM firewall_entries
 WHERE node_id = ? AND set_name = ? AND source != 'manual' AND (expires_at IS NULL OR expires_at > ?);
 
 -- name: FirstExpiringFirewallEntries :many
-SELECT id, cidr FROM firewall_entries
+SELECT * FROM firewall_entries
 WHERE node_id = ? AND set_name = ? AND source != 'manual' AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY expires_at IS NULL, expires_at, created_at, id
 LIMIT ?;

@@ -74,7 +74,7 @@ func (q *Queries) DeleteFirewallEntry(ctx context.Context, arg DeleteFirewallEnt
 }
 
 const firstExpiringFirewallEntries = `-- name: FirstExpiringFirewallEntries :many
-SELECT id, cidr FROM firewall_entries
+SELECT id, node_id, set_name, cidr, comment, source, expires_at, created_at FROM firewall_entries
 WHERE node_id = ? AND set_name = ? AND source != 'manual' AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY expires_at IS NULL, expires_at, created_at, id
 LIMIT ?
@@ -87,12 +87,7 @@ type FirstExpiringFirewallEntriesParams struct {
 	Limit     int64
 }
 
-type FirstExpiringFirewallEntriesRow struct {
-	ID   string
-	Cidr string
-}
-
-func (q *Queries) FirstExpiringFirewallEntries(ctx context.Context, arg FirstExpiringFirewallEntriesParams) ([]FirstExpiringFirewallEntriesRow, error) {
+func (q *Queries) FirstExpiringFirewallEntries(ctx context.Context, arg FirstExpiringFirewallEntriesParams) ([]FirewallEntry, error) {
 	rows, err := q.db.QueryContext(ctx, firstExpiringFirewallEntries,
 		arg.NodeID,
 		arg.SetName,
@@ -103,10 +98,19 @@ func (q *Queries) FirstExpiringFirewallEntries(ctx context.Context, arg FirstExp
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FirstExpiringFirewallEntriesRow{}
+	items := []FirewallEntry{}
 	for rows.Next() {
-		var i FirstExpiringFirewallEntriesRow
-		if err := rows.Scan(&i.ID, &i.Cidr); err != nil {
+		var i FirewallEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.SetName,
+			&i.Cidr,
+			&i.Comment,
+			&i.Source,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

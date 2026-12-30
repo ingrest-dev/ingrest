@@ -1548,11 +1548,20 @@ func (s *Service) addEntriesLocked(ctx context.Context, set string, list []Entry
 		return out, evicted, nil
 	}
 	derr := s.st.Tx(context.WithoutCancel(ctx), func(q *db.Queries) error {
-		return deleteEntries(context.WithoutCancel(ctx), q, added)
+		ctx := context.WithoutCancel(ctx)
+		if err := deleteEntries(ctx, q, added); err != nil {
+			return err
+		}
+		for _, e := range drop {
+			if err := q.InsertFirewallEntry(ctx, db.InsertFirewallEntryParams(e)); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	serr := s.syncSets(ctx, set, touched)
 	if derr == nil {
-		return nil, evicted, errors.Join(err, serr)
+		return nil, nil, errors.Join(err, serr)
 	}
 	slog.Error("firewall entries kept after a failed nft add", "set", set, "entries", len(rows), "err", errors.Join(err, derr))
 	return out, evicted, nil
@@ -1588,7 +1597,7 @@ func cidrOf(p netip.Prefix) string {
 	return p.String()
 }
 
-func (s *Service) overflow(ctx context.Context, set string, add int, now time.Time) ([]db.FirstExpiringFirewallEntriesRow, error) {
+func (s *Service) overflow(ctx context.Context, set string, add int, now time.Time) ([]db.FirewallEntry, error) {
 	if add == 0 {
 		return nil, nil
 	}
