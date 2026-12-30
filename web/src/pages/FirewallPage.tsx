@@ -738,6 +738,7 @@ export default function FirewallPage() {
   const flow = useDiffReview({
     check: async () => {
       if (badAsns.length) {
+        notifyWarning(t("firewall.intel.asnInvalid", { value: badAsns[0] }));
         void setTab("lists");
         return null;
       }

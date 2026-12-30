@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { tx } from "@/i18n";
 import { render } from "../../test/render";
+import { Toaster } from "@/components/ui/toast";
 import FirewallPage from "./FirewallPage";
 import { clickStill } from "../../test/clickStill";
 
@@ -605,4 +606,24 @@ it("network blocking: a node that never heard of it gets the field only when it 
   await expect.poll(() => document.body.textContent).not.toContain("AS64496");
   await apply();
   expect(puts.at(-1)).not.toHaveProperty("asn_block");
+});
+
+it("network blocking: a check stopped by a typo says so away from the field", async () => {
+  const puts = trustedFirewall();
+  await using screen = await render(
+    <>
+      <FirewallPage />
+      <Toaster />
+    </>,
+    { path: "/firewall#lists" },
+  );
+  const typo = tx("firewall.intel.asnInvalid", { value: "foo" });
+  const input = page.getByRole("combobox", { name: tx("firewall.intel.asnTitle") });
+  await clickStill(input);
+  await userEvent.keyboard("AS64496{Enter}foo{Enter}");
+  await expect.element(screen.getByText(typo)).toBeVisible();
+
+  await clickStill(lockedRows().checkApply());
+  await expect.poll(() => document.querySelector("[data-slot=toast]")?.textContent).toContain(typo);
+  expect(puts).toEqual([]);
 });
