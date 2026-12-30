@@ -386,7 +386,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                   ))}
                   <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
                     <span className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-xs">{t("apiPage.token.destructive")}</span>
+                      <span className="text-sm">{t("apiPage.token.destructive")}</span>
                       <span className="text-muted-foreground text-sm">
                         {t("apiPage.token.destructiveHint")}
                       </span>
@@ -403,7 +403,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                   </label>
                   <label className="border-accent flex cursor-pointer items-start gap-3 border-t px-3 py-2.5">
                     <span className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-xs">{t("apiPage.token.sudo")}</span>
+                      <span className="text-sm">{t("apiPage.token.sudo")}</span>
                       <span className="text-muted-foreground text-sm">
                         {t("apiPage.token.sudoHint")}
                       </span>
@@ -421,7 +421,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                   {token?.app ? (
                     <label className="border-accent flex cursor-pointer items-start gap-3 border-t px-3 py-2.5">
                       <span className="flex flex-1 flex-col gap-0.5">
-                        <span className="text-xs">{t("apiPage.pair.scope")}</span>
+                        <span className="text-sm">{t("apiPage.pair.scope")}</span>
                         <span className="text-muted-foreground text-sm">
                           {t("apiPage.pair.scopeHint")}
                         </span>

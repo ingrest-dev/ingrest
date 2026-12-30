@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { CircleCheck, ExternalLink, Timer, TriangleAlert } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   cancelPairingCode,
   createPairingCode,
@@ -27,26 +27,49 @@ import { Spinner } from "@/components/kit/spinner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { formatDate } from "@/composables/datetime";
+import { describeError } from "@/composables/feedback";
 import { useSubmit } from "@/composables/submit";
 import { withSudo } from "@/composables/sudo";
 
-type LinkProps = { code: PairingCode; onClose: () => void; onAgain: () => void };
+type LinkProps = {
+  code: PairingCode;
+  onClose: () => void;
+  onAgain: () => void;
+  onSettled: () => void;
+};
 
-function PairingLink({ code, onClose, onAgain }: LinkProps) {
+async function pairingStatus(id: string): Promise<PairingStatus> {
+  try {
+    return (await getPairingCode({ path: { id } })).data;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return { status: "expired" };
+    throw err;
+  }
+}
+
+function PairingLink({ code, onClose, onAgain, onSettled }: LinkProps) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const { busy, message, run } = useSubmit();
   const status = useQuery({
     queryKey: ["pairing-code", code.id],
-    queryFn: async () => (await getPairingCode({ path: { id: code.id } })).data,
+    queryFn: () => pairingStatus(code.id),
     initialData: { status: "pending" } as PairingStatus,
     initialDataUpdatedAt: 0,
     refetchInterval: (q) => (q.state.data?.status === "pending" ? 2_000 : false),
   });
   const { status: state, name = "" } = status.data;
+  const settle = useEffectEvent((now: PairingStatus["status"]) => {
+    if (now === "pending") return;
+    onSettled();
+    if (now === "used") void qc.invalidateQueries({ queryKey: ["tokens"] });
+  });
+  useEffect(() => settle(state), [state]);
   const cancel = () =>
     run(async () => {
       await cancelPairingCode({ path: { id: code.id } });
-      onClose();
+      const { data } = await status.refetch();
+      if (data?.status !== "used") onClose();
     });
   return (
     <>
@@ -84,7 +107,11 @@ function PairingLink({ code, onClose, onAgain }: LinkProps) {
             </p>
           </>
         )}
-        {message ? <ErrorAlert>{message}</ErrorAlert> : null}
+        {message ? (
+          <ErrorAlert>{message}</ErrorAlert>
+        ) : status.isError ? (
+          <ErrorAlert>{describeError(status.error)}</ErrorAlert>
+        ) : null}
       </SheetBody>
       <SheetFooter>
         {state === "pending" ? (
@@ -112,16 +139,18 @@ export default function PairAppSheet({ open = false, onOpenChange }: Props) {
   const { busy, message, run, clear } = useSubmit();
   const [backups, setBackups] = useState(false);
   const [code, setCode] = useState<PairingCode>();
+  const [settled, setSettled] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   function reset() {
     setCode(undefined);
+    setSettled(false);
     setUnreachable(false);
     clear();
   }
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (open) {
+    if (open && (!code || settled)) {
       setBackups(false);
       reset();
     }
@@ -147,7 +176,13 @@ export default function PairAppSheet({ open = false, onOpenChange }: Props) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
         {code ? (
-          <PairingLink key={code.id} code={code} onClose={close} onAgain={reset} />
+          <PairingLink
+            key={code.id}
+            code={code}
+            onClose={close}
+            onAgain={reset}
+            onSettled={() => setSettled(true)}
+          />
         ) : (
           <>
             <SheetHeader>

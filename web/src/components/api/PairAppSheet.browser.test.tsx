@@ -31,7 +31,12 @@ function useOpened() {
 
 function Pairing() {
   const [open, setOpen] = useOpened();
-  return <PairAppSheet open={open} onOpenChange={setOpen} />;
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>reopen</button>
+      <PairAppSheet open={open} onOpenChange={setOpen} />
+    </>
+  );
 }
 
 const token: TokenItem = {
@@ -84,9 +89,11 @@ beforeEach(async () => {
         201,
       );
     if (input.method === "DELETE") {
-      status = "expired";
+      if (status !== "used") status = "gone";
       return respond(null, 204);
     }
+    if (path.startsWith("/pair/codes/") && status === "gone")
+      return respond({ status: 404, code: "not_found", title: "Not Found" }, 404);
     if (path.startsWith("/pair/codes/"))
       return respond({ status, name: status === "used" ? "laptop" : undefined });
     return respond({ items: [], ...token });
@@ -100,6 +107,9 @@ it("walks from the form to a connected app, and gives a new link after an expire
   await screen.getByRole("button", { name: text.create }).click();
   const open = screen.getByRole("button", { name: text.open });
   await expect.element(open).toHaveAttribute("href", link);
+  const box = document.querySelector<HTMLElement>("[data-slot=code-block-content]")!;
+  expect(box.textContent).toBe(link);
+  expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
   expect(sent).toEqual([
     { method: "POST", path: "/pair/codes", body: { backups: true, origin: location.origin } },
   ]);
@@ -126,6 +136,34 @@ it("asks for no backup rights unless they are turned on, and cancels the link", 
   expect(sent[0].body?.backups).toBe(false);
   expect(sent[1].path).toBe("/pair/codes/code-1");
   await expect.poll(() => document.querySelector("[data-slot=sheet-body]")).toBeNull();
+});
+
+it("keeps a live link after closing, and ends with the panel that forgot it", async () => {
+  await using screen = await render(<Pairing />);
+  const reopen = async () => {
+    await expect.poll(() => document.querySelector("[data-slot=sheet-body]")).toBeNull();
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "reopen")!.click();
+  };
+  await screen.getByRole("button", { name: text.create }).click();
+  await expect.element(screen.getByRole("button", { name: text.open })).toBeVisible();
+  await screen.getByRole("button", { name: en.common.close }).first().click();
+  await reopen();
+  await expect.element(screen.getByRole("button", { name: text.open })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  status = "gone";
+  await expect.element(screen.getByText(text.expired)).toBeVisible();
+  await screen.getByRole("button", { name: en.common.close }).first().click();
+  await reopen();
+  await expect.element(screen.getByRole("button", { name: text.create })).toBeVisible();
+});
+
+it("says so when the app connected just before the link was cancelled", async () => {
+  await using screen = await render(<Pairing />);
+  await screen.getByRole("button", { name: text.create }).click();
+  await expect.element(screen.getByRole("button", { name: text.cancel })).toBeVisible();
+  status = "used";
+  await screen.getByRole("button", { name: text.cancel }).click();
+  await expect.element(screen.getByText("Connected: laptop")).toBeVisible();
 });
 
 it("explains a panel without an address an app can use", async () => {
