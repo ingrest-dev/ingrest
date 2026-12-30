@@ -40,36 +40,89 @@ func LinkIn(root *os.Root, rel string) (string, error) {
 	return "", nil
 }
 
-const writerWait = 5 * time.Minute
+const (
+	restartWait  = 5 * time.Minute
+	canceledWait = 15 * time.Second
+)
 
 type Stopped struct {
-	api   *client.Client
-	out   io.Writer
-	items []container.Summary
+	api      *client.Client
+	out      io.Writer
+	items    []container.Summary
+	stopping bool
 }
 
 func (w *Stopped) Any() bool { return w != nil && len(w.items) > 0 }
 
-func (w *Stopped) Restart(ctx context.Context, check func() error) {
+func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error) {
 	if !w.Any() {
 		return
 	}
-	if err := check(); err != nil {
-		_, _ = fmt.Fprintf(w.out, "warning: the stopped containers stay off: %v\n", err)
-		return
+	limit := restartWait
+	if ctx.Err() != nil {
+		limit = canceledWait
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerWait)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	for _, c := range w.items {
-		name := canonicalName(c)
-		_, err := w.api.ContainerStart(ctx, c.ID, client.ContainerStartOptions{})
-		switch {
-		case err == nil:
-			_, _ = fmt.Fprintf(w.out, "Started %s again\n", name)
-		case !cerrdefs.IsNotFound(err) && !cerrdefs.IsNotModified(err):
-			_, _ = fmt.Fprintf(w.out, "warning: %s did not start again: %v\n", name, err)
+	left := slices.Clone(w.items)
+	slices.Reverse(left)
+	var last []container.Summary
+	if w.stopping {
+		last, left = left[:1], left[1:]
+	}
+	left, errs := w.startAll(ctx, left, check)
+	if len(last) > 0 {
+		res := w.api.ContainerWait(ctx, last[0].ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
+		select {
+		case <-res.Result:
+		case err := <-res.Error:
+			if err != nil {
+				_, _ = fmt.Fprintf(w.out, "warning: %s is still stopping: %v\n", canonicalName(last[0]), err)
+			}
+		}
+		_, errs = w.startAll(ctx, append(last, left...), check)
+	}
+	for _, err := range errs {
+		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
+	}
+}
+
+func (w *Stopped) startAll(ctx context.Context, left []container.Summary, check func(paths []string) error) ([]container.Summary, []error) {
+	for {
+		var failed []container.Summary
+		var errs []error
+		for _, c := range left {
+			if err := w.start(ctx, c, check); err != nil {
+				failed, errs = append(failed, c), append(errs, err)
+			}
+		}
+		if len(failed) == len(left) {
+			return failed, errs
+		}
+		left = failed
+	}
+}
+
+func (w *Stopped) start(ctx context.Context, c container.Summary, check func(paths []string) error) error {
+	name := canonicalName(c)
+	var sources []string
+	for _, m := range c.Mounts {
+		if p := mountSource(ctx, w.api, m); filepath.IsAbs(p) {
+			sources = append(sources, p)
 		}
 	}
+	if err := check(sources); err != nil {
+		return fmt.Errorf("%s stays off: %w", name, err)
+	}
+	_, err := w.api.ContainerStart(ctx, c.ID, client.ContainerStartOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%s did not start again: %w", name, err)
+	}
+	_, _ = fmt.Fprintf(w.out, "Started %s again\n", name)
+	return nil
 }
 
 func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project string, paths []string) (*Stopped, error) {
@@ -98,21 +151,12 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 		name := canonicalName(c)
 		_, _ = fmt.Fprintf(out, "Stopping %s: it can change folders that the next containers mount\n", name)
 		w.items = append(w.items, c)
-		if err := stopWriter(ctx, api, c.ID); err != nil {
+		if _, err := api.ContainerStop(ctx, c.ID, client.ContainerStopOptions{}); err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsNotModified(err) {
+			w.stopping = ctx.Err() != nil
 			return w, fmt.Errorf("stop %s: %w", name, err)
 		}
 	}
 	return w, nil
-}
-
-func stopWriter(ctx context.Context, api *client.Client, id string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerWait)
-	defer cancel()
-	_, err := api.ContainerStop(ctx, id, client.ContainerStopOptions{})
-	if cerrdefs.IsNotFound(err) || cerrdefs.IsNotModified(err) {
-		return nil
-	}
-	return err
 }
 
 func holds(dir string, paths []string) bool {

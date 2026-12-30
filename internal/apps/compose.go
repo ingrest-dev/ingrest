@@ -988,9 +988,11 @@ func (s *Service) settleBinds(ctx context.Context, rt engine.Runtime, app db.App
 		return undo, fmt.Errorf("read the mounts of the release: %w", err)
 	}
 	files, shared := s.appFiles(app.Name), filepath.Join(s.appFiles(app.Name), "shared")
+	check := func(paths []string) error {
+		return checkBinds(shared, m.Code, slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !under(files, p) }))
+	}
 	paths = slices.DeleteFunc(paths, func(p string) bool { return !under(files, p) })
-	check := func() error { return checkBinds(shared, m.Code, paths) }
-	if err := check(); err != nil {
+	if err := check(paths); err != nil {
 		return undo, err
 	}
 	stopped, err := compose.StopWriters(ctx, out, rt, m.Project, paths)
@@ -998,7 +1000,7 @@ func (s *Service) settleBinds(ctx context.Context, rt engine.Runtime, app db.App
 	if err != nil || !stopped.Any() {
 		return undo, err
 	}
-	return undo, check()
+	return undo, check(paths)
 }
 
 func (s *Service) composeRun(ctx context.Context, app db.App, run AppRun, m *composeMeta, file []byte, out io.Writer, args ...string) error {

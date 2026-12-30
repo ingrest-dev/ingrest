@@ -900,7 +900,12 @@ func (s *Service) RunApply(ctx context.Context, out io.Writer, p JobParams) erro
 			err = s.compose(ctx, row, out, "up", "--detach", "--remove-orphans", "--pull", "missing")
 		}
 		if err != nil {
-			stopped.Restart(ctx, func() error { return realMounts(row.Dir, p.Mounts) })
+			stopped.Restart(ctx, func(paths []string) error {
+				return realMounts(row.Dir, slices.DeleteFunc(paths, func(p string) bool {
+					rel, err := filepath.Rel(row.Dir, p)
+					return err != nil || !filepath.IsLocal(rel)
+				}))
+			})
 		}
 	}
 	if vid != "" {
