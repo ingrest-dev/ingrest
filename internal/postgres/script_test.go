@@ -158,7 +158,7 @@ func TestPublicationStatements(t *testing.T) {
 func TestRestoreLists(t *testing.T) {
 	toc := "; Dumped by pg_dump version: 18.7\n6; 2615 16385 SCHEMA - ext app\n7; 2615 16386 SCHEMA - shop app\n8; 2615 16387 SCHEMA - ext odd role\n9; 2615 16388 SCHEMA - extra app\n2; 3079 16393 EXTENSION - hstore \n3592; 0 0 COMMENT - EXTENSION hstore \n223; 1259 16565 TABLE ext t app\n3600; 0 16565 ROW SECURITY ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
 	want := "; Dumped by pg_dump version: 18.7\n7; 2615 16386 SCHEMA - shop app\n9; 2615 16388 SCHEMA - extra app\n223; 1259 16565 TABLE ext t app\n3601; 2606 16566 FK CONSTRAINT ext t t_fk app\n"
-	got, last := restoreLists(toc, []string{"public", "ext"})
+	got, last := restoreLists(toc, []string{"6; 2615 16385 SCHEMA - ext app\n", "8; 2615 16387 SCHEMA - ext odd role\n"})
 	if got != want || last != "3600; 0 16565 ROW SECURITY ext t app\n" {
 		t.Fatalf("%q %q", got, last)
 	}
@@ -260,13 +260,15 @@ func TestNewGrant(t *testing.T) {
 
 func TestSplitOwner(t *testing.T) {
 	for stmt, want := range map[string][2]string{
-		"ALTER TABLE public.t OWNER TO app;":                                                    {"", "ALTER TABLE public.t OWNER TO app;"},
-		"ALTER TABLE public.t ADD COLUMN n int, OWNER TO app;":                                  {"ALTER TABLE public.t ADD COLUMN n int", "ALTER TABLE public.t OWNER TO app"},
-		"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int, OWNER TO \"My App\";": {"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int", "ALTER TABLE ONLY \"a b\".\"c,d\" OWNER TO \"My App\""},
-		"ALTER TABLE owners ADD COLUMN owner_id int, OWNER TO app":                              {"ALTER TABLE owners ADD COLUMN owner_id int", "ALTER TABLE owners OWNER TO app"},
-		"ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;":                           {"", "ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;"},
+		"ALTER TABLE public.t OWNER TO app;":                                                                                       {"", "ALTER TABLE public.t OWNER TO app;"},
+		"ALTER TABLE public.t ADD COLUMN n int, OWNER TO app;":                                                                     {"ALTER TABLE public.t ADD COLUMN n int", "ALTER TABLE public.t OWNER TO app"},
+		"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int, OWNER TO \"My App\";":                                    {"ALTER TABLE ONLY \"a b\".\"c,d\" ADD x int DEFAULT 1, ADD y int", "ALTER TABLE ONLY \"a b\".\"c,d\" OWNER TO \"My App\""},
+		"ALTER TABLE owners ADD COLUMN owner_id int, OWNER TO app":                                                                 {"ALTER TABLE owners ADD COLUMN owner_id int", "ALTER TABLE owners OWNER TO app"},
+		"ALTER TABLE IF EXISTS t OWNER TO app, ADD COLUMN a text[] DEFAULT ARRAY['x,', E'\\','], ADD CHECK (a <> '{}'), ADD b int": {"ALTER TABLE IF EXISTS t ADD COLUMN a text[] DEFAULT ARRAY['x,', E'\\','], ADD CHECK (a <> '{}'), ADD b int", "ALTER TABLE t OWNER TO app"},
+		"ALTER TABLE t ALTER COLUMN a SET DEFAULT ', OWNER TO app';":                                                               {"", "ALTER TABLE t ALTER COLUMN a SET DEFAULT ', OWNER TO app';"},
+		"ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;":                                                              {"", "ALTER FUNCTION public.f(a integer, b integer) OWNER TO app;"},
 	} {
-		if rest, change := splitOwner(stmt); rest != want[0] || change != want[1] {
+		if rest, change := splitOwner(stmt, true); rest != want[0] || change != want[1] {
 			t.Errorf("%s: %q %q", stmt, rest, change)
 		}
 	}

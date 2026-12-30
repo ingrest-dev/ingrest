@@ -23,9 +23,9 @@ import (
 var (
 	extensionEntry = regexp.MustCompile(`^\d+; \d+ \d+ (?:EXTENSION - |COMMENT - EXTENSION )(\S+)`)
 	rowSecEntry    = regexp.MustCompile(`^\d+; \d+ \d+ ROW SECURITY `)
-	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+)$`)
+	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+)`)
 	defaultEntry   = regexp.MustCompile(`^\d+; \d+ \d+ DEFAULT ACL `)
-	contentEntry   = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|SEQUENCE SET) (.*)`)
+	contentEntry   = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|SEQUENCE SET) `)
 	rowsEntry      = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|BLOBS) `)
 	dbNameLine     = regexp.MustCompile(`(?m)^;\s+dbname: (.*?)\r?$`)
 	dbEntry        = regexp.MustCompile(`(?m)^\d+; 1262 \d+ DATABASE - (.*?)\r?$`)
@@ -88,14 +88,22 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		if len(owners.changes) > 0 {
 			toc = without(toc, defaultEntry)
 		}
+		entries, err := s.closedEntries(ctx, r, d, toc, ext.closed)
+		if err != nil {
+			return nil, err
+		}
+		made, err := s.madeSchemas(ctx, r, d, toc, ext.schemas)
+		if err != nil {
+			return nil, err
+		}
 		var closed []skippedSQL
-		toc, closed = withoutClosed(toc, ext.closed)
+		toc, closed = withoutClosed(toc, entries)
 		defer func() {
 			if err == nil {
 				skipped = append(closed, skipped...)
 			}
 		}()
-		list, rowSec := restoreLists(toc, ext.schemas)
+		list, rowSec := restoreLists(toc, made)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
 			closeConn(conn)
 			if skipped, err = s.loadLists(ctx, log, r, d, target, run, list, rowSec); err != nil {
@@ -170,17 +178,77 @@ func (s *Service) archiveContents(ctx context.Context, r db.PgInstance, d dumpSo
 	if list.Len() == 0 {
 		return toc.String(), nil, nil
 	}
-	name, drop, err := s.writeList(d, list.String())
+	stmts, err := s.entriesSQL(ctx, r, d, list.String())
 	if err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("read the extensions of the dump: %w", err)
+	}
+	exts, err := scriptExtensions(stmts)
+	return toc.String(), exts, err
+}
+
+func (s *Service) entriesSQL(ctx context.Context, r db.PgInstance, d dumpSource, list string) (*bytes.Buffer, error) {
+	name, drop, err := s.writeList(d, list)
+	if err != nil {
+		return nil, err
 	}
 	defer drop()
 	var stmts, errs bytes.Buffer
 	if err := s.tool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-L", name, "-f", "-", "/dumps/" + d.file}, stdout: &stmts}, &errs); err != nil {
-		return "", nil, fmt.Errorf("read the extensions of the dump: %w: %s", err, strings.TrimSpace(errs.String()))
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(errs.String()))
 	}
-	exts, err := scriptExtensions(&stmts)
-	return toc.String(), exts, err
+	return &stmts, nil
+}
+
+func (s *Service) madeSchemas(ctx context.Context, r db.PgInstance, d dumpSource, toc string, schemas []string) ([]string, error) {
+	var made []string
+	for line := range strings.Lines(toc) {
+		if m := schemaEntry.FindStringSubmatch(line); m != nil && slices.ContainsFunc(schemas, func(n string) bool { return strings.HasPrefix(m[1], n+" ") }) {
+			made = append(made, line)
+		}
+	}
+	if len(made) == 0 {
+		return nil, nil
+	}
+	stmts, err := s.entriesSQL(ctx, r, d, strings.Join(made, ""))
+	if err != nil {
+		return nil, fmt.Errorf("read the schemas of the dump: %w", err)
+	}
+	for sql := newScript(stmts); ; {
+		stmt, err := sql.next()
+		if errors.Is(err, io.EOF) {
+			return made, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the schemas of the dump: %w", err)
+		}
+		m := createSchRe.FindStringSubmatch(stmt)
+		if m == nil || slices.Contains(schemas, unquoteIdent(m[1])) {
+			continue
+		}
+		made = slices.DeleteFunc(made, func(line string) bool {
+			return strings.HasPrefix(schemaEntry.FindStringSubmatch(line)[1], unquoteIdent(m[1])+" ")
+		})
+	}
+}
+
+func (s *Service) closedEntries(ctx context.Context, r db.PgInstance, d dumpSource, toc string, closed []closedTable) (map[string]closedTable, error) {
+	entries := map[string]closedTable{}
+	for _, c := range closed {
+		if !strings.Contains(toc, " "+c.schema+" "+c.name+" ") {
+			continue
+		}
+		var list, errs bytes.Buffer
+		cmd := []string{"pg_restore", "-l", "--schema=" + c.schema, "--table=" + c.name, "/dumps/" + d.file}
+		if err := s.tool(ctx, r, toolSpec{cmd: cmd, stdout: &list}, &errs); err != nil {
+			return nil, fmt.Errorf("find %s in the dump: %w: %s", c.quoted, err, strings.TrimSpace(errs.String()))
+		}
+		for line := range strings.Lines(list.String()) {
+			if contentEntry.MatchString(line) {
+				entries[line] = c
+			}
+		}
+	}
+	return entries, nil
 }
 
 func (s *Service) archiveOwners(ctx context.Context, r db.PgInstance, d dumpSource, toc, owner string) (dumpOwners, error) {
@@ -243,14 +311,13 @@ func (s *Service) writeList(d dumpSource, list string) (string, func(), error) {
 	return "/dumps/" + name, drop, nil
 }
 
-func restoreLists(toc string, schemas []string) (list, rowSecurity string) {
+func restoreLists(toc string, made []string) (list, rowSecurity string) {
 	var out, last strings.Builder
 	for line := range strings.Lines(toc) {
-		m := schemaEntry.FindStringSubmatch(strings.TrimRight(line, "\r\n"))
 		switch {
 		case rowSecEntry.MatchString(line):
 			last.WriteString(line)
-		case extensionEntry.MatchString(line), m != nil && slices.ContainsFunc(schemas, func(n string) bool { return strings.HasPrefix(m[1]+" ", n+" ") }):
+		case extensionEntry.MatchString(line), slices.Contains(made, line):
 		default:
 			out.WriteString(line)
 		}
@@ -258,17 +325,15 @@ func restoreLists(toc string, schemas []string) (list, rowSecurity string) {
 	return out.String(), last.String()
 }
 
-func withoutClosed(toc string, closed []closedTable) (string, []skippedSQL) {
+func withoutClosed(toc string, entries map[string]closedTable) (string, []skippedSQL) {
 	var out strings.Builder
 	var skipped []skippedSQL
 	for line := range strings.Lines(toc) {
-		m := contentEntry.FindStringSubmatch(line)
-		at := slices.IndexFunc(closed, func(c closedTable) bool { return m != nil && strings.HasPrefix(m[1], c.schema+" "+c.name+" ") })
-		if at < 0 {
+		if c, ok := entries[line]; ok {
+			skipped = append(skipped, skippedSQL{stmt: "the content of " + c.quoted, reason: closedReason})
+		} else {
 			out.WriteString(line)
-			continue
 		}
-		skipped = append(skipped, skippedSQL{stmt: "the content of " + closed[at].quoted, reason: closedReason})
 	}
 	return out.String(), skipped
 }

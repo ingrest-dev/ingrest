@@ -86,14 +86,14 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if skipped, err = repeatGrants(ctx, conn, owners.grants, skipped); err != nil {
 		return nil, err
 	}
-	return skipped, s.leaveOwners(ctx, r, run)
+	return skipped, s.leaveOwners(ctx, r, target, run)
 }
 
-func (s *Service) leaveOwners(ctx context.Context, r db.PgInstance, run *runLogin) error {
+func (s *Service) leaveOwners(ctx context.Context, r db.PgInstance, target string, run *runLogin) error {
 	if run.name == "" {
 		return nil
 	}
-	return s.withRow(ctx, r, "", func(conn *pgx.Conn) error {
+	return s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
 		rows, err := conn.Query(ctx, "SELECT DISTINCT pg_get_userbyid(m.roleid)::text FROM pg_auth_members m JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = $1", run.name)
 		if err != nil {
 			return sqlErr(err)

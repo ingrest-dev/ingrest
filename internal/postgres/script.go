@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -39,8 +40,10 @@ var (
 	panelDoneRe   = regexp.MustCompile(`(?is)^(?:COMMENT\s+ON\s+EXTENSION\s|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TRUSTED\s+)?(?:PROCEDURAL\s+)?LANGUAGE\s+"?plpgsql"?\s*;?$)`)
 	optionalRe    = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT\s+ON|SECURITY\s+LABEL|ALTER\s+DEFAULT\s+PRIVILEGES|SET\s+SESSION\s+AUTHORIZATION|(?:CREATE|ALTER)\s+(?:EVENT\s+TRIGGER|SUBSCRIPTION|PUBLICATION))\s`)
 	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = (?:'[a-z, ]*'|[a-z]+)(?:, [a-z_]+ = (?:'[a-z, ]*'|[a-z]+))*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
-	rowSecRe      = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)\s+(ENABLE|DISABLE)\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
-	alsoOwnerRe   = regexp.MustCompile(`(?is)^((ALTER\s+(?:TABLE|FOREIGN\s+TABLE|MATERIALIZED\s+VIEW|INDEX|VIEW|SEQUENCE)\s+)(?:IF\s+EXISTS\s+)?((?:ONLY\s+)?` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)\s.+?)\s*,\s*(OWNER\s+TO\s+` + identPattern + `)\s*;?$`)
+	rowSecRe      = regexp.MustCompile(`(?i)^(ENABLE|DISABLE)\s+ROW\s+LEVEL\s+SECURITY$`)
+	ownerActionRe = regexp.MustCompile(`(?i)^OWNER\s+TO\s+` + identPattern + `$`)
+	alterHeadRe   = regexp.MustCompile(`(?is)^(ALTER\s+(?:TABLE|FOREIGN\s+TABLE|MATERIALIZED\s+VIEW|INDEX|VIEW|SEQUENCE)\s+)(IF\s+EXISTS\s+)?((?:ONLY\s+)?(` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)(?:\s*\*)?)\s+(.+?)\s*;?$`)
+	splitAlterRe  = regexp.MustCompile(`(?i)\b(?:ROW\s+LEVEL\s+SECURITY|OWNER\s+TO)\b`)
 	needsRoleRe   = regexp.MustCompile(`(?is)^(?:ALTER|DROP|SET|CREATE\s+(?:POLICY|USER\s+MAPPING|SCHEMA))\s`)
 	rowsIntoRe    = regexp.MustCompile(`(?is)^(?:COPY|INSERT\s+INTO)\s+` + identPattern + `\s*\.\s*` + identPattern)
 	setvalRe      = regexp.MustCompile(`(?is)^SELECT\s+pg_catalog\.setval\s*\(\s*'((?:[^']|'')+)'`)
@@ -73,10 +76,11 @@ type sqlScript struct {
 	r         *bufio.Reader
 	line      int
 	stdString bool
+	end       byte
 }
 
 func newScript(r io.Reader) *sqlScript {
-	s := &sqlScript{r: bufio.NewReaderSize(r, 1<<18), line: 1, stdString: true}
+	s := &sqlScript{r: bufio.NewReaderSize(r, 1<<18), line: 1, stdString: true, end: ';'}
 	if bom, _ := s.r.Peek(3); bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
 		_, _ = s.r.Discard(3)
 	}
@@ -304,7 +308,7 @@ func (s *sqlScript) next() (string, error) {
 			if parens == 0 {
 				body.word(string(b.Bytes()[start:]))
 			}
-		case c == ';' && parens == 0 && body.depth == 0:
+		case c == s.end && parens == 0 && body.depth == 0:
 			if b.Len() == 0 {
 				continue
 			}
@@ -316,9 +320,9 @@ func (s *sqlScript) next() (string, error) {
 			return stmt, nil
 		default:
 			switch c {
-			case '(':
+			case '(', '[':
 				parens++
-			case ')':
+			case ')', ']':
 				parens = max(parens-1, 0)
 			}
 			b.WriteByte(c)
@@ -595,26 +599,130 @@ func closedTarget(stmt string, closed []closedTable) string {
 	return ""
 }
 
+type alteration struct {
+	head, exists, target, table string
+	actions                     []string
+}
+
+func readAlter(stmt string, stdString bool) (a alteration, ok bool) {
+	if !splitAlterRe.MatchString(stmt) {
+		return a, false
+	}
+	m := alterHeadRe.FindStringSubmatch(stmt)
+	if m == nil {
+		return a, false
+	}
+	a = alteration{head: m[1], exists: m[2], target: m[3], table: m[4]}
+	s := newScript(strings.NewReader(m[len(m)-1]))
+	s.stdString, s.end = stdString, ','
+	for {
+		action, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return a, len(a.actions) > 0
+		}
+		if err != nil {
+			return a, false
+		}
+		a.actions = append(a.actions, strings.TrimSpace(strings.TrimSuffix(action, ",")))
+	}
+}
+
+func (a alteration) take(action *regexp.Regexp) (rest, taken string) {
+	var left []string
+	for _, one := range a.actions {
+		if action.MatchString(one) {
+			taken = one
+		} else {
+			left = append(left, one)
+		}
+	}
+	if len(left) > 0 {
+		rest = a.head + a.exists + a.target + " " + strings.Join(left, ", ")
+	}
+	return rest, taken
+}
+
+func splitOwner(stmt string, stdString bool) (rest, owner string) {
+	a, ok := readAlter(stmt, stdString)
+	if !ok || len(a.actions) == 1 {
+		return "", stmt
+	}
+	rest, owner = a.take(ownerActionRe)
+	if owner == "" {
+		return "", stmt
+	}
+	return rest, a.head + a.target + " " + owner
+}
+
+const rowSecSetting = "ingrest.row_security"
+
 type rowSecurity struct{ tables []uint32 }
 
-func (l *rowSecurity) defers(ctx context.Context, conn *pgx.Conn, stmt string) (bool, error) {
-	m := rowSecRe.FindStringSubmatch(stmt)
-	if m == nil || conn.PgConn().TxStatus() == 'E' {
-		return false, nil
+func (l *rowSecurity) save(ctx context.Context, conn *pgx.Conn) error {
+	text := "0"
+	for _, id := range l.tables {
+		text += "," + strconv.FormatUint(uint64(id), 10)
+	}
+	_, err := conn.Exec(ctx, "SELECT pg_catalog.set_config($1::pg_catalog.text, $2::pg_catalog.text, false)", pgx.QueryExecModeExec, rowSecSetting, text)
+	return err
+}
+
+func (l *rowSecurity) load(ctx context.Context, conn *pgx.Conn) error {
+	var text *string
+	if err := conn.QueryRow(ctx, "SELECT pg_catalog.current_setting($1::pg_catalog.text, true)", pgx.QueryExecModeExec, rowSecSetting).Scan(&text); err != nil || text == nil {
+		return err
+	}
+	if tables, ok := readTables(*text); ok {
+		l.tables = tables
+	}
+	return nil
+}
+
+func readTables(text string) (tables []uint32, ok bool) {
+	list, ok := strings.CutPrefix(text+",", "0,")
+	if !ok {
+		return nil, false
+	}
+	for one := range strings.SplitSeq(strings.TrimSuffix(list, ","), ",") {
+		if one == "" {
+			continue
+		}
+		id, err := strconv.ParseUint(one, 10, 32)
+		if err != nil {
+			return nil, false
+		}
+		tables = append(tables, uint32(id))
+	}
+	return tables, true
+}
+
+func (l *rowSecurity) defers(ctx context.Context, conn *pgx.Conn, stmt string, stdString bool) (left string, err error) {
+	a, ok := readAlter(stmt, stdString)
+	if !ok || conn.PgConn().TxStatus() == 'E' {
+		return stmt, nil
+	}
+	rest, action := a.take(rowSecRe)
+	if action == "" {
+		return stmt, nil
 	}
 	var id *uint32
-	if err := conn.QueryRow(ctx, "SELECT pg_catalog.to_regclass($1::pg_catalog.text)::pg_catalog.oid", pgx.QueryExecModeExec, m[1]).Scan(&id); err != nil || id == nil {
-		return false, err
+	if err := conn.QueryRow(ctx, "SELECT pg_catalog.to_regclass($1::pg_catalog.text)::pg_catalog.oid", pgx.QueryExecModeExec, a.table).Scan(&id); err != nil || id == nil {
+		return stmt, err
+	}
+	if err := l.load(ctx, conn); err != nil {
+		return stmt, err
 	}
 	l.tables = slices.DeleteFunc(l.tables, func(t uint32) bool { return t == *id })
-	if !strings.EqualFold(m[len(m)-1], "ENABLE") {
-		return false, nil
+	if rowSecRe.FindStringSubmatch(action)[1][0]|0x20 == 'e' {
+		l.tables, stmt = append(l.tables, *id), rest
 	}
-	l.tables = append(l.tables, *id)
-	return true, nil
+	return stmt, l.save(ctx, conn)
 }
 
 func (l *rowSecurity) enable(ctx context.Context, conn *pgx.Conn) error {
+	if err := l.load(ctx, conn); err != nil {
+		return err
+	}
 	for _, id := range l.tables {
 		var name *string
 		err := conn.QueryRow(ctx, "SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = $1::pg_catalog.oid", pgx.QueryExecModeExec, id).Scan(&name)
@@ -629,14 +737,6 @@ func (l *rowSecurity) enable(ctx context.Context, conn *pgx.Conn) error {
 		}
 	}
 	return nil
-}
-
-func splitOwner(stmt string) (rest, owner string) {
-	m := alsoOwnerRe.FindStringSubmatch(stmt)
-	if m == nil {
-		return "", stmt
-	}
-	return m[1], m[2] + m[3] + " " + m[6]
 }
 
 func refusedGrant(err error) (string, bool) {
@@ -720,6 +820,9 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 	var security rowSecurity
 	s := newScript(src)
 	pc := conn.PgConn()
+	if err := security.save(ctx, conn); err != nil {
+		return out, sqlErr(err)
+	}
 	for {
 		stmt, err := s.next()
 		if errors.Is(err, io.EOF) {
@@ -731,10 +834,8 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 		if err != nil {
 			return out, err
 		}
-		if deferred, err := security.defers(ctx, conn, stmt); err != nil {
+		if stmt, err = security.defers(ctx, conn, stmt, s.stdString); err != nil {
 			return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
-		} else if deferred {
-			continue
 		}
 		if m := createSchRe.FindStringSubmatch(stmt); m != nil && slices.Contains(ext.schemas, unquoteIdent(m[1])) {
 			continue
@@ -742,7 +843,7 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 		if stmt = keepSchemas(stmt, ext.schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
-		rest, change := splitOwner(stmt)
+		rest, change := splitOwner(stmt, s.stdString)
 		if o, ok := ownerChange(change); ok {
 			if rest != "" {
 				if err := execScript(ctx, pc, rest); err != nil {
