@@ -178,6 +178,11 @@ func TestEveryOperationKeepsItsAuthContract(t *testing.T) {
 			}
 		}
 		check("no credentials", k.call(ctx, op, "", false), http.StatusUnauthorized, "unauthorized")
+		if op.Scope == auth.ScopeBackupsDevice {
+			if err := op.Permit(&auth.Principal{Source: auth.SourceUI, SessionID: "s", SudoUntil: time.Now().Add(time.Hour)}); err == nil {
+				t.Errorf("%s: open to a browser session, it is only for a paired app", op.ID)
+			}
+		}
 		if op.SessionOnly {
 			check("a token", k.call(ctx, op, unrelated, false), http.StatusForbidden, "session_required")
 		} else {

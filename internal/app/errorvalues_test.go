@@ -25,6 +25,9 @@ func TestValidationErrorsNeverEchoTheRequest(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set(api.CSRFHeader, "csrf")
 		p := &auth.Principal{Source: auth.SourceUI, Actor: "admin", SessionID: "s1", CSRFToken: "csrf", SudoUntil: time.Now().Add(time.Hour), IP: netip.IPv6Loopback()}
+		if strings.HasPrefix(path, "/backups/device") {
+			p = &auth.Principal{Source: auth.SourceToken, Actor: "token:app", TokenID: "t1", Scopes: []string{auth.ScopeBackupsDevice}, IP: p.IP}
+		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r.WithContext(auth.WithPrincipal(httpx.WithClientIP(r.Context(), p.IP), p)))
 		return w.Code, w.Body.String()
