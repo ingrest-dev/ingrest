@@ -71,12 +71,13 @@ func (s *Service) SessionPrincipal(ctx context.Context, raw string, bound Bindin
 		_, _ = s.st.Q.DeleteSession(ctx, sess.ID)
 		return nil, ErrSessionInvalid
 	}
-	if now.Sub(sess.LastSeenAt) >= s.touchGap || sess.IP != ip {
+	touched := now.Sub(sess.LastSeenAt) >= s.touchGap || sess.IP != ip
+	if touched {
 		if err := s.st.Q.TouchSession(ctx, db.TouchSessionParams{LastSeenAt: now, IP: ip, ID: sess.ID}); err != nil {
 			return nil, err
 		}
 	}
-	p := &Principal{Source: SourceUI, Actor: AdminActor, SessionID: sess.ID, CSRFToken: sess.CsrfToken}
+	p := &Principal{Source: SourceUI, Actor: AdminActor, SessionID: sess.ID, CSRFToken: sess.CsrfToken, Touched: touched}
 	if sess.SudoUntil.Valid {
 		p.SudoUntil = sess.SudoUntil.Time
 	}

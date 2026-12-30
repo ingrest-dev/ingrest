@@ -517,6 +517,9 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			p, err := s.auth.SessionPrincipal(ctx, c.Value, bound, ip.String())
 			if err == nil {
 				p.IP = ip
+				if p.Touched && s.entryIn(r, EntryCookie) {
+					s.EnterCookie(w)
+				}
 				ctx, r = auth.WithPrincipal(ctx, p), req
 				if isWebSocket(r) {
 					w.Header().Set(wsProtocolHeader, wsProtocol)
