@@ -9912,6 +9912,7 @@ export default {
         ntfy: "ntfy",
         slack: "Slack",
         discord: "Discord",
+        fluxer: "Fluxer",
         matrix: "Matrix",
         gotify: "Gotify",
         pushover: "Pushover",
@@ -9932,6 +9933,7 @@ export default {
       serviceHints: {
         bark: "Push to iPhone through the Bark app",
         discord: "Message through a channel webhook",
+        fluxer: "Message through a channel webhook",
         generic: "JSON with the alert to any http or https address",
         googlechat: "Message through a space webhook",
         gotify: "Push through your own Gotify server",

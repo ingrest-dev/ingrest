@@ -462,8 +462,10 @@ func TestChannelServices(t *testing.T) {
 	for _, sv := range list {
 		by[sv.Scheme] = sv
 	}
-	if _, ok := by["logger"]; ok {
-		t.Fatal("logger is listed")
+	for _, scheme := range []string{"logger", "healthchecks", "watchgoose"} {
+		if _, ok := by[scheme]; ok {
+			t.Fatalf("%s is listed", scheme)
+		}
 	}
 	genFields := map[string]ChannelServiceField{}
 	for _, f := range by["generic"].Fields {
@@ -545,6 +547,50 @@ func TestShoutrrrEditKeepsSecretsHome(t *testing.T) {
 	rule, err := s.CreateRule(ctx, AlertRuleInput{Kind: KindCron, Severity: SeverityWarning, Channels: []string{ops.ID, ops.ID}})
 	if err != nil || len(rule.Channels) != 1 {
 		t.Fatalf("rule %+v %v", rule, err)
+	}
+}
+
+func TestMqttEditWithoutPort(t *testing.T) {
+	s := newTestService(t, Deps{})
+	ctx := t.Context()
+	for scheme, port := range map[string]string{"mqtt": "1883", "mqtts": "8883"} {
+		raw := scheme + "://u:SECRETPW@broker.example.com/alerts"
+		ch, err := s.CreateChannel(ctx, AlertChannelInput{Name: scheme, URL: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch.Fields["port"] != "" {
+			t.Fatalf("%s shows port %q", scheme, ch.Fields["port"])
+		}
+		edit := func(name string, changed map[string]string) error {
+			fields := maps.Clone(ch.Fields)
+			maps.Copy(fields, changed)
+			_, err := s.UpdateChannel(ctx, ch.ID, AlertChannelInput{Name: name, Service: scheme, Fields: fields})
+			return err
+		}
+		stored := func() string {
+			row, err := s.channelRow(ctx, ch.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tgt, err := s.target(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tgt.secret.URL
+		}
+		if err := edit(scheme+"2", map[string]string{"port": port}); err != nil || stored() != raw {
+			t.Fatalf("%s rename with the usual port: %v %q", scheme, err, stored())
+		}
+		if err := edit(scheme, map[string]string{"port": "9999"}); fieldOf(err) != "fields.password" {
+			t.Fatalf("%s another port keeps the password: %v", scheme, err)
+		}
+		if err := edit(scheme, map[string]string{"port": port, "clientid": "panel"}); err != nil || !strings.Contains(stored(), "SECRETPW") || !strings.Contains(stored(), "clientid=panel") {
+			t.Fatalf("%s other field: %v %q", scheme, err, stored())
+		}
+		if err := edit(scheme, map[string]string{"port": "", "clientid": "panel2"}); err != nil {
+			t.Fatalf("%s without a port: %v %q", scheme, err, stored())
+		}
 	}
 }
 

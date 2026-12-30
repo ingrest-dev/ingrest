@@ -10153,6 +10153,7 @@ export default {
         ntfy: "ntfy",
         slack: "Slack",
         discord: "Discord",
+        fluxer: "Fluxer",
         matrix: "Matrix",
         gotify: "Gotify",
         pushover: "Pushover",
@@ -10173,6 +10174,7 @@ export default {
       serviceHints: {
         bark: "Пуш на iPhone через приложение Bark",
         discord: "Сообщение через вебхук канала",
+        fluxer: "Сообщение через вебхук канала",
         generic: "JSON с алертом на любой http- или https-адрес",
         googlechat: "Сообщение через вебхук пространства",
         gotify: "Пуш через свой сервер Gotify",
