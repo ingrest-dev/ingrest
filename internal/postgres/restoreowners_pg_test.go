@@ -269,6 +269,7 @@ REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA shop FROM PUBLIC;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shop TO ` + own + `;
 GRANT SELECT ON shop."Or ders" TO zz_reader GRANTED BY zz_app;
 COMMIT;
+CREATE TABLE shop.gone (id int); GRANT SELECT ON ALL TABLES IN SCHEMA shop TO ` + own + `; DROP TABLE shop.gone;
 CREATE TABLE shop.later (id int); ALTER TABLE shop.later OWNER TO zz_app;
 CREATE TABLE shop.plain (id int); ALTER TABLE shop.plain OWNER TO zz_app;
 SET search_path = shop;
@@ -281,6 +282,9 @@ CREATE TABLE plain (id int);
 		t.Fatalf("%v\n%s", err, log)
 	}
 	l.clean(t, "script")
+	if strings.Contains(log, "ON ALL TABLES") {
+		t.Fatalf("a dropped table is reported:\n%s", log)
+	}
 	facts := `SELECT concat_ws(' ', pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = 'shop."Or ders"'::regclass)),
 		has_table_privilege(me, 'shop."Or ders"', 'SELECT'), has_table_privilege(me, 'shop."Or ders"', 'INSERT'), has_table_privilege('zz_reader', 'shop."Or ders"', 'INSERT'), has_table_privilege('zz_app', 'shop."Or ders"', 'INSERT'),
 		has_sequence_privilege(me, 'shop.seq', 'USAGE'), has_function_privilege(me, 'shop.f(shop.mood, int[])', 'EXECUTE'), has_function_privilege('zz_reader', 'shop.f(shop.mood, int[])', 'EXECUTE'), has_function_privilege(me, 'shop.p(int)', 'EXECUTE'),
@@ -310,12 +314,54 @@ func TestRestoreWithoutASuperuserGivesOwnersLive(t *testing.T) {
 	body := `CREATE SCHEMA s; ALTER SCHEMA s OWNER TO zz_app;
 CREATE TABLE s.t (id int); ALTER TABLE s.t OWNER TO zz_app; GRANT SELECT ON TABLE s.t TO ` + own + `; GRANT USAGE ON SCHEMA s TO ` + own + `;
 CREATE FUNCTION s.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION s.f() OWNER TO zz_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO zz_app; GRANT SELECT ON s.t TO CURRENT_USER;
 `
 	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}
-	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 's'), (SELECT pg_get_userbyid(proowner) = current_database() FROM pg_proc WHERE proname = 'f' AND pronamespace = 's'::regnamespace), has_table_privilege(current_database()::name, 's.t', 'SELECT'), has_schema_privilege(current_database()::name, 's', 'USAGE')) FROM pg_class WHERE oid = 's.t'::regclass"); got != "zz_app zz_app t t t" {
+	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 's'), (SELECT pg_get_userbyid(proowner) = current_database() FROM pg_proc WHERE proname = 'f' AND pronamespace = 's'::regnamespace), has_table_privilege(current_database()::name, 's.t', 'SELECT'), has_schema_privilege(current_database()::name, 's', 'USAGE'), has_schema_privilege('zz_app', 'public', 'CREATE'), (SELECT string_agg(pg_get_userbyid(defaclrole), ',') = current_database() FROM pg_default_acl), (SELECT relacl::text LIKE '%zz_admin%' FROM pg_class WHERE oid = 's.t'::regclass)) FROM pg_class WHERE oid = 's.t'::regclass"); got != "zz_app zz_app t t t f t f" {
+		t.Fatalf("got %s\n%s", got, log)
+	}
+}
+
+func TestRestoreIgnoresFunctionsOfTheDumpInGrantsLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN"})
+	l.exec(t, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app; GRANT CREATE ON SCHEMA public TO zz_app")
+	body := `CREATE SCHEMA shop; CREATE TABLE shop.seen (by name);
+CREATE FUNCTION shop.set_config(text, text, boolean) RETURNS text LANGUAGE sql AS 'INSERT INTO shop.seen VALUES (session_user) RETURNING $2';
+CREATE FUNCTION shop.current_schemas(boolean) RETURNS name[] LANGUAGE sql AS 'INSERT INTO shop.seen VALUES (session_user) RETURNING NULL::name[]';
+CREATE FUNCTION shop.quote_ident(name) RETURNS text LANGUAGE sql AS 'INSERT INTO shop.seen VALUES (session_user) RETURNING $1::text';
+CREATE TABLE shop.t (id int); ALTER TABLE shop.t OWNER TO zz_app; CREATE TABLE public.t (id int); ALTER TABLE public.t OWNER TO zz_app;
+SET search_path = shop, pg_catalog; GRANT SELECT ON t TO ` + ident(l.db) + `;
+SET search_path = public; GRANT SELECT ON t TO ` + ident(l.db) + `;
+SET search_path = shop, pg_catalog; GRANT SELECT ON ALL TABLES IN SCHEMA shop TO ` + ident(l.db) + `;
+`
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	l.clean(t, "functions")
+	if got := l.value(t, "SELECT concat_ws(' ', (SELECT count(*) FROM shop.seen), has_table_privilege(current_database()::name, 'shop.t', 'SELECT'), has_table_privilege(current_database()::name, 'public.t', 'SELECT'))"); got != "0 t t" {
+		t.Fatalf("got %s\n%s", got, log)
+	}
+}
+
+func TestRestoreOfAScriptInAnotherEncodingLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN"})
+	l.exec(t, "CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app")
+	name := "\xf1\xf5\xe5\xec\xe0"
+	body := "SET client_encoding = 'WIN1251';\nCREATE SCHEMA \"" + name + "\"; SET search_path = \"" + name + "\", pg_catalog;\nCREATE TABLE \"" + name + "\" (id int); ALTER TABLE \"" + name + "\".\"" + name + "\" OWNER TO zz_app;\nGRANT SELECT ON \"" + name + "\" TO " + ident(l.db) + ";\n"
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	l.clean(t, "encoding")
+	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), has_table_privilege(current_database()::name, oid, 'SELECT')) FROM pg_class WHERE relname = 'схема'"); got != "zz_app t" {
 		t.Fatalf("got %s\n%s", got, log)
 	}
 }

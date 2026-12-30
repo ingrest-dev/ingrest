@@ -197,7 +197,7 @@ func TestScriptOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []ownerSQL{{"ALTER FUNCTION public.f() OWNER TO \"My App\";", "My App"}, {"ALTER TABLE public.t OWNER TO app;", "app"}}
-	if !slices.Equal(got.changes, want) || len(got.grants) != 2 || got.grants[0].run != "GRANT SELECT ON TABLE public.t TO x;" || got.grants[1].run != "ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;" {
+	if !slices.Equal(got.changes, want) || len(got.grants) != 2 || got.grants[0].stmt != "GRANT SELECT ON TABLE public.t TO x;" || got.grants[1].stmt != "ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;" {
 		t.Fatalf("got %+v", got)
 	}
 }

@@ -22,6 +22,7 @@ var (
 	giveOwnerRe = regexp.MustCompile(`(?is)^(ALTER\s+(?:(?:TABLE|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|TYPE|DOMAIN)\s+(?:ONLY\s+)?` + qualifiedPattern +
 		`|(?:FUNCTION|PROCEDURE|AGGREGATE)\s+` + qualifiedPattern + `\s*\([^;]*\)|SCHEMA\s+` + identPattern + `|LARGE\s+OBJECT\s+\d+)\s+OWNER\s+TO)\s+` + identPattern + `\s*;?$`)
 	giveSchemaRe = regexp.MustCompile(`(?i)^ALTER\s+SCHEMA\s`)
+	goneCodes    = []string{"3F000", "42704", "42883", "42P01"}
 	dumpWrappers = []string{"postgres_fdw", "dblink_fdw"}
 )
 
@@ -65,21 +66,33 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if run.name != "" {
 		as = ident(run.name)
 	}
-	for _, q := range []string{"SET ROLE " + as, "SET synchronous_commit = off"} {
+	setup := []string{"SET ROLE " + as, "SET synchronous_commit = off"}
+	if owners.encoding != "" {
+		setup = append(setup, "SET client_encoding = "+literal(owners.encoding))
+	}
+	for _, q := range setup {
 		if _, err := conn.Exec(ctx, q); err != nil {
 			return nil, sqlErr(err)
 		}
 	}
-	if err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved); err != nil {
+	given, err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved)
+	if err != nil {
 		return nil, err
+	}
+	if run.name == "" && given == 0 {
+		return skipped, nil
 	}
 	return repeatGrants(ctx, conn, owners.grants, skipped)
 }
 
-func execOne(ctx context.Context, conn *pgx.Conn, stmt string) (refused, err error) {
-	err = conn.PgConn().ExecParams(ctx, stmt, nil, nil, nil, nil).Read().Err
-	if _, ok := errors.AsType[*pgconn.PgError](err); ok && !conn.IsClosed() {
-		return sqlErr(err), nil
+func execOne(ctx context.Context, conn *pgx.Conn, stmt string, args ...string) (refused *pgconn.PgError, err error) {
+	values := make([][]byte, len(args))
+	for i, a := range args {
+		values[i] = []byte(a)
+	}
+	err = conn.PgConn().ExecParams(ctx, stmt, values, nil, nil, nil).Read().Err
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && !conn.IsClosed() {
+		return pe, nil
 	}
 	return nil, err
 }
@@ -89,13 +102,7 @@ func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []grantSQL, skippe
 	var left []skippedSQL
 	path := ""
 	for _, g := range grants {
-		if g.path != path && g.path != "" {
-			if _, err := conn.Exec(ctx, "SELECT set_config('search_path', $1, false)", g.path); err != nil {
-				return nil, sqlErr(err)
-			}
-			path = g.path
-		}
-		refused, err := execOne(ctx, conn, g.run)
+		refused, err := repeatGrant(ctx, conn, g, &path)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +111,7 @@ func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []grantSQL, skippe
 			repeated[i] = repeated[i] || strings.Contains(k.stmt, body)
 		}
 		if refused != nil {
-			left = append(left, skippedSQL{stmt: g.stmt, reason: refused.Error()})
+			left = append(left, skippedSQL{stmt: g.stmt, reason: refused.Message})
 		}
 	}
 	var out []skippedSQL
@@ -116,14 +123,33 @@ func repeatGrants(ctx context.Context, conn *pgx.Conn, grants []grantSQL, skippe
 	return append(out, left...), nil
 }
 
-func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, conn *pgx.Conn, target, live string, run *runLogin, owners []ownerSQL, moved bool) error {
+func repeatGrant(ctx context.Context, conn *pgx.Conn, g grantSQL, path *string) (first *pgconn.PgError, err error) {
+	if g.path != "" && g.path != *path {
+		if first, err = execOne(ctx, conn, "SELECT pg_catalog.set_config('search_path', $1, false)", g.path); first != nil || err != nil {
+			return first, err
+		}
+		*path = g.path
+	}
+	for _, stmt := range g.runs {
+		refused, err := execOne(ctx, conn, stmt)
+		if err != nil {
+			return nil, err
+		}
+		if refused != nil && first == nil && (!g.wide || !slices.Contains(goneCodes, refused.Code)) {
+			first = refused
+		}
+	}
+	return first, nil
+}
+
+func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, conn *pgx.Conn, target, live string, run *runLogin, owners []ownerSQL, moved bool) (given int, err error) {
 	var names []string
 	for _, o := range owners {
 		if !slices.Contains(names, o.role) {
 			names = append(names, o.role)
 		}
 	}
-	return s.withRow(ctx, r, target, func(admin *pgx.Conn) error {
+	err = s.withRow(ctx, r, target, func(admin *pgx.Conn) error {
 		rows, err := admin.Query(ctx, ownerFacts, names, live, target)
 		if err != nil {
 			return sqlErr(err)
@@ -163,8 +189,10 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, c
 			}
 			gifts = append(gifts, g)
 		}
-		return handOver(ctx, log, admin, conn, run, gifts)
+		given, err = handOver(ctx, log, admin, conn, run, gifts)
+		return err
 	})
+	return given, err
 }
 
 type ownerGift struct {
@@ -175,10 +203,11 @@ type ownerGift struct {
 	left             []skippedSQL
 }
 
-func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLogin, gifts []*ownerGift) error {
+func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLogin, gifts []*ownerGift) (given int, err error) {
+	onDatabase := func(on string) bool { return strings.HasPrefix(on, "DATABASE ") }
 	for _, g := range gifts {
 		if err := g.give(ctx, conn, g.objects); err != nil {
-			return err
+			return 0, err
 		}
 		if !g.elsewhere {
 			continue
@@ -189,19 +218,26 @@ func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLo
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("take back the SECURITY DEFINER functions of %s: %w", g.role, sqlErr(err))
+			return 0, fmt.Errorf("take back the SECURITY DEFINER functions of %s: %w", g.role, sqlErr(err))
+		}
+	}
+	for _, g := range gifts {
+		if err := revokeCreate(ctx, admin, slices.DeleteFunc(slices.Clone(g.lent), onDatabase), g.role); err != nil {
+			return 0, sqlErr(err)
 		}
 	}
 	for _, g := range gifts {
 		if err := g.give(ctx, conn, g.schemas); err != nil {
-			return err
+			return 0, err
 		}
-	}
-	for _, g := range gifts {
-		if err := pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error { return revokeCreate(ctx, tx, g.lent, g.role) }); err != nil {
-			return sqlErr(err)
+		if i := slices.IndexFunc(g.lent, onDatabase); i >= 0 {
+			if err := revokeCreate(ctx, admin, g.lent[i:i+1], g.role); err != nil {
+				return 0, sqlErr(err)
+			}
 		}
-		log.Logf("%s owns %d objects as in the dump", g.role, len(g.objects)+len(g.schemas)-len(g.left))
+		count := len(g.objects) + len(g.schemas) - len(g.left)
+		given += count
+		log.Logf("%s owns %d objects as in the dump", g.role, count)
 		for i, k := range g.left {
 			if i == maxOwnerWarnings {
 				log.Logf("warning: %d more objects stay with %s", len(g.left)-i, run.owner)
@@ -210,7 +246,7 @@ func handOver(ctx context.Context, log Logger, admin, conn *pgx.Conn, run *runLo
 			log.Logf("warning: stays with %s: %s", run.owner, k)
 		}
 	}
-	return nil
+	return given, nil
 }
 
 func lendCreate(ctx context.Context, admin *pgx.Conn, target string, run *runLogin, to string) (grants []string, err error) {
@@ -245,7 +281,7 @@ func (g *ownerGift) give(ctx context.Context, conn *pgx.Conn, stmts []ownerSQL) 
 			return err
 		}
 		if refused != nil {
-			g.left = append(g.left, skippedSQL{stmt: o.stmt, reason: refused.Error()})
+			g.left = append(g.left, skippedSQL{stmt: o.stmt, reason: sqlErr(refused).Error()})
 		}
 	}
 	return nil
@@ -260,20 +296,9 @@ func missingCreate(ctx context.Context, tx pgx.Tx, target, role string) ([]strin
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func revokeCreate(ctx context.Context, tx pgx.Tx, grants []string, role string) error {
-	rows, err := tx.Query(ctx, "SELECT format('SCHEMA %I', nspname) FROM pg_namespace WHERE pg_get_userbyid(nspowner) = $1", role)
-	if err != nil {
-		return err
-	}
-	own, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
+func revokeCreate(ctx context.Context, admin *pgx.Conn, grants []string, role string) error {
 	for _, on := range grants {
-		if slices.Contains(own, on) {
-			continue
-		}
-		if _, err := tx.Exec(ctx, "REVOKE CREATE ON "+on+" FROM "+ident(role)); err != nil {
+		if _, err := admin.Exec(ctx, "REVOKE CREATE ON "+on+" FROM "+ident(role)); err != nil {
 			return err
 		}
 	}
