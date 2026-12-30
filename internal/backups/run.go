@@ -753,7 +753,9 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	if err != nil {
 		return out, err
 	}
-	if lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st); err != nil {
+	if lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st); errors.Is(err, ErrDeviceOffline) {
+		out.warnings = append(out.warnings, t.view.name+": the computer went away before the finished copy was listed")
+	} else if err != nil {
 		out.incomplete = append(out.incomplete, t.view.name+": cannot list the snapshot: "+err.Error())
 	} else if len(lost) > 0 {
 		out.incomplete = append(out.incomplete, t.view.name+": excluded from the snapshot: "+strings.Join(lost, ", "))

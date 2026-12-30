@@ -88,6 +88,9 @@ SELECT * FROM backup_runs WHERE set_id = ? AND kind = 'backup' ORDER BY id DESC 
 -- name: LastBackupRunOfKind :one
 SELECT * FROM backup_runs WHERE set_id = ? AND kind = ? AND status != 'running' ORDER BY id DESC LIMIT 1;
 
+-- name: LastConnectedBackupRun :one
+SELECT * FROM backup_runs WHERE set_id = ? AND kind = ? AND status != 'running' AND reason != 'device_offline' ORDER BY id DESC LIMIT 1;
+
 -- name: PruneBackupRuns :exec
 DELETE FROM backup_runs WHERE backup_runs.set_id = sqlc.arg(set_id) AND backup_runs.id NOT IN (SELECT r.id FROM backup_runs r WHERE r.set_id = sqlc.arg(set_id) ORDER BY r.id DESC LIMIT sqlc.arg(keep));
 

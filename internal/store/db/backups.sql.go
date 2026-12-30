@@ -438,6 +438,41 @@ func (q *Queries) LastBackupRunOfKind(ctx context.Context, arg LastBackupRunOfKi
 	return i, err
 }
 
+const lastConnectedBackupRun = `-- name: LastConnectedBackupRun :one
+SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details, reason FROM backup_runs WHERE set_id = ? AND kind = ? AND status != 'running' AND reason != 'device_offline' ORDER BY id DESC LIMIT 1
+`
+
+type LastConnectedBackupRunParams struct {
+	SetID string
+	Kind  string
+}
+
+func (q *Queries) LastConnectedBackupRun(ctx context.Context, arg LastConnectedBackupRunParams) (BackupRun, error) {
+	row := q.db.QueryRowContext(ctx, lastConnectedBackupRun, arg.SetID, arg.Kind)
+	var i BackupRun
+	err := row.Scan(
+		&i.ID,
+		&i.SetID,
+		&i.Kind,
+		&i.Trigger,
+		&i.Actor,
+		&i.Status,
+		&i.JobID,
+		&i.Snapshot,
+		&i.Added,
+		&i.Total,
+		&i.Files,
+		&i.Warnings,
+		&i.Error,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.DurationMs,
+		&i.Details,
+		&i.Reason,
+	)
+	return i, err
+}
+
 const lastStoredBackupRun = `-- name: LastStoredBackupRun :one
 SELECT id, set_id, kind, "trigger", actor, status, job_id, snapshot, added, total, files, warnings, error, started_at, finished_at, duration_ms, details, reason FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status IN ('succeeded', 'partial') ORDER BY id DESC LIMIT 1
 `

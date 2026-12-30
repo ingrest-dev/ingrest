@@ -104,14 +104,14 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 			return nil, err
 		}
 		for _, kind := range []string{"backup", "check", "test"} {
-			last, err := s.deps.Store.Q.LastBackupRunOfKind(ctx, db.LastBackupRunOfKindParams{SetID: r.ID, Kind: kind})
+			last, err := s.deps.Store.Q.LastConnectedBackupRun(ctx, db.LastConnectedBackupRunParams{SetID: r.ID, Kind: kind})
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			if last.Status == "succeeded" || last.Reason == ReasonDeviceOffline {
+			if last.Status == "succeeded" {
 				continue
 			}
 			msg := last.Error

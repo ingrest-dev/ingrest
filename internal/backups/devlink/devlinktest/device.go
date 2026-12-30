@@ -27,6 +27,8 @@ type Device struct {
 	Dir      string
 	ReadOnly bool
 
+	LeaveWhenSaved atomic.Bool
+
 	Full    atomic.Int64
 	Slow    atomic.Int64
 	Uploads atomic.Int64
@@ -37,6 +39,7 @@ type Device struct {
 	conn   *yamux.Session
 	cut    int64
 	answer bool
+	saved  bool
 }
 
 func (d *Device) CutAfter(bytes int64) {
@@ -93,6 +96,13 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	repo, name, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	if !ok || repo == "" || strings.Contains(r.URL.Path, "..") {
 		d.refuse(w, http.StatusNotFound)
+		return
+	}
+	d.mu.Lock()
+	leave := d.saved && r.Method == http.MethodGet
+	d.mu.Unlock()
+	if leave {
+		d.Disconnect()
 		return
 	}
 	root := filepath.Join(d.Dir, repo)
@@ -198,6 +208,7 @@ func (d *Device) save(w http.ResponseWriter, r *http.Request, path, name string)
 	}
 	d.Uploads.Add(1)
 	d.mu.Lock()
+	d.saved = d.saved || d.LeaveWhenSaved.Load() && strings.HasPrefix(name, "snapshots/")
 	lose := d.answer && strings.HasPrefix(name, "data/")
 	if lose {
 		d.answer = false

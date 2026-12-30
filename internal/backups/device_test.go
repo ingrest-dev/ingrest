@@ -74,7 +74,11 @@ func newDeviceRig(t *testing.T) *deviceRig {
 	mux.HandleFunc(OfferChannelPath, s.OfferChannel)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if scope := req.Header.Get("Test-Scope"); scope != "" {
-			req = req.WithContext(auth.WithPrincipal(req.Context(), &auth.Principal{Source: auth.SourceToken, TokenID: "t", Scopes: []string{scope}}))
+			who := &auth.Principal{Source: auth.SourceToken, TokenID: "t", Scopes: []string{scope}}
+			if scope == "session" {
+				who = &auth.Principal{Source: auth.SourceUI, SessionID: "s", SudoUntil: time.Now().Add(time.Hour)}
+			}
+			req = req.WithContext(auth.WithPrincipal(req.Context(), who))
 		}
 		mux.ServeHTTP(w, req)
 	}))
@@ -418,6 +422,15 @@ func TestDeviceHealth(t *testing.T) {
 	if h := health(); len(h.Failures) != 1 || h.Failures[0].Kind != "backup" {
 		t.Fatalf("a real failure is lost: %+v", h)
 	}
+	r.ranFor("failed", "gone", ReasonDeviceOffline, 0)
+	if h := health(); len(h.Failures) != 1 || h.Failures[0].Error != "no space" {
+		t.Fatalf("a lost link hides the failure before it: %+v", h)
+	}
+	r.ran("succeeded", "", 0)
+	r.ranFor("failed", "gone", ReasonDeviceOffline, 0)
+	if h := health(); len(h.Failures) != 0 {
+		t.Fatalf("a failure that is over: %+v", h)
+	}
 }
 
 func TestDeviceChannelIsClosedToOthers(t *testing.T) {
@@ -430,6 +443,7 @@ func TestDeviceChannelIsClosedToOthers(t *testing.T) {
 	}{
 		{"", r.made.ID, r.made.StorageKey, 401, "unauthorized"},
 		{"*", r.made.ID, r.made.StorageKey, 403, "scope"},
+		{"session", r.made.ID, r.made.StorageKey, 403, "scope"},
 		{auth.ScopeBackupsDevice, r.made.ID, "igs_x", 403, "storage_key"},
 		{auth.ScopeBackupsDevice, r.made.Repository, r.made.StorageKey, 404, "not_found"},
 		{auth.ScopeBackupsDevice, r.made.ID, r.made.StorageKey, 426, ""},
@@ -566,6 +580,24 @@ func TestDeviceBackup(t *testing.T) {
 	}
 	if d = r.settled(); d.LastRun.Status != "failed" || d.LastRun.Reason != ReasonDeviceFull {
 		t.Fatalf("full computer %+v", d.LastRun)
+	}
+}
+
+func TestDeviceLeavesRightAfterTheSnapshot(t *testing.T) {
+	t.Parallel()
+	r := newDeviceRig(t)
+	withRestic(t, r.s)
+	r.s.devices.grace = 300 * time.Millisecond
+	r.create("@daily")
+	r.pc.LeaveWhenSaved.Store(true)
+	r.connect()
+	r.s.tick(t.Context())
+	d := r.settled()
+	if d.LastRun.Status != "succeeded" || len(d.LastRun.Warnings) != 1 || d.Connected {
+		t.Fatalf("a whole copy is reported as broken: %+v", d.LastRun)
+	}
+	if h, err := r.s.Health(t.Context()); err != nil || len(h) != 1 || len(h[0].Failures) != 0 {
+		t.Fatalf("health %+v: %v", h, err)
 	}
 }
 
