@@ -552,7 +552,7 @@ it("trusted bots: one switch in Lists turns the line in web access off", async (
 it("network blocking: a node that never heard of it gets the field only when it is used", async () => {
   const puts = trustedFirewall();
   await using screen = await render(<FirewallPage />, { path: "/firewall#lists" });
-  const { apply, checkApply } = lockedRows();
+  const { apply } = lockedRows();
   const toggle = page.getByRole("switch", { name: tx("firewall.intel.trustedSwitch") });
   const input = page.getByRole("combobox", { name: tx("firewall.intel.asnTitle") });
   await expect.element(input).toBeVisible();
