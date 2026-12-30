@@ -2,6 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net/http"
 	"net/http/cookiejar"
 	"net/netip"
@@ -316,5 +322,36 @@ func TestSummaryForAPairedApp(t *testing.T) {
 	}
 	if code, _ := app.do("GET", "/api/v1/metrics/processes?limit=51", nil); code != 422 {
 		t.Fatalf("limit 51: %d", code)
+	}
+}
+
+func TestPinnedCertificate(t *testing.T) {
+	issue := func(name string, parent *x509.Certificate, signer *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey) {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{"panel.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: parent == nil, BasicConstraintsValid: true}
+		if parent == nil {
+			parent, signer = c, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, c, parent, &key.PublicKey, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, key
+	}
+	own, key := issue("own", nil, nil)
+	leaf, _ := issue("panel", own, key)
+	if got := pinnedCert([]*x509.Certificate{own}, "panel.test"); len(got) != 64 {
+		t.Fatalf("a self-signed certificate is not pinned: %q", got)
+	}
+	if got := pinnedCert([]*x509.Certificate{leaf, own}, "panel.test"); got != "" {
+		t.Fatalf("a certificate of a private authority is pinned: %q", got)
 	}
 }

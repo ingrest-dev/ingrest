@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -47,13 +48,13 @@ func (a *App) pairingLink(ctx context.Context, origin string) (base, cert string
 }
 
 func pinnedCert(chain []*x509.Certificate, host string) string {
-	inter := x509.NewCertPool()
-	for _, c := range chain[1:] {
-		inter.AddCert(c)
-	}
-	if _, err := chain[0].Verify(x509.VerifyOptions{DNSName: host, Intermediates: inter}); err == nil {
+	leaf := chain[0]
+	if !bytes.Equal(leaf.RawIssuer, leaf.RawSubject) {
 		return ""
 	}
-	sum := sha256.Sum256(chain[0].Raw)
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host}); err == nil {
+		return ""
+	}
+	sum := sha256.Sum256(leaf.Raw)
 	return hex.EncodeToString(sum[:])
 }
