@@ -43,6 +43,7 @@ var (
 	rowSecRe      = regexp.MustCompile(`(?i)^(ENABLE|DISABLE)\s+ROW\s+LEVEL\s+SECURITY$`)
 	ownerActionRe = regexp.MustCompile(`(?i)^OWNER\s+TO\s+` + identPattern + `$`)
 	alterHeadRe   = regexp.MustCompile(`(?is)^(ALTER\s+(?:TABLE|FOREIGN\s+TABLE|MATERIALIZED\s+VIEW|INDEX|VIEW|SEQUENCE)\s+)(IF\s+EXISTS\s+)?((?:ONLY\s+)?(` + identPattern + `(?:\s*\.\s*` + identPattern + `)?)(?:\s*\*)?)\s+(.+?)\s*;?$`)
+	resetAllRe    = regexp.MustCompile(`(?i)^(?:RESET|DISCARD)\s+ALL\s*;?$`)
 	splitAlterRe  = regexp.MustCompile(`(?i)\b(?:ROW\s+LEVEL\s+SECURITY|OWNER\s+TO)\b`)
 	needsRoleRe   = regexp.MustCompile(`(?is)^(?:ALTER|DROP|SET|CREATE\s+(?:POLICY|USER\s+MAPPING|SCHEMA))\s`)
 	rowsIntoRe    = regexp.MustCompile(`(?is)^(?:COPY|INSERT\s+INTO)\s+` + identPattern + `\s*\.\s*` + identPattern)
@@ -889,6 +890,13 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			}
 			if _, err = pc.CopyFrom(ctx, rows, stmt); err == nil {
 				err = rows.drain()
+			}
+		} else if resetAllRe.MatchString(stmt) && pc.TxStatus() != 'E' {
+			if err = security.load(ctx, conn); err == nil {
+				err = execScript(ctx, pc, stmt)
+			}
+			if err == nil {
+				err = security.save(ctx, conn)
 			}
 		} else {
 			err = execScript(ctx, pc, stmt)

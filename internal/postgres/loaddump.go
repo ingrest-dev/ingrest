@@ -202,32 +202,37 @@ func (s *Service) entriesSQL(ctx context.Context, r db.PgInstance, d dumpSource,
 func (s *Service) madeSchemas(ctx context.Context, r db.PgInstance, d dumpSource, toc string, schemas []string) ([]string, error) {
 	var made []string
 	for line := range strings.Lines(toc) {
-		if m := schemaEntry.FindStringSubmatch(line); m != nil && slices.ContainsFunc(schemas, func(n string) bool { return strings.HasPrefix(m[1], n+" ") }) {
-			made = append(made, line)
+		m := schemaEntry.FindStringSubmatch(line)
+		if m == nil || !slices.ContainsFunc(schemas, func(n string) bool { return strings.HasPrefix(m[1], n+" ") }) {
+			continue
 		}
-	}
-	if len(made) == 0 {
-		return nil, nil
-	}
-	stmts, err := s.entriesSQL(ctx, r, d, strings.Join(made, ""))
-	if err != nil {
-		return nil, fmt.Errorf("read the schemas of the dump: %w", err)
-	}
-	for sql := newScript(stmts); ; {
-		stmt, err := sql.next()
-		if errors.Is(err, io.EOF) {
-			return made, nil
-		}
+		stmts, err := s.entriesSQL(ctx, r, d, line)
 		if err != nil {
 			return nil, fmt.Errorf("read the schemas of the dump: %w", err)
 		}
-		m := createSchRe.FindStringSubmatch(stmt)
-		if m == nil || slices.Contains(schemas, unquoteIdent(m[1])) {
-			continue
+		name, err := createdSchema(stmts)
+		if err != nil {
+			return nil, fmt.Errorf("read the schemas of the dump: %w", err)
 		}
-		made = slices.DeleteFunc(made, func(line string) bool {
-			return strings.HasPrefix(schemaEntry.FindStringSubmatch(line)[1], unquoteIdent(m[1])+" ")
-		})
+		if name == "" || slices.Contains(schemas, name) {
+			made = append(made, line)
+		}
+	}
+	return made, nil
+}
+
+func createdSchema(r io.Reader) (string, error) {
+	for s := newScript(r); ; {
+		stmt, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if m := createSchRe.FindStringSubmatch(stmt); m != nil {
+			return unquoteIdent(m[1]), nil
+		}
 	}
 }
 

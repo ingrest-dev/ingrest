@@ -43,12 +43,14 @@ CREATE TABLE ra (id int); ALTER TABLE ra FORCE ROW LEVEL SECURITY, ENABLE ROW LE
 CREATE TABLE rb (id int); ALTER TABLE public.rb ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, OWNER TO zz_app; INSERT INTO rb VALUES (1);
 RESET ALL;
 CREATE TABLE public.rc (id int); ALTER TABLE public.rc ENABLE ROW LEVEL SECURITY;
+CREATE TABLE public.rd (id int); ALTER TABLE public.rd ENABLE ROW LEVEL SECURITY; BEGIN; ALTER TABLE public.rd DISABLE ROW LEVEL SECURITY; ROLLBACK; RESET ALL;
+CREATE TABLE public.re (id int); BEGIN; ALTER TABLE public.re ENABLE ROW LEVEL SECURITY; ROLLBACK; DISCARD ALL;
 SET search_path = '';
 `))
 	if got := l.value(t, "SELECT (SELECT n || ' ' || m FROM public.a) || ' ' || pg_get_userbyid(relowner) || ' ' || (SELECT count(n) FROM public.b) FROM pg_class WHERE oid = 'public.a'::regclass"); got != "2 7 zz_app 0" {
 		t.Fatalf("got %s\n%s", got, log)
 	}
-	if got := l.value(t, "SELECT string_agg(relname || '=' || relrowsecurity, ' ' ORDER BY relname COLLATE \"C\") FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND lower(relname) LIKE 'r%'"); got != "R one=true r2=false r4=true r6=true r7=true r8=true r9=false ra=true rb=true rc=true" {
+	if got := l.value(t, "SELECT string_agg(relname || '=' || relrowsecurity, ' ' ORDER BY relname COLLATE \"C\") FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND lower(relname) LIKE 'r%'"); got != "R one=true r2=false r4=true r6=true r7=true r8=true r9=false ra=true rb=true rc=true rd=true re=false" {
 		t.Fatalf("got %s\n%s", got, log)
 	}
 	if got := l.value(t, "SELECT (SELECT count(*) FROM public.r6) || ' ' || (SELECT count(*) FROM public.ra) || ' ' || (SELECT count(*) FROM public.rb) || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.rb'::regclass)"); got != "1 1 1zz_app" {
@@ -192,7 +194,8 @@ func TestRestoreKeepsSchemasNamedLikePublicLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)
 	l.roles(t, map[string]string{`"api app"`: "LOGIN"})
-	l.exec(t, `CREATE SCHEMA "public api"; CREATE TABLE "public api".t (id int); INSERT INTO "public api".t VALUES (3); ALTER SCHEMA public OWNER TO "api app"`)
+	l.exec(t, `CREATE SCHEMA "public api"; CREATE TABLE "public api".t (id int); INSERT INTO "public api".t VALUES (3); ALTER SCHEMA public OWNER TO "api app";
+		CREATE SCHEMA ext AUTHORIZATION "api app"; CREATE EXTENSION dblink SCHEMA ext; CREATE SCHEMA "ext api"; CREATE TABLE "ext api".t (id int)`)
 	for _, format := range []string{"plain", "custom", "tar"} {
 		log := l.reload(t, l.dumpFile(t, format))
 		if got := l.value(t, `SELECT id FROM "public api".t`); got != "3" {
