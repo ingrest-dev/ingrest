@@ -569,6 +569,20 @@ it("network blocking: a node that never heard of it gets the field only when it 
   expect(puts.at(-1)!.geo_block).toEqual(["XA"]);
 
   await clickStill(input);
+  await userEvent.keyboard("{Backspace}{Backspace}");
+  await expect.poll(() => document.body.textContent).not.toContain("AS64496");
+  await apply();
+  expect(puts.at(-1)).not.toHaveProperty("asn_block");
+});
+
+it("network blocking: a refused number and a typo each show their own error", async () => {
+  const puts = trustedFirewall({ asn_block: [64496] });
+  await using screen = await render(<FirewallPage />, { path: "/firewall#lists" });
+  const { checkApply } = lockedRows();
+  const input = page.getByRole("combobox", { name: tx("firewall.intel.asnTitle") });
+  await expect.element(screen.getByText("AS64496")).toBeVisible();
+
+  await clickStill(input);
   await userEvent.keyboard("AS64500{Enter}");
   await clickStill(checkApply());
   await expect
@@ -600,12 +614,6 @@ it("network blocking: a node that never heard of it gets the field only when it 
   await clickStill(page.getByRole("button", { name: tx("firewall.bar.reset") }));
   await expect.poll(() => document.body.textContent).not.toContain(typo);
   await expect.element(screen.getByText("AS64496")).toBeVisible();
-
-  await clickStill(input);
-  await userEvent.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}");
-  await expect.poll(() => document.body.textContent).not.toContain("AS64496");
-  await apply();
-  expect(puts.at(-1)).not.toHaveProperty("asn_block");
 });
 
 it("network blocking: a check stopped by a typo says so away from the field", async () => {
