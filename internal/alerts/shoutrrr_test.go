@@ -527,6 +527,19 @@ func TestShoutrrrEditKeepsSecretsHome(t *testing.T) {
 	if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"tokenurl": "https://evil.example.com/token"}}); !strings.HasPrefix(fieldOf(err), "fields.") || fieldOf(err) == "fields.tokenurl" {
 		t.Fatalf("token URL change keeps the OAuth2 secrets: %v", err)
 	}
+	for _, f := range []map[string]string{{"encryption": "None"}, {"usestarttls": "No"}} {
+		if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: f}); err == nil || !strings.HasPrefix(fieldOf(err), "fields.") {
+			t.Fatalf("smtp %v keeps the secrets: %v", f, err)
+		}
+	}
+	if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: maps.Clone(mail.Fields)}); err != nil {
+		t.Fatalf("smtp saved without a change: %v", err)
+	}
+	same := maps.Clone(mail.Fields)
+	maps.Copy(same, map[string]string{"encryption": "Auto", "usestarttls": "Yes", "toaddresses": "b@example.com"})
+	if ch, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: same}); err != nil || ch.Fields["toaddresses"] != "b@example.com" {
+		t.Fatalf("smtp recipient change: %+v %v", ch, err)
+	}
 
 	raw := "opsgenie://api.opsgenie.com/APIKEY123?details=" + url.QueryEscape("team:ops")
 	ops, err := s.CreateChannel(ctx, AlertChannelInput{Name: "ops", URL: raw})
