@@ -575,14 +575,23 @@ it("network blocking: a node that never heard of it gets the field only when it 
     .toBeVisible();
 
   const typo = tx("firewall.intel.asnInvalid", { value: "foo" });
+  const before = puts.length;
   await clickStill(input);
-  await userEvent.keyboard("foo{Enter}");
+  await userEvent.keyboard("foo");
+  await clickStill(checkApply());
   await expect.element(screen.getByText(typo)).toBeVisible();
+  expect(document.body.textContent).not.toContain("AS64500 holds no addresses");
+  expect(document.querySelector("[role=dialog][data-open] code")).toBeNull();
+  expect(puts).toHaveLength(before);
+
+  await clickStill(input);
+  await userEvent.keyboard("{Backspace}{Backspace}");
+  await expect.poll(() => document.body.textContent).not.toContain(typo);
   await clickStill(checkApply());
   await expect
     .element(screen.getByText("AS64500 holds no addresses: check the number"))
     .toBeVisible();
-  expect(document.body.textContent).not.toContain(typo);
+  expect(puts).toHaveLength(before + 1);
 
   await clickStill(input);
   await userEvent.keyboard("foo{Enter}");

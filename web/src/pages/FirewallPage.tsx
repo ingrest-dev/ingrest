@@ -174,6 +174,7 @@ export default function FirewallPage() {
   }>({
     lists: {},
   });
+  const [badAsns, setBadAsns] = useState<string[]>([]);
   const base: Config | undefined = state.data?.pending?.config ?? state.data?.config;
   const baseRules = new Map((base?.rules ?? []).map((r) => [r.id, ruleKey(r)]));
   const baseDenies = new Map((base?.outbound ?? []).map((r) => [r.id, denyKey(r)]));
@@ -186,6 +187,7 @@ export default function FirewallPage() {
       Object.assign(d, settingsOf(c));
     });
     setLoadedFrom(JSON.stringify(c));
+    setBadAsns([]);
     updateRowErrors({});
     updateForwardFieldErrors({});
     updateDenyFieldErrors({});
@@ -735,6 +737,10 @@ export default function FirewallPage() {
   const finishing = useRef(false);
   const flow = useDiffReview({
     check: async () => {
+      if (badAsns.length) {
+        void setTab("lists");
+        return null;
+      }
       const body = build();
       const { data } = await withSudo(() =>
         applyFirewall({
@@ -968,12 +974,14 @@ export default function FirewallPage() {
                   })
                 }
                 asns={settings.asn_block!}
-                onAsnsChange={(v, error) => {
+                badAsns={badAsns}
+                onAsnsChange={(v, bad) => {
+                  setBadAsns(bad);
                   updateSettings((d) => {
                     d.asn_block = v;
                   });
                   updateIntelErrors((d) => {
-                    d.asn = error;
+                    d.asn = undefined;
                   });
                 }}
                 lists={settings.lists!}

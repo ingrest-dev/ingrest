@@ -33,7 +33,7 @@ let setRefs: (v: ListRefs) => void = () => {};
 function Form() {
   const [geo, setGeo] = useState<string[]>([]);
   const [asns, setAsns] = useState<number[]>([]);
-  const [asnError, setAsnError] = useState<string>();
+  const [badAsns, setBadAsns] = useState<string[]>([]);
   const [lists, setLists] = useState<IpList[]>([]);
   const [exceptions, setExceptions] = useState<string[]>([]);
   const [trustedOff, setTrustedOff] = useState(false);
@@ -56,11 +56,11 @@ function Form() {
       geo={geo}
       onGeoChange={setGeo}
       asns={asns}
-      onAsnsChange={(v, error) => {
+      badAsns={badAsns}
+      onAsnsChange={(v, bad) => {
         setAsns(v);
-        setAsnError(error);
+        setBadAsns(bad);
       }}
-      asnError={asnError}
       counters={{ asn: 1200 }}
       lists={lists}
       onListsChange={(v) => setLists(v.map((l) => ({ ...l, id: l.id ?? `id-${l.name}` })))}
@@ -91,13 +91,23 @@ describe("FwIntel network blocking", () => {
     expect(section()).toContain("2 networks blocked · 1.2K dropped in 24 h");
     expect(document.querySelector("[data-testid=acme-window-note]")).not.toBeNull();
 
-    await userEvent.keyboard("192.0.2.1{Enter}");
+    await expect.element(input).toHaveValue("AS64496");
+    await input.fill("");
+    await userEvent.keyboard("192.0.2.1{Enter}foo{Enter}");
     await expect.poll(section).toContain("192.0.2.1 is not an AS number");
+    expect(section()).toContain("foo is not an AS number");
     expect(state.asns).toEqual([64496, 64497]);
 
     await userEvent.keyboard("64498{Enter}");
     await expect.poll(() => state.asns).toEqual([64496, 64497, 64498]);
-    expect(section()).not.toContain("is not an AS number");
+    expect(section()).toContain("foo is not an AS number");
+
+    await userEvent.click(screen.getByRole("button", { name: "foo", exact: true }));
+    await expect.poll(section).not.toContain("foo is not an AS number");
+    expect(section()).toContain("192.0.2.1 is not an AS number");
+    await userEvent.click(screen.getByRole("button", { name: "192.0.2.1", exact: true }));
+    await expect.poll(section).not.toContain("is not an AS number");
+    expect(state.asns).toEqual([64496, 64497, 64498]);
 
     await userEvent.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}");
     await expect.poll(() => state.asns).toEqual([]);
