@@ -176,32 +176,39 @@ func TestPromotionOnTheStandbyFencesOnce(t *testing.T) {
 	}
 }
 
-func TestPromotionTimeFollowsTheStandby(t *testing.T) {
-	s, f := pairedRig(t)
-	if _, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: repID}); err != nil {
-		t.Fatal(err)
-	}
-	accepted := store.Now().Add(-2 * time.Hour)
-	if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(accepted), StandbyInstance: repID}); err != nil {
-		t.Fatal(err)
-	}
-	unfenced := accepted.Add(10 * time.Minute)
-	f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &unfenced}
-	if reconcile(t, s, f) {
-		t.Fatal("fenced while the standby still streams")
-	}
-	promoted := accepted.Add(time.Hour)
-	f.reply["n2 GET /postgres/"+repID] = standbyOf("promoted", &promoted)
-	if !reconcile(t, s, f) {
-		t.Fatal("the primary unfenced after a failed promotion runs next to the new one")
-	}
-	if p := pairRow(t, s); p == nil || !p.PromotedAt.Time.Equal(promoted) {
-		t.Fatalf("recorded %+v, want %s", p, promoted)
-	}
-	unfenced = promoted.Add(time.Minute)
-	f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &unfenced}
-	if reconcile(t, s, f) {
-		t.Fatal("fenced again after someone unfenced it")
+func TestUnfenceAfterAFailedPromotion(t *testing.T) {
+	now := store.Now()
+	for name, tc := range map[string]struct {
+		accepted, unfenced, promoted time.Duration
+		watched, fence               bool
+	}{
+		"retried while watched":       {accepted: -4 * time.Minute, unfenced: -3 * time.Minute, promoted: -time.Second, watched: true, fence: true},
+		"retried while not watched":   {accepted: -2 * time.Hour, unfenced: -110 * time.Minute, promoted: -time.Hour, fence: true},
+		"unfenced after the failover": {accepted: -2 * time.Hour, unfenced: -time.Minute, promoted: -time.Hour},
+		"standby clock runs ahead":    {accepted: -10 * time.Minute, unfenced: -8 * time.Minute, promoted: -6 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f := pairedRig(t)
+			if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(now.Add(tc.accepted)), StandbyInstance: repID}); err != nil {
+				t.Fatal(err)
+			}
+			unfenced, promoted := now.Add(tc.unfenced), now.Add(tc.promoted)
+			f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &unfenced}
+			if tc.watched && reconcile(t, s, f) {
+				t.Fatal("fenced while the standby still streams")
+			}
+			f.reply["n2 GET /postgres/"+repID] = standbyOf("promoted", &promoted)
+			for range 2 {
+				if got := reconcile(t, s, f); got != tc.fence {
+					t.Fatalf("fenced %v, want %v: %+v", got, tc.fence, pairRow(t, s))
+				}
+			}
+			again := time.Now().Add(time.Second)
+			f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &again}
+			if reconcile(t, s, f) {
+				t.Fatal("fenced again after someone unfenced it")
+			}
+		})
 	}
 }
 

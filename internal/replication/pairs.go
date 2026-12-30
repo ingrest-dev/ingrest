@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
@@ -16,6 +17,8 @@ import (
 )
 
 const statePromoted = "promoted"
+
+const clockSlack = 5 * time.Minute
 
 type inventory struct {
 	nodes  []db.Node
@@ -287,13 +290,13 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 					continue
 				}
 			}
-			if promoted && p.PromotedAt.Valid && p.PrimaryNode.Valid {
-				if at := it.Standby.PromotedAt; at != nil && at.After(p.PromotedAt.Time) && at.Before(store.Now()) {
-					p.PromotedAt = store.NullTime(*at)
-					if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
-						errs = append(errs, err)
-					}
+			if at, ok := promotionTime(p, it.Standby); ok {
+				p.PromotedAt = store.NullTime(at)
+				if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
+					errs = append(errs, err)
 				}
+			}
+			if promoted && p.PromotedAt.Valid && p.PrimaryNode.Valid {
 				if err := s.fenceOld(ctx, by, p); err != nil {
 					errs = append(errs, err)
 				}
@@ -301,6 +304,21 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func promotionTime(p db.PgPair, standby *postgres.PgStandbyInfo) (time.Time, bool) {
+	now := store.Now()
+	if !p.PromotedAt.Valid {
+		return now, false
+	}
+	if standby.State != statePromoted {
+		return now, now.After(p.PromotedAt.Time)
+	}
+	at := standby.PromotedAt
+	if at == nil || !at.Before(now) || !at.After(p.PromotedAt.Time.Add(clockSlack)) {
+		return now, false
+	}
+	return *at, true
 }
 
 func (s *Service) fenceOld(ctx context.Context, by string, p db.PgPair) error {
