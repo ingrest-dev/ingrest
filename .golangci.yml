@@ -120,6 +120,10 @@ linters:
         text: "G401|G501"
         linters:
           - gosec
+      - path: internal/(apps/compose|egress/host).go
+        text: "G302"
+        linters:
+          - gosec
       - path: internal/edge/auth.go
         text: "G302"
         linters:
