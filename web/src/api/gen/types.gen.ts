@@ -6642,6 +6642,34 @@ export type MetricsSite = {
     spark: Array<number>;
 };
 
+export type MetricsTopProcess = {
+    /**
+     * Percent of one CPU since the previous read
+     */
+    cpu: number;
+    /**
+     * Resident set size in bytes
+     */
+    memory: number;
+    name: string;
+    pid: number;
+    user: string;
+};
+
+export type MetricsTopProcesses = {
+    at: string;
+    by_cpu: Array<MetricsTopProcess>;
+    by_memory: Array<MetricsTopProcess>;
+    /**
+     * Divide cpu by it to get the share of the server
+     */
+    cpus: number;
+    /**
+     * Running processes
+     */
+    total: number;
+};
+
 export type MigrateApp = {
     /**
      * Why the app cannot move here; nothing is renamed on its own
@@ -13154,6 +13182,88 @@ export type SudoOutBody = {
 
 export type SudoPasswordInBody = {
     password: string;
+};
+
+export type SummaryBackup = {
+    /**
+     * When the last backup with a snapshot finished
+     */
+    at?: string;
+    /**
+     * The last run of every enabled backup set went through
+     */
+    ok: boolean;
+};
+
+export type SummaryDevice = {
+    /**
+     * A backup waits for this computer
+     */
+    due: boolean;
+    id: string;
+    /**
+     * Somebody reads the copies of this computer in the panel
+     */
+    wanted: boolean;
+};
+
+export type SummaryHost = {
+    hostname?: string;
+    platform?: string;
+    uptime_seconds?: number;
+    version?: string;
+};
+
+export type SummaryIncident = {
+    id: string;
+    /**
+     * Kind of the alert rule
+     */
+    kind: string;
+    muted_until?: string;
+    severity: 'info' | 'warning' | 'critical';
+    started_at: string;
+    title: string;
+};
+
+export type SummaryOutBody = {
+    /**
+     * Destructive MCP calls that wait for a decision
+     */
+    approvals: number;
+    servers: Array<SummaryServer>;
+};
+
+export type SummaryServer = {
+    address?: string;
+    backup?: SummaryBackup;
+    cpu?: number;
+    devices?: Array<SummaryDevice>;
+    disk?: SummaryUsage;
+    /**
+     * SHA-256 of the certificate this server identifies itself with to other Ingrest servers
+     */
+    fingerprint?: string;
+    host?: SummaryHost;
+    id: string;
+    incidents?: Array<SummaryIncident>;
+    memory?: SummaryUsage;
+    name: string;
+    seen_at?: string;
+    /**
+     * The worst open incident that is not muted
+     */
+    severity?: 'info' | 'warning' | 'critical';
+    /**
+     * unknown: it has not connected yet
+     */
+    state: 'online' | 'offline' | 'unknown';
+    version?: string;
+};
+
+export type SummaryUsage = {
+    total: number;
+    used: number;
 };
 
 export type SwapDevice = {
@@ -22990,6 +23100,36 @@ export type GetMetricsResponses = {
 
 export type GetMetricsResponse = GetMetricsResponses[keyof GetMetricsResponses];
 
+export type GetProcessMetricsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Processes in each list
+         */
+        limit?: number;
+    };
+    url: '/metrics/processes';
+};
+
+export type GetProcessMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetProcessMetricsError = GetProcessMetricsErrors[keyof GetProcessMetricsErrors];
+
+export type GetProcessMetricsResponses = {
+    /**
+     * OK
+     */
+    200: MetricsTopProcesses;
+};
+
+export type GetProcessMetricsResponse = GetProcessMetricsResponses[keyof GetProcessMetricsResponses];
+
 export type GetPrometheusMetricsData = {
     body?: never;
     path?: never;
@@ -29159,6 +29299,31 @@ export type GetStackVersionResponses = {
 };
 
 export type GetStackVersionResponse = GetStackVersionResponses[keyof GetStackVersionResponses];
+
+export type GetSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/summary';
+};
+
+export type GetSummaryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetSummaryError = GetSummaryErrors[keyof GetSummaryErrors];
+
+export type GetSummaryResponses = {
+    /**
+     * OK
+     */
+    200: SummaryOutBody;
+};
+
+export type GetSummaryResponse = GetSummaryResponses[keyof GetSummaryResponses];
 
 export type GetExternalAddressData = {
     body?: never;

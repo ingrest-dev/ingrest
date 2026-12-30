@@ -15775,6 +15775,79 @@
         ],
         "type": "object"
       },
+      "MetricsTopProcess": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "Percent of one CPU since the previous read",
+            "format": "double",
+            "type": "number"
+          },
+          "memory": {
+            "description": "Resident set size in bytes",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "name",
+          "user",
+          "cpu",
+          "memory"
+        ],
+        "type": "object"
+      },
+      "MetricsTopProcesses": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by_cpu": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsTopProcess"
+            },
+            "type": "array"
+          },
+          "by_memory": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsTopProcess"
+            },
+            "type": "array"
+          },
+          "cpus": {
+            "description": "Divide cpu by it to get the share of the server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Running processes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "cpus",
+          "total",
+          "by_cpu",
+          "by_memory"
+        ],
+        "type": "object"
+      },
       "MigrateApp": {
         "additionalProperties": false,
         "properties": {
@@ -30610,6 +30683,222 @@
         },
         "required": [
           "password"
+        ],
+        "type": "object"
+      },
+      "SummaryBackup": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the last backup with a snapshot finished",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ok": {
+            "description": "The last run of every enabled backup set went through",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "SummaryDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "description": "A backup waits for this computer",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "wanted": {
+            "description": "Somebody reads the copies of this computer in the panel",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "due",
+          "wanted"
+        ],
+        "type": "object"
+      },
+      "SummaryHost": {
+        "additionalProperties": false,
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SummaryIncident": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind of the alert rule",
+            "type": "string"
+          },
+          "muted_until": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "title",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "SummaryOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "description": "Destructive MCP calls that wait for a decision",
+            "format": "int64",
+            "type": "integer"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryServer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "servers",
+          "approvals"
+        ],
+        "type": "object"
+      },
+      "SummaryServer": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/SummaryBackup"
+          },
+          "cpu": {
+            "format": "double",
+            "type": "number"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryDevice"
+            },
+            "type": "array"
+          },
+          "disk": {
+            "$ref": "#/components/schemas/SummaryUsage"
+          },
+          "fingerprint": {
+            "description": "SHA-256 of the certificate this server identifies itself with to other Ingrest servers",
+            "type": "string"
+          },
+          "host": {
+            "$ref": "#/components/schemas/SummaryHost"
+          },
+          "id": {
+            "type": "string"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryIncident"
+            },
+            "type": "array"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/SummaryUsage"
+          },
+          "name": {
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The worst open incident that is not muted",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "unknown: it has not connected yet",
+            "enum": [
+              "online",
+              "offline",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SummaryUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "used": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "total"
         ],
         "type": "object"
       },
@@ -52007,6 +52296,69 @@
         "x-ingrest-sudo": false
       }
     },
+    "/metrics/processes": {
+      "get": {
+        "description": "CPU needs two reads of the process table, so the first answer takes about a second. Command lines are left out: they may hold passwords.",
+        "operationId": "getProcessMetrics",
+        "parameters": [
+          {
+            "description": "Processes in each list",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 5,
+              "description": "Processes in each list",
+              "format": "int64",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsTopProcesses"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Processes that use the most CPU and memory",
+        "tags": [
+          "Metrics"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "metrics:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
     "/metrics/prometheus": {
       "get": {
         "description": "Current host metrics and web server counters (connections, upstream servers of proxied sites and streams, health, proxy cache) in the Prometheus text format. Scrape it with an API token that has metrics:read.",
@@ -65544,6 +65896,53 @@
         "x-ingrest-scope": "containers:write",
         "x-ingrest-session": false,
         "x-ingrest-sudo": true
+      }
+    },
+    "/summary": {
+      "get": {
+        "description": "For Ingrest Desktop: health, load, open incidents and the last backup of this server and its nodes. Answers from memory and never waits for a node; data of nodes is up to 30 seconds old. A field without the right to read it is left out: alerts:read for incidents, metrics:read for load.",
+        "operationId": "getSummary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "State of every server in one reply",
+        "tags": [
+          "Nodes"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "nodes:read",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
       }
     },
     "/system/external-address": {

@@ -92,6 +92,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/sshd"
 	"github.com/ingrest-dev/ingrest/internal/stacks"
 	"github.com/ingrest-dev/ingrest/internal/store"
+	"github.com/ingrest-dev/ingrest/internal/summary"
 	"github.com/ingrest-dev/ingrest/internal/systasks"
 	"github.com/ingrest-dev/ingrest/internal/terminal"
 	"github.com/ingrest-dev/ingrest/internal/tlsutil"
@@ -179,6 +180,7 @@ type App struct {
 	Idem       *idempotency.Store
 	OAuth      *oauth.Service
 	Pairing    *pairing.Service
+	Summary    *summary.Service
 }
 
 func New(ctx context.Context, cfg *config.Config) (*App, error) {
@@ -828,13 +830,14 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	}); err != nil {
 		return nil, err
 	}
+	a.Summary = summary.New(a.summaryDeps())
 	if a.Agent, err = agent.NewAgent(agent.AgentDeps{
 		Store: st, Dir: agentDir(cfg), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
 		Inner: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inner().ServeHTTP(w, r) }),
 		Info:  a.Nodes.LocalItem,
-		Panel: a.panelPolicy,
-		Name:  hostsys.LiveHostname,
-		Self:  a.Controller.Fingerprint,
+		Panel: a.panelPolicy, Summary: a.Summary.Local,
+		Name: hostsys.LiveHostname,
+		Self: a.Controller.Fingerprint,
 	}); err != nil {
 		return nil, err
 	}
@@ -851,6 +854,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return node.RemoteStatus{Online: st.Online, Version: st.Version, APILevel: st.APILevel, Compat: string(agent.CompatOf(st.APILevel)), Error: st.Error, ConnectedAt: st.ConnectedAt, Node: st.Node}, ok
 	})
 	agent.Register(a.Server.Registry(), a.Agent, a.Controller)
+	a.Summary.Register(a.Server.Registry())
 	report.Register(a.Server.Registry(), report.New(a.reportSources()))
 	a.Repl = replication.New(a.Server, st)
 	replication.Register(a.Server.Registry(), a.Repl)

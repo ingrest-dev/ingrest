@@ -292,3 +292,29 @@ func (c *client) reach(path string) int {
 	resp.Body.Close()
 	return resp.StatusCode
 }
+
+func TestSummaryForAPairedApp(t *testing.T) {
+	r := newPairRig(t)
+	r.sudo()
+	_, raw, _ := r.link(false)
+	_, body := r.app(raw).do("POST", "/api/v1/pair", laptop)
+	app := r.app(body["key"].(string))
+	code, sum := app.do("GET", "/api/v1/summary", nil)
+	if code != 200 || sum["approvals"] != 0.0 {
+		t.Fatalf("summary: %d %v", code, sum)
+	}
+	servers := sum["servers"].([]any)
+	if len(servers) != 1 {
+		t.Fatalf("servers %v", servers)
+	}
+	local := servers[0].(map[string]any)
+	if local["id"] != "local" || local["state"] != "online" || local["fingerprint"] != r.a.Controller.Fingerprint() || local["incidents"] == nil || local["devices"] != nil {
+		t.Fatalf("local %v", local)
+	}
+	if code, top := app.do("GET", "/api/v1/metrics/processes?limit=1", nil); code != 200 || len(top["by_cpu"].([]any)) != 1 || len(top["by_memory"].([]any)) != 1 {
+		t.Fatalf("processes: %d %v", code, top)
+	}
+	if code, _ := app.do("GET", "/api/v1/metrics/processes?limit=51", nil); code != 422 {
+		t.Fatalf("limit 51: %d", code)
+	}
+}

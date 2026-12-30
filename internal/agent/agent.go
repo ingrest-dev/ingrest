@@ -33,6 +33,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/summary"
 
 	"github.com/ingrest-dev/ingrest/internal/textx"
 )
@@ -63,6 +64,7 @@ type AgentDeps struct {
 	Inner    http.Handler
 	Info     func(ctx context.Context) (any, error)
 	Panel    func(ctx context.Context) (PanelPolicy, error)
+	Summary  func(ctx context.Context) summary.Part
 	Version  string
 	Name     func() string
 	Self     func() string
@@ -453,10 +455,11 @@ func (a *Agent) drop(id string) {
 }
 
 type healthResponse struct {
-	Version     string       `json:"version"`
-	APILevel    int          `json:"api_level"`
-	Node        any          `json:"node"`
-	PanelUpdate *PanelPolicy `json:"panel_update,omitempty"`
+	Version     string        `json:"version"`
+	APILevel    int           `json:"api_level"`
+	Node        any           `json:"node"`
+	PanelUpdate *PanelPolicy  `json:"panel_update,omitempty"`
+	Summary     *summary.Part `json:"summary,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -509,6 +512,10 @@ func (a *Agent) handler(ctl db.AgentController, peer netip.Addr) http.Handler {
 				} else {
 					res.PanelUpdate = &p
 				}
+			}
+			if a.deps.Summary != nil {
+				part := a.deps.Summary(ctx)
+				res.Summary = &part
 			}
 			writeJSON(w, http.StatusOK, res)
 			return

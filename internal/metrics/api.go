@@ -210,6 +210,18 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
+		ID: "getProcessMetrics", Method: http.MethodGet, Path: "/metrics/processes", Tag: tag, Scope: "metrics:read", ReadOnly: true, NoMCP: true,
+		Summary:     "Processes that use the most CPU and memory",
+		Description: "CPU needs two reads of the process table, so the first answer takes about a second. Command lines are left out: they may hold passwords.",
+	}, func(ctx context.Context, in *processesIn) (*processesOut, error) {
+		top, err := svc.TopProcesses(ctx, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return &processesOut{Body: top}, nil
+	})
+
+	api.Register(r, api.Op{
 		ID: "getPrometheusMetrics", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/metrics/prometheus", Tag: tag, Scope: "metrics:read", ReadOnly: true, NoMCP: true,
 		Summary:     "Prometheus exposition",
 		Description: "Current host metrics and web server counters (connections, upstream servers of proxied sites and streams, health, proxy cache) in the Prometheus text format. Scrape it with an API token that has metrics:read.",
@@ -268,8 +280,8 @@ func RegisterRealtime(h *realtime.Hub, svc *Service) {
 		return nil
 	})
 	h.Handle(TopicProcesses, "metrics:read", func(ctx context.Context, p *auth.Principal, _ string, _ int64, emit realtime.Emit) error {
-		for items := range svc.SubscribeProcesses(ctx) {
-			if err := emit("processes", processesFor(p, items)); err != nil {
+		for smp := range svc.procs.subscribe(ctx) {
+			if err := emit("processes", processesFor(p, smp.items)); err != nil {
 				return err
 			}
 		}
