@@ -10032,7 +10032,7 @@
             "type": "string"
           },
           "registry_mirrors": {
-            "description": "Pull-through mirrors for Docker Hub, as https URLs",
+            "description": "Pull-through mirrors for Docker Hub, as https URLs; app builds use them too",
             "items": {
               "type": "string"
             },

@@ -52,7 +52,7 @@ type AddressPool struct {
 
 type EngineSettings struct {
 	DNS             []string      `json:"dns" maxItems:"3" doc:"DNS servers for containers instead of the host resolvers"`
-	RegistryMirrors []string      `json:"registry_mirrors" maxItems:"5" doc:"Pull-through mirrors for Docker Hub, as https URLs"`
+	RegistryMirrors []string      `json:"registry_mirrors" maxItems:"5" doc:"Pull-through mirrors for Docker Hub, as https URLs; app builds use them too"`
 	AddressPools    []AddressPool `json:"address_pools" maxItems:"8" doc:"Subnets new networks are carved from"`
 	LogMaxSize      string        `json:"log_max_size,omitempty" enum:"10m,20m,50m,100m,500m," doc:"Default log size limit for containers created outside the panel"`
 	LogMaxFile      int           `json:"log_max_file,omitempty" minimum:"0" maximum:"20" doc:"Docker: rotated log files kept per container"`

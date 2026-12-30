@@ -126,8 +126,12 @@ func (s *Service) buildRoots() []string {
 	return roots
 }
 
-func (s *Service) buildkitSpec() string {
-	h := sha256.Sum256([]byte(CurrentBuildkit() + "\x00" + strings.Join(s.buildRoots(), "\x00")))
+func (s *Service) buildkitSpec(conf string) string {
+	parts := append([]string{CurrentBuildkit()}, s.buildRoots()...)
+	if conf != "" {
+		parts = append(parts, conf)
+	}
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(h[:8])
 }
 
@@ -140,21 +144,29 @@ func (s *Service) ensureBuilder(ctx context.Context, logf func(string, ...any)) 
 	if err != nil {
 		return nil, err
 	}
+	conf, err := buildkitMirrors(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
 	b := newBuilder(rt, cli)
 	ins, err := cli.ContainerInspect(ctx, buildkitName, client.ContainerInspectOptions{})
 	switch {
 	case cerrdefs.IsNotFound(err):
-		if err := s.createBuildkit(ctx, cli, logf); err != nil {
+		if err := s.createBuildkit(ctx, cli, conf, logf); err != nil {
 			return nil, err
 		}
 	case err != nil:
 		return nil, err
-	case ins.Container.Config != nil && ins.Container.Config.Labels[labelSpec] != s.buildkitSpec():
-		logf("Upgrading BuildKit to v%s", BuildkitVersion())
+	case ins.Container.Config != nil && ins.Container.Config.Labels[labelSpec] != s.buildkitSpec(conf):
+		if ins.Container.Config.Image == CurrentBuildkit() {
+			logf("The settings of BuildKit changed: it starts again, the build cache stays")
+		} else {
+			logf("Upgrading BuildKit to v%s", BuildkitVersion())
+		}
 		if _, err := cli.ContainerRemove(ctx, buildkitName, client.ContainerRemoveOptions{Force: true}); err != nil {
 			return nil, err
 		}
-		if err := s.createBuildkit(ctx, cli, logf); err != nil {
+		if err := s.createBuildkit(ctx, cli, conf, logf); err != nil {
 			return nil, err
 		}
 	case ins.Container.State == nil || !ins.Container.State.Running:
@@ -188,7 +200,7 @@ func noRestart(ctx context.Context, cli *client.Client) error {
 	return err
 }
 
-func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, logf func(string, ...any)) error {
+func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, conf string, logf func(string, ...any)) error {
 	image := CurrentBuildkit()
 	if _, err := cli.ImageInspect(ctx, image); err != nil {
 		logf("Pulling %s", image)
@@ -215,7 +227,7 @@ func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, logf f
 	cfg := &container.Config{
 		Image:  image,
 		Cmd:    []string{"--addr", buildkitAddr},
-		Labels: map[string]string{labelSystem: "true", labelComponent: "buildkit", labelSpec: s.buildkitSpec()},
+		Labels: map[string]string{labelSystem: "true", labelComponent: "buildkit", labelSpec: s.buildkitSpec(conf)},
 	}
 	hc := &container.HostConfig{
 		Privileged:    true,
@@ -225,6 +237,12 @@ func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, logf f
 	res, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: hc, Name: buildkitName})
 	if err != nil {
 		return fmt.Errorf("create buildkit: %w", err)
+	}
+	if conf != "" {
+		if err := writeBuildkitConfig(ctx, cli, res.ID, conf); err != nil {
+			_, _ = cli.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true})
+			return fmt.Errorf("configure buildkit: %w", err)
+		}
 	}
 	logf("Starting BuildKit v%s", BuildkitVersion())
 	if _, err := cli.ContainerStart(ctx, res.ID, client.ContainerStartOptions{}); err != nil {

@@ -4341,7 +4341,7 @@ export default {
       dns: "DNS servers",
       dnsHint: "Empty: containers use the host resolvers.",
       mirrors: "Docker Hub mirrors",
-      mirrorsHint: "One URL per line; images are looked up in the mirror first.",
+      mirrorsHint: "One URL per line; images, also those of app builds, are looked up in the mirror first.",
       pools: "Network address pools",
       poolsHint:
         "Subnets of new networks are carved from them; useful when the default 172.17-31 overlaps your network.",

@@ -4270,7 +4270,7 @@ export type EngineSettings = {
      */
     log_max_size?: '10m' | '20m' | '50m' | '100m' | '500m' | '';
     /**
-     * Pull-through mirrors for Docker Hub, as https URLs
+     * Pull-through mirrors for Docker Hub, as https URLs; app builds use them too
      */
     registry_mirrors: Array<string>;
 };
