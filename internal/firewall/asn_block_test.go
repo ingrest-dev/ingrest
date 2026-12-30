@@ -228,3 +228,26 @@ func TestASNBlockOverAPI(t *testing.T) {
 	f.call("cleared", 200, "", "PUT", "/firewall", body([]int64{}))
 	stored("cleared", false)
 }
+
+func TestNeighbourDiscoveryBeforeIntel(t *testing.T) {
+	list := IPList{ID: "l1", Name: "bad", URL: "https://lists.example.com/a.txt"}
+	for name, edit := range map[string]func(*Config){
+		"country": func(c *Config) { c.GeoBlock = []string{"XA"} },
+		"network": func(c *Config) { c.ASNBlock = []uint32{64500} },
+		"list":    func(c *Config) { c.Lists = []IPList{list} },
+	} {
+		for _, policy := range []string{"accept", "drop"} {
+			c := DefaultConfig()
+			c.Enabled, c.Policy = true, policy
+			edit(&c)
+			in := fuzzInput(c)
+			in.Lists[list.ID] = in.Lists[fuzzList]
+			_, input, _ := strings.Cut(render(in), "chain input {")
+			input, _, _ = strings.Cut(input, "}\n    chain ")
+			nd, intel := strings.Index(input, "nd-neighbor-advert"), strings.Index(input, "jump intel")
+			if nd < 0 || intel < 0 || nd > intel {
+				t.Errorf("%s, policy %s: neighbour discovery at %d, blocking at %d:\n%s", name, policy, nd, intel, input)
+			}
+		}
+	}
+}
