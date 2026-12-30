@@ -243,6 +243,83 @@ GRANT SELECT ON TABLE shop.given TO zz_nobody_here;
 	}
 }
 
+func TestRestoreOfAScriptKeepsWideGrantsLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_reader": "LOGIN"})
+	own := ident(l.db)
+	quoting := ""
+	if l.value(t, "SELECT current_setting('server_version_num')::int < 190000") == "t" {
+		quoting = "SET standard_conforming_strings = off;"
+	}
+	body := quoting + `
+CREATE SCHEMA shop; CREATE TYPE shop.mood AS ENUM ('ok');
+CREATE TABLE shop."Or ders" (id int); CREATE SEQUENCE shop.seq; CREATE FUNCTION shop.f(a shop.mood, b int[]) RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION shop.total(int) RETURNS int LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE shop.p(a int) LANGUAGE sql AS 'SELECT 1';
+BEGIN;
+SET LOCAL search_path = shop;
+ALTER TABLE "Or ders" OWNER TO zz_app;
+COMMIT;
+ALTER TABLE shop."Or ders" OWNER TO zz_app; ALTER SEQUENCE shop.seq OWNER TO zz_app; ALTER FUNCTION shop.f(shop.mood, int[]) OWNER TO zz_app; ALTER PROCEDURE shop.p(int) OWNER TO zz_app;
+BEGIN;
+GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA shop TO ` + own + `, zz_reader;
+REVOKE INSERT ON ALL TABLES IN SCHEMA "shop" FROM zz_reader, zz_app;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA shop, public TO ` + own + `;
+REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA shop FROM PUBLIC;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shop TO ` + own + `;
+GRANT SELECT ON shop."Or ders" TO zz_reader GRANTED BY zz_app;
+COMMIT;
+CREATE TABLE shop.later (id int); ALTER TABLE shop.later OWNER TO zz_app;
+CREATE TABLE shop.plain (id int); ALTER TABLE shop.plain OWNER TO zz_app;
+SET search_path = shop;
+GRANT SELECT ON plain TO ` + own + `;
+SET search_path = public;
+CREATE TABLE plain (id int);
+`
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	l.clean(t, "script")
+	facts := `SELECT concat_ws(' ', pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = 'shop."Or ders"'::regclass)),
+		has_table_privilege(me, 'shop."Or ders"', 'SELECT'), has_table_privilege(me, 'shop."Or ders"', 'INSERT'), has_table_privilege('zz_reader', 'shop."Or ders"', 'INSERT'), has_table_privilege('zz_app', 'shop."Or ders"', 'INSERT'),
+		has_sequence_privilege(me, 'shop.seq', 'USAGE'), has_function_privilege(me, 'shop.f(shop.mood, int[])', 'EXECUTE'), has_function_privilege('zz_reader', 'shop.f(shop.mood, int[])', 'EXECUTE'), has_function_privilege(me, 'shop.p(int)', 'EXECUTE'),
+		has_table_privilege(me, 'shop.later', 'SELECT'), has_table_privilege(me, 'shop.plain', 'SELECT')) FROM (SELECT current_database()::name AS me) x`
+	if got := l.value(t, facts); got != "zz_app t t f f t t f f f t" {
+		t.Fatalf("got %s\n%s", got, log)
+	}
+}
+
+func TestRestoreWithoutASuperuserGivesOwnersLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", "zz_admin": "LOGIN CREATEDB CREATEROLE PASSWORD 'postgres'"})
+	own := ident(l.db)
+	l.exec(t, "GRANT "+own+", zz_app TO zz_admin WITH ADMIN OPTION; CREATE TABLE public.old (id int); ALTER TABLE public.old OWNER TO zz_app; GRANT CREATE ON SCHEMA public TO zz_app; GRANT ALL ON DATABASE postgres TO zz_app")
+	closeConn(l.conn)
+	pw := "postgres"
+	r, err := l.svc.row(t.Context(), l.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := l.svc.Connect(t.Context(), PgConnectInput{Name: "cloud", Host: r.Host, Port: int(r.Port), User: "zz_admin", Password: &pw, SSLMode: "disable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.id = inst.ID
+	body := `CREATE SCHEMA s; ALTER SCHEMA s OWNER TO zz_app;
+CREATE TABLE s.t (id int); ALTER TABLE s.t OWNER TO zz_app; GRANT SELECT ON TABLE s.t TO ` + own + `; GRANT USAGE ON SCHEMA s TO ` + own + `;
+CREATE FUNCTION s.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION s.f() OWNER TO zz_app;
+`
+	log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: l.db, Mode: "clean"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	if got := l.value(t, "SELECT concat_ws(' ', pg_get_userbyid(relowner), (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 's'), (SELECT pg_get_userbyid(proowner) = current_database() FROM pg_proc WHERE proname = 'f' AND pronamespace = 's'::regnamespace), has_table_privilege(current_database()::name, 's.t', 'SELECT'), has_schema_privilege(current_database()::name, 's', 'USAGE')) FROM pg_class WHERE oid = 's.t'::regclass"); got != "zz_app zz_app t t t" {
+		t.Fatalf("got %s\n%s", got, log)
+	}
+}
+
 func TestRestoreRunsGrantsWithoutAdminRightsLive(t *testing.T) {
 	l := live(t)
 	l.localTools(t)

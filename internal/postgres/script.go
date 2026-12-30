@@ -36,12 +36,21 @@ var (
 	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = '[a-z, ]*'(?:, [a-z_]+ = '[a-z, ]*')*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
 	enableRLSRe   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s.+\sENABLE\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
 	guardedRe     = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT|SECURITY\s+LABEL|CREATE|ALTER|DROP|SET\s+SESSION\s+AUTHORIZATION|SET\s+transaction_timeout)\s`)
-	grantRe       = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE)\s.*?\bON\s+(?:(?:(?:TABLE|SEQUENCE|FUNCTION|PROCEDURE|ROUTINE|TYPE|DOMAIN)\s+)?` + qualifiedPattern + `|(?:SCHEMA|LANGUAGE|LARGE\s+OBJECT|FOREIGN\s+SERVER|FOREIGN\s+DATA\s+WRAPPER)\s)`)
+	grantRe       = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE)\s.*?\bON\b`)
+	allGrantRe    = regexp.MustCompile(`(?is)^((?:GRANT|REVOKE)\s.*?\bON\s+)ALL\s+(TABLE|SEQUENCE|FUNCTION|PROCEDURE|ROUTINE)S\s+IN\s+SCHEMA\s+(` + identPattern + `(?:\s*,\s*` + identPattern + `)*)(\s+(?:TO|FROM)\s.*)$`)
 	defaultAclRe  = regexp.MustCompile(`(?is)^ALTER\s+DEFAULT\s+PRIVILEGES\s`)
 	sharedGrantRe = regexp.MustCompile(`(?i)\bON\s+(?:DATABASE|TABLESPACE|PARAMETER)\b`)
 	timeoutRe     = regexp.MustCompile(`(?i)^SET\s+transaction_timeout\s`)
 	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
 )
+
+var refusedClasses = []string{"0A", "0L", "0P", "22", "2B", "3F", "42"}
+
+const grantTargets = `SELECT coalesce(string_agg(name, ', '), '') FROM (
+	SELECT format('%I.%I', nspname, relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+		WHERE nspname = ANY($1::text[]) AND CASE $2::text WHEN 'TABLE' THEN relkind IN ('r', 'v', 'm', 'f', 'p') WHEN 'SEQUENCE' THEN relkind = 'S' END
+	UNION ALL SELECT format('%I.%I(%s)', nspname, proname, oidvectortypes(proargtypes)) FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace
+		WHERE nspname = ANY($1::text[]) AND CASE $2::text WHEN 'FUNCTION' THEN prokind <> 'p' WHEN 'PROCEDURE' THEN prokind = 'p' WHEN 'ROUTINE' THEN true END) x`
 
 type sqlScript struct {
 	r         *bufio.Reader
@@ -444,14 +453,18 @@ func scriptOwners(r io.Reader, owner string) (out dumpOwners, err error) {
 		if o, ok := ownerChange(stmt); ok && o.role != owner {
 			out.changes = append(out.changes, o)
 		} else if repeatable(stmt) {
-			out.grants = append(out.grants, stmt)
+			out.grants = append(out.grants, grantSQL{stmt: stmt, run: stmt})
 		}
 	}
 }
 
+type grantSQL struct {
+	stmt, run, path string
+}
+
 type dumpOwners struct {
 	changes []ownerSQL
-	grants  []string
+	grants  []grantSQL
 	moved   bool
 }
 
@@ -494,6 +507,64 @@ func keepSchemas(stmt string, schemas []string) string {
 	return m[1] + strings.Join(left, ", ") + m[len(m)-1] + ";"
 }
 
+func refusedGrant(err error) (string, bool) {
+	pe, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok {
+		return "", false
+	}
+	return pe.Message, slices.ContainsFunc(refusedClasses, func(class string) bool { return strings.HasPrefix(pe.Code, class) })
+}
+
+func runGrant(ctx context.Context, conn *pgx.Conn, stmt string, out *scriptResult) error {
+	pc := conn.PgConn()
+	if pc.TxStatus() != 'E' {
+		g, err := pinGrant(ctx, conn, stmt)
+		if err != nil {
+			return sqlErr(err)
+		}
+		if g.run != "" {
+			out.owners.grants = append(out.owners.grants, g)
+		}
+	}
+	err := execScript(ctx, pc, stmt)
+	if err == nil {
+		return nil
+	}
+	if reason, ok := refusedGrant(err); ok && pc.TxStatus() != 'E' {
+		out.skipped = append(out.skipped, skippedSQL{stmt: stmt, reason: reason})
+		return nil
+	}
+	return sqlErr(err)
+}
+
+func pinGrant(ctx context.Context, conn *pgx.Conn, stmt string) (grantSQL, error) {
+	g := grantSQL{stmt: stmt, run: stmt}
+	if defaultAclRe.MatchString(stmt) {
+		return g, nil
+	}
+	if err := conn.QueryRow(ctx, "SELECT array_to_string(ARRAY(SELECT quote_ident(s) FROM unnest(current_schemas(false)) s), ', ')", pgx.QueryExecModeExec).Scan(&g.path); err != nil {
+		return g, err
+	}
+	m := allGrantRe.FindStringSubmatch(stmt)
+	if m == nil {
+		return g, nil
+	}
+	var schemas []string
+	for _, n := range identRunRe.FindAllString(m[3], -1) {
+		schemas = append(schemas, unquoteIdent(n))
+	}
+	var names string
+	kind := strings.ToUpper(m[2])
+	if err := conn.QueryRow(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind).Scan(&names); err != nil {
+		return g, err
+	}
+	g.run = ""
+	if names != "" {
+		g.run = m[1] + kind + " " + names + m[len(m)-1]
+	}
+	return g, nil
+}
+
 func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string) (scriptResult, error) {
 	var out scriptResult
 	var last []string
@@ -532,7 +603,10 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 			continue
 		}
 		if repeatable(stmt) {
-			out.owners.grants = append(out.owners.grants, stmt)
+			if err := runGrant(ctx, conn, stmt, &out); err != nil {
+				return out, fmt.Errorf("before line %d: %w", s.line, err)
+			}
+			continue
 		}
 		if createExtRe.MatchString(stmt) || panelDoneRe.MatchString(stmt) {
 			continue

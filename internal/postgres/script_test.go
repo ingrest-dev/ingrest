@@ -197,7 +197,7 @@ func TestScriptOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []ownerSQL{{"ALTER FUNCTION public.f() OWNER TO \"My App\";", "My App"}, {"ALTER TABLE public.t OWNER TO app;", "app"}}
-	if !slices.Equal(got.changes, want) || !slices.Equal(got.grants, []string{"GRANT SELECT ON TABLE public.t TO x;", "ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;"}) {
+	if !slices.Equal(got.changes, want) || len(got.grants) != 2 || got.grants[0].run != "GRANT SELECT ON TABLE public.t TO x;" || got.grants[1].run != "ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -208,8 +208,8 @@ func TestRepeatableGrants(t *testing.T) {
 		"REVOKE ALL ON FUNCTION public.f(a integer) FROM PUBLIC;":         true,
 		`GRANT UPDATE("a b") ON TABLE public.t TO app;`:                   true,
 		"ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT ALL ON TABLES TO x;": true,
-		"GRANT SELECT ON orders TO app;":                                  false,
-		"GRANT SELECT ON ALL TABLES IN SCHEMA shop TO app;":               false,
+		"GRANT SELECT ON orders TO app;":                                  true,
+		"GRANT SELECT ON ALL TABLES IN SCHEMA shop TO app;":               true,
 		"GRANT SELECT ON shop.orders TO app;":                             true,
 		"GRANT USAGE ON SCHEMA shop TO app;":                              true,
 		"GRANT app TO other;":                                             false,
