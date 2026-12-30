@@ -46,7 +46,7 @@ var (
 		"ntfy":     {"priority", "tags", "click"},
 		"smtp":     {"subject"},
 	}
-	endpointKeys = []string{"apiurl", "scheme", "disabletls", "skiptlsverify", "host", "port", "tokenurl"}
+	endpointKeys = []string{"apiurl", "scheme", "disabletls", "skiptlsverify", "host", "port", "websocketpath", "tokenurl"}
 )
 
 var genericFields = []ChannelServiceField{

@@ -582,8 +582,10 @@ func TestMqttEditWithoutPort(t *testing.T) {
 		if err := edit(scheme+"2", map[string]string{"port": port}); err != nil || stored() != raw {
 			t.Fatalf("%s rename with the usual port: %v %q", scheme, err, stored())
 		}
-		if err := edit(scheme, map[string]string{"port": "9999"}); fieldOf(err) != "fields.password" {
-			t.Fatalf("%s another port keeps the password: %v", scheme, err)
+		for _, f := range []map[string]string{{"port": "9999"}, {"websocketpath": "/mqtt"}} {
+			if err := edit(scheme, f); fieldOf(err) != "fields.password" {
+				t.Fatalf("%s %v keeps the password: %v", scheme, f, err)
+			}
 		}
 		if err := edit(scheme, map[string]string{"port": port, "clientid": "panel"}); err != nil || !strings.Contains(stored(), "SECRETPW") || !strings.Contains(stored(), "clientid=panel") {
 			t.Fatalf("%s other field: %v %q", scheme, err, stored())
