@@ -176,6 +176,35 @@ func TestPromotionOnTheStandbyFencesOnce(t *testing.T) {
 	}
 }
 
+func TestPromotionTimeFollowsTheStandby(t *testing.T) {
+	s, f := pairedRig(t)
+	if _, err := s.Promote(t.Context(), ReplPromoteInput{ReplicaInstance: repID}); err != nil {
+		t.Fatal(err)
+	}
+	accepted := store.Now().Add(-2 * time.Hour)
+	if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(accepted), StandbyInstance: repID}); err != nil {
+		t.Fatal(err)
+	}
+	unfenced := accepted.Add(10 * time.Minute)
+	f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &unfenced}
+	if reconcile(t, s, f) {
+		t.Fatal("fenced while the standby still streams")
+	}
+	promoted := accepted.Add(time.Hour)
+	f.reply["n2 GET /postgres/"+repID] = standbyOf("promoted", &promoted)
+	if !reconcile(t, s, f) {
+		t.Fatal("the primary unfenced after a failed promotion runs next to the new one")
+	}
+	if p := pairRow(t, s); p == nil || !p.PromotedAt.Time.Equal(promoted) {
+		t.Fatalf("recorded %+v, want %s", p, promoted)
+	}
+	unfenced = promoted.Add(time.Minute)
+	f.reply["local GET /postgres/"+primID] = postgres.PgInstance{ID: primID, Name: "main", UnfencedAt: &unfenced}
+	if reconcile(t, s, f) {
+		t.Fatal("fenced again after someone unfenced it")
+	}
+}
+
 func TestAdoptExistingPairs(t *testing.T) {
 	label := func(l string) postgres.PgReplication {
 		return postgres.PgReplication{Replicas: []postgres.PgReplica{{ID: "r1", ReplicaInstance: repID, Label: l}}}

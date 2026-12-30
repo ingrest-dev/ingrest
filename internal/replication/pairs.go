@@ -288,6 +288,12 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 				}
 			}
 			if promoted && p.PromotedAt.Valid && p.PrimaryNode.Valid {
+				if at := it.Standby.PromotedAt; at != nil && at.After(p.PromotedAt.Time) && at.Before(store.Now()) {
+					p.PromotedAt = store.NullTime(*at)
+					if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
+						errs = append(errs, err)
+					}
+				}
 				if err := s.fenceOld(ctx, by, p); err != nil {
 					errs = append(errs, err)
 				}
