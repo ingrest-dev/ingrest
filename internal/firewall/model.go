@@ -32,6 +32,7 @@ const (
 	maxLists         = 16
 	maxGeo           = 250
 	maxASNs          = 32
+	maxASNBlock      = 128
 )
 
 var (
@@ -64,9 +65,10 @@ type Config struct {
 	Containers     bool           `json:"containers" doc:"Also filter ports published by Docker containers"`
 	Rules          []Rule         `json:"rules"`
 	GeoBlock       []string       `json:"geo_block,omitempty" doc:"Country codes dropped on every port before the rules; allowlisted addresses still pass. While a certificate is validated over HTTP-01, tcp/80 skips it for the order, at most 10 minutes"`
+	ASNBlock       []uint32       `json:"asn_block,omitempty" maxItems:"128" doc:"Autonomous system numbers dropped on every port before the rules, by the GeoIP ASN database; allowlisted addresses still pass. While a certificate is validated over HTTP-01, tcp/80 skips it for the order, at most 10 minutes"`
 	Lists          []IPList       `json:"lists,omitempty" maxItems:"16" doc:"Reputation list subscriptions; their addresses are dropped on every port. While a certificate is validated over HTTP-01, tcp/80 skips block lists for the order, at most 10 minutes"`
-	Exceptions     []string       `json:"exceptions,omitempty" maxItems:"64" doc:"Addresses, CIDRs, @country:XX, @asn:NNN and @list:<id> of source lists that skip geo_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply"`
-	TrustedBotsOff bool           `json:"trusted_bots_off,omitempty" doc:"Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too"`
+	Exceptions     []string       `json:"exceptions,omitempty" maxItems:"64" doc:"Addresses, CIDRs, @country:XX, @asn:NNN and @list:<id> of source lists that skip geo_block, asn_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply"`
+	TrustedBotsOff bool           `json:"trusted_bots_off,omitempty" doc:"Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, asn_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too"`
 	Forwards       []Forward      `json:"forwards,omitempty" maxItems:"100" doc:"Port forwards; they keep working while the firewall is off"`
 	Outbound       []OutboundDeny `json:"outbound,omitempty" maxItems:"200" doc:"Outbound deny rules; they stop working while the firewall is off"`
 	DropLog        bool           `json:"drop_log,omitempty" doc:"Record inbound drops and rejects (address, rule, port) in the security logs; at most 10 packets a minute per address, 200 a second in all"`
@@ -451,6 +453,9 @@ func normalizeIntel(c *Config) error {
 	if len(c.GeoBlock) == 0 {
 		c.GeoBlock = nil
 	}
+	if err := normalizeASNBlock(c); err != nil {
+		return err
+	}
 	if len(c.Lists) > maxLists {
 		return invalid("lists", "at most %d lists", maxLists)
 	}
@@ -488,6 +493,23 @@ func normalizeIntel(c *Config) error {
 	if len(c.Lists) == 0 {
 		c.Lists = nil
 	}
+	return nil
+}
+
+func normalizeASNBlock(c *Config) error {
+	if i := slices.Index(c.ASNBlock, 0); i >= 0 {
+		return invalid(fmt.Sprintf("asn_block[%d]", i), "an AS number from 1 to 4294967295 expected")
+	}
+	asns := slices.Clone(c.ASNBlock)
+	slices.Sort(asns)
+	asns = slices.Compact(asns)
+	if len(asns) > maxASNBlock {
+		return invalid("asn_block", "at most %d AS numbers", maxASNBlock)
+	}
+	if len(asns) == 0 {
+		asns = nil
+	}
+	c.ASNBlock = asns
 	return nil
 }
 

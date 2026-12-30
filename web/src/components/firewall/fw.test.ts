@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import type { IpList, NetworkItem, Rule, Trace } from "@/api/gen";
 import {
+  asnNumber,
   accessSources,
   withAccess,
   banTtls,
@@ -173,10 +174,22 @@ test("settingsOf copies lists so edits do not reach the query cache", () => {
   };
   const s = settingsOf(cfg as never);
   s.geo_block!.push("XA");
+  expect(s.asn_block).toEqual([]);
+  const asns = { ...cfg, asn_block: [64496] };
+  settingsOf(asns as never).asn_block!.push(64497);
+  expect(asns.asn_block).toEqual([64496]);
   s.lists![0]!.name = "y";
   expect(cfg.geo_block).toEqual(["XE"]);
   expect(cfg.lists[0]!.name).toBe("x");
   expect(s).not.toHaveProperty("rules");
+});
+
+test("asnNumber reads the forms people paste and refuses the rest", () => {
+  for (const v of ["64496", "AS64496", "as64496", " @asn:64496 ", "@asn:AS64496"])
+    expect(asnNumber(v)).toBe(64496);
+  expect(asnNumber("AS4294967295")).toBe(4294967295);
+  for (const v of ["", "AS", "0", "AS0", "4294967296", "AS12x", "192.0.2.0/24", "@country:XA"])
+    expect(asnNumber(v)).toBeUndefined();
 });
 
 test("nftPreview renders the match in nft order", () => {
@@ -293,6 +306,12 @@ test("warnings follow the rule through edits", () => {
   const sourced = { ...d, sources: ["@country:AQ"] };
   expect(ruleWarnings(sourced, ctx)).toEqual(["country", "essential"]);
   expect(ruleWarnings({ ...sourced, action: "only" }, ctx)).toEqual(["country"]);
+  const network = { ...d, ports: "8443", sources: ["@asn:64496"] };
+  expect(ruleWarnings(network, ctx)).toEqual([]);
+  expect(ruleWarnings(network, { ...ctx, asns: [64496] })).toEqual(["asn"]);
+  expect(ruleWarnings(network, { ...ctx, asns: [64497] })).toEqual([]);
+  expect(ruleWarnings({ ...network, action: "drop" }, { ...ctx, asns: [64496] })).toEqual([]);
+  expect(ruleWarnings(network, { ...ctx, asns: [64496], exceptions: ["@asn:64496"] })).toEqual([]);
   expect(ruleWarnings({ ...sourced, action: "drop" }, ctx)).toEqual([]);
   expect(ruleWarnings(sourced, { ...ctx, exceptions: ["@country:AQ"] })).toEqual(["essential"]);
   expect(ruleWarnings({ ...sourced, ports: "8000-8100" }, ctx)).toEqual(["country"]);

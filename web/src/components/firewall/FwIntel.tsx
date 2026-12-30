@@ -42,6 +42,7 @@ import { notifyError, notifySuccess } from "@/composables/feedback";
 import { COUNTRY_CODES } from "@/lib/countries";
 import { tx } from "@/i18n";
 import {
+  asnNumber,
   asnTag,
   listRefs,
   ruleSourceLists,
@@ -104,11 +105,14 @@ type ListUse = NonNullable<IpList["use"]>;
 type Props = {
   counters?: Record<string, number>;
   geoError?: string;
+  asnError?: string;
   exceptionsError?: string;
   listErrors?: Record<string, string>;
 } & {
   geo: string[];
   onGeoChange?: (value: string[]) => void;
+  asns: number[];
+  onAsnsChange?: (value: number[], error?: string) => void;
   lists: IpList[];
   onListsChange?: (value: IpList[]) => void;
   exceptions: string[];
@@ -122,10 +126,13 @@ type Props = {
 export default function FwIntel({
   counters,
   geoError,
+  asnError,
   exceptionsError,
   listErrors,
   geo,
   onGeoChange,
+  asns,
+  onAsnsChange,
   lists,
   onListsChange,
   exceptions,
@@ -162,6 +169,14 @@ export default function FwIntel({
   })).sort((a, b) => a.name.localeCompare(b.name));
   function toggleCountry(code: string) {
     onGeoChange?.(geo.includes(code) ? geo.filter((c) => c !== code) : [...geo, code].sort());
+  }
+  function changeAsns(tags: string[]) {
+    const bad = tags.find((s) => !asnNumber(s));
+    const next = new Set(tags.flatMap((s) => asnNumber(s) ?? []));
+    onAsnsChange?.(
+      [...next].sort((a, b) => a - b),
+      bad === undefined ? undefined : t("firewall.intel.asnInvalid", { value: bad }),
+    );
   }
   const presets = PRESETS.filter((p) => !lists.some((l) => l.url === p.url));
   function addList(name: string, url: string, use?: ListUse) {
@@ -299,7 +314,9 @@ export default function FwIntel({
   }
   return (
     <>
-      {(geo.length > 0 || lists.some((l) => !l.disabled && l.use !== "source")) && (
+      {(geo.length > 0 ||
+        asns.length > 0 ||
+        lists.some((l) => !l.disabled && l.use !== "source")) && (
         <Alert data-testid="acme-window-note">
           <Info />
           <AlertDescription className="text-pretty">
@@ -375,6 +392,38 @@ export default function FwIntel({
               <>
                 {" · "}
                 {t("firewall.intel.dropped24", { n: compact(counters.geo) })}
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </FormSection>
+      <FormSection
+        title={t("firewall.intel.asnTitle")}
+        description={t("firewall.intel.asnHint")}
+        bodyClass="gap-3"
+      >
+        <Field data-invalid={!!asnError || undefined}>
+          <SourceTags
+            value={asns.map((n) => `AS${n}`)}
+            onValueChange={changeAsns}
+            options={[]}
+            label={(s) => s}
+            convert={(s) => {
+              const n = asnNumber(s);
+              return n ? `AS${n}` : s;
+            }}
+            placeholder="AS64496"
+            aria-label={t("firewall.intel.asnTitle")}
+          />
+          {asnError ? <FieldError>{asnError}</FieldError> : null}
+        </Field>
+        {asns.length ? (
+          <span className="text-muted-foreground text-xs">
+            {t("firewall.intel.asnCount", { count: asns.length })}
+            {counters?.asn ? (
+              <>
+                {" · "}
+                {t("firewall.intel.dropped24", { n: compact(counters.asn) })}
               </>
             ) : null}
           </span>

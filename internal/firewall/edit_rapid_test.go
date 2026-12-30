@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,7 @@ var (
 	fwPorts    = []string{"", "80", "443", "80,443", "8000-8100", "5432", "53"}
 	fwSources  = []string{"10.0.0.0/8", "2001:db8::/32", "@allowlist", "@country:XA", "198.51.100.0/24"}
 	fwGeo      = map[string][]netip.Prefix{"XA": {netip.MustParsePrefix("100.64.1.0/24"), netip.MustParsePrefix("fd00:a::/35")}, "XE": {netip.MustParsePrefix("100.65.0.0/16")}}
+	fwASNs     = map[uint32][]netip.Prefix{64496: {netip.MustParsePrefix("100.66.0.0/16"), netip.MustParsePrefix("fd00:b::/35")}, 64497: {netip.MustParsePrefix("100.65.0.0/17")}}
 	fwElemList = regexp.MustCompile(`elements = \{ (.*) \}`)
 	fwBot      = "100.64.1.201"
 	fwBotPeer  = "100.64.1.10"
@@ -130,6 +132,21 @@ func (m *fwMachine) start() {
 		out := map[string][]netip.Prefix{}
 		for _, c := range codes {
 			out[c] = fwGeo[c]
+		}
+		return out, nil
+	}
+	s.env.ASN = func(ip netip.Addr) uint32 {
+		for n, list := range fwASNs {
+			if inAny(list, ip) {
+				return n
+			}
+		}
+		return 0
+	}
+	s.env.ASNs = func(numbers []uint32) (map[uint32][]netip.Prefix, error) {
+		out := map[uint32][]netip.Prefix{}
+		for _, n := range numbers {
+			out[n] = fwASNs[n]
 		}
 		return out, nil
 	}
@@ -518,6 +535,12 @@ func (m *fwMachine) actions() map[string]func(*rapid.T) {
 			for _, c := range []string{"XA", "XE"} {
 				if rapid.Bool().Draw(t, "geo "+c) {
 					m.draft.GeoBlock = append(m.draft.GeoBlock, c)
+				}
+			}
+			m.draft.ASNBlock = nil
+			for _, n := range []uint32{64496, 64497} {
+				if rapid.Bool().Draw(t, "asn "+strconv.Itoa(int(n))) {
+					m.draft.ASNBlock = append(m.draft.ASNBlock, n)
 				}
 			}
 			m.draft.Exceptions = nil

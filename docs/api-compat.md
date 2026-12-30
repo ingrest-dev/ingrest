@@ -147,6 +147,7 @@ that uses one; the rule preview sends conditions and sites alone.
 - POST /sites removed the request property `spec/static/front_controller`
 - PUT /apps/{id} removed the request property `spec/run/external_networks`
 - PUT /apps/{id} removed the request property `spec/run/external_volumes`
+- PUT /firewall removed the request property `asn_block`
 - PUT /sites/{id} removed the request property `spec/logs/skip_static`
 - PUT /sites/{id} removed the request property `spec/static/front_controller`
 

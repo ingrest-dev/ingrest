@@ -17,7 +17,7 @@ const (
 )
 
 type Counter struct {
-	Key     string `json:"key" doc:"rule:<id>, access:<service>, blocklist, ssh_rate, policy, geo or list:<id>"`
+	Key     string `json:"key" doc:"rule:<id>, access:<service>, blocklist, ssh_rate, policy, geo, asn or list:<id>"`
 	Packets int64  `json:"packets"`
 	Bytes   int64  `json:"bytes"`
 }

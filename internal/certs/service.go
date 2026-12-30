@@ -419,7 +419,7 @@ func (s *Service) issue(ctx context.Context, id string, out io.Writer) (err erro
 			fmt.Fprintf(out, "firewall: could not open tcp/80 for CA validation: %v\n", werr)
 		case ok:
 			opened = true
-			fmt.Fprintln(out, "firewall: tcp/80 is open to all sources for CA validation (geo_block and block lists skipped); it closes after the order, in 10 minutes at the latest")
+			fmt.Fprintln(out, "firewall: tcp/80 is open to all sources for CA validation (geo_block, asn_block and block lists skipped); it closes after the order, in 10 minutes at the latest")
 		}
 	}
 	res, err := s.obtain(ctx, c, settings, hc, req, out)
@@ -443,7 +443,7 @@ func (s *Service) issue(ctx context.Context, id string, out io.Writer) (err erro
 		if c.Spec.Challenge != ChallengeDNS && !opened && s.hooks.Inbound != nil && validationBlocked(err) {
 			if hint := s.hooks.Inbound(ctx); hint != "" {
 				if werr != nil {
-					return fmt.Errorf("%w; the firewall drops some sources by geo_block or block lists and tcp/80 could not be opened for validation (%w); use a DNS credential with the domain's zone to validate over DNS", err, werr)
+					return fmt.Errorf("%w; the firewall drops some sources by geo_block, asn_block or block lists and tcp/80 could not be opened for validation (%w); use a DNS credential with the domain's zone to validate over DNS", err, werr)
 				}
 				return fmt.Errorf("%w; %s", err, hint)
 			}

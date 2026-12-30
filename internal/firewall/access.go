@@ -167,7 +167,7 @@ func sourceMatches(sources []string, in accessInput) bool {
 }
 
 type FirewallLockout struct {
-	Field   string `json:"field" doc:"Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel"`
+	Field   string `json:"field" doc:"Setting that blocks the address: rules[i], access[i], geo_block, asn_block, lists[i], policy or panel"`
 	Address string `json:"address" doc:"Your own address as the firewall sees it"`
 	Port    int    `json:"port,omitempty" doc:"Port that would drop it; omitted for the panel sources"`
 	Message string `json:"message"`

@@ -2317,7 +2317,7 @@ func (a *App) acmeInbound(ctx context.Context) string {
 	if !a.FW.DropsSources(ctx) {
 		return ""
 	}
-	return "the firewall drops some sources by geo_block, block lists or web access; while a certificate is validated over HTTP-01, tcp/80 skips them for the order (10 minutes at most), or use a DNS credential with the domain's zone to validate over DNS"
+	return "the firewall drops some sources by geo_block, asn_block, block lists or web access; while a certificate is validated over HTTP-01, tcp/80 skips them for the order (10 minutes at most), or use a DNS credential with the domain's zone to validate over DNS"
 }
 
 func hostTotalMemory() int64 { return hostres.ReadMemory().Total }

@@ -2594,6 +2594,10 @@ export type Config = {
     access?: Array<PortAccess>;
     allow_ping: boolean;
     /**
+     * Autonomous system numbers dropped on every port before the rules, by the GeoIP ASN database; allowlisted addresses still pass. While a certificate is validated over HTTP-01, tcp/80 skips it for the order, at most 10 minutes
+     */
+    asn_block?: Array<number>;
+    /**
      * Also filter ports published by Docker containers
      */
     containers: boolean;
@@ -2606,7 +2610,7 @@ export type Config = {
      */
     enabled: boolean;
     /**
-     * Addresses, CIDRs, @country:XX, @asn:NNN and @list:<id> of source lists that skip geo_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply
+     * Addresses, CIDRs, @country:XX, @asn:NNN and @list:<id> of source lists that skip geo_block, asn_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply
      */
     exceptions?: Array<string>;
     /**
@@ -2635,7 +2639,7 @@ export type Config = {
      */
     ssh_rate: number;
     /**
-     * Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too
+     * Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, asn_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too
      */
     trusted_bots_off?: boolean;
 };
@@ -3085,7 +3089,7 @@ export type ControllerItem = {
 export type Counter = {
     bytes: number;
     /**
-     * rule:<id>, access:<service>, blocklist, ssh_rate, policy, geo or list:<id>
+     * rule:<id>, access:<service>, blocklist, ssh_rate, policy, geo, asn or list:<id>
      */
     key: string;
     packets: number;
@@ -4780,7 +4784,7 @@ export type FirewallLockout = {
      */
     address: string;
     /**
-     * Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel
+     * Setting that blocks the address: rules[i], access[i], geo_block, asn_block, lists[i], policy or panel
      */
     field: string;
     message: string;
@@ -4869,7 +4873,7 @@ export type Forward = {
 
 export type FwConfirmOutBody = {
     /**
-     * While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest
+     * While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest
      */
     acme_window_until?: string;
     /**
@@ -12869,7 +12873,7 @@ export type StackVolumeOwner = {
 
 export type State = {
     /**
-     * While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest
+     * While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest
      */
     acme_window_until?: string;
     /**

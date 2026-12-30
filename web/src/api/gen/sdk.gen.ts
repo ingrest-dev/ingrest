@@ -3628,7 +3628,7 @@ export const confirmFirewall = <ThrowOnError extends boolean = true>(options?: O
 /**
  * Packets matched per rule
  *
- * Sums sampled nftables counters. Keys: rule:<id>, access:<service>, blocklist, geo, list:<id>, ssh_rate and policy.
+ * Sums sampled nftables counters. Keys: rule:<id>, access:<service>, blocklist, geo, asn, list:<id>, ssh_rate and policy.
  */
 export const getFirewallCounters = <ThrowOnError extends boolean = true>(options?: Options<GetFirewallCountersData, ThrowOnError>): RequestResult<GetFirewallCountersResponses, GetFirewallCountersErrors, ThrowOnError> => (options?.client ?? client).get<GetFirewallCountersResponses, GetFirewallCountersErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

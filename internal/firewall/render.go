@@ -16,6 +16,7 @@ const (
 	KeySSHRate     = "ssh_rate"
 	KeyPolicy      = "policy"
 	KeyGeo         = "geo"
+	KeyASN         = "asn"
 	chainIntel     = "intel"
 	setACME        = "acme_open"
 	KeyACME        = "acme"
@@ -89,7 +90,7 @@ func prefixSet(w *writer, name string, prefixes []netip.Prefix) {
 }
 
 func (in renderInput) hasIntel() bool {
-	return len(in.Config.GeoBlock) > 0 || slices.ContainsFunc(in.activeLists(), func(i int) bool { return !in.Config.Lists[i].source() })
+	return len(in.Config.GeoBlock) > 0 || len(in.Config.ASNBlock) > 0 || slices.ContainsFunc(in.activeLists(), func(i int) bool { return !in.Config.Lists[i].source() })
 }
 
 func (in renderInput) gatesACME() bool {

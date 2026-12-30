@@ -75,6 +75,8 @@ func trace(in accessInput) []TraceStep {
 		add(StepIntel, VerdictPass, "acme_window", "certificate validation")
 	case in.country != "" && slices.Contains(c.GeoBlock, in.country):
 		return add(StepIntel, VerdictDrop, "geo_block", in.country)
+	case in.asn != 0 && slices.Contains(c.ASNBlock, in.asn):
+		return add(StepIntel, VerdictDrop, "asn_block", fmt.Sprintf("AS%d", in.asn))
 	default:
 		for i, l := range c.Lists {
 			if !l.Disabled && !l.source() && inAny(in.lists[l.ID], ip) {

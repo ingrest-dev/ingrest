@@ -69,6 +69,10 @@ func TestNftDeltaSequence(t *testing.T) {
 	}{
 		{"add rule", func() { in.Config.Rules = []Rule{{ID: "a", Action: "accept", Protocol: "tcp", Ports: "8080"}} }},
 		{"add country", func() { in.Config.GeoBlock = []string{"XA", "XE"} }},
+		{"add ASNs", func() {
+			in.Config.ASNBlock = []uint32{64496, 64497}
+			in.ASNs = map[uint32][]netip.Prefix{64496: {netip.MustParsePrefix("1.0.1.0/25"), netip.MustParsePrefix("203.0.113.0/25")}, 64497: {netip.MustParsePrefix("2001:db8:a::/48")}}
+		}},
 		{"autoban", func() { in.Entries = []entry{{Set: SetBlock, CIDR: "203.0.113.0/24", Expires: now.Add(time.Hour)}} }},
 		{"drop log on", func() { in.Config.DropLog = true }},
 		{"ssh rate on", func() { in.Config.SSHRate = 5 }},
@@ -102,6 +106,8 @@ func TestNftDeltaSequence(t *testing.T) {
 		{"no uplinks", func() { in.Uplinks = nil }},
 		{"uplink back", func() { in.Uplinks = []string{"d0"} }},
 		{"unban", func() { in.Entries = nil }},
+		{"drop an ASN", func() { in.Config.ASNBlock = in.Config.ASNBlock[:1] }},
+		{"no ASNs", func() { in.Config.ASNBlock = nil }},
 		{"no intel", func() { in.Config.GeoBlock = nil }},
 		{"intel off", func() { in.Config.Lists = nil }},
 		{"intel back", func() { in.Config.GeoBlock = []string{"XA"} }},

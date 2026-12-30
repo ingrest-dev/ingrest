@@ -21,6 +21,7 @@ const URL_TRUSTED =
   "https://github.com/ingrest-dev/trusted-bots/releases/download/bots/trusted-bots.txt";
 const state = {
   geo: [] as string[],
+  asns: [] as number[],
   lists: [] as IpList[],
   exceptions: [] as string[],
   trustedOff: false,
@@ -31,6 +32,8 @@ let setRefs: (v: ListRefs) => void = () => {};
 
 function Form() {
   const [geo, setGeo] = useState<string[]>([]);
+  const [asns, setAsns] = useState<number[]>([]);
+  const [asnError, setAsnError] = useState<string>();
   const [lists, setLists] = useState<IpList[]>([]);
   const [exceptions, setExceptions] = useState<string[]>([]);
   const [trustedOff, setTrustedOff] = useState(false);
@@ -46,12 +49,19 @@ function Form() {
     setRefs = setRefsState;
   }, []);
   useEffect(() => {
-    Object.assign(state, { geo, lists, exceptions, trustedOff });
+    Object.assign(state, { geo, asns, lists, exceptions, trustedOff });
   });
   return (
     <FwIntel
       geo={geo}
       onGeoChange={setGeo}
+      asns={asns}
+      onAsnsChange={(v, error) => {
+        setAsns(v);
+        setAsnError(error);
+      }}
+      asnError={asnError}
+      counters={{ asn: 1200 }}
       lists={lists}
       onListsChange={(v) => setLists(v.map((l) => ({ ...l, id: l.id ?? `id-${l.name}` })))}
       exceptions={exceptions}
@@ -65,6 +75,37 @@ function Form() {
 }
 
 const status = () => document.querySelector("[data-testid=trusted-bots-status]")?.textContent;
+
+describe("FwIntel network blocking", () => {
+  it("takes AS numbers, names a wrong one and drops tags again", async () => {
+    await using screen = await render(<Form />);
+    const input = screen.getByRole("combobox", { name: "Network blocking (ASN)" });
+    const section = () => input.element().closest("[data-slot=card]")?.textContent ?? "";
+    await expect.element(input).toBeVisible();
+    expect(document.querySelector("[data-testid=acme-window-note]")).toBeNull();
+
+    await input.click();
+    await userEvent.keyboard("as64497{Enter}64496{Enter}AS64496{Enter}");
+    await expect.poll(() => state.asns).toEqual([64496, 64497]);
+    expect(section()).toContain("AS64496");
+    expect(section()).toContain("2 networks blocked · 1.2K dropped in 24 h");
+    expect(document.querySelector("[data-testid=acme-window-note]")).not.toBeNull();
+
+    await userEvent.keyboard("192.0.2.1{Enter}");
+    await expect.poll(section).toContain("192.0.2.1 is not an AS number");
+    expect(state.asns).toEqual([64496, 64497]);
+
+    await userEvent.keyboard("64498{Enter}");
+    await expect.poll(() => state.asns).toEqual([64496, 64497, 64498]);
+    expect(section()).not.toContain("is not an AS number");
+
+    await userEvent.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}");
+    await expect.poll(() => state.asns).toEqual([]);
+    expect(document.querySelector("[data-testid=acme-window-note]")).toBeNull();
+    expect(state.geo).toEqual([]);
+    expect(state.exceptions).toEqual([]);
+  });
+});
 
 describe("FwIntel trusted bots", () => {
   it("is one switch that never touches lists or exceptions", async () => {

@@ -28,6 +28,9 @@ func (in renderInput) intelSources() []intelSource {
 	for _, code := range in.Config.GeoBlock {
 		out = append(out, intelSource{chain: intelHitPrefix + "geo_" + strings.ToLower(code), key: KeyGeo + ":" + code, comment: KeyGeo, field: "geo_block", prefixes: in.Countries[code]})
 	}
+	for _, n := range in.Config.ASNBlock {
+		out = append(out, intelSource{chain: fmt.Sprintf("%sasn_%d", intelHitPrefix, n), key: fmt.Sprintf("%s:%d", KeyASN, n), comment: KeyASN, field: "asn_block", prefixes: in.ASNs[n]})
+	}
 	for _, i := range in.activeLists() {
 		l := in.Config.Lists[i]
 		if l.source() {

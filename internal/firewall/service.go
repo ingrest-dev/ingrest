@@ -134,7 +134,7 @@ type State struct {
 	KeptAllow   []string             `json:"kept_allow_ips,omitempty" doc:"allow_ips of config.yaml the firewall could not take as panel sources; they limit who reaches the panel until the panel row has sources"`
 	Ruleset     string               `json:"ruleset_command" doc:"Command that prints the whole loaded ruleset on the host, service rules included"`
 	TrustedBots FirewallTrustedBots  `json:"trusted_bots" doc:"Signed list of search engine, AI crawler, monitor and webhook ranges that skips country restrictions on site ports unless trusted_bots_off is set"`
-	ACMEUntil   *time.Time           `json:"acme_window_until,omitempty" doc:"While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest"`
+	ACMEUntil   *time.Time           `json:"acme_window_until,omitempty" doc:"While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest"`
 	DropLogErr  string               `json:"drop_log_error,omitempty" doc:"Why the drop log cannot read the kernel log group now; it retries every minute"`
 }
 
@@ -581,7 +581,7 @@ func (s *Service) countries(cfg Config) (map[string][]netip.Prefix, error) {
 }
 
 func (s *Service) asns(cfg Config) (map[uint32][]netip.Prefix, error) {
-	numbers := cfg.ASNs()
+	numbers := slices.Concat(cfg.ASNs(), cfg.ASNBlock)
 	if len(numbers) == 0 {
 		return nil, nil
 	}
@@ -589,6 +589,19 @@ func (s *Service) asns(cfg Config) (map[uint32][]netip.Prefix, error) {
 		return nil, errors.New("the GeoIP ASN database is not available")
 	}
 	return s.env.ASNs(numbers)
+}
+
+func (s *Service) checkASNBlock(cfg, before Config) error {
+	asns, err := s.asns(cfg)
+	if err != nil {
+		return invalid("asn_block", "AS sources: %v", err)
+	}
+	for _, n := range cfg.ASNBlock {
+		if len(asns[n]) == 0 && !slices.Contains(before.ASNBlock, n) {
+			return invalid("asn_block", "AS%d holds no addresses: check the number", n)
+		}
+	}
+	return nil
 }
 
 var errNoNFT = errors.New("nft is not installed; install the nftables package")
@@ -835,7 +848,11 @@ func (s *Service) Apply(ctx context.Context, cfg Config, dryRun bool) (*Change, 
 		return nil, invalid(field, "country sources: %v", err)
 	}
 	if _, err := s.asns(cfg); err != nil {
-		return nil, invalid("rules", "AS sources: %v", err)
+		field := "rules"
+		if len(cfg.ASNBlock) > 0 {
+			field = "asn_block"
+		}
+		return nil, invalid(field, "AS sources: %v", err)
 	}
 	if err := s.checkOnly(ctx, cfg); err != nil {
 		return nil, err
@@ -861,6 +878,9 @@ func (s *Service) Apply(ctx context.Context, cfg Config, dryRun bool) (*Change, 
 		return nil, err
 	}
 	if err := onlyOnEssential(cfg, effective(confirmed, pending), ess); err != nil {
+		return nil, err
+	}
+	if err := s.checkASNBlock(cfg, effective(confirmed, pending)); err != nil {
 		return nil, err
 	}
 	now := s.now()

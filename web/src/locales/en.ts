@@ -1230,14 +1230,20 @@ export default {
       geoCount_other: "{{count}} countries blocked",
       geoNone: "No countries blocked",
       dropped24: "{{n}} dropped in 24 h",
+      asnTitle: "Network blocking (ASN)",
+      asnHint:
+        "Drops every address of these autonomous systems on every port. By the GeoIP database. A cloud or carrier network also carries VPN users and webhooks.",
+      asnInvalid: "{{value}} is not an AS number. Example: AS64496",
+      asnCount_one: "{{count}} network blocked",
+      asnCount_other: "{{count}} networks blocked",
       listsTitle: "Block lists",
       listsHint: "Drop their addresses on every port. Refresh every 6 h.",
       exceptionsTitle: "Exceptions",
       acmeNote:
-        "While a certificate is validated over HTTP-01, tcp/80 skips country blocking and block lists for that order, 10 minutes at most: certificate authorities validate from several countries and do not publish their addresses. Bans and rules still apply. A DNS credential with the domain's zone avoids it.",
+        "While a certificate is validated over HTTP-01, tcp/80 skips country and network blocking and block lists for that order, 10 minutes at most: certificate authorities validate from several countries and do not publish their addresses. Bans and rules still apply. A DNS credential with the domain's zone avoids it.",
       acmeOpen: "tcp/80 is open to every source for certificate validation until {{time}}.",
       exceptionsHint:
-        "Countries, block lists and automatic bans do not stop them. Bans by hand, rules and the policy apply as usual.",
+        "Country and network blocking, block lists and automatic bans do not stop them. Bans by hand, rules and the policy apply as usual.",
       updateNow: "Update now",
       updated: "Lists updated",
       afterApply: "Loads after apply",
@@ -1497,6 +1503,7 @@ export default {
         "These sources pass, everyone else is dropped on these ports. The firewall sees the peer address: behind a CDN that is the CDN. A Shield allow cannot undo this drop. Published Docker ports follow it only when container filtering is on.",
       warn: {
         country: "This country is blocked globally, so the rule never fires. Add it to Exceptions.",
+        asn: "This network is blocked globally, so the rule never fires. Add it to Exceptions.",
         essential:
           "This port stays open to everyone: system ports are accepted after the rules. Limit its sources in its locked row instead.",
         limited:
@@ -1525,6 +1532,7 @@ export default {
       access: "the sources of a locked port",
       lists: "a blocked list",
       geo: "country blocking",
+      asn: "network blocking",
       policy: "the default policy",
       ifaces: "the interfaces of the port",
     },
@@ -1575,7 +1583,7 @@ export default {
         fail2ban: "fail2ban, SSH ports only",
         allowlist: "Allowlist",
         bans: "Bans",
-        intel: "Countries and lists, after exceptions and trusted bots on site ports",
+        intel: "Countries, networks and lists, after exceptions and trusted bots on site ports",
         ssh_rate: "SSH rate",
         rules: "Rules",
         essential: "Essential ports",
@@ -4341,7 +4349,8 @@ export default {
       dns: "DNS servers",
       dnsHint: "Empty: containers use the host resolvers.",
       mirrors: "Docker Hub mirrors",
-      mirrorsHint: "One URL per line; images, also those of app builds, are looked up in the mirror first.",
+      mirrorsHint:
+        "One URL per line; images, also those of app builds, are looked up in the mirror first.",
       pools: "Network address pools",
       poolsHint:
         "Subnets of new networks are carved from them; useful when the default 172.17-31 overlaps your network.",

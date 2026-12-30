@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,18 +22,19 @@ type fwSeed struct {
 	fwdPort, fwdTarget                                   int
 	obKind, obName, obDest, obPorts                      string
 	exception, geo                                       string
+	asn                                                  uint32
 }
 
 func FuzzFirewallConfig(f *testing.F) {
 	for _, s := range []fwSeed{
-		{"80,443", "198.51.100.0/24", "", "web", "any", "tcp", "accept", "", 8080, 80, "all", "", "203.0.113.0/24", "25", "@country:XA", "XB"},
-		{" 8000-8100 , 22", "@country:xa", "eth0", "  ops ", "ipv4", "udp", "only", "192.0.2.10", 2222, 22, "container", "web.1", "@asn:as64500", "", "@asn:64501", ""},
-		{"", "@list:" + fuzzList, "tailscale0", "a\x1b[2Jb", "ipv6", "any", "drop", "2001:db8::10", 53, 5353, "user", "svc", "@list:" + fuzzList, "443", "2001:db8::/32", "XC"},
-		{"1-65535", "@allowlist", "wg0.1", "\u202eevil", "", "", "reject", "", 1, 2, "network", "bridge-net", "", "0-1", "@blocklist", "xa"},
-		{"22", "::ffff:192.0.2.1", "a b", "x", "any", "tcp", "accept", "127.0.0.1", 80, 80, "host", "", "10.0.0.1/8", "53", "@list:nope", "ZZZ"},
-		{"\"; flush ruleset", "1.2.3.4\"", "eth0\"", "ok", "any", "tcp", "drop", "1.2.3.4 } ", 80, 81, "container", "a\"b", "1.2.3.4;", "80 }", "@country:X\"", "X\n"},
+		{"80,443", "198.51.100.0/24", "", "web", "any", "tcp", "accept", "", 8080, 80, "all", "", "203.0.113.0/24", "25", "@country:XA", "XB", 64500},
+		{" 8000-8100 , 22", "@country:xa", "eth0", "  ops ", "ipv4", "udp", "only", "192.0.2.10", 2222, 22, "container", "web.1", "@asn:as64500", "", "@asn:64501", "", 64501},
+		{"", "@list:" + fuzzList, "tailscale0", "a\x1b[2Jb", "ipv6", "any", "drop", "2001:db8::10", 53, 5353, "user", "svc", "@list:" + fuzzList, "443", "2001:db8::/32", "XC", 0},
+		{"1-65535", "@allowlist", "wg0.1", "\u202eevil", "", "", "reject", "", 1, 2, "network", "bridge-net", "", "0-1", "@blocklist", "xa", 4294967295},
+		{"22", "::ffff:192.0.2.1", "a b", "x", "any", "tcp", "accept", "127.0.0.1", 80, 80, "host", "", "10.0.0.1/8", "53", "@list:nope", "ZZZ", 1},
+		{"\"; flush ruleset", "1.2.3.4\"", "eth0\"", "ok", "any", "tcp", "drop", "1.2.3.4 } ", 80, 81, "container", "a\"b", "1.2.3.4;", "80 }", "@country:X\"", "X\n", 64496},
 	} {
-		f.Add(s.ports, s.source, s.iface, s.comment, s.family, s.proto, s.action, s.fwdAddr, s.fwdPort, s.fwdTarget, s.obKind, s.obName, s.obDest, s.obPorts, s.exception, s.geo)
+		f.Add(s.ports, s.source, s.iface, s.comment, s.family, s.proto, s.action, s.fwdAddr, s.fwdPort, s.fwdTarget, s.obKind, s.obName, s.obDest, s.obPorts, s.exception, s.geo, s.asn)
 	}
 	realNFT := os.Getenv("INGREST_NFT_NETNS") == "1"
 	if realNFT {
@@ -40,7 +42,7 @@ func FuzzFirewallConfig(f *testing.F) {
 			f.Fatalf("%v %s", err, out)
 		}
 	}
-	f.Fuzz(func(t *testing.T, ports, source, iface, comment, family, proto, action, fwdAddr string, fwdPort, fwdTarget int, obKind, obName, obDest, obPorts, exception, geo string) {
+	f.Fuzz(func(t *testing.T, ports, source, iface, comment, family, proto, action, fwdAddr string, fwdPort, fwdTarget int, obKind, obName, obDest, obPorts, exception, geo string, asn uint32) {
 		c := DefaultConfig()
 		c.Enabled, c.Policy, c.SSHRate, c.Containers, c.AllowPing, c.DropLog = true, "drop", 30, true, true, true
 		c.Lists = []IPList{{ID: fuzzList, Name: "src", URL: "https://lists.example.com/a.txt", Use: listSource}}
@@ -61,6 +63,7 @@ func FuzzFirewallConfig(f *testing.F) {
 			},
 			func(c *Config) *string { c.Exceptions = append(c.Exceptions, exception); return nil },
 			func(c *Config) *string { c.GeoBlock = append(c.GeoBlock, geo); return nil },
+			func(c *Config) *string { c.ASNBlock = append(c.ASNBlock, asn, 64496, asn); return nil },
 			func(c *Config) *string {
 				c.Access = append(c.Access, PortAccess{Service: "ssh", Sources: []string{source, exception}})
 				return nil
@@ -156,7 +159,7 @@ func fuzzInput(c Config) renderInput {
 	for _, code := range c.Countries() {
 		in.Countries[code] = []netip.Prefix{net4, net6}
 	}
-	for _, n := range c.ASNs() {
+	for _, n := range slices.Concat(c.ASNs(), c.ASNBlock) {
 		in.ASNs[n] = []netip.Prefix{net4}
 	}
 	for _, r := range c.Outbound {

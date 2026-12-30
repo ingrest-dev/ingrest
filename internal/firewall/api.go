@@ -307,7 +307,7 @@ func registerIntel(r *api.Registry, s *Service, tag string) {
 	api.Register(r, api.Op{
 		ID: "getFirewallCounters", Method: http.MethodGet, Path: "/firewall/counters", Tag: tag, Scope: "firewall:read", ReadOnly: true,
 		Summary:     "Packets matched per rule",
-		Description: "Sums sampled nftables counters. Keys: rule:<id>, access:<service>, blocklist, geo, list:<id>, ssh_rate and policy.",
+		Description: "Sums sampled nftables counters. Keys: rule:<id>, access:<service>, blocklist, geo, asn, list:<id>, ssh_rate and policy.",
 	}, func(ctx context.Context, in *fwCountersIn) (*fwCountersOut, error) {
 		items, err := s.Counters(ctx, in.Hours)
 		if err != nil {

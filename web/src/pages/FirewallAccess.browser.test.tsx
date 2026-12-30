@@ -472,6 +472,11 @@ function trustedFirewall(start: Record<string, unknown> = {}) {
       const dryRun = url.searchParams.get("dry_run") === "true";
       const body = (await input.json()) as Record<string, unknown>;
       puts.push(body);
+      if ((body.asn_block as number[] | undefined)?.includes(64500)) {
+        const message = "AS64500 holds no addresses: check the number";
+        const errors = [{ location: "body.asn_block", message }];
+        return json({ status: 422, detail: message, errors }, 422);
+      }
       if (!dryRun) config = { ...config, ...body };
       return json({ changed: true, diff: "+x\n", dry_run: dryRun });
     }
@@ -541,4 +546,54 @@ it("trusted bots: one switch in Lists turns the line in web access off", async (
   await expect.poll(trustedLine).toContain(tx("firewall.access.trustedOff"));
   await clickStill(page.getByRole("button", { name: tx("common.cancel") }));
   await expect.poll(sheet).toBeNull();
+});
+
+it("network blocking: a node that never heard of it gets the field only when it is used", async () => {
+  const puts = trustedFirewall();
+  await using screen = await render(<FirewallPage />, { path: "/firewall#lists" });
+  const { apply, checkApply } = lockedRows();
+  const toggle = page.getByRole("switch", { name: tx("firewall.intel.trustedSwitch") });
+  const input = page.getByRole("combobox", { name: tx("firewall.intel.asnTitle") });
+  await expect.element(input).toBeVisible();
+
+  await toggle.click();
+  await apply();
+  expect(puts.at(-1)).not.toHaveProperty("asn_block");
+
+  await clickStill(input);
+  await userEvent.keyboard("AS64496{Enter}");
+  await expect.element(screen.getByText("AS64496")).toBeVisible();
+  await apply();
+  expect(puts.at(-1)!.asn_block).toEqual([64496]);
+  expect(puts.at(-1)!.geo_block).toEqual(["XA"]);
+
+  await clickStill(input);
+  await userEvent.keyboard("AS64500{Enter}");
+  await clickStill(checkApply());
+  await expect
+    .element(screen.getByText("AS64500 holds no addresses: check the number"))
+    .toBeVisible();
+
+  const typo = tx("firewall.intel.asnInvalid", { value: "foo" });
+  await clickStill(input);
+  await userEvent.keyboard("foo{Enter}");
+  await expect.element(screen.getByText(typo)).toBeVisible();
+  await clickStill(checkApply());
+  await expect
+    .element(screen.getByText("AS64500 holds no addresses: check the number"))
+    .toBeVisible();
+  expect(document.body.textContent).not.toContain(typo);
+
+  await clickStill(input);
+  await userEvent.keyboard("foo{Enter}");
+  await expect.element(screen.getByText(typo)).toBeVisible();
+  await clickStill(page.getByRole("button", { name: tx("firewall.bar.reset") }));
+  await expect.poll(() => document.body.textContent).not.toContain(typo);
+  await expect.element(screen.getByText("AS64496")).toBeVisible();
+
+  await clickStill(input);
+  await userEvent.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}");
+  await expect.poll(() => document.body.textContent).not.toContain("AS64496");
+  await apply();
+  expect(puts.at(-1)).not.toHaveProperty("asn_block");
 });

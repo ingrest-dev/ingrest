@@ -5957,6 +5957,16 @@
           "allow_ping": {
             "type": "boolean"
           },
+          "asn_block": {
+            "description": "Autonomous system numbers dropped on every port before the rules, by the GeoIP ASN database; allowlisted addresses still pass. While a certificate is validated over HTTP-01, tcp/80 skips it for the order, at most 10 minutes",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
           "containers": {
             "description": "Also filter ports published by Docker containers",
             "type": "boolean"
@@ -5970,7 +5980,7 @@
             "type": "boolean"
           },
           "exceptions": {
-            "description": "Addresses, CIDRs, @country:XX, @asn:NNN and @list:\u003cid\u003e of source lists that skip geo_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply",
+            "description": "Addresses, CIDRs, @country:XX, @asn:NNN and @list:\u003cid\u003e of source lists that skip geo_block, asn_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply",
             "items": {
               "type": "string"
             },
@@ -6030,7 +6040,7 @@
             "type": "integer"
           },
           "trusted_bots_off": {
-            "description": "Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too",
+            "description": "Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, asn_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too",
             "type": "boolean"
           }
         },
@@ -7242,7 +7252,7 @@
             "type": "integer"
           },
           "key": {
-            "description": "rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, ssh_rate, policy, geo or list:\u003cid\u003e",
+            "description": "rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, ssh_rate, policy, geo, asn or list:\u003cid\u003e",
             "type": "string"
           },
           "packets": {
@@ -11305,7 +11315,7 @@
             "type": "string"
           },
           "field": {
-            "description": "Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel",
+            "description": "Setting that blocks the address: rules[i], access[i], geo_block, asn_block, lists[i], policy or panel",
             "type": "string"
           },
           "message": {
@@ -11502,7 +11512,7 @@
         "additionalProperties": false,
         "properties": {
           "acme_window_until": {
-            "description": "While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
+            "description": "While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
             "format": "date-time",
             "type": "string"
           },
@@ -30051,7 +30061,7 @@
         "additionalProperties": false,
         "properties": {
           "acme_window_until": {
-            "description": "While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
+            "description": "While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
             "format": "date-time",
             "type": "string"
           },
@@ -47800,7 +47810,7 @@
     },
     "/firewall/counters": {
       "get": {
-        "description": "Sums sampled nftables counters. Keys: rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, geo, list:\u003cid\u003e, ssh_rate and policy.",
+        "description": "Sums sampled nftables counters. Keys: rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, geo, asn, list:\u003cid\u003e, ssh_rate and policy.",
         "operationId": "getFirewallCounters",
         "parameters": [
           {
