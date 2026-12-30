@@ -223,6 +223,19 @@ func TestPromotionTimeIsWhenTheStateWasRead(t *testing.T) {
 	}
 }
 
+func TestPromotionTimeNeverGoesBack(t *testing.T) {
+	s, _ := pairedRig(t)
+	now := store.Now()
+	for _, step := range []struct{ write, want time.Duration }{{0, 0}, {-10 * time.Second, 0}, {10 * time.Second, 10 * time.Second}} {
+		if err := s.st.Q.SetPgPairPromoted(t.Context(), db.SetPgPairPromotedParams{PromotedAt: store.NullTime(now.Add(step.write)), StandbyInstance: repID}); err != nil {
+			t.Fatal(err)
+		}
+		if p := pairRow(t, s); !p.PromotedAt.Time.Equal(now.Add(step.want)) {
+			t.Fatalf("after %s: %s, want %s", step.write, p.PromotedAt.Time, now.Add(step.want))
+		}
+	}
+}
+
 func TestAdoptExistingPairs(t *testing.T) {
 	label := func(l string) postgres.PgReplication {
 		return postgres.PgReplication{Replicas: []postgres.PgReplica{{ID: "r1", ReplicaInstance: repID, Label: l}}}

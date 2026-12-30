@@ -13,7 +13,8 @@ ON CONFLICT (standby_instance) DO NOTHING;
 UPDATE pg_pairs SET primary_node = ? WHERE standby_instance = ?;
 
 -- name: SetPgPairPromoted :exec
-UPDATE pg_pairs SET promoted_at = ? WHERE standby_instance = ?;
+UPDATE pg_pairs SET promoted_at = @promoted_at
+WHERE standby_instance = @standby_instance AND (promoted_at IS NULL OR promoted_at < @promoted_at);
 
 -- name: DeleteUnpromotedPgPair :exec
 DELETE FROM pg_pairs WHERE standby_instance = ? AND promoted_at IS NULL;

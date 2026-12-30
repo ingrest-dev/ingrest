@@ -117,7 +117,8 @@ func (q *Queries) SetPgPairPrimaryNode(ctx context.Context, arg SetPgPairPrimary
 }
 
 const setPgPairPromoted = `-- name: SetPgPairPromoted :exec
-UPDATE pg_pairs SET promoted_at = ? WHERE standby_instance = ?
+UPDATE pg_pairs SET promoted_at = ?1
+WHERE standby_instance = ?2 AND (promoted_at IS NULL OR promoted_at < ?1)
 `
 
 type SetPgPairPromotedParams struct {
