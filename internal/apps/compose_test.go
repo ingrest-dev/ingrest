@@ -464,6 +464,25 @@ func TestComposeStateSequence(t *testing.T) {
 	}
 
 	r.docker.stopAll()
+	release, ok := r.svc.runner.TryHold("app:" + r.row(t).ID)
+	if !ok {
+		t.Fatal("the app is still held after its deploy")
+	}
+	before := r.compose.count("up")
+	if held, err := r.svc.restoreHeld(t.Context(), cur(t, r, r.row(t))); held || err != nil || r.compose.count("up") != before {
+		t.Fatalf("a restore ran beside a job of the app: %v %v", held, err)
+	}
+	release()
+	if held, err := r.svc.restoreHeld(t.Context(), cur(t, r, r.row(t))); !held || err != nil {
+		t.Fatalf("restore after the job: %v %v", held, err)
+	}
+	r.check(t, "restore after the job")
+	if release, ok = r.svc.runner.TryHold("app:" + r.row(t).ID); !ok {
+		t.Fatal("the restore kept the app held")
+	}
+	release()
+
+	r.docker.stopAll()
 	if err := r.svc.restoreLive(t.Context(), cur(t, r, r.row(t))); err != nil {
 		t.Fatal(err)
 	}

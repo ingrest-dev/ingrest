@@ -287,6 +287,11 @@ func (s *Service) sweepWork(ctx context.Context) {
 	}
 }
 
+const (
+	restoreTries = 36
+	restoreLimit = 10 * time.Minute
+)
+
 func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) {
 	pending := map[string]db.AppRelease{}
 	for _, r := range rels {
@@ -294,15 +299,22 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 			pending[r.AppID] = r
 		}
 	}
-	last := map[string]error{}
-	for range 36 {
+	tries := map[string]int{}
+	for {
 		for id, rel := range pending {
-			if err := s.restoreLive(ctx, rel); err != nil {
-				last[id] = err
-				slog.Debug("restore interrupted release", "app", id, "err", err)
+			held, err := s.restoreHeld(ctx, rel)
+			if err == nil && held {
+				delete(pending, id)
 				continue
 			}
-			delete(pending, id)
+			if !held {
+				continue
+			}
+			slog.Debug("restore interrupted release", "app", id, "err", err)
+			if tries[id]++; tries[id] >= restoreTries {
+				slog.Warn("could not restore the live release after an interrupted deploy", "app", id, "err", err)
+				delete(pending, id)
+			}
 		}
 		if len(pending) == 0 {
 			return
@@ -313,9 +325,19 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 		case <-time.After(5 * time.Second):
 		}
 	}
-	for id := range pending {
-		slog.Warn("could not restore the live release after an interrupted deploy", "app", id, "err", last[id])
+}
+
+func (s *Service) restoreHeld(ctx context.Context, rel db.AppRelease) (bool, error) {
+	if s.runner != nil {
+		release, ok := s.runner.TryHold("app:" + rel.AppID)
+		if !ok {
+			return false, nil
+		}
+		defer release()
 	}
+	ctx, cancel := context.WithTimeout(ctx, restoreLimit)
+	defer cancel()
+	return true, s.restoreLive(ctx, rel)
 }
 
 func (s *Service) restoreLive(ctx context.Context, rel db.AppRelease) error {
