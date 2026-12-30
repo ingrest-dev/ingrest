@@ -99,6 +99,16 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - POST /backups/foreign/restore API path removed without deprecation
 - POST /backups/migrate/import API path removed without deprecation
 - POST /backups/migrate/inventory API path removed without deprecation
+- GET /backups/device/sources API path removed without deprecation
+- POST /backups/device API path removed without deprecation
+- GET /backups/device/{id} API path removed without deprecation
+- PUT /backups/device/{id} API path removed without deprecation
+- DELETE /backups/device/{id} API path removed without deprecation
+- POST /backups/device/{id}/run API path removed without deprecation
+- GET /backups/device-offers API path removed without deprecation
+- POST /backups/device-offers API path removed without deprecation
+- DELETE /backups/device-offers/{id} API path removed without deprecation
+- GET /metrics/processes API path removed without deprecation
 - POST /backups/safety/{snapshot}/restore the request property `volume` became required
 - POST /alerts/rules/preview removed the enum value `controller_outdated` of the request property `kind`
 - POST /alerts/rules removed the enum value `controller_outdated` of the request property `kind`
@@ -159,7 +169,7 @@ An operation without a body there skips the request body: the call works as befo
 
 ## Not forwarded
 
-`/account`, `/agent`, `/auth`, `/mcp`, `/oauth`, `/replication` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
+`/account`, `/agent`, `/auth`, `/mcp`, `/oauth`, `/pair`, `/replication`, `/summary` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
 
 - GET /auth/status added the optional property `csrf_token` to the response with the `200` status
 - POST /replication/promote removed the request property `primary_node`
@@ -192,6 +202,11 @@ An operation without a body there skips the request body: the call works as befo
 - PUT /tokens/{id} removed the request property `sources`
 - POST /tokens the `allowed_cidrs` request property's maxItems was decreased to `50`
 - PUT /tokens/{id} the `allowed_cidrs` request property's maxItems was decreased to `50`
+- GET /summary API path removed without deprecation
+- POST /pair API path removed without deprecation
+- POST /pair/codes API path removed without deprecation
+- GET /pair/codes/{id} API path removed without deprecation
+- DELETE /pair/codes/{id} API path removed without deprecation
 
 ## Spec only: older nodes already send these media types
 
