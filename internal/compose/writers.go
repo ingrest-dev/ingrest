@@ -45,6 +45,7 @@ const (
 	restartWait  = 5 * time.Minute
 	shutdownWait = 12 * time.Second
 	exitPoll     = 200 * time.Millisecond
+	dockerWait   = 20 * time.Second
 )
 
 type Stopped struct {
@@ -54,6 +55,7 @@ type Stopped struct {
 	stopping bool
 	wait     time.Duration
 	shutdown time.Duration
+	silence  time.Duration
 }
 
 func (w *Stopped) Any() bool { return w != nil && len(w.items) > 0 }
@@ -87,10 +89,16 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 }
 
 func (w *Stopped) exited(ctx context.Context, id string) bool {
+	answered := time.Now()
 	for {
 		res, err := w.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 		if cerrdefs.IsNotFound(err) || err == nil && res.Container.State != nil && !res.Container.State.Running {
 			return true
+		}
+		if err == nil {
+			answered = time.Now()
+		} else if time.Since(answered) > w.silence {
+			return false
 		}
 		select {
 		case <-ctx.Done():
@@ -150,7 +158,7 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 	if err != nil {
 		return nil, fmt.Errorf("list the containers of %s: %w", project, err)
 	}
-	w := &Stopped{api: api, out: out, wait: restartWait, shutdown: shutdownWait}
+	w := &Stopped{api: api, out: out, wait: restartWait, shutdown: shutdownWait, silence: dockerWait}
 	for _, c := range res.Items {
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {
 			continue

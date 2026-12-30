@@ -31,7 +31,7 @@ func TestStopWriters(t *testing.T) {
 	var stopped, started []string
 	failStop, missing, needs := "", "", map[string]string{}
 	var onStop func()
-	polls, exited := 0, make(chan struct{})
+	broken, polls, exited := false, 0, make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/")
 		id := parts[max(0, len(parts)-2)]
@@ -51,7 +51,7 @@ func TestStopWriters(t *testing.T) {
 			stopped = append(stopped, id)
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/"+id+"/json"):
-			if polls++; polls == 1 {
+			if polls++; polls == 1 || broken {
 				http.Error(w, `{"message":"try again"}`, http.StatusInternalServerError)
 				return
 			}
@@ -145,6 +145,18 @@ func TestStopWriters(t *testing.T) {
 	w.shutdown = 300 * time.Millisecond
 	w.Restart(ctx, fine)
 	expect("still stopping", out, "looping did not stop in time and is not started again", "parent")
+
+	broken = true
+	ctx, cancel = context.WithCancel(t.Context())
+	onStop = cancel
+	w, out = stop(ctx, true, "parent")
+	w.silence = 300 * time.Millisecond
+	began := time.Now()
+	w.Restart(t.Context(), fine)
+	expect("Docker does not answer", out, "looping did not stop in time and is not started again", "parent")
+	if took := time.Since(began); took > 10*time.Second {
+		t.Fatalf("waited %s for a silent Docker", took)
+	}
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil
