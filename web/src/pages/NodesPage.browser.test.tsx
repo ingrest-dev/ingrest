@@ -4,6 +4,8 @@ import type { NodeItem } from "@/api/gen";
 import SettingsPanelName from "@/components/settings/SettingsPanelName";
 import NodeSwitcher from "@/components/shell/NodeSwitcher";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { currentNode, LOCAL_NODE, setCurrentNode } from "@/composables/node";
+import { useRoute } from "@/lib/nav";
 import { render } from "../../test/render";
 import NodesPage from "./NodesPage";
 
@@ -232,5 +234,34 @@ it("marks a node whose API level differs from the controller", async () => {
         ?.querySelector("[data-slot=node-compat]"),
       `${name}: local row`,
     ).toBeNull();
+  }
+});
+
+function Where() {
+  return <output>{useRoute().fullPath}</output>;
+}
+
+it.each([
+  { name: "a connected node", wanted: REMOTE, online: true, path: "/", node: REMOTE },
+  { name: "this server", wanted: "local", online: true, path: "/", node: LOCAL_NODE },
+  { name: "a node that is offline", wanted: REMOTE, online: false, path: "/nodes", node: "" },
+  { name: "an unknown node", wanted: "nope", online: true, path: "/nodes", node: "" },
+])("opens $name from a link and drops it from the address", async (c) => {
+  const start = c.wanted === "local" ? REMOTE : LOCAL_NODE;
+  setCurrentNode(start);
+  item(REMOTE).online = c.online;
+  try {
+    await using screen = await render(
+      <>
+        <Where />
+        <NodesPage />
+      </>,
+      { path: `/nodes?node=${c.wanted}` },
+    );
+    const where = () => screen.container.querySelector("output")?.textContent;
+    await expect.poll(where).toBe(c.path);
+    expect(currentNode.get()).toBe(c.node || start);
+  } finally {
+    setCurrentNode(LOCAL_NODE);
   }
 });
