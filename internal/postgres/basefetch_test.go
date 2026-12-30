@@ -114,7 +114,8 @@ func TestShareBackupOpensOnlyThisBackup(t *testing.T) {
 
 func TestShareBackupCopiesFromOpenFolders(t *testing.T) {
 	dir, name := storedBackup(t)
-	for _, d := range []string{dir, filepath.Join(dir, baseFolder)} {
+	above := filepath.Dir(dir)
+	for _, d := range []string{above, dir, filepath.Join(dir, baseFolder)} {
 		if err := os.Chmod(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -133,11 +134,11 @@ func TestShareBackupCopiesFromOpenFolders(t *testing.T) {
 			t.Errorf("%s: %o, want %o", path, got, want)
 		}
 	}
-	if err := os.Chmod(filepath.Join(dir, baseFolder), 0o700); err != nil {
+	if err := os.Chmod(above, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if size, err := copySize(w, name); err != nil || size != 0 {
-		t.Fatalf("a closed folder needs no copy: %d %v", size, err)
+		t.Fatalf("a backup below a closed folder needs no copy: %d %v", size, err)
 	}
 }
 

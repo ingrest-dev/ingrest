@@ -200,15 +200,29 @@ func modeForAll(fi fs.FileInfo) fs.FileMode {
 	return fi.Mode().Perm() | 0o004
 }
 
+func closedToOthers(dir string) bool {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if fi, err := os.Stat(dir); err == nil && fi.Mode().Perm()&0o001 == 0 {
+			return true
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
+}
+
 func openToAll(root *os.Root, entries []string) bool {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(root.Name(), &st); err != nil || st.Type == fuseMagic {
 		return false
 	}
-	closed := slices.ContainsFunc([]string{".", baseFolder}, func(dir string) bool {
-		fi, err := root.Stat(dir)
-		return err == nil && fi.Mode().Perm()&0o001 == 0
-	})
+	closed := closedToOthers(filepath.Join(root.Name(), baseFolder))
 	for _, e := range entries {
 		if err := fs.WalkDir(root.FS(), e, func(p string, _ fs.DirEntry, err error) error {
 			if err != nil {
