@@ -18,8 +18,6 @@ import (
 
 const statePromoted = "promoted"
 
-const clockSlack = 5 * time.Minute
-
 type inventory struct {
 	nodes  []db.Node
 	items  map[string][]postgres.PgInstance
@@ -268,6 +266,7 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 	for _, p := range rows {
 		pairs[p.StandbyInstance] = p
 	}
+	seen := store.Now()
 	inv, err := s.inventory(ctx)
 	if err != nil {
 		return err
@@ -290,7 +289,7 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 					continue
 				}
 			}
-			if at, ok := promotionTime(p, it.Standby); ok {
+			if at, ok := promotionTime(p, it.Standby, seen); ok {
 				p.PromotedAt = store.NullTime(at)
 				if err := s.st.Q.SetPgPairPromoted(ctx, db.SetPgPairPromotedParams{PromotedAt: p.PromotedAt, StandbyInstance: p.StandbyInstance}); err != nil {
 					errs = append(errs, err)
@@ -306,19 +305,15 @@ func (s *Service) Reconcile(ctx context.Context, _ bool) error {
 	return errors.Join(errs...)
 }
 
-func promotionTime(p db.PgPair, standby *postgres.PgStandbyInfo) (time.Time, bool) {
-	now := store.Now()
-	if !p.PromotedAt.Valid {
-		return now, false
+func promotionTime(p db.PgPair, standby *postgres.PgStandbyInfo, seen time.Time) (time.Time, bool) {
+	at := seen
+	if standby.State == statePromoted {
+		if standby.PromotedAt == nil || !standby.PromotedAt.Before(store.Now()) {
+			return at, false
+		}
+		at = *standby.PromotedAt
 	}
-	if standby.State != statePromoted {
-		return now, now.After(p.PromotedAt.Time)
-	}
-	at := standby.PromotedAt
-	if at == nil || !at.Before(now) || !at.After(p.PromotedAt.Time.Add(clockSlack)) {
-		return now, false
-	}
-	return *at, true
+	return at, p.PromotedAt.Valid && at.After(p.PromotedAt.Time)
 }
 
 func (s *Service) fenceOld(ctx context.Context, by string, p db.PgPair) error {

@@ -185,7 +185,7 @@ func TestUnfenceAfterAFailedPromotion(t *testing.T) {
 		"retried while watched":       {accepted: -4 * time.Minute, unfenced: -3 * time.Minute, promoted: -time.Second, watched: true, fence: true},
 		"retried while not watched":   {accepted: -2 * time.Hour, unfenced: -110 * time.Minute, promoted: -time.Hour, fence: true},
 		"unfenced after the failover": {accepted: -2 * time.Hour, unfenced: -time.Minute, promoted: -time.Hour},
-		"standby clock runs ahead":    {accepted: -10 * time.Minute, unfenced: -8 * time.Minute, promoted: -6 * time.Minute},
+		"retried within a minute":     {accepted: -10 * time.Minute, unfenced: -580 * time.Second, promoted: -550 * time.Second, fence: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, f := pairedRig(t)
@@ -209,6 +209,17 @@ func TestUnfenceAfterAFailedPromotion(t *testing.T) {
 				t.Fatal("fenced again after someone unfenced it")
 			}
 		})
+	}
+}
+
+func TestPromotionTimeIsWhenTheStateWasRead(t *testing.T) {
+	seen := store.Now().Add(-30 * time.Second)
+	p := db.PgPair{PromotedAt: store.NullTime(seen.Add(-time.Hour))}
+	if at, ok := promotionTime(p, &postgres.PgStandbyInfo{State: "streaming"}, seen); !ok || !at.Equal(seen) {
+		t.Fatalf("recorded %s %v, want %s: an unfence during a slow pass counts as older", at, ok, seen)
+	}
+	if _, ok := promotionTime(db.PgPair{}, &postgres.PgStandbyInfo{State: "streaming"}, seen); ok {
+		t.Fatal("a standby nobody promoted got a promotion time")
 	}
 }
 
