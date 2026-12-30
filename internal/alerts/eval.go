@@ -968,7 +968,7 @@ func (s *Service) evalContainers(ctx context.Context, r AlertRule, ec evalCtx) (
 				out = append(out, finding{Key: c.Name, Title: tr(ec.lang, "restarts.title", c.Name), Detail: tr(ec.lang, "restarts.detail", c.RecentDies), Link: link, Value: val(float64(c.RecentDies))})
 			}
 		case KindUnhealthy:
-			if _, fire := s.held(r.ID+"|"+c.Name, c.Health == "unhealthy", ec.now, time.Duration(p.Window)*time.Second, ec.incident(c.Name)); fire {
+			if _, fire := s.held(r.ID+"|"+c.Name, c.State == "running" && c.Health == "unhealthy", ec.now, time.Duration(p.Window)*time.Second, ec.incident(c.Name)); fire {
 				out = append(out, finding{Key: c.Name, Title: tr(ec.lang, "unhealthy.title", c.Name), Detail: tr(ec.lang, "unhealthy.detail", c.FailingStreak), Link: link})
 			}
 		case KindOOM:

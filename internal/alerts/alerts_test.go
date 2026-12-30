@@ -403,8 +403,9 @@ func TestLogin(t *testing.T) {
 }
 
 func TestHeldSurvivesRestart(t *testing.T) {
+	state := "running"
 	deps := Deps{Containers: func(context.Context) ([]ContainerTarget, error) {
-		return []ContainerTarget{{ID: "c1", Name: "kuma", State: "running", Health: "unhealthy", FailingStreak: 3}}, nil
+		return []ContainerTarget{{ID: "c1", Name: "kuma", State: state, Health: "unhealthy", FailingStreak: 3}}, nil
 	}}
 	s := newTestService(t, deps)
 	ctx := t.Context()
@@ -426,6 +427,12 @@ func TestHeldSurvivesRestart(t *testing.T) {
 	after, resolved, _ := s.Incidents(ctx, 10)
 	if len(after) != 1 || after[0].ID != firing[0].ID || len(resolved) != 0 {
 		t.Fatalf("after restart firing %+v resolved %+v", after, resolved)
+	}
+	state = "exited"
+	now = now.Add(30 * time.Second)
+	s.Evaluate(ctx)
+	if left, _, _ := s.Incidents(ctx, 10); len(left) != 0 {
+		t.Fatalf("a stopped container stays unhealthy: %+v", left)
 	}
 }
 
