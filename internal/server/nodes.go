@@ -24,7 +24,7 @@ const (
 
 var nodeHookTargets = []string{"hooks/git/"}
 
-var controllerOnly = []string{"/auth", "/account", "/tokens", "/oauth", "/nodes", "/agent", "/mcp", "/replication"}
+var controllerOnly = []string{"/auth", "/account", "/tokens", "/oauth", "/nodes", "/agent", "/mcp", "/replication", "/pair", "/summary"}
 
 func NodeLocal(path string) bool {
 	if !strings.HasPrefix(path, api.Prefix+"/") {

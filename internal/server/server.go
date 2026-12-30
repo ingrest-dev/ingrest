@@ -65,6 +65,7 @@ type Server struct {
 	panel        atomic.Pointer[domainCert]
 	nodes        func(id string) (http.Handler, bool)
 	tokenSeen    func(TokenUse)
+	pairing      func(code string) bool
 	rec          *audit.Recorder
 }
 
@@ -477,6 +478,14 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					return
 				}
 				writeProblem(w, api.NewError(http.StatusTooManyRequests, "locked", "too many failed attempts"))
+				return
+			}
+			if s.pairs(r, raw) {
+				if limited(r) {
+					tooMany(w, r)
+					return
+				}
+				next.ServeHTTP(w, r)
 				return
 			}
 			p, err := s.auth.TokenPrincipal(ctx, raw, ip)

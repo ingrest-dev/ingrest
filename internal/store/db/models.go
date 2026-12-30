@@ -22,6 +22,7 @@ type APIToken struct {
 	CreatedAt      time.Time
 	GrantID        sql.NullString
 	BlockedSources string
+	App            string
 }
 
 type AcmeAccount struct {

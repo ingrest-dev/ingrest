@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useRoute, useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { BookOpen, FileJson, Plus, Settings2 } from "lucide-react";
+import { BookOpen, FileJson, MonitorSmartphone, Plus, Settings2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { listTokenScopes, type TokenItem } from "@/api/gen";
 import ApiCalls from "@/components/api/ApiCalls";
@@ -15,6 +15,7 @@ import McpConnect from "@/components/api/McpConnect";
 import McpSettingsSheet from "@/components/api/McpSettingsSheet";
 import McpTools from "@/components/api/McpTools";
 import OAuthGrants from "@/components/api/OAuthGrants";
+import PairAppSheet from "@/components/api/PairAppSheet";
 import TokenSheet from "@/components/api/TokenSheet";
 import ListCard from "@/components/ListCard";
 import PageHeader from "@/components/PageHeader";
@@ -40,6 +41,7 @@ export default function TokensPage(_props: Props) {
   });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pairing, setPairing] = useState(false);
   const [editing, setEditing] = useState<TokenItem | null>(null);
   const allTabs: Tab[] = ["tokens", "oauth", "approvals", "calls", "tools"];
   const tab = (() => {
@@ -101,6 +103,10 @@ export default function TokensPage(_props: Props) {
         >
           <Settings2 />
           {t("apiPage.mcp.settingsButton")}
+        </Button>
+        <Button variant="outline" onClick={() => setPairing(true)}>
+          <MonitorSmartphone />
+          {t("apiPage.pair.button")}
         </Button>
         {tab === "tokens" ? (
           <Button
@@ -164,6 +170,7 @@ export default function TokensPage(_props: Props) {
         token={editing}
         scopes={scopes.data ?? []}
       />
+      <PairAppSheet open={pairing} onOpenChange={setPairing} />
       <McpSettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
     </>
   );

@@ -101,6 +101,6 @@ func (s *Server) serveEdge(ctx context.Context, sock string, h http.Handler) (fu
 }
 
 func exists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Stat(path) //nolint:gosec
 	return err == nil
 }

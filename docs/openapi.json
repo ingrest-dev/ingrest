@@ -17942,6 +17942,113 @@
         ],
         "type": "object"
       },
+      "PairingCode": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Address the app will use",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "description": "Opens Ingrest Desktop; holds the one-time code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "link",
+          "address",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "PairingCodeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "backups": {
+            "description": "Let the app keep backups of this server and its nodes on that computer: it can then read everything in them",
+            "type": "boolean"
+          },
+          "origin": {
+            "description": "Origin the panel is open at; used while the public address is off",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PairingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Name of the computer",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "darwin",
+              "windows",
+              "linux"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "platform"
+        ],
+        "type": "object"
+      },
+      "PairingResult": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "API token, shown only once",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "scopes"
+        ],
+        "type": "object"
+      },
+      "PairingStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Name of the computer that used the code",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "used",
+              "expired"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "PanelAccess": {
         "additionalProperties": false,
         "properties": {
@@ -30990,6 +31097,15 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "app": {
+            "description": "Platform of the Ingrest Desktop app that got this token by pairing; empty for tokens made by hand",
+            "enum": [
+              "darwin",
+              "windows",
+              "linux"
+            ],
+            "type": "string"
           },
           "blocked_sources": {
             "description": "The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:\u003cid\u003e of a firewall source list",
@@ -54274,6 +54390,219 @@
         "x-ingrest-read-only": true,
         "x-ingrest-scope": "egress:read",
         "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/pair": {
+      "post": {
+        "description": "Called by Ingrest Desktop with the one-time code of a pairing link as the bearer token.",
+        "operationId": "pairApp",
+        "parameters": [
+          {
+            "description": "Bearer with the one-time code",
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "Bearer with the one-time code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingResult"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Exchange a pairing code for an app token",
+        "tags": [
+          "Tokens"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/pair/codes": {
+      "post": {
+        "description": "The link holds a one-time code for 10 minutes. The app exchanges it for its own token with read access to servers, alerts, metrics and events. A new link cancels the previous unused one.",
+        "operationId": "createPairingCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingCodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCode"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Create a link that connects Ingrest Desktop",
+        "tags": [
+          "Tokens"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": true
+      }
+    },
+    "/pair/codes/{id}": {
+      "delete": {
+        "operationId": "cancelPairingCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancel a pairing link",
+        "tags": [
+          "Tokens"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      },
+      "get": {
+        "operationId": "getPairingCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show whether a pairing link has been used",
+        "tags": [
+          "Tokens"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
         "x-ingrest-sudo": false
       }
     },

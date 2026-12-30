@@ -25,7 +25,7 @@ const TokenPrefix = "igt_"
 
 var (
 	ErrTokenInvalid = errors.New("token invalid, expired or not allowed from this address")
-	scopeRe         = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]{0,31}:(read|write)|\*:(read|write)|mcp:destructive|sudo)$`)
+	scopeRe         = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]{0,31}:(read|write)|\*:(read|write)|mcp:destructive|sudo|backups:device)$`)
 )
 
 const maxSources = 64
@@ -37,6 +37,7 @@ type TokenSpec struct {
 	Blocked   []string
 	ExpiresAt *time.Time
 	Grant     string
+	App       string
 }
 
 type Token struct {
@@ -48,6 +49,7 @@ type Token struct {
 	Blocked    []string
 	ExpiresAt  *time.Time
 	Grant      string
+	App        string
 	LastUsedAt *time.Time
 	LastUsedIP string
 	CreatedAt  time.Time
@@ -93,6 +95,9 @@ func (spec *TokenSpec) normalize() error {
 			return fmt.Errorf("invalid scope %q", s)
 		}
 	}
+	if spec.App == "" && slices.Contains(spec.Scopes, ScopeBackupsDevice) {
+		return errors.New("scope " + ScopeBackupsDevice + " is only for a connected app")
+	}
 	var err error
 	if spec.Sources, err = NormalizeSources(spec.Sources); err != nil {
 		return err
@@ -130,6 +135,7 @@ func (s *Service) CreateToken(ctx context.Context, spec TokenSpec) (string, *Tok
 		BlockedSources: string(blocked),
 		ExpiresAt:      nullTimePtr(spec.ExpiresAt),
 		GrantID:        nullString(spec.Grant),
+		App:            spec.App,
 		CreatedAt:      now,
 	})
 	if err != nil {
@@ -164,6 +170,11 @@ func (s *Service) ListTokens(ctx context.Context) ([]Token, error) {
 }
 
 func (s *Service) UpdateToken(ctx context.Context, id string, spec TokenSpec) (*Token, error) {
+	old, err := s.GetToken(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	spec.App = old.App
 	if err := spec.normalize(); err != nil {
 		return nil, err
 	}
@@ -274,7 +285,7 @@ func (s *Service) AddrAllowed(allow, blocked []string, ip netip.Addr) bool {
 }
 
 func tokenFromRow(r db.APIToken) (*Token, error) {
-	t := &Token{ID: r.ID, Name: r.Name, Prefix: r.Prefix, Grant: r.GrantID.String, CreatedAt: r.CreatedAt}
+	t := &Token{ID: r.ID, Name: r.Name, Prefix: r.Prefix, Grant: r.GrantID.String, App: r.App, CreatedAt: r.CreatedAt}
 	if err := json.Unmarshal([]byte(r.Scopes), &t.Scopes); err != nil {
 		return nil, err
 	}

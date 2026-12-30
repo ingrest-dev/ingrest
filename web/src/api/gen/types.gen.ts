@@ -7530,6 +7530,54 @@ export type OutboundWorkloadStat = {
     workload: string;
 };
 
+export type PairingCode = {
+    /**
+     * Address the app will use
+     */
+    address: string;
+    expires_at: string;
+    id: string;
+    /**
+     * Opens Ingrest Desktop; holds the one-time code
+     */
+    link: string;
+};
+
+export type PairingCodeInput = {
+    /**
+     * Let the app keep backups of this server and its nodes on that computer: it can then read everything in them
+     */
+    backups?: boolean;
+    /**
+     * Origin the panel is open at; used while the public address is off
+     */
+    origin?: string;
+};
+
+export type PairingRequest = {
+    /**
+     * Name of the computer
+     */
+    name: string;
+    platform: 'darwin' | 'windows' | 'linux';
+};
+
+export type PairingResult = {
+    /**
+     * API token, shown only once
+     */
+    key: string;
+    scopes: Array<string>;
+};
+
+export type PairingStatus = {
+    /**
+     * Name of the computer that used the code
+     */
+    name?: string;
+    status: 'pending' | 'used' | 'expired';
+};
+
 export type PanelAccess = {
     /**
      * Certificate id for the domain; until it is issued the panel port keeps its own certificate and the web server serves the domain on plain HTTP
@@ -13317,6 +13365,10 @@ export type TokenItem = {
      * Deprecated: the same list as sources
      */
     allowed_cidrs: Array<string>;
+    /**
+     * Platform of the Ingrest Desktop app that got this token by pairing; empty for tokens made by hand
+     */
+    app?: 'darwin' | 'windows' | 'linux';
     /**
      * The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
      */
@@ -24042,6 +24094,116 @@ export type GetOutboundSummaryResponses = {
 };
 
 export type GetOutboundSummaryResponse = GetOutboundSummaryResponses[keyof GetOutboundSummaryResponses];
+
+export type PairAppData = {
+    body: PairingRequest;
+    headers?: {
+        /**
+         * Bearer with the one-time code
+         */
+        Authorization?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/pair';
+};
+
+export type PairAppErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PairAppError = PairAppErrors[keyof PairAppErrors];
+
+export type PairAppResponses = {
+    /**
+     * Created
+     */
+    201: PairingResult;
+};
+
+export type PairAppResponse = PairAppResponses[keyof PairAppResponses];
+
+export type CreatePairingCodeData = {
+    body: PairingCodeInput;
+    path?: never;
+    query?: never;
+    url: '/pair/codes';
+};
+
+export type CreatePairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreatePairingCodeError = CreatePairingCodeErrors[keyof CreatePairingCodeErrors];
+
+export type CreatePairingCodeResponses = {
+    /**
+     * Created
+     */
+    201: PairingCode;
+};
+
+export type CreatePairingCodeResponse = CreatePairingCodeResponses[keyof CreatePairingCodeResponses];
+
+export type CancelPairingCodeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/pair/codes/{id}';
+};
+
+export type CancelPairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CancelPairingCodeError = CancelPairingCodeErrors[keyof CancelPairingCodeErrors];
+
+export type CancelPairingCodeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CancelPairingCodeResponse = CancelPairingCodeResponses[keyof CancelPairingCodeResponses];
+
+export type GetPairingCodeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/pair/codes/{id}';
+};
+
+export type GetPairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetPairingCodeError = GetPairingCodeErrors[keyof GetPairingCodeErrors];
+
+export type GetPairingCodeResponses = {
+    /**
+     * OK
+     */
+    200: PairingStatus;
+};
+
+export type GetPairingCodeResponse = GetPairingCodeResponses[keyof GetPairingCodeResponses];
 
 export type GetPanelAccessData = {
     body?: never;

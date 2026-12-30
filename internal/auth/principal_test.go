@@ -22,6 +22,11 @@ func TestScopeGrants(t *testing.T) {
 		{"mcp:destructive", "mcp:destructive", true},
 		{"bogus", "sites:read", false},
 		{"*", "mcp:destructive", false},
+		{"*", ScopeBackupsDevice, false},
+		{"*:write", ScopeBackupsDevice, false},
+		{"backups:write", ScopeBackupsDevice, false},
+		{ScopeBackupsDevice, ScopeBackupsDevice, true},
+		{ScopeBackupsDevice, "backups:read", false},
 	}
 	for _, c := range cases {
 		if got := ScopeGrants(c.granted, c.need); got != c.want {

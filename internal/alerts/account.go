@@ -6,10 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
 
-var riskyScopes = []string{"*", "*:write", "sudo", "mcp:destructive"}
+var riskyScopes = []string{auth.ScopeBackupsDevice, "*", "*:write", "sudo", "mcp:destructive"}
 
 var accountFeed = auditFeed{
 	seenKey: "alerts.account_seen", kind: KindAccount, op: "accountAlert", prime: true,
@@ -75,6 +76,11 @@ func accountText(lang string, r db.AuditLog) (string, string, string, bool) {
 			return "", "", "", false
 		}
 		title, link = tr(lang, "account.updateToken", d.Name, strings.Join(added, " ")), "/tokens"
+	case "pairApp":
+		if !slices.Contains(d.Scopes, auth.ScopeBackupsDevice) {
+			return "", "", "", false
+		}
+		title, link = tr(lang, "account.pair_backups", d.Name), "/tokens"
 	case "approveOAuthRequest":
 		if !risky {
 			return "", "", "", false

@@ -1,6 +1,6 @@
 -- name: CreateAPIToken :exec
-INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, blocked_sources, expires_at, grant_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, blocked_sources, expires_at, grant_id, app, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetAPITokenByHash :one
 SELECT * FROM api_tokens WHERE token_hash = ?;

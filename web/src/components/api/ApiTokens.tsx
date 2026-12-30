@@ -9,6 +9,7 @@ import { useSourcesSummary } from "@/components/api/sources";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import EmptyRow from "@/components/EmptyRow";
 import { ErrorAlert } from "@/components/kit/alert";
+import { Badge } from "@/components/kit/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -113,7 +114,12 @@ export default function ApiTokens({ onEdit }: Props) {
                 >
                   <TableCell className="pl-4">
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-medium">{tk.name}</span>
+                      <span className="flex items-center gap-2 font-medium">
+                        {tk.name}
+                        {tk.app ? (
+                          <Badge variant="muted">{t(`apiPage.pair.platforms.${tk.app}`)}</Badge>
+                        ) : null}
+                      </span>
                       <span className="text-muted-foreground font-mono text-xs">
                         {tk.prefix}
                         ••••••••

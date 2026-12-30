@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,7 +20,10 @@ const (
 const (
 	ScopeMCPDestructive = "mcp:destructive"
 	ScopeSudo           = "sudo"
+	ScopeBackupsDevice  = "backups:device"
 )
+
+var exactScopes = []string{ScopeMCPDestructive, ScopeSudo, ScopeBackupsDevice}
 
 type Principal struct {
 	Source    Source
@@ -65,7 +69,7 @@ func ScopeGrants(granted, need string) bool {
 	if granted == need {
 		return true
 	}
-	if need == ScopeMCPDestructive || need == ScopeSudo {
+	if slices.Contains(exactScopes, need) {
 		return false
 	}
 	if granted == "*" {

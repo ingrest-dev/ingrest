@@ -25,6 +25,7 @@ type tokenItem struct {
 	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
 	LastUsedIP     string     `json:"last_used_ip,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+	App            string     `json:"app,omitempty" enum:"darwin,windows,linux" doc:"Platform of the Ingrest Desktop app that got this token by pairing; empty for tokens made by hand"`
 }
 
 type tokenSpecBody struct {
@@ -70,7 +71,7 @@ type scopesOut struct {
 
 func availableScopes(r *api.Registry) []string {
 	out := []string{"*", "*:read", "*:write", auth.ScopeMCPDestructive, auth.ScopeSudo}
-	areas := r.Scopes()
+	areas := slices.DeleteFunc(r.Scopes(), func(s string) bool { return s == auth.ScopeBackupsDevice })
 	sort.Strings(areas)
 	return append(out, areas...)
 }
@@ -78,7 +79,7 @@ func availableScopes(r *api.Registry) []string {
 func (b tokenSpecBody) spec(r *api.Registry) (auth.TokenSpec, error) {
 	known := availableScopes(r)
 	for _, s := range b.Scopes {
-		if !slices.Contains(known, s) && !slices.Contains(known, toWrite(s)) {
+		if s != auth.ScopeBackupsDevice && !slices.Contains(known, s) && !slices.Contains(known, toWrite(s)) {
 			return auth.TokenSpec{}, api.BadRequest("invalid_scope", "unknown scope "+s)
 		}
 	}
@@ -102,7 +103,7 @@ func toWrite(scope string) string {
 func toTokenItem(t *auth.Token) tokenItem {
 	return tokenItem{
 		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scopes: t.Scopes, AllowedCIDRs: t.Sources, Sources: t.Sources, BlockedSources: t.Blocked,
-		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, LastUsedIP: t.LastUsedIP, CreatedAt: t.CreatedAt,
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, LastUsedIP: t.LastUsedIP, CreatedAt: t.CreatedAt, App: t.App,
 	}
 }
 

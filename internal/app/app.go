@@ -73,6 +73,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/notices"
 	"github.com/ingrest-dev/ingrest/internal/oauth"
 	"github.com/ingrest-dev/ingrest/internal/osupdates"
+	"github.com/ingrest-dev/ingrest/internal/pairing"
 	"github.com/ingrest-dev/ingrest/internal/panel"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/procs"
@@ -177,6 +178,7 @@ type App struct {
 	MCP        *mcpserver.Server
 	Idem       *idempotency.Store
 	OAuth      *oauth.Service
+	Pairing    *pairing.Service
 }
 
 func New(ctx context.Context, cfg *config.Config) (*App, error) {
@@ -865,6 +867,9 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		a.onTokenSeen(server.TokenUse{Name: name, Grant: grant, IP: ip, MCP: true, Refused: true})
 	}})
 	a.OAuth.Register(a.Server.Registry())
+	a.Pairing = pairing.New(pairing.Deps{Auth: a.Auth, Link: a.pairingLink})
+	a.Pairing.Register(a.Server.Registry())
+	a.Server.SetPairing(a.Pairing.Known)
 	a.Server.MountPrefixed(a.OAuth.Routes)
 	a.Server.MountOpen(a.OAuth.MCPPath(), a.OAuth.ProtectMCP(a.MCP.HTTPHandler()))
 	a.MCP.SetConsentOrigin(a.consentOrigin)

@@ -24,7 +24,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
-var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "setup"}
+var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "pairApp", "setup"}
 
 var denialCodes = []string{"unauthorized", "scope", "sudo_required", "session_required"}
 
