@@ -74,9 +74,6 @@ func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance,
 	if err := owners.recode(ctx, conn, run.owner); err != nil {
 		return nil, sqlErr(err)
 	}
-	if err := setEncoding(ctx, conn, replayEncoding(conn)); err != nil {
-		return nil, sqlErr(err)
-	}
 	changed, err := s.giveOwners(ctx, log, r, conn, target, live, run, owners.changes, owners.moved)
 	if err != nil {
 		return nil, err
@@ -93,7 +90,7 @@ func setEncoding(ctx context.Context, conn *pgx.Conn, name string) error {
 }
 
 func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) error {
-	if d.encoding == "" || strings.EqualFold(d.encoding, "UTF8") {
+	if d.encoding == "" || strings.EqualFold(d.encoding, serverEncoding(conn)) {
 		return nil
 	}
 	err := setEncoding(ctx, conn, d.encoding)
@@ -101,20 +98,25 @@ func (d *dumpOwners) recode(ctx context.Context, conn *pgx.Conn, owner string) e
 		return err
 	}
 	for i, o := range d.changes {
-		if o.stmt, err = toReplay(ctx, conn, o.stmt); err != nil {
+		if d.changes[i], err = o.recoded(ctx, conn); err != nil {
 			return err
 		}
-		d.changes[i], _ = ownerChange(o.stmt)
 	}
 	d.changes = slices.DeleteFunc(d.changes, func(o ownerSQL) bool { return o.role == owner })
+	var grants []grantSQL
 	for _, g := range d.grants {
-		for i := range g.runs {
-			if g.runs[i], err = toReplay(ctx, conn, g.runs[i]); err != nil {
-				return err
-			}
+		text, err := recoded(ctx, conn, g.runs[0], serverEncoding(conn))
+		if unreadable(err) {
+			continue
 		}
+		if err != nil {
+			return err
+		}
+		g.runs = []string{text}
+		grants = append(grants, g)
 	}
-	return nil
+	d.grants = grants
+	return setEncoding(ctx, conn, serverEncoding(conn))
 }
 
 func execOne(ctx context.Context, conn *pgx.Conn, stmt string, args ...string) (refused *pgconn.PgError, err error) {
@@ -185,9 +187,6 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, c
 		}
 	}
 	err = s.withRow(ctx, r, target, func(admin *pgx.Conn) error {
-		if err := setEncoding(ctx, admin, replayEncoding(admin)); err != nil {
-			return sqlErr(err)
-		}
 		rows, err := admin.Query(ctx, ownerFacts, names, live, target)
 		if err != nil {
 			return sqlErr(err)
@@ -195,6 +194,10 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, c
 		facts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f ownerFact, err error) {
 			return f, row.Scan(&f.name, &f.wide, &f.here, &f.elsewhere)
 		})
+		if unreadable(err) {
+			log.Logf("warning: all objects belong to %s: the names of the owners cannot be read in the encoding of the database: %v", run.owner, sqlErr(err))
+			return nil
+		}
 		if err != nil {
 			return sqlErr(err)
 		}

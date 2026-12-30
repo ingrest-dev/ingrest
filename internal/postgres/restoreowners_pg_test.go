@@ -445,7 +445,7 @@ func TestRestoreOfAnArchiveInAnotherEncodingLive(t *testing.T) {
 
 func TestRestoreIntoDatabasesOfOtherEncodingsLive(t *testing.T) {
 	name := "\xf2\xe0\xe1"
-	for encoding, dump := range map[string]string{"WIN1251": "WIN1251", "SQL_ASCII": "SQL_ASCII", "KOI8R": "WIN1251"} {
+	for encoding, dump := range map[string]string{"WIN1251": "WIN1251", "SQL_ASCII": "SQL_ASCII", "KOI8R": "WIN1251", "LATIN1": "LATIN1"} {
 		t.Run(encoding, func(t *testing.T) {
 			l := live(t)
 			l.localTools(t)
@@ -501,6 +501,69 @@ func TestRestoreIntoDatabasesOfOtherEncodingsLive(t *testing.T) {
 			}
 			if got := in(target, "SELECT concat_ws(' ', pg_get_userbyid(relowner), has_table_privilege('"+l.db+"', c.oid, 'SELECT')) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND nspname NOT IN ('pg_catalog', 'information_schema', 'public')"); got != "zz_app t" {
 				t.Fatalf("archive: got %s", got)
+			}
+		})
+	}
+}
+
+func TestRestoreIntoOtherEncodingsWithNamedRolesLive(t *testing.T) {
+	for _, encoding := range []string{"WIN1251", "KOI8R", "LATIN1", "SQL_ASCII", "UTF8", "EUC_JP"} {
+		t.Run(encoding, func(t *testing.T) {
+			l := live(t)
+			l.localTools(t)
+			l.roles(t, map[string]string{`"роль"`: "LOGIN", `"владелец"`: "LOGIN", "zz_app": "LOGIN"})
+			target := l.db + "_база"
+			r, err := l.svc.row(t.Context(), l.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := func(database, sql string) string {
+				t.Helper()
+				conn, err := l.svc.connect(t.Context(), r, database)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeConn(conn)
+				all, err := conn.PgConn().Exec(t.Context(), sql).ReadAll()
+				if err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				if last := all[len(all)-1]; len(last.Rows) > 0 {
+					return string(last.Rows[0][0])
+				}
+				return ""
+			}
+			in("", "CREATE DATABASE "+ident(target)+` OWNER "владелец" TEMPLATE template0 ENCODING '`+encoding+"' LOCALE_PROVIDER libc LOCALE 'C'")
+			t.Cleanup(func() {
+				if conn, err := l.svc.connect(context.Background(), r, ""); err == nil {
+					_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident(target)+" WITH (FORCE)")
+					closeConn(conn)
+				}
+			})
+			in("", "GRANT ALL ON DATABASE postgres TO zz_app")
+			in(target, `CREATE TABLE public.old (id int); CREATE TABLE public.older (id int); ALTER TABLE public.older OWNER TO zz_app`)
+			if encoding != "EUC_JP" {
+				in(target, `ALTER TABLE public.old OWNER TO "роль"`)
+			}
+			body := `SET client_encoding = 'UTF8'; CREATE SCHEMA s; CREATE TABLE s.t (id int); ALTER TABLE s.t OWNER TO "роль"; GRANT SELECT ON s.t TO CURRENT_USER; GRANT INSERT ON s.t TO "роль";
+CREATE TABLE s.u (id int); ALTER TABLE s.u OWNER TO zz_app; GRANT SELECT ON s.u TO CURRENT_USER;
+CREATE FUNCTION s.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; ALTER FUNCTION s.f() OWNER TO zz_app;
+`
+			log, err := l.restore(t, RestoreInput{Path: l.sqlFile(t, body), Database: target, Mode: "clean"})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			l.clean(t, encoding)
+			got := in("", "SELECT 1") + in(target, `SELECT concat_ws(' ', (SELECT relowner = (SELECT oid FROM pg_roles WHERE rolname = 'zz_app') FROM pg_class WHERE oid = 's.u'::regclass),
+				(SELECT relowner <> (SELECT datdba FROM pg_database WHERE datname = current_database()) FROM pg_class WHERE oid = 's.t'::regclass),
+				(SELECT proowner = (SELECT datdba FROM pg_database WHERE datname = current_database()) FROM pg_proc WHERE proname = 'f'),
+				(SELECT has_table_privilege(datdba, 's.u', 'SELECT') FROM pg_database WHERE datname = current_database()))`)
+			want := "1t t t t"
+			if encoding == "EUC_JP" {
+				want = "1f f t t"
+			}
+			if got != want {
+				t.Fatalf("got %s, want %s\n%s", got, want, log)
 			}
 		})
 	}

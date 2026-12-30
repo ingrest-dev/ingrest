@@ -488,21 +488,27 @@ func newGrant(stmt, owner string) (grantSQL, bool) {
 	return grantSQL{stmt: stmt, runs: []string{run}}, !defaultAclRe.MatchString(stmt) || forRoleRe.MatchString(stmt)
 }
 
-func replayEncoding(conn *pgx.Conn) string {
-	if conn.PgConn().ParameterStatus("server_encoding") == "SQL_ASCII" {
-		return "SQL_ASCII"
-	}
-	return "UTF8"
-}
+func serverEncoding(conn *pgx.Conn) string { return conn.PgConn().ParameterStatus("server_encoding") }
 
-func toReplay(ctx context.Context, conn *pgx.Conn, text string) (string, error) {
+func recoded(ctx context.Context, conn *pgx.Conn, text, to string) (string, error) {
+	from := conn.PgConn().ParameterStatus("client_encoding")
 	plain := !strings.ContainsFunc(text, func(r rune) bool { return r >= utf8.RuneSelf })
-	if plain || slices.Contains([]string{conn.PgConn().ParameterStatus("client_encoding"), "SQL_ASCII"}, replayEncoding(conn)) || conn.PgConn().TxStatus() == 'E' {
+	if plain || from == to || from == "SQL_ASCII" || to == "SQL_ASCII" {
 		return text, nil
 	}
 	var out []byte
-	err := conn.QueryRow(ctx, "SELECT pg_catalog.convert_to($1::pg_catalog.text, 'UTF8')", pgx.QueryExecModeExec, text).Scan(&out)
+	err := conn.QueryRow(ctx, "SELECT pg_catalog.convert($1::pg_catalog.bytea, $2::pg_catalog.name, $3::pg_catalog.name)", pgx.QueryExecModeExec, []byte(text), from, to).Scan(&out)
 	return string(out), err
+}
+
+func (o ownerSQL) recoded(ctx context.Context, conn *pgx.Conn) (ownerSQL, error) {
+	at := ownerToRe.FindStringSubmatchIndex(o.stmt)
+	head, err := recoded(ctx, conn, o.stmt[:at[2]], serverEncoding(conn))
+	if err != nil {
+		return o, err
+	}
+	role, err := recoded(ctx, conn, o.role, "UTF8")
+	return ownerSQL{stmt: head + ident(role), role: role}, err
 }
 
 type dumpOwners struct {
@@ -562,24 +568,33 @@ func refusedGrant(err error) (string, bool) {
 
 func runGrant(ctx context.Context, conn *pgx.Conn, stmt, owner string, out *scriptResult) error {
 	pc := conn.PgConn()
-	text, err := toReplay(ctx, conn, stmt)
-	if err != nil {
-		return sqlErr(err)
+	failed := execScript(ctx, pc, stmt)
+	reason, refused := refusedGrant(failed)
+	if failed != nil && (!refused || pc.TxStatus() == 'E') {
+		return sqlErr(failed)
 	}
-	if g, again := newGrant(text, owner); again && pc.TxStatus() != 'E' {
-		if err := g.pin(ctx, conn, stmt); err != nil {
+	text := stmt
+	if !unreadable(failed) {
+		var err error
+		if text, err = recoded(ctx, conn, stmt, serverEncoding(conn)); err != nil {
 			return sqlErr(err)
 		}
-		out.owners.grants = append(out.owners.grants, g)
+		if g, again := newGrant(text, owner); again {
+			if err := g.pin(ctx, conn, stmt); err != nil {
+				return sqlErr(err)
+			}
+			out.owners.grants = append(out.owners.grants, g)
+		}
 	}
-	if err = execScript(ctx, pc, stmt); err == nil {
-		return nil
-	}
-	if reason, ok := refusedGrant(err); ok && pc.TxStatus() != 'E' {
+	if failed != nil {
 		out.skipped = append(out.skipped, skippedSQL{stmt: text, reason: reason})
-		return nil
 	}
-	return sqlErr(err)
+	return nil
+}
+
+func unreadable(err error) bool {
+	pe, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && (pe.Code == "22021" || pe.Code == "22P05")
 }
 
 func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
@@ -587,7 +602,7 @@ func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
 		return nil
 	}
 	var path []byte
-	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec, replayEncoding(conn)).Scan(&path); err != nil {
+	if err := conn.QueryRow(ctx, scriptPath, pgx.QueryExecModeExec, serverEncoding(conn)).Scan(&path); err != nil {
 		return err
 	}
 	g.path = string(path)
@@ -600,7 +615,7 @@ func (g *grantSQL) pin(ctx context.Context, conn *pgx.Conn, raw string) error {
 		schemas = append(schemas, unquoteIdent(n))
 	}
 	kind := strings.ToUpper(m[2])
-	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind, replayEncoding(conn))
+	rows, err := conn.Query(ctx, grantTargets, pgx.QueryExecModeExec, schemas, kind, serverEncoding(conn))
 	if err != nil {
 		return err
 	}
@@ -646,12 +661,11 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 		if stmt = keepSchemas(stmt, schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
-		if _, ok := ownerChange(stmt); ok {
-			text, err := toReplay(ctx, conn, stmt)
-			if err != nil {
+		if o, ok := ownerChange(stmt); ok {
+			if o, err = o.recoded(ctx, conn); err != nil {
 				return out, fmt.Errorf("before line %d: %w", s.line, sqlErr(err))
 			}
-			if o, _ := ownerChange(text); o.role != owner {
+			if o.role != owner {
 				out.owners.changes = append(out.owners.changes, o)
 			}
 			continue
