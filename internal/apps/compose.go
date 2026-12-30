@@ -981,21 +981,24 @@ func checkBinds(shared, code string, paths []string) error {
 	return nil
 }
 
-func (s *Service) settleBinds(ctx context.Context, rt engine.Runtime, app db.App, m *composeMeta, file []byte, out io.Writer) error {
+func (s *Service) settleBinds(ctx context.Context, rt engine.Runtime, app db.App, m *composeMeta, file []byte, out io.Writer) (undo func(), err error) {
+	undo = func() {}
 	paths, err := bindSources(file)
 	if err != nil {
-		return fmt.Errorf("read the mounts of the release: %w", err)
+		return undo, fmt.Errorf("read the mounts of the release: %w", err)
 	}
 	files, shared := s.appFiles(app.Name), filepath.Join(s.appFiles(app.Name), "shared")
 	paths = slices.DeleteFunc(paths, func(p string) bool { return !under(files, p) })
-	if err := checkBinds(shared, m.Code, paths); err != nil {
-		return err
+	check := func() error { return checkBinds(shared, m.Code, paths) }
+	if err := check(); err != nil {
+		return undo, err
 	}
 	stopped, err := compose.StopWriters(ctx, out, rt, m.Project, paths)
-	if err != nil || !stopped {
-		return err
+	undo = func() { stopped.Restart(ctx, check) }
+	if err != nil || !stopped.Any() {
+		return undo, err
 	}
-	return checkBinds(shared, m.Code, paths)
+	return undo, check()
 }
 
 func (s *Service) composeRun(ctx context.Context, app db.App, run AppRun, m *composeMeta, file []byte, out io.Writer, args ...string) error {
@@ -1020,15 +1023,21 @@ func (s *Service) composeRun(ctx context.Context, app db.App, run AppRun, m *com
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
 		dir = "/"
 	}
+	undo := func() {}
 	if len(args) > 0 && args[0] == "up" {
 		compose.DropInterrupted(ctx, out, rt, m.Project, "", stopGraces(file))
 		if !run.HostAccess || app.ParentID != "" {
-			if err := s.settleBinds(ctx, rt, app, m, file, out); err != nil {
+			if undo, err = s.settleBinds(ctx, rt, app, m, file, out); err != nil {
+				undo()
 				return err
 			}
 		}
 	}
-	return s.deps.Compose.Run(ctx, compose.Invocation{Project: m.Project, Dir: dir, File: composeRendered, Stdin: file, EnvFile: os.DevNull, Socket: rt.Socket(), Auths: auths, Args: args, Out: out, Cred: cred})
+	err = s.deps.Compose.Run(ctx, compose.Invocation{Project: m.Project, Dir: dir, File: composeRendered, Stdin: file, EnvFile: os.DevNull, Socket: rt.Socket(), Auths: auths, Args: args, Out: out, Cred: cred})
+	if err != nil {
+		undo()
+	}
+	return err
 }
 
 func stopGraces(file []byte) map[string]time.Duration {

@@ -136,6 +136,34 @@ func TestComposeDeployStopsWritersFirst(t *testing.T) {
 	}
 }
 
+func TestFailedComposeDeployStartsStoppedWriters(t *testing.T) {
+	t.Parallel()
+	r := newComposeRig(t)
+	spec := r.app.Spec
+	spec.Run.AutoRollback = false
+	if _, err := r.svc.Update(t.Context(), r.app.ID, AppInput{Name: "shop", Spec: spec}); err != nil {
+		t.Fatal(err)
+	}
+	wide := r.seedCompose(t, "1-aaaaaaa", map[string]string{"compose.yml": bindsYAML, "data/sub/seed": "one"})
+	narrow := r.seedCompose(t, "2-bbbbbbb", map[string]string{"compose.yml": strings.Replace(bindsYAML, "./data:", "./data/sub:", 1)})
+	_, j := r.deployFrom(t, wide.ID)
+	if j.Status != jobs.StatusSucceeded {
+		t.Fatalf("deploy: %s", r.logs(t, j.ID))
+	}
+	stops := 0
+	r.docker.mu.Lock()
+	r.docker.onStop = func(string) { stops++ }
+	r.docker.mu.Unlock()
+	r.compose.upErr = errors.New("compose failed early")
+	_, j = r.deployFrom(t, narrow.ID)
+	if j.Status != jobs.StatusFailed || stops != 1 {
+		t.Fatalf("deploy: %s, %d stops: %s", j.Status, stops, r.logs(t, j.ID))
+	}
+	if !r.mounted(r.shared("data")) {
+		t.Fatalf("a container of the live release stays off after a failed deploy: %s", r.logs(t, j.ID))
+	}
+}
+
 func TestCheckBinds(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()

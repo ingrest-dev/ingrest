@@ -895,8 +895,12 @@ func (s *Service) RunApply(ctx context.Context, out io.Writer, p JobParams) erro
 	}
 	if err == nil {
 		s.prepareVolumes(ctx, out, row)
-		if err = s.settleMounts(ctx, out, row, p.Mounts); err == nil {
+		var stopped *compose.Stopped
+		if stopped, err = s.settleMounts(ctx, out, row, p.Mounts); err == nil {
 			err = s.compose(ctx, row, out, "up", "--detach", "--remove-orphans", "--pull", "missing")
+		}
+		if err != nil {
+			stopped.Restart(ctx, func() error { return realMounts(row.Dir, p.Mounts) })
 		}
 	}
 	if vid != "" {
@@ -914,22 +918,22 @@ func (s *Service) RunApply(ctx context.Context, out io.Writer, p JobParams) erro
 	return err
 }
 
-func (s *Service) settleMounts(ctx context.Context, out io.Writer, row db.Stack, paths []string) error {
+func (s *Service) settleMounts(ctx context.Context, out io.Writer, row db.Stack, paths []string) (*compose.Stopped, error) {
 	if len(paths) == 0 {
-		return nil
+		return nil, nil
 	}
 	if err := realMounts(row.Dir, paths); err != nil {
-		return err
+		return nil, err
 	}
 	rt, err := s.runtime(ctx, row.Runtime)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stopped, err := compose.StopWriters(ctx, out, rt, projectOf(row), paths)
-	if err != nil || !stopped {
-		return err
+	if err != nil || !stopped.Any() {
+		return stopped, err
 	}
-	return realMounts(row.Dir, paths)
+	return stopped, realMounts(row.Dir, paths)
 }
 
 func realMounts(dir string, paths []string) error {

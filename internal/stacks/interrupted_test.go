@@ -124,3 +124,20 @@ func TestApplyChecksNamedMounts(t *testing.T) {
 		t.Fatalf("apply of an own stack: %v", err)
 	}
 }
+
+func TestFailedApplyStartsStoppedWriters(t *testing.T) {
+	svc, row := newTestService(t)
+	sub := filepath.Join(row.Dir, "data", "sub")
+	list := []fakeContainer{{project: "demo", service: "a", dir: row.Dir, writes: []string{filepath.Join(row.Dir, "data")}}}
+	svc.deps.Engines = fakeDocker(t, &list)
+	writeTree(t, row.Dir, map[string]string{"compose.yml": composeA, "data/sub/file": "x"}, 0o640)
+	params := JobParams{StackID: row.ID, Mounts: []string{sub}}
+	for fail, want := range map[string][]string{"never-matches": {"stop:aaaaaaaaaaaa"}, " up ": {"stop:aaaaaaaaaaaa", "start:aaaaaaaaaaaa"}} {
+		svc.deps.Tool, _ = failingCompose(t, fail)
+		removedIDs()
+		err := svc.RunApply(t.Context(), io.Discard, params)
+		if got := removedIDs(); (err != nil) != (len(want) > 1) || !slices.Equal(got, want) {
+			t.Fatalf("%q: %v, want %v: %v", fail, got, want, err)
+		}
+	}
+}
