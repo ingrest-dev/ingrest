@@ -87,6 +87,20 @@ func (l *liveDB) clean(t *testing.T, step string) {
 func (l *liveDB) dumpFile(t *testing.T, format string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "db."+format)
+	if format == "tar" {
+		r, err := l.svc.row(t.Context(), l.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		if err := l.svc.tool(t.Context(), r, toolSpec{cmd: []string{"pg_dump", "-Ft", "--no-password", "-d", dbConn(l.db)}, stdout: &out}, &errs); err != nil {
+			t.Fatalf("%v: %s", err, errs.String())
+		}
+		if err := os.WriteFile(path, out.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
 	kind := format
 	if format == "gzip" {
 		kind = "plain"

@@ -24,6 +24,10 @@ var (
 	extensionEntry = regexp.MustCompile(`^\d+; \d+ \d+ (?:EXTENSION - |COMMENT - EXTENSION )(\S+)`)
 	rowSecEntry    = regexp.MustCompile(`^\d+; \d+ \d+ ROW SECURITY `)
 	schemaEntry    = regexp.MustCompile(`^\d+; \d+ \d+ SCHEMA - (.+) \S*$`)
+	grantEntry     = regexp.MustCompile(`^\d+; \d+ \d+ (?:DEFAULT )?ACL `)
+	rowsEntry      = regexp.MustCompile(`^\d+; \d+ \d+ (?:TABLE DATA|BLOBS) `)
+	dbNameLine     = regexp.MustCompile(`(?m)^;\s+dbname: (.*?)\r?$`)
+	dbEntry        = regexp.MustCompile(`(?m)^\d+; 1262 \d+ DATABASE - (.*?)\r?$`)
 )
 
 type dumpSource struct {
@@ -73,6 +77,12 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		return nil, err
 	}
 	defer func() { s.dropRun(ctx, r, run) }()
+	var owners dumpOwners
+	if d.archive() && run.name != "" {
+		if owners, err = s.archiveOwners(ctx, r, d, toc, owner); err != nil {
+			log.Logf("warning: the owners in the dump cannot be read, so all its objects belong to %s: %v", owner, err)
+		}
+	}
 	log.Logf("Restoring as %s, without administrator rights", owner)
 	conn, err := s.connectRun(ctx, r, run, target, func(_ *pgconn.PgConn, n *pgconn.Notice) { log.Logf("%s: %s", n.Severity, n.Message) })
 	if err != nil {
@@ -80,14 +90,23 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 	}
 	defer closeConn(conn)
 	if d.archive() {
+		if len(owners.changes) > 0 {
+			toc = withoutEntries(toc, grantEntry)
+		}
 		list, rowSec := restoreLists(toc, schemas)
 		if !needsTimeoutStrip(int(r.Major), dumpedBy) {
 			closeConn(conn)
-			if skipped, err = s.loadArchive(ctx, log, r, d, target, list, run); err != nil || rowSec == "" {
+			if skipped, err = s.loadArchive(ctx, log, r, d, target, list, run); err != nil {
 				return skipped, err
 			}
-			more, err := s.loadArchive(ctx, log, r, d, target, rowSec, run)
-			return append(skipped, more...), err
+			if rowSec != "" {
+				more, err := s.loadArchive(ctx, log, r, d, target, rowSec, run)
+				if err != nil {
+					return nil, err
+				}
+				skipped = append(skipped, more...)
+			}
+			return s.finishOwners(ctx, log, r, target, live, run, owners, skipped)
 		}
 		toc = list + rowSec
 	}
@@ -96,11 +115,14 @@ func (s *Service) loadDump(ctx context.Context, log Logger, r db.PgInstance, d d
 		return nil, err
 	}
 	defer src.Close()
-	res, err := runScript(ctx, conn, src, owner, schemas)
+	res, err := runScript(ctx, conn, src, owner, schemas, run.name != "")
 	if err != nil {
 		return nil, withoutRights(err, owner)
 	}
-	return res.skipped, s.giveOwners(ctx, log, r, target, live, run, res.owners)
+	if !d.archive() {
+		owners = res.owners
+	}
+	return s.finishOwners(ctx, log, r, target, live, run, owners, res.skipped)
 }
 
 func (d dumpSource) extensions() ([]dumpExtension, error) {
@@ -137,6 +159,56 @@ func (s *Service) archiveContents(ctx context.Context, r db.PgInstance, d dumpSo
 	}
 	exts, err := scriptExtensions(&stmts)
 	return toc.String(), exts, err
+}
+
+func (s *Service) archiveOwners(ctx context.Context, r db.PgInstance, d dumpSource, toc, owner string) (dumpOwners, error) {
+	name, drop, err := s.writeList(d, withoutEntries(toc, rowsEntry))
+	if err != nil {
+		return dumpOwners{}, err
+	}
+	defer drop()
+	pr, pw := io.Pipe()
+	defer func() { _ = pr.Close() }()
+	go func() {
+		errs := &textx.TailWriter{Max: 4 << 10}
+		err := s.tool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-L", name, "-f", "-", "/dumps/" + d.file}, stdout: pw}, errs)
+		if err != nil {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(errs.String()))
+		}
+		_ = pw.CloseWithError(err)
+	}()
+	owners, err := scriptOwners(pr, owner)
+	if err != nil || len(owners.changes) == 0 {
+		return owners, err
+	}
+	var full bytes.Buffer
+	if err := s.tool(ctx, r, toolSpec{cmd: []string{"pg_restore", "-l", "-C", "/dumps/" + d.file}}, &full); err != nil {
+		return dumpOwners{}, err
+	}
+	owners.moved = archiveDatabaseOwner(full.String()) != owner
+	return owners, nil
+}
+
+func withoutEntries(toc string, entry *regexp.Regexp) string {
+	var out strings.Builder
+	for line := range strings.Lines(toc) {
+		if !entry.MatchString(line) {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
+func archiveDatabaseOwner(toc string) string {
+	name, entry := dbNameLine.FindStringSubmatch(toc), dbEntry.FindStringSubmatch(toc)
+	if name == nil || entry == nil {
+		return ""
+	}
+	owner, ok := strings.CutPrefix(entry[1], name[1]+" ")
+	if !ok {
+		return ""
+	}
+	return owner
 }
 
 func (s *Service) writeList(d dumpSource, list string) (string, func(), error) {

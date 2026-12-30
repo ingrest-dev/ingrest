@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -35,17 +37,57 @@ type ownerFact struct {
 	wide, here, elsewhere bool
 }
 
-func (f ownerFact) refusal() string {
+func (f ownerFact) refusal(moved bool) string {
 	switch {
 	case f.wide:
 		return "it has more rights than an ordinary role"
 	case f.elsewhere && !f.here:
 		return "it is used by other databases and owns nothing in this one"
+	case moved && !f.here:
+		return "it owns nothing in this database, and the dump comes from a database with another owner"
 	}
 	return ""
 }
 
-func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, target, live string, run *runLogin, owners []ownerSQL) error {
+func (s *Service) finishOwners(ctx context.Context, log Logger, r db.PgInstance, target, live string, run *runLogin, owners dumpOwners, skipped []skippedSQL) ([]skippedSQL, error) {
+	if len(owners.changes) == 0 {
+		return skipped, nil
+	}
+	if err := s.giveOwners(ctx, log, r, target, live, run, owners.changes, owners.moved); err != nil {
+		return nil, err
+	}
+	left, err := s.applyGrants(ctx, r, target, run, owners.grants)
+	return append(skipped, left...), err
+}
+
+func (s *Service) applyGrants(ctx context.Context, r db.PgInstance, target string, run *runLogin, grants []string) (left []skippedSQL, err error) {
+	if len(grants) == 0 {
+		return nil, nil
+	}
+	return left, s.withRow(ctx, r, target, func(conn *pgx.Conn) error {
+		return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+ident(run.name)); err != nil {
+				return sqlErr(err)
+			}
+			for _, stmt := range grants {
+				err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+					_, err := sp.Exec(ctx, stmt)
+					return err
+				})
+				if err == nil {
+					continue
+				}
+				if _, ok := errors.AsType[*pgconn.PgError](err); !ok {
+					return err
+				}
+				left = append(left, skippedSQL{stmt: stmt, reason: sqlErr(err).Error()})
+			}
+			return nil
+		})
+	})
+}
+
+func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, target, live string, run *runLogin, owners []ownerSQL, moved bool) error {
 	var names []string
 	for _, o := range owners {
 		if !slices.Contains(names, o.role) {
@@ -70,7 +112,7 @@ func (s *Service) giveOwners(ctx context.Context, log Logger, r db.PgInstance, t
 			i := slices.IndexFunc(facts, func(f ownerFact) bool { return f.name == name })
 			why := "it does not exist"
 			if i >= 0 {
-				why = facts[i].refusal()
+				why = facts[i].refusal(moved)
 			}
 			if why != "" {
 				log.Logf("warning: objects of %s now belong to %s: %s", name, run.owner, why)

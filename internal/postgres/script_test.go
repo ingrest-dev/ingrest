@@ -173,3 +173,51 @@ func TestGiveOwnerStatements(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveDatabaseOwner(t *testing.T) {
+	head := ";\n; Archive created at 2026-12-30 10:00:00 UTC\n;     dbname: "
+	for toc, want := range map[string]string{
+		head + "shop\n;     TOC Entries: 4\n;\n4021; 1262 16384 DATABASE - shop app\n4022; 0 0 ACL - DATABASE shop app\n": "app",
+		head + "my shop\n4021; 1262 16384 DATABASE - my shop odd role\n":                                                  "odd role",
+		head + "shop\r\n4021; 1262 16384 DATABASE - shop app\r\n":                                                         "app",
+		head + "shop\n4021; 1262 16384 DATABASE - other app\n":                                                            "",
+		head + "shop\n5; 1259 1 TABLE public t app\n":                                                                     "",
+		"": "",
+	} {
+		if got := archiveDatabaseOwner(toc); got != want {
+			t.Errorf("%q: %q, want %q", toc, got, want)
+		}
+	}
+}
+
+func TestScriptOwners(t *testing.T) {
+	src := "\\restrict abc\nSET standard_conforming_strings = on;\nCREATE FUNCTION public.f() RETURNS text LANGUAGE sql AS $_$ SELECT 'ALTER TABLE public.t OWNER TO nobody;' $_$;\nALTER FUNCTION public.f() OWNER TO \"My App\";\n-- Name: x; Type: TABLE; Owner: ghost\nALTER TABLE public.t OWNER TO mine;\nALTER TABLE public.t OWNER TO app;\nGRANT SELECT ON TABLE public.t TO x;\nALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;\nCOMMENT ON TABLE public.t IS 'x\nALTER TABLE public.t OWNER TO nobody;\n';\n\\unrestrict abc\n"
+	got, err := scriptOwners(strings.NewReader(src), "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ownerSQL{{"ALTER FUNCTION public.f() OWNER TO \"My App\";", "My App"}, {"ALTER TABLE public.t OWNER TO app;", "app"}}
+	if !slices.Equal(got.changes, want) || !slices.Equal(got.grants, []string{"GRANT SELECT ON TABLE public.t TO x;", "ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO x;"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLocalGrant(t *testing.T) {
+	for stmt, want := range map[string]bool{
+		"GRANT SELECT ON TABLE public.t TO app;":                          true,
+		"REVOKE ALL ON FUNCTION public.f(a integer) FROM PUBLIC;":         true,
+		`GRANT UPDATE("a b") ON TABLE public.t TO app;`:                   true,
+		"ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT ALL ON TABLES TO x;": true,
+		"GRANT app TO other;":                                             false,
+		"GRANT CONNECT ON DATABASE shop TO app;":                          false,
+		`GRANT ALL ON\nDATABASE"shop" TO app;`:                            false,
+		`GRANT SELECT("x ON TABLE y") ON DATABASE shop TO app;`:           false,
+		"GRANT CREATE ON TABLESPACE fast TO app;":                         false,
+		"GRANT SET ON PARAMETER work_mem TO app;":                         false,
+		"CREATE TABLE public.t (id int);":                                 false,
+	} {
+		if got := localGrant(strings.ReplaceAll(stmt, `\n`, "\n")); got != want {
+			t.Errorf("%s: %v", stmt, got)
+		}
+	}
+}

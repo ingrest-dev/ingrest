@@ -36,6 +36,8 @@ var (
 	publicationRe = regexp.MustCompile(`^(?:CREATE PUBLICATION ` + identPattern + ` FOR ALL (?:TABLES|SEQUENCES)(?:, ALL (?:TABLES|SEQUENCES))?(?: WITH \([a-z_]+ = '[a-z, ]*'(?:, [a-z_]+ = '[a-z, ]*')*\))?|ALTER PUBLICATION ` + identPattern + ` ADD TABLES IN SCHEMA ` + identPattern + `);?$`)
 	enableRLSRe   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s.+\sENABLE\s+ROW\s+LEVEL\s+SECURITY\s*;?$`)
 	guardedRe     = regexp.MustCompile(`(?is)^(?:GRANT|REVOKE|COMMENT|SECURITY\s+LABEL|CREATE|ALTER|DROP|SET\s+SESSION\s+AUTHORIZATION|SET\s+transaction_timeout)\s`)
+	grantRe       = regexp.MustCompile(`(?is)^(?:(?:GRANT|REVOKE)\s.*\bON\b|ALTER\s+DEFAULT\s+PRIVILEGES\s)`)
+	sharedGrantRe = regexp.MustCompile(`(?i)\bON\s+(?:DATABASE|TABLESPACE|PARAMETER)\b`)
 	timeoutRe     = regexp.MustCompile(`(?i)^SET\s+transaction_timeout\s`)
 	optionalCodes = []string{"42501", "42704", "42883", "42P01", "3F000", "22023"}
 )
@@ -416,9 +418,45 @@ func (k skippedSQL) String() string {
 
 type ownerSQL struct{ stmt, role string }
 
+func ownerChange(stmt string) (ownerSQL, bool) {
+	m := ownerToRe.FindStringSubmatch(stmt)
+	if m == nil {
+		return ownerSQL{}, false
+	}
+	return ownerSQL{stmt: stmt, role: unquoteIdent(m[1])}, true
+}
+
+func localGrant(stmt string) bool {
+	return grantRe.MatchString(stmt) && !sharedGrantRe.MatchString(stmt)
+}
+
+func scriptOwners(r io.Reader, owner string) (out dumpOwners, err error) {
+	s := newScript(r)
+	for {
+		stmt, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return dumpOwners{}, err
+		}
+		if o, ok := ownerChange(stmt); ok && o.role != owner {
+			out.changes = append(out.changes, o)
+		} else if localGrant(stmt) {
+			out.grants = append(out.grants, stmt)
+		}
+	}
+}
+
+type dumpOwners struct {
+	changes []ownerSQL
+	grants  []string
+	moved   bool
+}
+
 type scriptResult struct {
 	skipped []skippedSQL
-	owners  []ownerSQL
+	owners  dumpOwners
 }
 
 const scriptSavepoint = "ingrest_restore"
@@ -455,7 +493,7 @@ func keepSchemas(stmt string, schemas []string) string {
 	return m[1] + strings.Join(left, ", ") + m[len(m)-1] + ";"
 }
 
-func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string) (scriptResult, error) {
+func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string, schemas []string, grantsLast bool) (scriptResult, error) {
 	var out scriptResult
 	var last []string
 	s := newScript(src)
@@ -486,10 +524,14 @@ func runScript(ctx context.Context, conn *pgx.Conn, src io.Reader, owner string,
 		if stmt = keepSchemas(stmt, schemas); stmt == "" || dropExtRe.MatchString(stmt) {
 			continue
 		}
-		if m := ownerToRe.FindStringSubmatch(stmt); m != nil {
-			if role := unquoteIdent(m[1]); role != owner {
-				out.owners = append(out.owners, ownerSQL{stmt: stmt, role: role})
+		if o, ok := ownerChange(stmt); ok {
+			if o.role != owner {
+				out.owners.changes = append(out.owners.changes, o)
 			}
+			continue
+		}
+		if grantsLast && len(out.owners.changes) > 0 && localGrant(stmt) {
+			out.owners.grants = append(out.owners.grants, stmt)
 			continue
 		}
 		if createExtRe.MatchString(stmt) || panelDoneRe.MatchString(stmt) {

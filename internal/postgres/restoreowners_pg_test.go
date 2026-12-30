@@ -93,26 +93,31 @@ CREATE FUNCTION public.definer_app() RETURNS int LANGUAGE sql SECURITY DEFINER A
 ALTER TABLE shop.orders OWNER TO zz_app; ALTER TABLE public.items OWNER TO zz_app; ALTER VIEW public.seen OWNER TO zz_app;
 ALTER TABLE public.shared OWNER TO zz_shared; ALTER FUNCTION public.plain(int) OWNER TO zz_shared; ALTER FUNCTION public.definer() OWNER TO zz_shared; ALTER FUNCTION public.definer_app() OWNER TO zz_app;
 ALTER TABLE public.boss OWNER TO zz_boss; ALTER TABLE public.mine OWNER TO `+ident(l.db))
-	path := l.dumpFile(t, "plain")
 	mine := "=" + l.db
 	want := strings.Join([]string{"boss" + mine, "definer" + mine, "definer_app=zz_app", "far" + mine, "items=zz_app", "mine" + mine, "orders=zz_app", "orders_id_seq=zz_app", "plain=zz_shared", "seen=zz_app", "shared=zz_shared", "shop=zz_app", "team=zz_member"}, " ")
-	for _, step := range []string{"first", "again"} {
-		log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
-		if err != nil {
-			t.Fatalf("%s: %v\n%s", step, err, log)
-		}
-		l.clean(t, step)
-		if got := l.value(t, ownersOf); got != want {
-			t.Fatalf("%s:\n got %s\nwant %s\n%s", step, got, want, log)
-		}
-		if got := l.value(t, "SELECT has_schema_privilege('zz_app', 'public', 'CREATE')::text || has_schema_privilege('zz_app', 'shop', 'CREATE')::text || has_database_privilege('zz_app', current_database(), 'CREATE')::text"); got != "falsetruefalse" {
-			t.Fatalf("%s: rights of zz_app: %s", step, got)
-		}
-		if !strings.Contains(log, "objects of zz_boss now belong to "+l.db+": it has more rights") || !strings.Contains(log, "public.definer") {
-			t.Fatalf("%s: nothing said about the others:\n%s", step, log)
+	paths := map[string]string{}
+	for _, format := range []string{"plain", "custom", "tar"} {
+		paths[format] = l.dumpFile(t, format)
+	}
+	for format, path := range paths {
+		for _, step := range []string{format + " first", format + " again"} {
+			log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", step, err, log)
+			}
+			l.clean(t, step)
+			if got := l.value(t, ownersOf); got != want {
+				t.Fatalf("%s:\n got %s\nwant %s\n%s", step, got, want, log)
+			}
+			if got := l.value(t, "SELECT has_schema_privilege('zz_app', 'public', 'CREATE')::text || has_schema_privilege('zz_app', 'shop', 'CREATE')::text || has_database_privilege('zz_app', current_database(), 'CREATE')::text"); got != "falsetruefalse" {
+				t.Fatalf("%s: rights of zz_app: %s", step, got)
+			}
+			if !strings.Contains(log, "objects of zz_boss now belong to "+l.db+": it has more rights") || !strings.Contains(log, "public.definer") {
+				t.Fatalf("%s: nothing said about the others:\n%s", step, log)
+			}
 		}
 	}
-	path = l.sqlFile(t, "CREATE TABLE public.a (id int);\nALTER TABLE public.a OWNER TO zz_far;\nCREATE TABLE public.b (id int);\nALTER TABLE public.b OWNER TO zz_nobody;\nALTER FUNCTION pg_catalog.pg_sleep(double precision) OWNER TO zz_app;\nALTER SCHEMA pg_catalog OWNER TO zz_app;\n")
+	path := l.sqlFile(t, "CREATE TABLE public.a (id int);\nALTER TABLE public.a OWNER TO zz_far;\nCREATE TABLE public.b (id int);\nALTER TABLE public.b OWNER TO zz_nobody;\nALTER FUNCTION pg_catalog.pg_sleep(double precision) OWNER TO zz_app;\nALTER SCHEMA pg_catalog OWNER TO zz_app;\n")
 	log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
@@ -123,6 +128,90 @@ ALTER TABLE public.boss OWNER TO zz_boss; ALTER TABLE public.mine OWNER TO `+ide
 	if got := l.value(t, "SELECT pg_get_userbyid(proowner) || pg_get_userbyid(nspowner) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE proname = 'pg_sleep'"); got != "postgrespostgres" {
 		t.Fatalf("system objects changed hands: %s", got)
 	}
+}
+
+const archiveFacts = `SELECT string_agg(o, ' ' ORDER BY o) FROM (
+	SELECT c.oid::regclass::text || '=' || pg_get_userbyid(relowner) AS o FROM pg_class c WHERE relnamespace IN ('public'::regnamespace, '"My shop"'::regnamespace) AND relkind IN ('r', 'p', 'm', 'v')
+	UNION ALL SELECT 'type=' || pg_get_userbyid(typowner) FROM pg_type WHERE typname = 'mood'
+	UNION ALL SELECT 'lo=' || pg_get_userbyid(lomowner) || convert_from(lo_get(oid), 'UTF8') FROM pg_largeobject_metadata
+	UNION ALL SELECT 'schema=' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'My shop'
+	UNION ALL SELECT 'rows=' || count(*) FROM "My shop"."a;b"
+	UNION ALL SELECT 'secured=' || count(*) FROM pg_class WHERE relname = 'a;b' AND relrowsecurity
+	UNION ALL SELECT 'policies=' || count(*) FROM pg_policies
+	UNION ALL SELECT 'reads=' || has_table_privilege(current_database()::name, '"My shop"."a;b"', 'SELECT') || has_table_privilege('zz_app', '"My shop"."a;b"', 'TRUNCATE')
+	UNION ALL SELECT 'acl=' || relname || relacl::text FROM pg_class WHERE relname IN ('a;b', 'part', 'totals') AND relacl IS NOT NULL
+	UNION ALL SELECT 'default=' || pg_get_userbyid(defaclrole) || defaclacl::text FROM pg_default_acl
+	UNION ALL SELECT 'acl=' || proname || proacl::text || pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'closed'
+	UNION ALL SELECT 'acl=' || nspname || nspacl::text FROM pg_namespace WHERE nspname IN ('public', 'My shop')
+	UNION ALL SELECT 'column=' || attacl::text FROM pg_attribute WHERE attname = 'note' AND attacl IS NOT NULL AND attrelid = '"My shop"."a;b"'::regclass
+	UNION ALL SELECT 'view=' || sum(n) FROM public.totals) x`
+
+func TestRestoreOfAnArchiveKeepsOwnersOfEveryKindLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_app": "LOGIN", `"zz Odd ""role"`: "LOGIN"})
+	l.exec(t, `CREATE SCHEMA "My shop" AUTHORIZATION zz_app; CREATE TYPE public.mood AS ENUM ('ok', 'OWNER TO nobody;'); ALTER TYPE public.mood OWNER TO "zz Odd ""role";
+CREATE TABLE "My shop"."a;b" (id int, n int, note text DEFAULT 'ALTER TABLE x OWNER TO nobody;') PARTITION BY RANGE (id);
+CREATE TABLE "My shop".part PARTITION OF "My shop"."a;b" FOR VALUES FROM (0) TO (1000000);
+INSERT INTO "My shop"."a;b" SELECT g, 1 FROM generate_series(1, 50000) g;
+CREATE MATERIALIZED VIEW public.totals AS SELECT sum(n) AS n FROM "My shop"."a;b";
+ALTER TABLE "My shop"."a;b" OWNER TO zz_app; ALTER TABLE "My shop".part OWNER TO "zz Odd ""role"; ALTER MATERIALIZED VIEW public.totals OWNER TO zz_app;
+ALTER TABLE "My shop"."a;b" ENABLE ROW LEVEL SECURITY; CREATE POLICY mine ON "My shop"."a;b" TO zz_app USING (id > 0);
+GRANT SELECT ON "My shop"."a;b" TO `+ident(l.db)+`; REVOKE TRUNCATE ON "My shop"."a;b" FROM zz_app;
+GRANT USAGE ON SCHEMA "My shop" TO `+ident(l.db)+`; GRANT UPDATE (note) ON "My shop"."a;b" TO "zz Odd ""role"; GRANT USAGE ON SCHEMA public TO zz_app;
+CREATE FUNCTION public.closed(a int, OUT b int) LANGUAGE sql AS 'SELECT 1'; ALTER FUNCTION public.closed(int) OWNER TO zz_app; REVOKE ALL ON FUNCTION public.closed(int) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.closed(int) TO `+ident(l.db)+`;
+ALTER DEFAULT PRIVILEGES FOR ROLE zz_app IN SCHEMA "My shop" GRANT SELECT ON TABLES TO `+ident(l.db)+`;
+SELECT lo_from_bytea(424242, 'big'); ALTER LARGE OBJECT 424242 OWNER TO zz_app;`)
+	want := l.value(t, archiveFacts)
+	if !strings.Contains(want, "rows=50000") || !strings.Contains(want, "lo=zz_appbig") || !strings.Contains(want, "reads=truefalse") {
+		t.Fatalf("fixture: %s", want)
+	}
+	for _, format := range []string{"custom", "tar", "plain"} {
+		log, err := l.restore(t, RestoreInput{Path: l.dumpFile(t, format), Database: l.db, Mode: "clean"})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", format, err, log)
+		}
+		l.clean(t, format)
+		if got := l.value(t, archiveFacts); got != want || strings.Contains(log, "warning") {
+			t.Fatalf("%s:\n got %s\nwant %s\n%s", format, got, want, log)
+		}
+	}
+}
+
+func TestRestoreOfAnArchiveFromAnotherOwnerLive(t *testing.T) {
+	l := live(t)
+	l.localTools(t)
+	l.roles(t, map[string]string{"zz_old": "LOGIN", "zz_app": "LOGIN"})
+	own := ident(l.db)
+	owners := func() string {
+		t.Helper()
+		return l.value(t, "SELECT string_agg(relname || '=' || pg_get_userbyid(relowner), ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'")
+	}
+	l.exec(t, "ALTER DATABASE "+own+" OWNER TO zz_old; CREATE TABLE public.main (id int); ALTER TABLE public.main OWNER TO zz_old; CREATE TABLE public.side (id int); ALTER TABLE public.side OWNER TO zz_app")
+	path := l.dumpFile(t, "custom")
+	l.exec(t, "DROP TABLE public.main, public.side; ALTER DATABASE "+own+" OWNER TO "+own)
+	restore := func(step, want string) {
+		t.Helper()
+		log, err := l.restore(t, RestoreInput{Path: path, Database: l.db, Mode: "clean"})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", step, err, log)
+		}
+		l.clean(t, step)
+		if got := owners(); got != want {
+			t.Fatalf("%s: got %s, want %s\n%s", step, got, want, log)
+		}
+		for _, role := range []string{"zz_old", "zz_app"} {
+			if kept := strings.Contains(want, role); strings.Contains(log, "objects of "+role+" now belong to") == kept {
+				t.Fatalf("%s: %s:\n%s", step, role, log)
+			}
+		}
+	}
+	restore("idle roles", "main="+l.db+" side="+l.db)
+	l.value(t, "ALTER TABLE public.side OWNER TO zz_app")
+	restore("one role at home", "main="+l.db+" side=zz_app")
+	l.value(t, "ALTER TABLE public.side OWNER TO "+own+"; ALTER DATABASE "+own+" OWNER TO zz_old")
+	restore("the same database owner", "main=zz_old side=zz_app")
+	l.value(t, "ALTER DATABASE "+own+" OWNER TO "+own+"; REASSIGN OWNED BY zz_old TO "+own)
 }
 
 func TestRestoreOfADumpWithItsOwnTransactionLive(t *testing.T) {
