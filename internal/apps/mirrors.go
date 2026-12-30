@@ -60,6 +60,9 @@ func outside(host string) bool {
 }
 
 func writeBuildkitConfig(ctx context.Context, cli *client.Client, id, conf string) error {
+	if conf == "" {
+		return nil
+	}
 	var b bytes.Buffer
 	w := tar.NewWriter(&b)
 	for _, h := range []*tar.Header{

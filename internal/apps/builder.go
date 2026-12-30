@@ -173,6 +173,9 @@ func (s *Service) ensureBuilder(ctx context.Context, logf func(string, ...any)) 
 		if err := noRestart(ctx, cli); err != nil {
 			return nil, err
 		}
+		if err := writeBuildkitConfig(ctx, cli, buildkitName, conf); err != nil {
+			return nil, fmt.Errorf("configure buildkit: %w", err)
+		}
 		logf("Starting BuildKit")
 		if _, err := cli.ContainerStart(ctx, buildkitName, client.ContainerStartOptions{}); err != nil {
 			return nil, err
@@ -238,11 +241,8 @@ func (s *Service) createBuildkit(ctx context.Context, cli *client.Client, conf s
 	if err != nil {
 		return fmt.Errorf("create buildkit: %w", err)
 	}
-	if conf != "" {
-		if err := writeBuildkitConfig(ctx, cli, res.ID, conf); err != nil {
-			_, _ = cli.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true})
-			return fmt.Errorf("configure buildkit: %w", err)
-		}
+	if err := writeBuildkitConfig(ctx, cli, res.ID, conf); err != nil {
+		return fmt.Errorf("configure buildkit: %w", err)
 	}
 	logf("Starting BuildKit v%s", BuildkitVersion())
 	if _, err := cli.ContainerStart(ctx, res.ID, client.ContainerStartOptions{}); err != nil {

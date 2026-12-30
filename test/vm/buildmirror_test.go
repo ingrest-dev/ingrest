@@ -95,6 +95,13 @@ func TestBuildUsesDockerMirrors(t *testing.T) {
 		t.Fatal("BuildKit was created again without a change")
 	}
 
+	h.Run(t, "docker exec ingrest-buildkit rm /etc/buildkit/buildkitd.toml && docker stop ingrest-buildkit >/dev/null")
+	h.Commit(t, "mirrored", files("busybox:1.37.0-musl", "again"), "again")
+	h.WaitJob(t, h.deployApp(t, a.ID))
+	if created() != first || !strings.Contains(config(), gateway+":5999") {
+		t.Fatal("BuildKit started without its mirrors")
+	}
+
 	setMirrors("http://" + gateway + ":5998")
 	h.Commit(t, "mirrored", files("busybox:1.37.0-glibc", "three"), "three")
 	_, _, log := h.JobResult(t, h.deployApp(t, a.ID))
