@@ -41,7 +41,6 @@ var (
 	ErrUnknownKind = errors.New("unknown job kind")
 	ErrNotFound    = errors.New("job not found")
 	ErrFinished    = errors.New("job already finished")
-	ErrCanceled    = errors.New("job canceled")
 )
 
 type Handler func(ctx context.Context, run *Run) (any, error)
@@ -288,6 +287,29 @@ func (r *Runner) Start(ctx context.Context) error {
 	return nil
 }
 
+type panelKey struct{}
+
+func Outlive(ctx context.Context, limit, stopping time.Duration) (context.Context, context.CancelFunc) {
+	panel, ok := ctx.Value(panelKey{}).(<-chan struct{})
+	if !ok {
+		panel = ctx.Done()
+	}
+	out, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	go func() {
+		select {
+		case <-out.Done():
+			return
+		case <-panel:
+		}
+		select {
+		case <-out.Done():
+		case <-time.After(stopping):
+			cancel()
+		}
+	}()
+	return out, cancel
+}
+
 func (r *Runner) Wait() { r.wg.Wait() }
 
 func (r *Runner) TryHold(key string) (func(), bool) {
@@ -529,8 +551,7 @@ func (r *Runner) dispatch(ctx context.Context, rows []db.Job) {
 		}
 		r.locks[row.LockKey] = true
 		r.running++
-		jctx, stop := context.WithCancelCause(ctx)
-		cancel := func() { stop(ErrCanceled) }
+		jctx, cancel := context.WithCancel(context.WithValue(ctx, panelKey{}, ctx.Done()))
 		r.cancels[row.ID] = cancel
 		r.started[row.ID] = time.Now()
 		r.mu.Unlock()

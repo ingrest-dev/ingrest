@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
-
-	"github.com/ingrest-dev/ingrest/internal/jobs"
 )
 
 func TestStopWriters(t *testing.T) {
@@ -33,7 +31,7 @@ func TestStopWriters(t *testing.T) {
 	var stopped, started []string
 	failStop, missing, needs := "", "", map[string]string{}
 	var onStop func()
-	exited := make(chan struct{})
+	polls, exited := 0, make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/")
 		id := parts[max(0, len(parts)-2)]
@@ -52,14 +50,19 @@ func TestStopWriters(t *testing.T) {
 			}
 			stopped = append(stopped, id)
 			w.WriteHeader(http.StatusNoContent)
-		case strings.HasSuffix(r.URL.Path, "/wait"):
-			<-exited
-			if missing == id {
-				http.Error(w, `{"message":"timed out"}`, http.StatusInternalServerError)
+		case strings.HasSuffix(r.URL.Path, "/"+id+"/json"):
+			if polls++; polls == 1 {
+				http.Error(w, `{"message":"try again"}`, http.StatusInternalServerError)
 				return
 			}
-			started = append(started, "waited for "+id)
-			_, _ = io.WriteString(w, `{"StatusCode":0}`)
+			running := true
+			select {
+			case <-exited:
+				running = false
+				started = append(started, "saw the end of "+id)
+			default:
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"Id": id, "State": map[string]any{"Running": running}})
 		case strings.HasSuffix(r.URL.Path, "/start") && id == missing:
 			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
 		case strings.HasSuffix(r.URL.Path, "/start") && needs[id] != "" && !slices.Contains(started, needs[id]):
@@ -133,14 +136,15 @@ func TestStopWriters(t *testing.T) {
 	}
 	w, out = stop(ctx, true, "parent")
 	w.Restart(ctx, fine)
-	expect("canceled while stopping", out, "", "parent", "waited for looping", "looping")
+	expect("canceled while stopping", out, "", "parent", "saw the end of looping", "looping")
 
-	missing = "looping"
-	ctx, stopJob := context.WithCancelCause(t.Context())
-	onStop = func() { stopJob(jobs.ErrCanceled) }
+	exited = make(chan struct{})
+	ctx, cancel = context.WithCancel(t.Context())
+	onStop = cancel
 	w, out = stop(ctx, true, "parent")
+	w.shutdown = 300 * time.Millisecond
 	w.Restart(ctx, fine)
-	expect("still stopping", out, "looping is still stopping and stays off", "parent")
+	expect("still stopping", out, "looping did not stop in time and is not started again", "parent")
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil

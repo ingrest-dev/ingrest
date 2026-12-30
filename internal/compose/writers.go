@@ -44,6 +44,7 @@ func LinkIn(root *os.Root, rel string) (string, error) {
 const (
 	restartWait  = 5 * time.Minute
 	shutdownWait = 12 * time.Second
+	exitPoll     = 200 * time.Millisecond
 )
 
 type Stopped struct {
@@ -51,6 +52,8 @@ type Stopped struct {
 	out      io.Writer
 	items    []container.Summary
 	stopping bool
+	wait     time.Duration
+	shutdown time.Duration
 }
 
 func (w *Stopped) Any() bool { return w != nil && len(w.items) > 0 }
@@ -59,13 +62,10 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	if !w.Any() {
 		return
 	}
-	limit := restartWait
-	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), jobs.ErrCanceled) {
-		limit = shutdownWait
-	}
-	base := context.WithoutCancel(ctx)
-	ctx, cancel := context.WithTimeout(base, limit)
+	wait, cancel := jobs.Outlive(ctx, w.wait, w.shutdown)
 	defer cancel()
+	ctx, stop := jobs.Outlive(ctx, w.wait+w.wait/4, w.shutdown+w.shutdown/4)
+	defer stop()
 	left := slices.Clone(w.items)
 	slices.Reverse(left)
 	var last []container.Summary
@@ -74,19 +74,29 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	}
 	left, errs := w.startAll(ctx, left, check)
 	if len(last) > 0 {
-		res := w.api.ContainerWait(ctx, last[0].ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-		select {
-		case <-res.Result:
+		if w.exited(wait, last[0].ID) {
 			left = append(last, left...)
-		case err := <-res.Error:
-			_, _ = fmt.Fprintf(w.out, "warning: %s is still stopping and stays off: %v\n", canonicalName(last[0]), err)
+		} else {
+			_, _ = fmt.Fprintf(w.out, "warning: %s did not stop in time and is not started again\n", canonicalName(last[0]))
 		}
-		ctx, cancel := context.WithTimeout(base, limit/4)
-		defer cancel()
 		_, errs = w.startAll(ctx, left, check)
 	}
 	for _, err := range errs {
 		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
+	}
+}
+
+func (w *Stopped) exited(ctx context.Context, id string) bool {
+	for {
+		res, err := w.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if cerrdefs.IsNotFound(err) || err == nil && res.Container.State != nil && !res.Container.State.Running {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(exitPoll):
+		}
 	}
 }
 
@@ -140,7 +150,7 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 	if err != nil {
 		return nil, fmt.Errorf("list the containers of %s: %w", project, err)
 	}
-	w := &Stopped{api: api, out: out}
+	w := &Stopped{api: api, out: out, wait: restartWait, shutdown: shutdownWait}
 	for _, c := range res.Items {
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {
 			continue
