@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,10 +32,15 @@ func TestStopWriters(t *testing.T) {
 	var stopped, started []string
 	failStop, missing, needs := "", "", map[string]string{}
 	var onStop func()
-	broken, polls, exited := false, 0, make(chan struct{})
+	type faulty func(w http.ResponseWriter, r *http.Request) bool
+	var fault atomic.Pointer[faulty]
+	polls, exited := 0, make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/")
 		id := parts[max(0, len(parts)-2)]
+		if f := fault.Load(); f != nil && (*f)(w, r) {
+			return
+		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			_ = json.NewEncoder(w).Encode(boxes)
@@ -51,7 +57,7 @@ func TestStopWriters(t *testing.T) {
 			stopped = append(stopped, id)
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/"+id+"/json"):
-			if polls++; polls == 1 || broken {
+			if polls++; polls == 1 {
 				http.Error(w, `{"message":"try again"}`, http.StatusInternalServerError)
 				return
 			}
@@ -142,21 +148,58 @@ func TestStopWriters(t *testing.T) {
 	ctx, cancel = context.WithCancel(t.Context())
 	onStop = cancel
 	w, out = stop(ctx, true, "parent")
-	w.shutdown = 300 * time.Millisecond
+	w.limits.shutdown = 300 * time.Millisecond
 	w.Restart(ctx, fine)
 	expect("still stopping", out, "looping did not stop in time and is not started again", "parent")
 
-	broken = true
-	ctx, cancel = context.WithCancel(t.Context())
-	onStop = cancel
-	w, out = stop(ctx, true, "parent")
-	w.silence = 300 * time.Millisecond
-	began := time.Now()
-	w.Restart(t.Context(), fine)
-	expect("Docker does not answer", out, "looping did not stop in time and is not started again", "parent")
-	if took := time.Since(began); took > 10*time.Second {
-		t.Fatalf("waited %s for a silent Docker", took)
+	drop := func(w http.ResponseWriter) {
+		if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = c.Close()
+		}
 	}
+	onlyRestart := func(f func(w http.ResponseWriter, r *http.Request)) {
+		on := faulty(func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/looping/json") && !strings.HasSuffix(r.URL.Path, "/start") {
+				return false
+			}
+			f(w, r)
+			return true
+		})
+		fault.Store(&on)
+	}
+	for name, f := range map[string]func(w http.ResponseWriter, r *http.Request){
+		"Docker is down": func(w http.ResponseWriter, _ *http.Request) { drop(w) },
+		"Docker hangs":   func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+	} {
+		fault.Store(nil)
+		ctx, cancel = context.WithCancel(t.Context())
+		onStop = cancel
+		w, out = stop(ctx, true, "parent")
+		w.limits.docker, w.limits.inspect = 300*time.Millisecond, 100*time.Millisecond
+		onlyRestart(f)
+		began := time.Now()
+		w.Restart(t.Context(), fine)
+		expect(name, out, "looping did not stop in time and is not started again")
+		if !strings.Contains(out.String(), "parent did not start again") {
+			t.Fatalf("%s: nothing about parent: %s", name, out)
+		}
+		if took := time.Since(began); took > 10*time.Second {
+			t.Fatalf("%s: waited %s", name, took)
+		}
+	}
+
+	fault.Store(nil)
+	failStop, onStop = "", nil
+	w, out = stop(t.Context(), false, all...)
+	var misses atomic.Int32
+	onlyRestart(func(w http.ResponseWriter, _ *http.Request) {
+		if misses.Add(1) == 3 {
+			fault.Store(nil)
+		}
+		drop(w)
+	})
+	w.Restart(t.Context(), fine)
+	expect("Docker comes back", out, "", "device", "looping", "parent")
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil
