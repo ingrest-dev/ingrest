@@ -66,7 +66,9 @@ func Accept(ctx context.Context, w http.ResponseWriter, r *http.Request) (*yamux
 type Port struct {
 	socket string
 	repo   string
+	reads  bool
 	srv    *http.Server
+	ln     net.Listener
 	tr     *http.Transport
 
 	mu     sync.Mutex
@@ -76,6 +78,14 @@ type Port struct {
 }
 
 func Open(ctx context.Context, socket, repo string) (*Port, error) {
+	return open(ctx, socket, repo, false)
+}
+
+func OpenReadOnly(ctx context.Context, socket, repo string) (*Port, error) {
+	return open(ctx, socket, repo, true)
+}
+
+func open(ctx context.Context, socket, repo string, reads bool) (*Port, error) {
 	if len(socket) > maxSocket {
 		return nil, errors.New("the socket path is too long: " + socket)
 	}
@@ -93,7 +103,7 @@ func Open(ctx context.Context, socket, repo string) (*Port, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	p := &Port{socket: socket, repo: repo, lost: time.Now()}
+	p := &Port{socket: socket, repo: repo, reads: reads, ln: ln, lost: time.Now()}
 	p.tr = &http.Transport{
 		DialContext:        func(context.Context, string, string) (net.Conn, error) { return p.dial() },
 		MaxConnsPerHost:    maxStreams,
@@ -203,7 +213,11 @@ func (p *Port) Close() error {
 	if sess != nil {
 		_ = sess.Close()
 	}
-	return p.srv.Close()
+	err := p.srv.Close()
+	if lerr := p.ln.Close(); lerr != nil && !errors.Is(lerr, net.ErrClosed) {
+		err = errors.Join(err, lerr)
+	}
+	return err
 }
 
 func allowed(method, name string) bool {
@@ -237,7 +251,7 @@ func (p *Port) handler() http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, ok := strings.CutPrefix(r.URL.Path, "/"+p.repo+"/")
-		if !ok || !allowed(r.Method, name) {
+		if !ok || !allowed(r.Method, name) || p.reads && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.NotFound(w, r)
 			return
 		}

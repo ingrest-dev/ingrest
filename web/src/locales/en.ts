@@ -6292,6 +6292,11 @@ export default {
         tooBig: "{{name}} is larger than 1 MiB, the limit for these files",
         find: "Find backups",
       },
+      offers: {
+        title: "Computers",
+        hint: "Copies of other servers that Ingrest Desktop offers from a computer. This server only reads them.",
+        server: "Backups of {{server}}",
+      },
       sources: {
         title: "Backups",
         hint: "Choose a snapshot. Restore data brings its folders, volumes and databases onto this server. Move sites and apps here brings the sites, git apps and databases of a panel snapshot. Prepare restore copies the panel files from it and checks them; nothing changes until you restore.",

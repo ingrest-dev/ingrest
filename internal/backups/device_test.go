@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
@@ -29,14 +28,15 @@ import (
 
 type deviceRig struct {
 	*testing.T
-	s    *Service
-	pc   *devlinktest.Device
-	made *BackupDeviceCreated
-	url  string
-	src  string
+	s      *Service
+	pc     *devlinktest.Device
+	made   *BackupDeviceCreated
+	url    string
+	src    string
+	runner *jobs.Runner
 
 	mu    sync.Mutex
-	clock time.Time
+	ahead time.Duration
 }
 
 func newDeviceRig(t *testing.T) *deviceRig {
@@ -48,15 +48,15 @@ func newDeviceRig(t *testing.T) *deviceRig {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
 	s.deps.Sockets = sockets
-	r := &deviceRig{T: t, s: s, src: t.TempDir(), pc: &devlinktest.Device{Dir: t.TempDir()}, clock: time.Now()}
+	r := &deviceRig{T: t, s: s, src: t.TempDir(), pc: &devlinktest.Device{Dir: t.TempDir()}}
 	s.now = func() time.Time {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.clock
+		return time.Now().Add(r.ahead)
 	}
 	writeTree(t, r.src, map[string]string{"a.txt": "one"})
 	runner := jobs.NewRunner(s.deps.Store, events.NewBroker(), 4)
-	s.deps.Runner = runner
+	s.deps.Runner, r.runner = runner, runner
 	runner.Register(jobs.Kind{Name: JobBackup, Handler: func(ctx context.Context, run *jobs.Run) (any, error) {
 		var p RunParams
 		if err := run.Params(&p); err != nil {
@@ -69,8 +69,9 @@ func newDeviceRig(t *testing.T) *deviceRig {
 	if err := runner.Start(jctx); err != nil {
 		t.Fatal(err)
 	}
-	mux := chi.NewRouter()
+	mux := http.NewServeMux()
 	mux.HandleFunc(DeviceChannelPath, s.DeviceChannel)
+	mux.HandleFunc(OfferChannelPath, s.OfferChannel)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if scope := req.Header.Get("Test-Scope"); scope != "" {
 			req = req.WithContext(auth.WithPrincipal(req.Context(), &auth.Principal{Source: auth.SourceToken, TokenID: "t", Scopes: []string{scope}}))
@@ -95,7 +96,7 @@ func (r *deviceRig) create(schedule string) {
 func (r *deviceRig) skip(d time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.clock = r.clock.Add(d)
+	r.ahead += d
 }
 
 func (r *deviceRig) channel(id string) string {

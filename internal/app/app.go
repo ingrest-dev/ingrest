@@ -813,6 +813,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Uploads = files.NewUploads(a.Files, a.Audit, func(path string) {
 		hub.Publish(api.Change{Op: "uploadFile", Tag: "Files", Target: path, Scope: "files:write"})
 	})
+	a.Server.Mount(backups.OfferChannelPath, http.HandlerFunc(a.Backups.OfferChannel))
 	a.Server.Mount(backups.DeviceChannelPath, http.HandlerFunc(a.Backups.DeviceChannel))
 	a.Server.Mount(files.UploadPath, a.Uploads)
 	a.Server.Mount(files.UploadPath+"/*", a.Uploads)

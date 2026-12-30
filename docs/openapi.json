@@ -3619,6 +3619,92 @@
         },
         "type": "object"
       },
+      "BackupOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "keys": {
+            "description": "Send it as keys to inspectPanelRestore and the calls after it",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "server",
+          "connected",
+          "created_at",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "BackupOfferCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "storage_key": {
+            "description": "Goes into X-Ingrest-Storage-Key; shown only once",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "storage_key"
+        ],
+        "type": "object"
+      },
+      "BackupOfferInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Name of the computer",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "password": {
+            "description": "Password of the restic repository; kept in memory only",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "repository": {
+            "description": "repository from createBackupDevice of that server",
+            "format": "uuid",
+            "type": "string"
+          },
+          "server": {
+            "description": "Name of the server the copies were made on",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "server",
+          "repository",
+          "password"
+        ],
+        "type": "object"
+      },
       "BackupOverviewOutBody": {
         "additionalProperties": false,
         "properties": {
@@ -17325,6 +17411,21 @@
           "packages",
           "reboot_required",
           "checking"
+        ],
+        "type": "object"
+      },
+      "OffersOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackupOffer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -40103,6 +40204,164 @@
           }
         ],
         "summary": "Start keeping backups on a computer with Ingrest Desktop",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device-offers": {
+      "get": {
+        "operationId": "listBackupOffers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffersOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Copies of other servers that connected computers offer to restore from",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": true,
+        "x-ingrest-scope": "backups:write",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      },
+      "post": {
+        "description": "The offer and its password live in memory until the channel has been closed for ten minutes. The server only reads the copies; what to restore is chosen in the panel.",
+        "operationId": "createBackupOffer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupOfferInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOfferCreated"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Offer the copies of another server, kept on this computer",
+        "tags": [
+          "Backups"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "backups:device",
+        "x-ingrest-session": false,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/backups/device-offers/{id}": {
+      "delete": {
+        "operationId": "deleteBackupOffer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "storage_key from createBackupDevice",
+            "in": "header",
+            "name": "X-Ingrest-Storage-Key",
+            "schema": {
+              "description": "storage_key from createBackupDevice",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Stop offering copies",
         "tags": [
           "Backups"
         ],

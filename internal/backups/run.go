@@ -1868,6 +1868,7 @@ func (s *Service) tick(ctx context.Context) {
 	for _, a := range act {
 		busy[a.SetID] = true
 	}
+	s.sweepOffers()
 	devices := s.deviceSets(ctx)
 	now := s.now()
 	for _, r := range rows {

@@ -1532,6 +1532,45 @@ export type BackupKeep = {
     yearly?: number;
 };
 
+export type BackupOffer = {
+    connected: boolean;
+    created_at: string;
+    id: string;
+    /**
+     * Send it as keys to inspectPanelRestore and the calls after it
+     */
+    keys: string;
+    name: string;
+    server: string;
+};
+
+export type BackupOfferCreated = {
+    id: string;
+    /**
+     * Goes into X-Ingrest-Storage-Key; shown only once
+     */
+    storage_key: string;
+};
+
+export type BackupOfferInput = {
+    /**
+     * Name of the computer
+     */
+    name: string;
+    /**
+     * Password of the restic repository; kept in memory only
+     */
+    password: string;
+    /**
+     * repository from createBackupDevice of that server
+     */
+    repository: string;
+    /**
+     * Name of the server the copies were made on
+     */
+    server: string;
+};
+
 export type BackupOverviewOutBody = {
     access: StorageAccessState;
     keys: KeysState;
@@ -7295,6 +7334,10 @@ export type OsUpdates = {
     reboot_required: boolean;
     security: number;
     total: number;
+};
+
+export type OffersOutBody = {
+    items: Array<BackupOffer>;
 };
 
 export type OutboundBaseline = {
@@ -17506,6 +17549,89 @@ export type CreateBackupDeviceResponses = {
 };
 
 export type CreateBackupDeviceResponse = CreateBackupDeviceResponses[keyof CreateBackupDeviceResponses];
+
+export type ListBackupOffersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/device-offers';
+};
+
+export type ListBackupOffersErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupOffersError = ListBackupOffersErrors[keyof ListBackupOffersErrors];
+
+export type ListBackupOffersResponses = {
+    /**
+     * OK
+     */
+    200: OffersOutBody;
+};
+
+export type ListBackupOffersResponse = ListBackupOffersResponses[keyof ListBackupOffersResponses];
+
+export type CreateBackupOfferData = {
+    body: BackupOfferInput;
+    path?: never;
+    query?: never;
+    url: '/backups/device-offers';
+};
+
+export type CreateBackupOfferErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateBackupOfferError = CreateBackupOfferErrors[keyof CreateBackupOfferErrors];
+
+export type CreateBackupOfferResponses = {
+    /**
+     * Created
+     */
+    201: BackupOfferCreated;
+};
+
+export type CreateBackupOfferResponse = CreateBackupOfferResponses[keyof CreateBackupOfferResponses];
+
+export type DeleteBackupOfferData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device-offers/{id}';
+};
+
+export type DeleteBackupOfferErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupOfferError = DeleteBackupOfferErrors[keyof DeleteBackupOfferErrors];
+
+export type DeleteBackupOfferResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupOfferResponse = DeleteBackupOfferResponses[keyof DeleteBackupOfferResponses];
 
 export type ListBackupDeviceSourcesData = {
     body?: never;

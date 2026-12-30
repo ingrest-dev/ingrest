@@ -24,7 +24,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
-var deviceOps = []string{"createBackupDevice", "updateBackupDevice", "runBackupDevice", "deleteBackupDevice"}
+var deviceOps = []string{"createBackupDevice", "updateBackupDevice", "runBackupDevice", "deleteBackupDevice", "createBackupOffer", "deleteBackupOffer"}
 
 var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "pairApp", "setup"}
 

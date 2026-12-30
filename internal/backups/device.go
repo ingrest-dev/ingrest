@@ -127,9 +127,10 @@ type liveDevice struct {
 }
 
 type deviceHub struct {
-	mu    sync.Mutex
-	grace time.Duration
-	live  map[string]*liveDevice
+	mu     sync.Mutex
+	grace  time.Duration
+	live   map[string]*liveDevice
+	offers map[string]*deviceOffer
 }
 
 func (s *Service) liveDevice(id, repo string) (*liveDevice, error) {

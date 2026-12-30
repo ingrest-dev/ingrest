@@ -9,8 +9,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
 	"github.com/ingrest-dev/ingrest/internal/auth"
@@ -57,7 +55,7 @@ func deviceErr(err error) error {
 	switch {
 	case errors.Is(err, ErrDeviceKey):
 		return api.Forbidden("storage_key", err.Error())
-	case errors.Is(err, ErrDeviceLimit):
+	case errors.Is(err, ErrDeviceLimit), errors.Is(err, ErrOfferLimit):
 		return api.Conflict("device_limit", err.Error())
 	case errors.Is(err, ErrBusy):
 		return api.Conflict("busy", err.Error())
@@ -197,52 +195,64 @@ func registerDevices(r *api.Registry, svc *Service, tag string) {
 		audit.SetTarget(ctx, name)
 		return nil, nil
 	})
+	registerOffers(r, svc, tag)
+}
+
+func refuseChannel(w http.ResponseWriter, err error) {
+	var se *api.Error
+	if !errors.As(err, &se) {
+		slog.Error("backup device channel", "err", err)
+		se = api.NewError(http.StatusInternalServerError, "internal", "internal error")
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(se.GetStatus())
+	_ = json.NewEncoder(w).Encode(se)
+}
+
+func channelAllowed(ctx context.Context) error {
+	p := auth.PrincipalFrom(ctx)
+	switch {
+	case p == nil:
+		return api.Unauthorized()
+	case !p.Allows(auth.ScopeBackupsDevice):
+		return api.Forbidden("scope", "the token has no scope "+auth.ScopeBackupsDevice)
+	}
+	return nil
+}
+
+func (s *Service) serveChannel(w http.ResponseWriter, r *http.Request, port *devlink.Port, name string, up func()) {
+	sess, err := devlink.Accept(r.Context(), w, r)
+	if err != nil {
+		slog.Debug("backup device channel", "name", name, "err", err)
+		return
+	}
+	_ = port.Attach(r.Context(), sess, func() {
+		s.changed("backupDeviceConnected", name)
+		up()
+	})
+	s.changed("backupDeviceDisconnected", name)
 }
 
 func (s *Service) DeviceChannel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	refuse := func(err error) {
-		var se *api.Error
-		if !errors.As(err, &se) {
-			slog.Error("backup device channel", "err", err)
-			se = api.NewError(http.StatusInternalServerError, "internal", "internal error")
-		}
-		w.Header().Set("Content-Type", "application/problem+json")
-		w.WriteHeader(se.GetStatus())
-		_ = json.NewEncoder(w).Encode(se)
-	}
-	p := auth.PrincipalFrom(ctx)
-	switch {
-	case p == nil:
-		refuse(api.Unauthorized())
-		return
-	case !p.Allows(auth.ScopeBackupsDevice):
-		refuse(api.Forbidden("scope", "the token has no scope "+auth.ScopeBackupsDevice))
+	if err := channelAllowed(ctx); err != nil {
+		refuseChannel(w, err)
 		return
 	}
-	st, set, err := s.deviceRow(ctx, chi.URLParam(r, "id"), r.Header.Get(StorageKeyHeader))
+	st, set, err := s.deviceRow(ctx, r.PathValue("id"), r.Header.Get(StorageKeyHeader))
 	if err != nil {
-		refuse(deviceErr(err))
+		refuseChannel(w, deviceErr(err))
 		return
 	}
 	live, err := s.liveDevice(st.ID, set.ID)
 	if err != nil {
-		refuse(err)
+		refuseChannel(w, err)
 		return
 	}
 	if _, err := s.storageRow(ctx, st.ID); err != nil {
 		s.dropDevice(st.ID)
-		refuse(deviceErr(err))
+		refuseChannel(w, deviceErr(err))
 		return
 	}
-	sess, err := devlink.Accept(ctx, w, r)
-	if err != nil {
-		slog.Debug("backup device channel", "storage", st.ID, "err", err)
-		return
-	}
-	_ = live.port.Attach(ctx, sess, func() {
-		s.changed("backupDeviceConnected", st.Name)
-		s.poke()
-	})
-	s.changed("backupDeviceDisconnected", st.Name)
+	s.serveChannel(w, r, live.port, st.Name, s.poke)
 }

@@ -352,7 +352,10 @@ function job(id: string, status: string) {
   };
 }
 
+let offers: unknown[] = [];
+
 beforeEach(() => {
+  offers = [];
   calls = [];
   queries = [];
   staged = false;
@@ -394,6 +397,7 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (path === "/backups/panel-restore/inspect") return respond({ sources });
+    if (path === "/backups/device-offers") return respond({ items: offers });
     if (path === "/backups/panel-restore/stage" && (body as { purpose?: string }).purpose) {
       shown = moveReport;
       return respond({ job_id: "stage1", status: "queued" }, 202);
@@ -1754,4 +1758,26 @@ it("reads the new stage when the move was prepared again before the import", asy
       ],
     },
   ]);
+});
+
+it("opens a copy offered by a computer", async () => {
+  offers = [
+    { id: "o1", name: "MacBook", server: "web-1", connected: true, keys: "computer:o1" },
+    { id: "o2", name: "Desktop", server: "web-2", connected: false, keys: "computer:o2" },
+  ];
+  await using screen = await render(<PanelRestorePage />, { path: "/backups/restore" });
+  await expect.element(screen.getByText("Backups of web-1")).toBeVisible();
+  await expect.element(screen.getByText("Not connected")).toBeVisible();
+  const buttons = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("li button")].map((b) => b.disabled);
+  expect(buttons()).toEqual([false, true]);
+  document.querySelector<HTMLButtonElement>("li button")!.click();
+  await expect.element(screen.getByText(sources[1].set, { exact: true })).toBeVisible();
+  expect(calls.find((c) => c.path === "/backups/panel-restore/inspect")!.body).toEqual({
+    keys: "computer:o1",
+  });
+  await screen.getByRole("button", { name: "Prepare restore" }).click();
+  await expect
+    .poll(() => calls.find((c) => c.path === "/backups/panel-restore/stage")?.body)
+    .toMatchObject({ keys: "computer:o1" });
 });

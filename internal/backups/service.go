@@ -122,7 +122,7 @@ type Service struct {
 }
 
 func NewService(deps Deps) *Service {
-	return &Service{deps: deps, devices: deviceHub{grace: deviceGrace, live: map[string]*liveDevice{}}, now: time.Now, free: freeBytes, room: plainRoom, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+	return &Service{deps: deps, devices: deviceHub{grace: deviceGrace, live: map[string]*liveDevice{}, offers: map[string]*deviceOffer{}}, now: time.Now, free: freeBytes, room: plainRoom, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
 }
 
 func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
