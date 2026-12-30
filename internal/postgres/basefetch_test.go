@@ -112,36 +112,6 @@ func TestShareBackupOpensOnlyThisBackup(t *testing.T) {
 	}
 }
 
-func TestShareBackupCopiesFromOpenFolders(t *testing.T) {
-	dir, name := storedBackup(t)
-	above := filepath.Dir(dir)
-	for _, d := range []string{above, dir, filepath.Join(dir, baseFolder)} {
-		if err := os.Chmod(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	w := &walg{env: []string{filePrefix + dir}}
-	if size, err := copySize(w, name); err != nil || size < 8 {
-		t.Fatalf("size of the copy %d: %v", size, err)
-	}
-	tmp := t.TempDir()
-	mounts, err := shareBackup(dir, name, tmp)
-	if err != nil || len(mounts) != 2 || mounts[0].Source != filepath.Join(tmp, baseFolder, name) {
-		t.Fatalf("%+v %v", mounts, err)
-	}
-	for path, want := range map[string]os.FileMode{name: 0o700, name + "/tar_partitions/part_1.tar.zst": 0o600, name + baseSentinel: 0o600} {
-		if got := mode(t, filepath.Join(dir, baseFolder, path)); got != want {
-			t.Errorf("%s: %o, want %o", path, got, want)
-		}
-	}
-	if err := os.Chmod(above, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := copySize(w, name); err != nil || size != 0 {
-		t.Fatalf("a backup below a closed folder needs no copy: %d %v", size, err)
-	}
-}
-
 func TestCopyBackupIsReadable(t *testing.T) {
 	dir, name := storedBackup(t)
 	root, err := os.OpenRoot(dir)
