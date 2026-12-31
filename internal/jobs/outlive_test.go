@@ -76,3 +76,33 @@ func TestOutliveOutsideAJob(t *testing.T) {
 		}
 	})
 }
+
+func TestOutliveAfterAnOwnLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stop bool
+		want time.Duration
+	}{
+		"the work ran out of time": {want: time.Hour},
+		"the panel stops":          {stop: true, want: time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				panel, stop := context.WithCancel(t.Context())
+				defer stop()
+				ctx, cancel := context.WithTimeout(WithPanelStop(panel), time.Second)
+				defer cancel()
+				<-ctx.Done()
+				if tc.stop {
+					stop()
+				}
+				began := time.Now()
+				out, end := Outlive(ctx, time.Hour, time.Minute)
+				defer end()
+				<-out.Done()
+				if got := time.Since(began); got != tc.want {
+					t.Fatalf("lived %s, want %s", got, tc.want)
+				}
+			})
+		})
+	}
+}

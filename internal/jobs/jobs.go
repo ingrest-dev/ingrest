@@ -289,6 +289,10 @@ func (r *Runner) Start(ctx context.Context) error {
 
 type panelKey struct{}
 
+func WithPanelStop(panel context.Context) context.Context {
+	return context.WithValue(panel, panelKey{}, panel.Done())
+}
+
 func Outlive(ctx context.Context, limit, stopping time.Duration) (context.Context, context.CancelFunc) {
 	panel, ok := ctx.Value(panelKey{}).(<-chan struct{})
 	if !ok {
@@ -551,7 +555,7 @@ func (r *Runner) dispatch(ctx context.Context, rows []db.Job) {
 		}
 		r.locks[row.LockKey] = true
 		r.running++
-		jctx, cancel := context.WithCancel(context.WithValue(ctx, panelKey{}, ctx.Done()))
+		jctx, cancel := context.WithCancel(WithPanelStop(ctx))
 		r.cancels[row.ID] = cancel
 		r.started[row.ID] = time.Now()
 		r.mu.Unlock()

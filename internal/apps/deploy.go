@@ -335,7 +335,7 @@ func (s *Service) restoreHeld(ctx context.Context, rel db.AppRelease) (bool, err
 		}
 		defer release()
 	}
-	ctx, cancel := context.WithTimeout(ctx, restoreLimit)
+	ctx, cancel := context.WithTimeout(jobs.WithPanelStop(ctx), restoreLimit)
 	defer cancel()
 	return true, s.restoreLive(ctx, rel)
 }
