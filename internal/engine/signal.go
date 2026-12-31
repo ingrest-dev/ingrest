@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,41 +17,41 @@ const idLen = 64
 
 var procDir = "/proc"
 
+var ErrUnknownProcess = errors.New("cannot tell that the process belongs to the container")
+
 func SignalProcess(ctx context.Context, rt Runtime, id, signal string) error {
 	sig := unix.SignalNum("SIG" + signal)
 	if sig == 0 {
 		return fmt.Errorf("unknown signal %s", signal)
 	}
-	if p := ownProcess(ctx, rt, id); p != nil {
-		defer func() { _ = p.Release() }()
-		return p.Signal(sig)
-	}
-	return rt.SignalContainer(ctx, id, signal)
-}
-
-func ownProcess(ctx context.Context, rt Runtime, id string) *os.Process {
 	api, err := APIOf(rt)
 	if err != nil {
-		return nil
+		return err
 	}
 	res, err := api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-	if err != nil || res.Container.State == nil || !res.Container.State.Running || res.Container.State.Paused || res.Container.State.Pid <= 1 {
-		return nil
-	}
-	pid := res.Container.State.Pid
-	p, err := os.FindProcess(pid)
 	if err != nil {
+		return err
+	}
+	st := res.Container.State
+	if st != nil && st.Restarting {
 		return nil
 	}
+	if st == nil || !st.Running || st.Pid <= 1 {
+		return fmt.Errorf("container %s is not running", id)
+	}
+	p, err := os.FindProcess(st.Pid)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = p.Release() }()
 	uid := 0
 	if rt.User() != "" {
 		uid = SocketOwner(rt.Socket())
 	}
-	if !inContainer(pid, uid, res.Container.ID) {
-		_ = p.Release()
-		return nil
+	if !inContainer(st.Pid, uid, res.Container.ID) {
+		return fmt.Errorf("%w: pid %d", ErrUnknownProcess, st.Pid)
 	}
-	return p
+	return p.Signal(sig)
 }
 
 func inContainer(pid, uid int, id string) bool {

@@ -631,7 +631,12 @@ func (s *Service) notify(ctx context.Context, runtimes []engine.Runtime, name, s
 		}
 		if signal != "" {
 			fmt.Fprintf(out, "sending %s to %s\n", signal, name)
-			return engine.SignalProcess(ctx, rt, cur.ID, signal)
+			err := engine.SignalProcess(ctx, rt, cur.ID, signal)
+			if !errors.Is(err, engine.ErrUnknownProcess) {
+				return err
+			}
+			fmt.Fprintf(out, "warning: %v; Docker sends the signal and counts %s as stopped by hand: with the restart policy unless-stopped it stays off after a reboot\n", err, name)
+			return rt.SignalContainer(ctx, cur.ID, signal)
 		}
 		fmt.Fprintf(out, "restarting %s\n", name)
 		if err := rt.StopContainer(ctx, cur.ID, stopTimeout); err != nil {
