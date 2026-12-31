@@ -631,7 +631,7 @@ func (s *Service) notify(ctx context.Context, runtimes []engine.Runtime, name, s
 		}
 		if signal != "" {
 			fmt.Fprintf(out, "sending %s to %s\n", signal, name)
-			return rt.SignalContainer(ctx, cur.ID, signal)
+			return engine.SignalProcess(ctx, rt, cur.ID, signal)
 		}
 		fmt.Fprintf(out, "restarting %s\n", name)
 		if err := rt.StopContainer(ctx, cur.ID, stopTimeout); err != nil {
