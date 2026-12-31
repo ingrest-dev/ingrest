@@ -72,37 +72,90 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	}
 	ctx, cancel := jobs.Outlive(ctx, w.limits.total, w.limits.shutdown)
 	defer cancel()
-	left := slices.Clone(w.items)
-	slices.Reverse(left)
-	var busy []container.Summary
-	if w.stopping {
-		busy, left = left[:1], left[1:]
-	}
-	second := *w
-	second.out = &lockedWriter{out: w.out}
-	w.out = second.out
-	var late []container.Summary
-	var errs, lateErrs []error
-	stopped := true
+	out := &lockedWriter{out: w.out}
+	all := &tally{working: len(w.items)}
+	errs := make([]error, len(w.items))
 	var wg sync.WaitGroup
-	if len(busy) > 0 {
-		wg.Go(func() {
-			if stopped = second.ended(ctx, busy[0].ID); stopped {
-				late, lateErrs = second.bringUp(ctx, busy, check)
-			}
-		})
+	for i, c := range w.items {
+		one := *w
+		one.out, one.stopping = out, w.stopping && i == len(w.items)-1
+		wg.Go(func() { errs[i] = one.bringUp(ctx, c, all, check) })
 	}
-	left, errs = w.bringUp(ctx, left, check)
 	wg.Wait()
-	errs = append(lateErrs, errs...)
-	if len(busy) > 0 && stopped && len(errs) > 0 && ctx.Err() == nil {
-		_, errs = w.bringUp(ctx, append(late, left...), check)
+	for _, err := range slices.Backward(errs) {
+		if err != nil {
+			_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
+		}
 	}
-	if !stopped {
-		_, _ = fmt.Fprintf(w.out, "warning: %s did not stop in time and is not started again\n", canonicalName(busy[0]))
+}
+
+func (w *Stopped) bringUp(ctx context.Context, c container.Summary, all *tally, check func(paths []string) error) (err error) {
+	defer func() { all.finish(err == nil) }()
+	if w.stopping && !w.ended(ctx, c.ID) {
+		return fmt.Errorf("%s did not stop in time and is not started again", canonicalName(c))
 	}
-	for _, err := range errs {
-		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
+	w.answered = time.Now()
+	for {
+		seen := all.started()
+		if err = w.start(ctx, c, check); err == nil {
+			return nil
+		}
+		if w.heard(err) {
+			if !all.another(ctx, seen) {
+				return err
+			}
+			continue
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			w.alive(ctx)
+		}
+		if !w.again(ctx) {
+			return err
+		}
+	}
+}
+
+type tally struct {
+	mu                   sync.Mutex
+	working, waiting, up int
+}
+
+func (t *tally) finish(started bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.working--
+	if started {
+		t.up++
+		t.working, t.waiting = t.working+t.waiting, 0
+	}
+}
+
+func (t *tally) started() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.up
+}
+
+func (t *tally) another(ctx context.Context, seen int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.up != seen {
+		return true
+	}
+	t.working--
+	t.waiting++
+	for more := true; ; {
+		if t.up != seen {
+			return true
+		}
+		if t.working == 0 || !more {
+			t.waiting--
+			t.working++
+			return false
+		}
+		t.mu.Unlock()
+		more = pause(ctx)
+		t.mu.Lock()
 	}
 }
 
@@ -115,16 +168,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.out.Write(p)
-}
-
-func (w *Stopped) bringUp(ctx context.Context, left []container.Summary, check func(paths []string) error) ([]container.Summary, []error) {
-	w.answered = time.Now()
-	for {
-		rest, errs, retry := w.startAll(ctx, left, check)
-		if left = rest; !retry || !w.again(ctx) {
-			return left, errs
-		}
-	}
 }
 
 func (w *Stopped) ended(ctx context.Context, id string) bool {
@@ -153,11 +196,11 @@ func (w *Stopped) heard(err error) bool {
 	return true
 }
 
-func (w *Stopped) alive(ctx context.Context) bool {
+func (w *Stopped) alive(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, w.limits.inspect)
 	defer cancel()
 	_, err := w.api.Ping(ctx, client.PingOptions{})
-	return w.heard(err)
+	w.heard(err)
 }
 
 func pause(ctx context.Context) bool {
@@ -177,41 +220,6 @@ func (w *Stopped) running(ctx context.Context, id string) (bool, error) {
 		return false, nil
 	}
 	return err == nil && (res.Container.State == nil || res.Container.State.Running), err
-}
-
-func (w *Stopped) startAll(ctx context.Context, left []container.Summary, check func(paths []string) error) ([]container.Summary, []error, bool) {
-	for {
-		var failed []container.Summary
-		var errs []error
-		slow := false
-		for i, c := range left {
-			err := w.start(ctx, c, check)
-			heard := w.heard(err)
-			if err == nil {
-				continue
-			}
-			failed, errs = append(failed, c), append(errs, err)
-			if heard {
-				continue
-			}
-			if !errors.Is(err, context.DeadlineExceeded) || !w.alive(ctx) {
-				return append(failed, left[i+1:]...), append(errs, silent(left[i+1:])...), true
-			}
-			slow = true
-		}
-		if slow || len(failed) == len(left) {
-			return failed, errs, slow
-		}
-		left = failed
-	}
-}
-
-func silent(left []container.Summary) []error {
-	errs := make([]error, 0, len(left))
-	for _, c := range left {
-		errs = append(errs, fmt.Errorf("%s did not start again: no answer from Docker in time", canonicalName(c)))
-	}
-	return errs
 }
 
 func unreachable(err error) bool {
@@ -289,19 +297,18 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 }
 
 func writesTo(ctx context.Context, api *client.Client, c container.Summary, paths []string) (bool, error) {
-	var unread error
+	writes := false
 	for _, m := range c.Mounts {
 		if !m.RW {
 			continue
 		}
 		source, err := mountSource(ctx, api, m)
 		if err != nil && !cerrdefs.IsNotFound(err) {
-			unread = fmt.Errorf("find the folder of volume %s in %s: %w", m.Name, canonicalName(c), err)
-		} else if holds(source, paths) {
-			return true, nil
+			return false, fmt.Errorf("find the folder of volume %s in %s: %w", m.Name, canonicalName(c), err)
 		}
+		writes = writes || holds(source, paths)
 	}
-	return false, unread
+	return writes, nil
 }
 
 func holds(dir string, paths []string) bool {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ func TestStopWriters(t *testing.T) {
 		{"Id": "device", "Names": []string{"/device"}, "State": "running", "Mounts": []any{map[string]any{"Type": "volume", "Name": "held", "Driver": "local", "Source": "/var/lib/docker/volumes/held/_data", "RW": true}}},
 	}
 	var stopped, started []string
+	var mu sync.Mutex
 	failStop, missing, needs := "", "", map[string]string{}
 	var onStop func()
 	type faulty func(w http.ResponseWriter, r *http.Request) bool
@@ -41,6 +43,8 @@ func TestStopWriters(t *testing.T) {
 		if f := fault.Load(); f != nil && (*f)(w, r) {
 			return
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			_ = json.NewEncoder(w).Encode(boxes)
@@ -98,6 +102,10 @@ func TestStopWriters(t *testing.T) {
 	}
 	expect := func(step string, out *strings.Builder, warns string, want ...string) {
 		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		slices.Sort(started)
+		slices.Sort(want)
 		if !slices.Equal(started, want) || strings.Contains(out.String(), "warning") != (warns != "") || !strings.Contains(out.String(), warns) {
 			t.Fatalf("%s: started %v, want %v: %s", step, started, want, out)
 		}
@@ -195,6 +203,8 @@ func TestStopWriters(t *testing.T) {
 	w.limits.docker, w.limits.inspect = 300*time.Millisecond, 100*time.Millisecond
 	onlyRestart(func(rw http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/start") {
+			mu.Lock()
+			defer mu.Unlock()
 			started = append(started, "parent")
 			rw.WriteHeader(http.StatusNoContent)
 			return
@@ -268,8 +278,9 @@ func TestStopWriters(t *testing.T) {
 	}
 	device := boxes[len(boxes)-1]["Mounts"].([]any)
 	boxes[len(boxes)-1]["Mounts"] = append([]any{map[string]any{"Type": "volume", "Name": "held", "Driver": "local", "RW": true}}, bind("/srv/app/data", true))
-	w, _ = stop(t.Context(), false, all...)
-	w.Restart(t.Context(), fine)
+	if w, _ = stop(t.Context(), true); w.Any() {
+		t.Fatalf("a container that could not start again is stopped")
+	}
 	boxes[len(boxes)-1]["Mounts"] = []any{map[string]any{"Type": "volume", "Name": "held", "Driver": "nfs", "Source": "/mnt/nfs", "RW": true}}
 	w, _ = stop(t.Context(), false, "parent", "looping")
 	w.Restart(t.Context(), fine)
@@ -295,6 +306,22 @@ func TestStopWriters(t *testing.T) {
 	w.Restart(ctx, fine)
 	expect("another start hangs while one stops", out, "parent did not start again", "saw the end of looping", "looping")
 	fault.Store(nil)
+
+	failStop, onStop, needs = "", nil, map[string]string{"looping": "parent"}
+	w, out = stop(t.Context(), false, all...)
+	w.limits.total = time.Second
+	hung = faulty(func(_ http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/device/start") {
+			return false
+		}
+		<-r.Context().Done()
+		return true
+	})
+	fault.Store(&hung)
+	w.Restart(t.Context(), fine)
+	expect("one hangs, two depend on each other", out, "device did not start again", "looping", "parent")
+	fault.Store(nil)
+	needs = nil
 	failStop, onStop = "", nil
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
