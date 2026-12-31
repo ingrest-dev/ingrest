@@ -56,7 +56,7 @@ func TestSignalProcess(t *testing.T) {
 		"no container id":              {rt: root, group: fmt.Sprintf(system, id), uids: "0 0 0 0", unknown: true},
 		"another runc":                 {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", runtime: "sysbox-runc", direct: true},
 		"runs in gVisor":               {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", runtime: "runsc", unknown: true},
-		"runs in a virtual machine":    {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", runtime: "kata", unknown: true},
+		"runs in a virtual machine":    {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", runtime: "runcvm", unknown: true},
 		"rootless":                     {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "101000 101000 101000 101000", direct: true},
 		"rootless names a system one":  {rt: bob, id: id, group: fmt.Sprintf(system, id), uids: "101000 101000 101000 101000", unknown: true},
 		"rootless names a root one":    {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "1234 0 0 0", unknown: true},
