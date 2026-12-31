@@ -2,18 +2,23 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { ShieldRuleItem, ShieldSiteItem } from "@/api/gen";
+import { sudoDone, sudoOpen } from "@/composables/sudo";
 import { render } from "../../../test/render";
 import ShieldRuleSheet from "./ShieldRuleSheet";
 
 const sites = [{ id: "s1", name: "shop", domain: "shop.test" }] as unknown as ShieldSiteItem[];
 
+let locked = false;
 const calls: { method: string; path: string; body: unknown }[] = [];
 
 beforeEach(() => {
   calls.length = 0;
+  locked = false;
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname;
     calls.push({ method: input.method, path, body: await input.json().catch(() => null) });
+    if (locked && input.method === "DELETE")
+      return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
     const data = path.endsWith("/preview")
       ? {
           hours: 24,
@@ -182,4 +187,33 @@ describe("ShieldRuleSheet TLS conditions", () => {
       ],
     });
   });
+});
+
+it("asks for sudo to delete an allow rule above a ban", async () => {
+  locked = true;
+  const rule = {
+    id: "r1",
+    name: "office",
+    action: "allow",
+    conditions: [{ field: "ip", op: "in", values: ["192.0.2.1"] }],
+  } as unknown as ShieldRuleItem;
+  const stop = sudoOpen.subscribe(() => {
+    if (!sudoOpen.get()) return;
+    locked = false;
+    queueMicrotask(() => sudoDone(true));
+  });
+  try {
+    await using screen = await render(<Harness fingerprints={false} rule={rule} />);
+    await userEvent.click(screen.getByText("open"));
+    await userEvent.click(page.getByRole("button", { name: "Delete" }).last());
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    const deletes = () => calls.filter((c) => c.method === "DELETE").map((c) => c.path);
+    await vi.waitFor(() =>
+      expect(deletes()).toEqual(["/api/v1/shield/rules/r1", "/api/v1/shield/rules/r1"]),
+    );
+    await vi.waitFor(() => expect(page.getByRole("alertdialog").query()).toBeNull());
+    await vi.waitFor(() => expect(page.getByRole("dialog").query()).toBeNull());
+  } finally {
+    stop();
+  }
 });

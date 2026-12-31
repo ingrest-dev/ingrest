@@ -300,7 +300,7 @@ func (d *Discovery) markDownLocked(t target) {
 }
 
 func (d *Discovery) awaitAnswer(t target, until time.Time) {
-	if ping(d.base, t.real, time.Until(until)) != pingOK {
+	if ping(d.base, t.real, time.Until(until)) == pingHung {
 		return
 	}
 	d.mu.Lock()

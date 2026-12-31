@@ -287,6 +287,33 @@ func (r *Runner) Start(ctx context.Context) error {
 	return nil
 }
 
+type panelKey struct{}
+
+func WithPanelStop(panel context.Context) context.Context {
+	return context.WithValue(panel, panelKey{}, panel.Done())
+}
+
+func Outlive(ctx context.Context, limit, stopping time.Duration) (context.Context, context.CancelFunc) {
+	panel, ok := ctx.Value(panelKey{}).(<-chan struct{})
+	if !ok {
+		panel = ctx.Done()
+	}
+	out, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	go func() {
+		select {
+		case <-out.Done():
+			return
+		case <-panel:
+		}
+		select {
+		case <-out.Done():
+		case <-time.After(stopping):
+			cancel()
+		}
+	}()
+	return out, cancel
+}
+
 func (r *Runner) Wait() { r.wg.Wait() }
 
 func (r *Runner) TryHold(key string) (func(), bool) {
@@ -528,7 +555,7 @@ func (r *Runner) dispatch(ctx context.Context, rows []db.Job) {
 		}
 		r.locks[row.LockKey] = true
 		r.running++
-		jctx, cancel := context.WithCancel(ctx)
+		jctx, cancel := context.WithCancel(WithPanelStop(ctx))
 		r.cancels[row.ID] = cancel
 		r.started[row.ID] = time.Now()
 		r.mu.Unlock()

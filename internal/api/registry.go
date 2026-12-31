@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +53,7 @@ type Op struct {
 	MaxBody      int64
 	ProxyTimeout time.Duration
 	Produces     []string
+	PlanBind     string
 }
 
 func (o *Op) MCP() bool { return !o.NoMCP && !o.Public && !o.SessionOnly }
@@ -96,12 +98,13 @@ type Registry struct {
 	audit    *audit.Recorder
 	ops      []*Op
 	onChange func(Change)
+	refused  *refusals
 }
 
 func (r *Registry) OnChange(fn func(Change)) { r.onChange = fn }
 
 func NewRegistry(humaAPI huma.API, rec *audit.Recorder) *Registry {
-	return &Registry{API: humaAPI, audit: rec}
+	return &Registry{API: humaAPI, audit: rec, refused: newRefusals()}
 }
 
 func (r *Registry) Ops() []*Op { return r.ops }
@@ -197,6 +200,7 @@ func Register[I, O any](r *Registry, op Op, handler func(context.Context, *I) (*
 	if _, stream := any((*O)(nil)).(*huma.StreamResponse); stream && len(op.Produces) == 0 {
 		panic("api: streamed operation " + op.ID + " needs Produces")
 	}
+	checkInput(op.ID, reflect.TypeFor[I]())
 	hop := r.operation(&op)
 	huma.Register(r.API, hop, func(ctx context.Context, in *I) (*O, error) {
 		out, err := handler(ctx, in)
@@ -214,7 +218,23 @@ func Register[I, O any](r *Registry, op Op, handler func(context.Context, *I) (*
 
 func RegisterSSE[I any](r *Registry, op Op, eventTypes map[string]any, handler func(context.Context, *I, sse.Sender)) {
 	op.ReadOnly, op.NoMCP, op.NoAudit = true, true, true
+	checkInput(op.ID, reflect.TypeFor[I]())
 	sse.Register(r.API, r.operation(&op), eventTypes, handler)
+}
+
+func checkInput(op string, t reflect.Type) {
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for f := range t.Fields() {
+		if !f.Anonymous {
+			continue
+		}
+		if !f.IsExported() {
+			panic("api: operation " + op + " embeds " + f.Type.String() + ", its parameters would be ignored: export the type")
+		}
+		checkInput(op, f.Type)
+	}
 }
 
 func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {
@@ -230,7 +250,7 @@ func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {
 			ctx = huma.WithContext(ctx, audit.WithCollector(ctx.Context()))
 		}
 		next(ctx)
-		if op.Public && p == nil && ctx.Status() == http.StatusTooManyRequests {
+		if op.Public && p == nil && ctx.Status() >= http.StatusBadRequest && !r.recordsRefusal(ctx) {
 			return
 		}
 		if logged || !op.NoAudit && audit.Forced(ctx.Context()) {
@@ -240,6 +260,17 @@ func (r *Registry) guard(op *Op) func(huma.Context, func(huma.Context)) {
 			}
 		}
 	}
+}
+
+func (r *Registry) recordsRefusal(ctx huma.Context) bool {
+	if ctx.Status() == http.StatusTooManyRequests {
+		return false
+	}
+	skipped, ok := r.refused.record(httpx.ClientIP(ctx.Context()), time.Now())
+	if skipped > 0 {
+		audit.Detail(ctx.Context(), "skipped_refusals", skipped)
+	}
+	return ok
 }
 
 func CSRFValid(got, want string) bool {

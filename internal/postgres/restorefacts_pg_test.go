@@ -25,7 +25,7 @@ func TestRestoreFactsLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, err := l.svc.RestoreFacts(ctx, l.id, l.db, l.db+"_copy")
-	if err != nil || !f.Exists || f.Owner != "zz_cloud" || f.CopyExists || f.Role || f.User != "postgres" {
+	if err != nil || !f.Exists || f.Owner != "zz_cloud" || f.CopyExists || !f.Role || f.User != "postgres" {
 		t.Fatalf("facts of a database %+v %v", f, err)
 	}
 	f, err = l.svc.RestoreFacts(ctx, l.id, "zz_cloud", l.db)

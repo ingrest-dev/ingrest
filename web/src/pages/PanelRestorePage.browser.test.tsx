@@ -56,6 +56,7 @@ const report: PanelRestoreReport = {
   entry_path: "/backupentry",
   backup: { sites: 3, apps: 1, sets: 2, nodes: 0 },
   current: { sites: 0, apps: 0, sets: 1, nodes: 0 },
+  access: { same_panel: false, tokens: ["ci", "monitor"], grants: ["Claude"] },
   reconnect: [],
   lockouts: [],
   lockouts_backup_address: [
@@ -571,6 +572,9 @@ it("finds backups from pasted keys, prepares the chosen snapshot and shows the r
   const stage = calls.find((c) => c.path === "/backups/panel-restore/stage")!;
   expect(stage.body).toEqual({ keys: KEYS, source: sources[1].id, snapshot: "2222bbbb".repeat(8) });
   await expect.element(screen.getByText(/^olduser/)).toBeVisible();
+  await expect.element(screen.getByText("API tokens: ci, monitor")).toBeVisible();
+  await expect.element(screen.getByText("Apps with OAuth access: Claude")).toBeVisible();
+  await expect.element(screen.getByText(/Revoke the ones you do not know/)).toBeVisible();
   for (const c of calls) expect(JSON.stringify(c.path)).not.toContain("RESTIC");
 });
 

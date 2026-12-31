@@ -388,7 +388,7 @@ func (s *Service) stage(ctx context.Context, log Logger, set db.BackupSet, sp Ba
 				continue
 			}
 			st.paths = append(st.paths, paths...)
-			st.items = append(st.items, BackupItem{Key: SourcePanel, Kind: SourcePanel, Label: "Ingrest", Paths: append([]string{filepath.Join(dir, "panel", "ingrest.db")}, paths...)})
+			st.items = append(st.items, BackupItem{Key: SourcePanel, Kind: SourcePanel, Label: panelLabel, Paths: append([]string{filepath.Join(dir, "panel", "ingrest.db")}, paths...)})
 		}
 	}
 	slices.Sort(st.pause)
@@ -698,7 +698,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 		args = append(args, st.paths...)
 		pw := &progressWriter{log: log, last: -5}
 		unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the snapshot was taken with running containers: ")
-		err = s.restic(ctx, t.repo, pw, log, args...)
+		err = s.restic(ctx, t.repo.backing(st.paths), pw, log, args...)
 		if unpause != nil {
 			unpause()
 		}
@@ -1034,13 +1034,13 @@ func (s *Service) Snapshots(ctx context.Context, setID, storageID string, at tim
 	return out, nil
 }
 
-func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, error) {
+func (s *Service) Contents(ctx context.Context, setID, storageID, snapshot string, at time.Time) ([]BackupItem, bool, error) {
 	_, o, m, err := s.openSnapshot(ctx, setID, storageID, snapshot, at)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	o.close()
-	return m.Items, nil
+	return m.Items, m.unsigned, nil
 }
 
 func (s *Service) manifest(ctx context.Context, t target, setID, snapshot string) (*manifest, error) {
@@ -1050,7 +1050,11 @@ func (s *Service) manifest(ctx context.Context, t target, setID, snapshot string
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		return readArchiveManifest(ctx, t.obj, setID, snapshot)
+		m, err := s.archiveManifest(ctx, t.obj, setID, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		return m, s.markItems(ctx, setID, m)
 	}
 	if !snapshotRe.MatchString(snapshot) {
 		return nil, invalid("snapshot", "invalid snapshot id")
@@ -1735,7 +1739,11 @@ func (s *Service) replaceTree(ctx context.Context, log Logger, t target, snapsho
 	if err := pin.noMounts(); err != nil {
 		return fmt.Errorf("%w; %w", err, errUnchanged)
 	}
-	target, keep := pin.path(), keyChain(s.deps.MasterKey)
+	target := pin.path()
+	keep, err := s.keepLive(ctx, t, sp.live)
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
 	if t.obj == nil {
 		return s.restoreInto(ctx, log, t, snapshot, sp.snap, pin, true, keep)
 	}

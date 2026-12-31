@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -68,6 +69,10 @@ func TestNftDeltaSequence(t *testing.T) {
 	}{
 		{"add rule", func() { in.Config.Rules = []Rule{{ID: "a", Action: "accept", Protocol: "tcp", Ports: "8080"}} }},
 		{"add country", func() { in.Config.GeoBlock = []string{"XA", "XE"} }},
+		{"add ASNs", func() {
+			in.Config.ASNBlock = []uint32{64496, 64497}
+			in.ASNs = map[uint32][]netip.Prefix{64496: {netip.MustParsePrefix("1.0.1.0/25"), netip.MustParsePrefix("203.0.113.0/25")}, 64497: {netip.MustParsePrefix("2001:db8:a::/48")}}
+		}},
 		{"autoban", func() { in.Entries = []entry{{Set: SetBlock, CIDR: "203.0.113.0/24", Expires: now.Add(time.Hour)}} }},
 		{"drop log on", func() { in.Config.DropLog = true }},
 		{"ssh rate on", func() { in.Config.SSHRate = 5 }},
@@ -101,6 +106,8 @@ func TestNftDeltaSequence(t *testing.T) {
 		{"no uplinks", func() { in.Uplinks = nil }},
 		{"uplink back", func() { in.Uplinks = []string{"d0"} }},
 		{"unban", func() { in.Entries = nil }},
+		{"drop an ASN", func() { in.Config.ASNBlock = in.Config.ASNBlock[:1] }},
+		{"no ASNs", func() { in.Config.ASNBlock = nil }},
 		{"no intel", func() { in.Config.GeoBlock = nil }},
 		{"intel off", func() { in.Config.Lists = nil }},
 		{"intel back", func() { in.Config.GeoBlock = []string{"XA"} }},
@@ -189,4 +196,66 @@ func TestNftResyncSets(t *testing.T) {
 		t.Fatalf("the resync touched the chains\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	nftLoad(t, "cleanup", resetScript())
+}
+
+func TestNftBans(t *testing.T) {
+	if os.Getenv("INGREST_NFT_NETNS") != "1" {
+		t.Skip("set INGREST_NFT_NETNS=1 and run as root inside unshare -n")
+	}
+	s := newService(t, OSNFT{})
+	s.env.Root = t.TempDir()
+	s.maxAuto = 300
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	confirmed(t, s, cfg)
+	if _, err := s.AddEntry(t.Context(), SetBlock, EntryInput{CIDR: "203.0.113.0/24"}, netip.Addr{}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string) {
+		t.Helper()
+		rows, err := s.Entries(t.Context(), SetBlock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, got []string
+		for _, r := range rows {
+			want = append(want, r.CIDR)
+		}
+		for _, fam := range []string{"4", "6"} {
+			out, err := (OSNFT{}).Run(t.Context(), "", "list", "set", "inet", Table, SetBlock+fam)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, elems, _ := strings.Cut(string(out), "elements = { ")
+			elems, _, _ = strings.Cut(elems, " }")
+			for e := range strings.SplitSeq(elems, ",") {
+				if f := strings.Fields(e); len(f) > 0 {
+					got = append(got, f[0])
+				}
+			}
+		}
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: kernel has %d addresses, database %d\n%v\n%v", step, len(got), len(want), got, want)
+		}
+	}
+	for step, size := range []int{1, 150, 100, 40, 1, 200} {
+		var list []BanInput
+		for i := range size {
+			list = append(list, BanInput{IP: benchAddr(i%2 == 0, step<<8|i), TTL: time.Hour, Source: "shield"})
+		}
+		if _, err := s.BanAll(t.Context(), list); err != nil {
+			t.Fatal(err)
+		}
+		check(fmt.Sprintf("batch %d", step))
+	}
+	rows, err := s.Entries(t.Context(), SetBlock)
+	if err != nil || len(rows) != 301 {
+		t.Fatalf("%d bans, want 300 and the one by hand: %v", len(rows), err)
+	}
+	if err := s.dropEntries(t.Context(), SetBlock, rows[:20]); err != nil {
+		t.Fatal(err)
+	}
+	check("lifted")
 }

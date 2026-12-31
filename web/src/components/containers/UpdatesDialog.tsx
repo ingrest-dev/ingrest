@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/kit/spinner";
 import { formatRelative } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess } from "@/composables/feedback";
+import { atNode } from "@/composables/node";
 import { withSudo } from "@/composables/sudo";
 import { updatesQuery } from "./ctr";
 
@@ -104,11 +105,13 @@ export default function UpdatesDialog({ only, open = false, onOpenChange }: Prop
       seen.add(key);
       return true;
     });
+    const at = atNode();
     try {
       let n = 0;
       for (const it of ids) {
         await withSudo(() =>
           updateContainer({
+            ...at,
             path: {
               id: it.id,
             },

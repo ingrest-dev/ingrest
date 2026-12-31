@@ -52,7 +52,7 @@ func TestSessionSequences(t *testing.T) {
 			if got := s.SessionActive(ctx, id); got != live[id] {
 				t.Fatalf("%s: session %s active %v, want %v", step, id, got, live[id])
 			}
-			_, err := s.SessionPrincipal(ctx, tok, ip)
+			_, err := s.SessionPrincipal(ctx, tok, anySecret, ip)
 			if live[id] != (err == nil) {
 				t.Fatalf("%s: session %s principal %v, live %v", step, id, err, live[id])
 			}
@@ -316,7 +316,7 @@ func TestChangeUsername(t *testing.T) {
 				t.Fatalf("%s: password login as %q: %v", step, n, err)
 			}
 		}
-		if _, err := s.SessionPrincipal(ctx, first.Session.Token, ip); err != nil {
+		if _, err := s.SessionPrincipal(ctx, first.Session.Token, anySecret, ip); err != nil {
 			t.Fatalf("%s: session lost: %v", step, err)
 		}
 		if _, err := s.TokenPrincipal(ctx, raw, netip.MustParseAddr(ip)); err != nil {
@@ -352,7 +352,7 @@ func TestSudoTOTP(t *testing.T) {
 	sess := res.Session.Session.ID
 	sudoUntil := func() time.Time {
 		t.Helper()
-		p, err := s.SessionPrincipal(ctx, res.Session.Token, ip)
+		p, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, ip)
 		if err != nil {
 			t.Fatal(err)
 		}

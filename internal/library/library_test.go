@@ -45,6 +45,7 @@ type fakeStacks struct {
 	unheld    []string
 	deleteErr error
 	deletes   []stacks.JobParams
+	applies   []stacks.JobParams
 }
 
 func (f *fakeStacks) Hold(_ context.Context, id string) (func(), error) {
@@ -107,6 +108,7 @@ func (f *fakeStacks) RunApply(_ context.Context, _ io.Writer, p stacks.JobParams
 	if !f.held[p.StackID] {
 		f.unheld = append(f.unheld, "apply "+p.StackID)
 	}
+	f.applies = append(f.applies, p)
 	if f.onApply != nil {
 		f.onApply(f.files(p.StackID))
 	}
@@ -367,6 +369,7 @@ compose: |
 		"external net":                        base + "  networks:\n    n:\n      external: true\n      name: ingrest-pg-main\n",
 		"pooler no pg":                        "pooler: transaction\n" + base,
 		"api socket":                          strings.Replace(base, "      image:", "      use_api_socket: true\n      image:", 1),
+		"annotations":                         strings.Replace(base, "      image:", "      annotations: {com.example.team: shop}\n      image:", 1),
 		"discovery label":                     strings.Replace(base, "      image:", "      labels:\n        ingrest.http.upstreams.shop_app.port: \"80\"\n      image:", 1),
 		"pre_start":                           strings.Replace(base, "      image:", "      pre_start: [{privileged: true, command: id}]\n      image:", 1),
 		"privileged hook":                     strings.Replace(base, "      image:", "      post_start: [{privileged: true, command: id}]\n      image:", 1),
@@ -1301,6 +1304,76 @@ compose: |
 		err := m.CheckRendered(t.Context(), "x1", dir, "", files, deployed)
 		if (err == nil) != c.ok {
 			t.Fatalf("%s: ok %v, got %v", c.name, c.ok, err)
+		}
+	}
+}
+
+func TestChangesNameTheirMounts(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	app := func(version, folder string) string {
+		return strings.ReplaceAll(strings.Replace(localApp, "[data:/data]", "[data:/data, ./"+folder+":/files]", 1), "%s", version)
+	}
+	if _, err := e.svc.SaveLocalApp(ctx, app("1.0", "files/sub"), false); err != nil {
+		t.Fatal(err)
+	}
+	_, jp, err := e.svc.Install(ctx, LibraryInstallInput{Catalog: CatalogLocal, Slug: "notes", Name: "my-notes", Postgres: "pg1", Storage: "st1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RunInstall(ctx, &testLog{}, "admin", jp); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.svc.Installs(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SaveLocalApp(ctx, app("1.1", "files"), true); err != nil {
+		t.Fatal(err)
+	}
+	e.st.applies, e.st.applyErr = nil, errors.New("boom")
+	_, jp, err = e.svc.PrepareChange(ctx, list[0].ID, "upgrade", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RunChange(ctx, &testLog{}, "admin", jp); err == nil {
+		t.Fatal("a failed apply passed")
+	}
+	dir := filepath.Join(e.st.root, "my-notes")
+	if len(e.st.applies) != 2 || !slices.Equal(e.st.applies[0].Mounts, []string{filepath.Join(dir, "files")}) || !slices.Equal(e.st.applies[1].Mounts, []string{filepath.Join(dir, "files", "sub")}) {
+		t.Fatalf("applies %+v", e.st.applies)
+	}
+}
+
+func TestInstalledAppKeepsItsAnnotations(t *testing.T) {
+	manifest := func(extra string) *LibraryManifest {
+		m, err := ParseManifest([]byte("slug: x\nname: X\nversion: \"1\"\ncategory: other\ndescription: d\ncompose: |\n  services:\n    a:\n      image: nginx:1@sha256:" + strings.Repeat("a", 64) + "\n" + extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	const team, other = "      annotations: {com.example.team: shop}\n", "      annotations: {com.example.team: other}\n"
+	dir := filepath.Join(t.TempDir(), "x1")
+	files := func(m *LibraryManifest) stacks.Files { return renderFiles(m, renderInput{name: "x1", port: 30000}) }
+	for name, c := range map[string]struct {
+		running, next string
+		installed, ok bool
+	}{
+		"new install":      {next: team},
+		"same as running":  {running: team, next: team, installed: true, ok: true},
+		"changed value":    {running: team, next: other, installed: true},
+		"added to a stack": {next: team, installed: true},
+		"taken out":        {running: team, installed: true, ok: true},
+		"never had any":    {installed: true, ok: true},
+	} {
+		var deployed *stacks.StackFiles
+		if c.installed {
+			deployed = &stacks.StackFiles{StackBundle: stacks.Simple(files(manifest(c.running)))}
+		}
+		m := manifest(c.next)
+		if err := m.CheckRendered(t.Context(), "x1", dir, "", files(m), deployed); (err == nil) != c.ok {
+			t.Errorf("%s: ok %v, got %v", name, c.ok, err)
 		}
 	}
 }

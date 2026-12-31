@@ -45,6 +45,10 @@ func (f *fakeNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := strings.Join(args, " ")
+	adds := cmd == "-f -" && strings.HasPrefix(stdin, "add element ")
+	if adds {
+		cmd = strings.TrimSpace(stdin)
+	}
 	f.calls = append(f.calls, cmd)
 	if f.after != nil {
 		defer f.after(cmd)
@@ -103,6 +107,9 @@ func (f *fakeNFT) Run(ctx context.Context, stdin string, args ...string) ([]byte
 	}
 	if len(args) == 6 && args[1] == "element" && args[3] == Table && strings.HasPrefix(f.loaded, resetScript()+"table") {
 		f.loaded = f.element(args[0], args[4], strings.TrimSuffix(strings.TrimPrefix(args[5], "{ "), " }"))
+	}
+	if adds && strings.HasPrefix(f.loaded, resetScript()+"table") {
+		f.loaded = applyDelta(f.loaded, stdin)
 	}
 	if f.failAfter != "" && strings.HasPrefix(cmd, f.failAfter) {
 		return nil, errors.New("nft killed after its commit")
@@ -246,7 +253,7 @@ func (f *fakeNFT) script() string {
 	return f.loaded
 }
 
-func newService(t *testing.T, nft NFT) *Service {
+func newService(t testing.TB, nft NFT) *Service {
 	t.Helper()
 	st := storetest.Open(t)
 	s := NewService(st, nft, Env{
@@ -447,10 +454,10 @@ func TestApplyConfirmRevert(t *testing.T) {
 	if st.Pending == nil || st.Config.Enabled || !st.Active || len(st.Essentials) != 5 {
 		t.Fatalf("state after apply %+v", st)
 	}
-	if err := s.Confirm(ctx); err != nil {
+	if err := s.Confirm(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(ctx); !errors.Is(err, ErrNoChange) {
+	if err := s.Confirm(ctx, ""); !errors.Is(err, ErrNoChange) {
 		t.Fatalf("second confirm: %v", err)
 	}
 	st, _ = s.State(ctx)

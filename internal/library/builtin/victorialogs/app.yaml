@@ -1,6 +1,6 @@
 slug: victorialogs
 name: VictoriaLogs
-version: 1.56.0-1
+version: 1.57.0
 category: monitoring
 description: Log database with full-text search and long retention for web server and container logs.
 website: https://docs.victoriametrics.com/victorialogs/
@@ -20,7 +20,7 @@ notes: The HTTP API has no authentication. Keep it without a domain or limit acc
 compose: |
   services:
     victorialogs:
-      image: victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
+      image: victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a
       restart: unless-stopped
       cpus: ${INGREST_CPUS}
       mem_limit: ${INGREST_MEMORY}

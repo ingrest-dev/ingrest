@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ingrest-dev/ingrest/internal/auth"
+	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
 const (
@@ -83,6 +84,7 @@ func (v *compactView) lookup(name string) (*tool, string) {
 			return nil, v.conn.refusal()
 		}
 	}
+	name = textx.Cut(name, maxCallName)
 	msg := fmt.Sprintf("unknown tool %q", name)
 	if near := v.match(tokens(name), name, "", 3); len(near) > 0 {
 		names := make([]string, 0, len(near))
@@ -405,7 +407,7 @@ func (v *compactView) searchGroups(queries []string, domain string, limit int) m
 			missed = true
 			delete(g, "domains")
 		}
-		g["query"] = q
+		g["query"] = textx.Cut(q, maxQuery)
 		if page != nil {
 			items := make([]string, 0, len(page))
 			for _, t := range page {
@@ -444,6 +446,7 @@ func (v *compactView) searchMatches(query, domain string, limit, offset int) (ma
 	if domain != "" && doms[domain] == 0 {
 		return map[string]any{"matches": []any{}, "domains": doms, "hint": fmt.Sprintf("no tools in domain %q for this connection", domain)}, nil
 	}
+	query = textx.Cut(query, maxQuery)
 	all := v.match(queryTokens(query), strings.TrimSpace(query), domain, len(v.tools))
 	if len(all) == 0 {
 		return map[string]any{"matches": []any{}, "domains": doms, "hint": "nothing matched; search by a domain or other words"}, nil

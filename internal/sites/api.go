@@ -223,7 +223,7 @@ func apiErr(err error, prefix, site string) error {
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrVersionNotFound):
 		return api.NotFound()
 	case errors.Is(err, ErrSudoRequired):
-		return api.Forbidden("sudo_required", "confirm with a second factor to change raw or custom directives, to open a new stream port, to bind listen addresses or to change a site on the panel domain")
+		return api.Forbidden("sudo_required", "confirm with a second factor to change raw or custom directives, to open a new stream port, to bind listen addresses, to serve more files from the hidden list or to change a site on the panel domain")
 	case errors.Is(err, ErrNameTaken):
 		return api.Conflict("name_taken", err.Error())
 	case errors.Is(err, ErrStale):
@@ -242,6 +242,8 @@ func apiErr(err error, prefix, site string) error {
 		return e
 	case errors.Is(err, edge.ErrActivation):
 		return api.Conflict("activation_failed", err.Error())
+	case errors.Is(err, edge.ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	}
 	return err
 }
@@ -515,7 +517,7 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "createSite", Method: http.MethodPost, Path: "/sites", Tag: tag, Scope: "sites:write", Status: http.StatusCreated, Destructive: true, SudoIf: "the site has raw or custom directives, new stream routes or listen addresses, or serves the panel domain",
+		ID: "createSite", Method: http.MethodPost, Path: "/sites", Tag: tag, Scope: "sites:write", Status: http.StatusCreated, Destructive: true, SudoIf: "the site has raw or custom directives, new stream routes, listen addresses or exceptions from the hidden files list, or serves the panel domain",
 		Summary:     "Create a site",
 		Description: "Renders the configuration, tests it with the web server, stores the site and reloads the web server. The previous configuration is restored if the reload fails.",
 	}, func(ctx context.Context, in *createIn) (*changeOut, error) {
@@ -528,7 +530,7 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateSite", Method: http.MethodPut, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses or a site on the panel domain",
+		ID: "updateSite", Method: http.MethodPut, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses, adds exceptions from the hidden files list or touches a site on the panel domain",
 		Summary:     "Update a site",
 		Description: "Replaces the whole spec, so fields left out are reset. Read the site, change what you need and send all of it back with base_updated_at. To change a few fields use patchSite. dry_run returns the configuration diff without applying it.",
 	}, func(ctx context.Context, in *updateIn) (*changeOut, error) {
@@ -551,7 +553,7 @@ func Register(r *api.Registry, svc *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "patchSite", Method: http.MethodPatch, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses or a site on the panel domain",
+		ID: "patchSite", Method: http.MethodPatch, Path: "/sites/{id}", Tag: tag, Scope: "sites:write", Idempotent: true, Destructive: true, SudoIf: "the change touches raw or custom directives, stream routes, listen addresses, adds exceptions from the hidden files list or touches a site on the panel domain",
 		Summary:     "Change some settings of a site",
 		Description: "Sends only what changes: spec is merged into the current spec, everything left out stays. For example spec {\"maintenance\": true} turns maintenance on and keeps every other setting. A change saved by someone else meanwhile answers 409 stale: read the site and send the patch again. dry_run returns the configuration diff without applying it.",
 	}, func(ctx context.Context, in *patchIn) (*changeOut, error) {

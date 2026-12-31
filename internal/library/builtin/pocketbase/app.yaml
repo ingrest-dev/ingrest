@@ -1,6 +1,6 @@
 slug: pocketbase
 name: PocketBase
-version: 0.42.3
+version: 0.44.0
 category: development
 description: Backend in one file with an embedded SQLite database, realtime subscriptions, auth, file storage and an admin dashboard.
 website: https://pocketbase.io
@@ -19,7 +19,7 @@ notes: Sign in to the dashboard at /_/ with the superuser from the install form;
 compose: |
   services:
     pocketbase:
-      image: ghcr.io/muchobien/pocketbase:0.42.3@sha256:d85edaf7bec244d9460e35b52fd79b2c1c64dc90866f0d6856b03fb04abf195b
+      image: ghcr.io/muchobien/pocketbase:0.44.0@sha256:46be34a94fb365ce104c62b7ddba3f2b43556a65ffce0b886c3e8e11853de2ce
       restart: unless-stopped
       cpus: ${INGREST_CPUS}
       mem_limit: ${INGREST_MEMORY}

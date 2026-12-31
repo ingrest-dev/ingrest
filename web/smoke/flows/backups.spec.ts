@@ -128,7 +128,10 @@ test("backups: storage, test, set, run, restore", async ({ page }) => {
     "/backups#safety",
   );
   expect(onHost(`cat ${data}/a.txt; ls ${data}`)).toBe("original\na.txt");
-  const runs = await page.request.get(`/api/v1/backups/sets/${setID}/runs`);
+  const secret = (await page.evaluate(() => localStorage.getItem("ingrest.session"))) ?? "";
+  const runs = await page.request.get(`/api/v1/backups/sets/${setID}/runs`, {
+    headers: { "X-CSRF-Token": secret },
+  });
   const last = ((await runs.json()) as { items: { kind: string; status: string }[] }).items.find(
     (r) => r.kind === "restore",
   );

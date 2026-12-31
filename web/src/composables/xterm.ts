@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { describeError } from "@/composables/feedback";
+import { socketProtocols } from "@/api/csrf";
 import { withNode } from "@/composables/node";
 import { withSudo } from "@/composables/sudo";
 import { t } from "@/i18n";
@@ -141,6 +142,7 @@ export function useXterm(host: RefObject<HTMLElement | null>, open: () => Promis
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const socket = new WebSocket(
         `${proto}://${location.host}${withNode(`${res.path}?ticket=${encodeURIComponent(res.ticket)}&cols=${tm.cols}&rows=${tm.rows}`)}`,
+        socketProtocols(),
       );
       socket.binaryType = "arraybuffer";
       ws.current = socket;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { page, userEvent } from "vite-plus/test/browser";
 import type { FileEntry, FileListing } from "@/api/gen";
 import { render } from "../../test/render";
+import LinkedPathDialog from "@/components/LinkedPathDialog";
 import FilesPage from "./FilesPage";
 
 function respond(body: unknown) {
@@ -178,5 +179,77 @@ describe("panel data", () => {
     expect(dir).toContain("Open");
     expect(dir).not.toContain("Download as tar.gz");
     expect(dir).not.toContain("Download");
+  });
+});
+
+describe("entries behind a link", () => {
+  it("deletes them only after the real folder is confirmed", async () => {
+    await page.viewport(1280, 800);
+    const dir = "/srv/sites/web/link";
+    let names = ["one", "two", "three"];
+    const calls: { paths: string[]; real: string[] }[] = [];
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.pathname.endsWith("/files/places")) return respond({ items: [] });
+      if (url.pathname.endsWith("/files/delete")) {
+        const { paths } = (await input.json()) as { paths: string[] };
+        const real = url.searchParams.getAll("real_path");
+        calls.push({ paths, real });
+        if (real.join() !== "/srv/sites/other")
+          return Response.json(
+            {
+              status: 409,
+              code: "linked_path",
+              errors: [{ location: "query.real_path", value: "/srv/sites/other" }],
+            },
+            { status: 409 },
+          );
+        names = names.filter((n) => !paths.includes(`${dir}/${n}`));
+        return respond({ trash: paths });
+      }
+      if (url.pathname.endsWith("/files"))
+        return respond({
+          path: dir,
+          entries: names.map((n) => entry(`${dir}/${n}`, "file")),
+          total: names.length,
+          offset: 0,
+          limit: 100,
+          truncated: false,
+          zone: "free",
+        });
+      return respond({});
+    });
+    await using screen = await render(
+      <>
+        <FilesPage />
+        <LinkedPathDialog />
+      </>,
+      { path: `/files?path=${encodeURIComponent(dir)}` },
+    );
+    const question = page.getByRole("alertdialog", { name: "This path leads elsewhere" });
+    const paths = [`${dir}/one`, `${dir}/two`];
+    await screen.getByRole("checkbox", { name: "one" }).click();
+    await screen.getByRole("checkbox", { name: "two" }).click();
+    await screen.getByRole("button", { name: "Delete", exact: true }).click();
+    const remove = page.getByRole("button", { name: "Move to trash" });
+    await remove.click();
+    await expect.element(question.getByText("/srv/sites/other")).toBeVisible();
+    expect(calls).toEqual([{ paths, real: [] }]);
+
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    await expect.element(page.getByText("Nothing was changed", { exact: false })).toBeVisible();
+    expect(calls).toHaveLength(1);
+    expect(names).toEqual(["one", "two", "three"]);
+
+    await remove.click();
+    await question.getByRole("button", { name: "Continue" }).click();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.slice(1)).toEqual([
+      { paths, real: [] },
+      { paths, real: ["/srv/sites/other"] },
+    ]);
+    await expect.element(screen.getByRole("checkbox", { name: "one" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("checkbox", { name: "three" })).toBeVisible();
   });
 });

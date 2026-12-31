@@ -135,7 +135,7 @@ type RuntimeFinding struct {
 	Args      string    `json:"args"`
 	Parent    string    `json:"parent"`
 	Chain     []string  `json:"chain" doc:"Ancestor binaries, nearest first"`
-	Target    string    `json:"target" doc:"File path, or parent and child of a process start"`
+	Target    string    `json:"target" doc:"File path, or parent and child of a process start; * counts what is over 500 different findings of one rule and workload an hour"`
 	UID       int64     `json:"uid"`
 	Count     int64     `json:"count"`
 	FirstSeen time.Time `json:"first_seen"`

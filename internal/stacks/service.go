@@ -895,7 +895,18 @@ func (s *Service) RunApply(ctx context.Context, out io.Writer, p JobParams) erro
 	}
 	if err == nil {
 		s.prepareVolumes(ctx, out, row)
-		err = s.compose(ctx, row, out, "up", "--detach", "--remove-orphans", "--pull", "missing")
+		var stopped *compose.Stopped
+		if stopped, err = s.settleMounts(ctx, out, row, p.Mounts); err == nil {
+			err = s.compose(ctx, row, out, "up", "--detach", "--remove-orphans", "--pull", "missing")
+		}
+		if err != nil {
+			stopped.Restart(ctx, func(paths []string) error {
+				return realMounts(row.Dir, slices.DeleteFunc(paths, func(p string) bool {
+					rel, err := filepath.Rel(row.Dir, p)
+					return err != nil || !filepath.IsLocal(rel)
+				}))
+			})
+		}
 	}
 	if vid != "" {
 		status := "applied"
@@ -910,6 +921,46 @@ func (s *Service) RunApply(ctx context.Context, out io.Writer, p JobParams) erro
 		}
 	}
 	return err
+}
+
+func (s *Service) settleMounts(ctx context.Context, out io.Writer, row db.Stack, paths []string) (*compose.Stopped, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if err := realMounts(row.Dir, paths); err != nil {
+		return nil, err
+	}
+	rt, err := s.runtime(ctx, row.Runtime)
+	if err != nil {
+		return nil, err
+	}
+	stopped, err := compose.StopWriters(ctx, out, rt, projectOf(row), paths)
+	if err != nil || !stopped.Any() {
+		return stopped, err
+	}
+	return stopped, realMounts(row.Dir, paths)
+}
+
+func realMounts(dir string, paths []string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, p := range paths {
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		link, err := compose.LinkIn(root, rel)
+		if err != nil {
+			return err
+		}
+		if link != "" {
+			return fmt.Errorf("%s is a symlink: containers of the stack may have replaced it, put a real file or directory there and apply again", filepath.Join(dir, link))
+		}
+	}
+	return nil
 }
 
 func (s *Service) fresh(ctx context.Context, id string) (db.Stack, error) {

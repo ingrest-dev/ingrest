@@ -1,4 +1,5 @@
 import { ApiError } from "@/api/http";
+import { currentNode, whileOn } from "@/composables/node";
 import { createStore } from "@/lib/store";
 
 interface Pending {
@@ -42,11 +43,12 @@ export function sudoDone(ok: boolean) {
 }
 
 export async function withSudo<T>(fn: () => Promise<T>): Promise<T> {
+  const node = currentNode.get();
   try {
     return await fn();
   } catch (err) {
     if (err instanceof ApiError && err.code === "sudo_required" && !err.sudoAsked) {
-      await requestSudo();
+      await whileOn(node, requestSudo());
       return fn().catch((again: unknown) => {
         throw again instanceof ApiError && again.code === "sudo_required"
           ? new ApiError(again.problem, true)

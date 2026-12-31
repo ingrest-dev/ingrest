@@ -111,7 +111,7 @@ func replyErr(err error) error {
 		return api.NewError(http.StatusBadGateway, "node_outdated", msg)
 	case slices.Contains([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}, ce.Status):
 		return api.NewError(ce.Status, cmp.Or(ce.Code, "node_refused"), msg)
-	case slices.Contains([]int{0, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, ce.Status):
+	case ce.unreachable():
 		return api.NewError(http.StatusBadGateway, "node_unreachable", msg)
 	}
 	return api.NewError(http.StatusBadGateway, "node_failed", msg)

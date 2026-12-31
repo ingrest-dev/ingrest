@@ -26,7 +26,7 @@ export const blankAppForm = () => ({
   install: "",
   command: "",
   output: "dist",
-  image: "node:26.14.0-alpine",
+  image: "node:26.15.1-alpine",
   prebuilt: "",
   imageTrigger: "webhook" as "webhook" | "manual",
   start: "",

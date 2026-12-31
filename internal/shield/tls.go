@@ -103,6 +103,10 @@ func Spoofed(ua, ja4 string) bool {
 	return UAFamily(ua) != "" && libraryTLS(TLSFamily(ja4))
 }
 
+func (c Config) noFingerprint(r ShieldRule) bool {
+	return !c.Fingerprints && usesFingerprints(r)
+}
+
 func usesFingerprints(r ShieldRule) bool {
 	return slices.ContainsFunc(r.Conditions, func(c ShieldCondition) bool {
 		return c.Field == "ja4" || c.Field == "tls" || c.Field == "bot" && slices.Contains(c.Values, BotSpoofed)

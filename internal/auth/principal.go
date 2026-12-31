@@ -35,6 +35,7 @@ type Principal struct {
 	IP        netip.Addr
 	Remote    bool
 	NewAddr   bool
+	Touched   bool
 }
 
 func (p *Principal) IsSession() bool { return p.SessionID != "" }

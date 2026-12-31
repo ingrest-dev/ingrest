@@ -197,7 +197,21 @@ func upgradeFile(f db.SiteFile) db.UpsertSiteFileParams {
 			return s
 		}
 	}
-	return db.UpsertSiteFileParams{SiteID: f.SiteID, Conf: up(f.Conf), Base: up(f.Base), Gen: f.Gen, GenFrom: up(f.GenFrom)}
+	out := db.UpsertSiteFileParams{SiteID: f.SiteID, Conf: up(f.Conf), Base: up(f.Base), Gen: f.Gen, GenFrom: up(f.GenFrom)}
+	if strings.Contains(out.Base, phpFrontTry) {
+		fronts := frontInserts(out.Base)
+		out.Conf = addFrontLocations(out.Conf, fronts, false)
+		out.Base = addFrontLocations(out.Base, fronts, true)
+		if out.GenFrom != "" {
+			out.GenFrom = addFrontLocations(out.GenFrom, frontInserts(out.GenFrom), true)
+		}
+	}
+	return out
+}
+
+func upgradeStored(f SiteFile) SiteFile {
+	up := upgradeFile(db.SiteFile{Conf: f.Conf, Base: f.Base, Gen: f.Gen, GenFrom: f.GenFrom})
+	return SiteFile{Conf: up.Conf, Base: up.Base, Gen: up.Gen, GenFrom: up.GenFrom}
 }
 
 func (s *Service) upgradeFiles(ctx context.Context) error {

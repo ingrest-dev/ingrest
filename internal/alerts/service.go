@@ -687,7 +687,11 @@ func shoutrrrURL(old channelConfig, cur channelSecret, in AlertChannelInput) (st
 		}
 		changed := func(f ChannelServiceField) bool {
 			v, ok := in.Fields[f.Key]
-			return ok && !sameValue(f, v, stored[f.Key])
+			was := stored[f.Key]
+			if f.Key == "port" && stored["websocketpath"] == "" {
+				v, was = cmp.Or(strings.TrimSpace(v), tcpPorts[in.Service]), cmp.Or(was, tcpPorts[in.Service])
+			}
+			return ok && !sameValue(f, v, was)
 		}
 		if !slices.ContainsFunc(sp.Fields, changed) {
 			return cur.URL, nil

@@ -170,13 +170,16 @@ func (s *Service) archiveSpots(ctx context.Context, log Logger, t target, snapsh
 	if err := s.fenced(t, it, pin); err != nil {
 		return unchanged(err)
 	}
+	keep, err := s.keepLive(ctx, t, lives...)
+	if err != nil {
+		return unchanged(err)
+	}
 	r, err := openItem(ctx, t.obj, t.set, snapshot, it)
 	if err != nil {
 		return unchanged(err)
 	}
 	defer r.Close()
 	log.Logf("Restoring %s", strings.Join(lives, ", "))
-	keep := keyChain(s.deps.MasterKey)
 	started := false
 	picked := map[string]bool{}
 	o := extractOpts{strip: rootTar, pick: picks, picked: picked, keep: keep, log: log}

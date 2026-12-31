@@ -76,6 +76,10 @@ export function ruleTitle(rule: string, name?: string) {
   return name || rule;
 }
 
+export function targetText(target: string) {
+  return target === "*" ? tx("runtime.otherTargets") : target;
+}
+
 export function customSummary(r: RuntimeCustomRule) {
   if (r.kind === "exec") {
     const bins = (r.binaries ?? []).join(", ");

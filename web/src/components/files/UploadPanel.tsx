@@ -7,12 +7,17 @@ import { formatSize } from "@/components/files/files";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { nodeLabel, useNode } from "@/composables/node";
+import { useNodes } from "@/composables/nodeSwitch";
 import { useUploadItems, useUploads, type UploadItem } from "@/composables/uploads";
 
 export default function UploadPanel() {
   const { t } = useTranslation();
   const up = useUploads();
   const items = useUploadItems();
+  const node = useNode();
+  const nodes = useNodes();
+  const server = (id: string) => nodeLabel(nodes.data?.find((n) => n.id === id)) || id;
   function pct(sent: number, size: number) {
     return size ? Math.min(100, Math.round((sent / size) * 100)) : 100;
   }
@@ -133,6 +138,9 @@ export default function UploadPanel() {
               ) : null}
               <span title={`${u.dir}/${label(u)}`} className="min-w-0 flex-1 truncate text-xs">
                 {label(u)}
+                {u.node !== node ? (
+                  <span className="text-muted-foreground">{` · ${server(u.node)}`}</span>
+                ) : null}
               </span>
               <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                 {u.state === "uploading" ? `${pct(u.sent, u.size)}%` : formatSize(u.size)}

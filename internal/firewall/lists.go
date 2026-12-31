@@ -135,32 +135,69 @@ func isReserved(p netip.Prefix) bool {
 func (s *Service) listPath(id string) string { return filepath.Join(s.env.ListsDir, id+".txt") }
 
 func (s *Service) listPrefixes(ctx context.Context, cfg Config) map[string][]netip.Prefix {
+	return s.readLists(ctx, s.fetchLists(cfg), s.readList)
+}
+
+func (s *Service) readLists(ctx context.Context, lists []IPList, read func(IPList) ([]netip.Prefix, error)) map[string][]netip.Prefix {
 	out := map[string][]netip.Prefix{}
-	if s.env.ListsDir == "" {
+	if s.env.ListsDir == "" || len(lists) == 0 {
 		return out
 	}
 	keep := s.protected(ctx)
-	for _, l := range s.fetchLists(cfg) {
+	for _, l := range lists {
 		if l.Disabled {
 			continue
 		}
-		f, err := os.Open(s.listPath(l.ID))
-		if err != nil {
+		list, err := read(l)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		list, _, err := parseList(f, l.source())
-		_ = f.Close()
 		if err != nil {
 			slog.Warn("firewall list", "list", l.Name, "err", err)
 			continue
 		}
-		if l.source() {
-			out[l.ID] = list
-			continue
+		if !l.source() {
+			list = spare(list, keep)
 		}
-		out[l.ID] = spare(list, keep)
+		out[l.ID] = list
 	}
 	return out
+}
+
+func (s *Service) readList(l IPList) ([]netip.Prefix, error) {
+	f, err := os.Open(s.listPath(l.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	list, _, err := parseList(f, l.source())
+	return list, err
+}
+
+type parsedList struct {
+	file   os.FileInfo
+	source bool
+	list   []netip.Prefix
+}
+
+func (s *Service) parsedList(l IPList) ([]netip.Prefix, error) {
+	file, err := os.Stat(s.listPath(l.ID))
+	if err != nil {
+		return nil, err
+	}
+	old, ok := s.parsed[l.ID]
+	if ok && old.source == l.source() && os.SameFile(old.file, file) && old.file.ModTime().Equal(file.ModTime()) && old.file.Size() == file.Size() {
+		return old.list, nil
+	}
+	list, err := s.readList(l)
+	if err != nil {
+		return nil, err
+	}
+	if s.parsed == nil {
+		s.parsed = map[string]parsedList{}
+	}
+	s.parsed[l.ID] = parsedList{file: file, source: l.source(), list: list}
+	return list, nil
 }
 
 const sourceListsTTL = time.Minute

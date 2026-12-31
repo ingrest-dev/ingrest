@@ -63,7 +63,7 @@ func TestFirewallEarly(t *testing.T) {
 	admin := h.runnerIP(t)
 	t.Cleanup(func() { h.unallow(t, admin) })
 	t.Cleanup(func() {
-		_, _ = h.Try("nft delete table inet vmtrace; ingrest firewall reset; docker rm -f early-web; cd " + geoDir + " && [ -f country.bak ] && mv -f country.bak country.mmdb; systemctl restart ingrest")
+		_, _ = h.Try("nft delete table inet vmtrace; ingrest firewall reset; docker rm -f early-web; cd " + geoDir + " && for f in asn country; do [ -f $f.bak ] && mv -f $f.bak $f.mmdb; done; systemctl restart ingrest")
 		h.waitAPI(t, time.Minute)
 	})
 	t.Cleanup(func() { _, _ = b.Try("docker rm -f early-peer") })
@@ -71,8 +71,9 @@ func TestFirewallEarly(t *testing.T) {
 	h.waitPort(t, earlyPort, true)
 	b.Run(t, fmt.Sprintf("docker rm -f early-peer; docker run -d --name early-peer --network host %s httpd -f -p %d", testImage, earlyPeerPort))
 	b.waitPort(t, earlyPeerPort, true)
-	h.Run(t, "mkdir -p "+geoDir+"; cd "+geoDir+" && [ -f country.mmdb ] && cp -a country.mmdb country.bak; true")
+	h.Run(t, "mkdir -p "+geoDir+"; cd "+geoDir+" && for f in asn country; do [ -f $f.mmdb ] && cp -a $f.mmdb $f.bak; done; true")
 	h.installGeoDB(t, "country.mmdb", mmdbtest.Country(map[string]string{b.IP + "/32": "AQ"}))
+	h.installGeoDB(t, "asn.mmdb", mmdbtest.ASN(map[string]mmdbtest.AS{b.IP + "/32": {Number: 64500, Org: "test"}}))
 	h.restartPanel(t)
 	h.API(t, "POST", "/firewall/sets/allowlist/entries", map[string]any{"cidr": admin}, nil)
 
@@ -96,6 +97,15 @@ func TestFirewallEarly(t *testing.T) {
 	}), "intel_geo_aq")
 
 	t.Log("replies from the blocked country to our own connections pass")
+	b.wantPortFrom(t, h, earlyPeerPort, true)
+
+	t.Log("a blocked ASN is dropped on ingress the same way and opens again")
+	h.applyFirewall(t, firewallConfig(accept))
+	h.wantPortFrom(t, b, earlyPort, true)
+	network := firewallConfig(accept)
+	network["asn_block"] = []uint32{64500}
+	h.applyFirewall(t, network)
+	wantEarlyDrop(t, h.traceFrom(t, b, func() { h.wantPortFrom(t, b, earlyPort, false) }), "intel_asn_64500")
 	b.wantPortFrom(t, h, earlyPeerPort, true)
 
 	t.Log("an autoban is dropped on ingress too")

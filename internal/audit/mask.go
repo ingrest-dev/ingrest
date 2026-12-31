@@ -20,6 +20,15 @@ var (
 	flagValueRe  = regexp.MustCompile(`(--?[A-Za-z][\w-]*)(\s+)('[^']*'|"[^"]*"|\S+)`)
 	schemeRe     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]+`)
 	sqlPasswdRe  = regexp.MustCompile(`(?i)\b(password)\s+('[^']*'|"[^"]*")`)
+	sqlSecretRe  = regexp.MustCompile(`([A-Za-z_][\w$]*)"?(?:\s*(?::=|=>|=)\s*|\s+)[eE]?$`)
+	pairSecretRe = regexp.MustCompile(`([A-Za-z_][\w.-]*)"?(\s*(?::=|=>|=)\s*|\s+)([eE]?(?:''[^\s'"\\;,()|$&<>*]+''|'[^\s'"\\;,()|$&<>*]+'))`)
+	connPair     = `(?:host|hostaddr|port|dbname|user|password|passfile|options|application_name|fallback_application_name|connect_timeout|client_encoding|service|target_session_attrs|keepalives\w*|tcp_user_timeout|channel_binding|require_auth|gss\w*|krbsrvname|ssl\w*)\s*=\s*(?:''[^'\\]*''|'[^'\\]*'|[^\s'"\\()*]+)`
+	connText     = `\s*` + connPair + `(?:\s+` + connPair + `)+\s*`
+	connRe       = regexp.MustCompile(`^` + connText + `$`)
+	connInnerRe  = regexp.MustCompile(`'` + connText + `'`)
+	connSecretRe = regexp.MustCompile(`(password|sslpassword)(\s*=\s*)(''[^']*''|'[^']*'|\S+)`)
+	urlRe        = regexp.MustCompile(`^\s*[A-Za-z][A-Za-z0-9+.-]*://[^\s'"\\()*]+\s*$`)
+	urlParamRe   = regexp.MustCompile(`([?&][\w.-]+)(=)([^&#\s]+)`)
 	secretFlagRe = regexp.MustCompile(`^--?[A-Za-z][\w-]*$`)
 )
 
@@ -98,56 +107,124 @@ func escapeString(s string, at int) bool {
 	return at > 0 && (s[at-1] == 'e' || s[at-1] == 'E') && (at == 1 || !identByte(s[at-2]))
 }
 
+func sqlToken(s string, at int) (kind byte, end int) {
+	c := s[at]
+	switch {
+	case c == '\'':
+		return c, stringEnd(s, at, escapeString(s, at))
+	case c == '"':
+		for i := at + 1; i < len(s); i++ {
+			if s[i] != '"' {
+				continue
+			}
+			if i+1 == len(s) || s[i+1] != '"' {
+				return c, i + 1
+			}
+			i++
+		}
+		return c, -1
+	case c == '$' && dollarTag(s, at) != "":
+		tag := dollarTag(s, at)
+		end := strings.Index(s[at+len(tag):], tag)
+		if end < 0 {
+			return c, -1
+		}
+		return c, at + len(tag) + end + len(tag)
+	case strings.HasPrefix(s[at:], "--"):
+		if end := strings.IndexAny(s[at:], "\r\n"); end >= 0 {
+			return c, at + end
+		}
+		return c, len(s)
+	case strings.HasPrefix(s[at:], "/*"):
+		return c, commentEnd(s, at)
+	}
+	return 0, at + 1
+}
+
 func MaskSQL(s string) string {
 	var b strings.Builder
 	b.Grow(min(len(s), 4096))
 	for i := 0; i < len(s); {
-		c := s[i]
+		kind, end := sqlToken(s, i)
 		switch {
-		case c == '\'':
-			i = stringEnd(s, i, escapeString(s, i))
+		case kind == '\'':
 			b.WriteString("'***'")
-		case c == '"':
-			end := i + 1
-			for end < len(s) {
-				if s[end] == '"' {
-					if end+1 < len(s) && s[end+1] == '"' {
-						end += 2
-						continue
-					}
-					break
-				}
-				end++
-			}
-			if end >= len(s) {
-				b.WriteString(`"***"`)
-				return b.String()
-			}
-			b.WriteString(s[i : end+1])
-			i = end + 1
-		case c == '$' && dollarTag(s, i) != "":
-			tag := dollarTag(s, i)
+		case kind == '"' && end < 0:
+			b.WriteString(`"***"`)
+		case kind == '$':
 			b.WriteString("$$***$$")
-			end := strings.Index(s[i+len(tag):], tag)
-			if end < 0 {
-				return b.String()
-			}
-			i += len(tag) + end + len(tag)
-		case c == '-' && strings.HasPrefix(s[i:], "--"):
-			end := strings.IndexByte(s[i:], '\n')
-			if end < 0 {
-				return b.String()
-			}
-			i += end
-		case c == '/' && strings.HasPrefix(s[i:], "/*"):
-			i = commentEnd(s, i)
+		case kind == '/':
 			b.WriteByte(' ')
-		default:
-			b.WriteByte(c)
-			i++
+		case kind != '-':
+			b.WriteString(s[i:end])
 		}
+		if end < 0 {
+			break
+		}
+		i = end
 	}
 	return b.String()
+}
+
+func HideSQLSecrets(s string, hide func(string) string) string {
+	var b strings.Builder
+	var code []byte
+	for i := 0; i < len(s); {
+		kind, end := sqlToken(s, i)
+		if end < 0 {
+			end = len(s)
+		}
+		part := s[i:end]
+		switch kind {
+		case '\'', '$':
+			if m := sqlSecretRe.FindSubmatch(code); m != nil && SecretKey(string(m[1])) {
+				part = hide(part)
+			} else {
+				part = hideInLiteral(part, hide)
+			}
+			code = code[:0]
+		case '-', '/':
+			code = append(code, ' ')
+		default:
+			code = append(code, part...)
+		}
+		b.WriteString(part)
+		i = end
+	}
+	return b.String()
+}
+
+func hideInLiteral(s string, hide func(string) string) string {
+	open, end := 1, len(s)
+	if s[0] == '$' {
+		open = len(dollarTag(s, 0))
+	}
+	if tail := s[:open]; len(s) >= 2*open && strings.HasSuffix(s, tail) {
+		end -= open
+	}
+	body := s[open:end]
+	switch {
+	case connRe.MatchString(body):
+		body = hideValues(connSecretRe, body, hide)
+	case urlRe.MatchString(body):
+		body = hideValues(urlParamRe, body, hide)
+	default:
+		body = connInnerRe.ReplaceAllStringFunc(body, func(m string) string {
+			return "'" + hideValues(connSecretRe, m[1:len(m)-1], hide) + "'"
+		})
+		body = hideValues(pairSecretRe, body, hide)
+	}
+	return s[:open] + body + s[end:]
+}
+
+func hideValues(re *regexp.Regexp, s string, hide func(string) string) string {
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		p := re.FindStringSubmatch(m)
+		if !SecretKey(p[1]) {
+			return m
+		}
+		return m[:len(m)-len(p[3])] + hide(p[3])
+	})
 }
 
 func maskArg(s string) string {

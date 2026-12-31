@@ -239,6 +239,7 @@ const (
 	opReplace
 	opDelete
 	opInsert
+	opOrder
 )
 
 type op struct {
@@ -247,6 +248,9 @@ type op struct {
 	after string
 	from  *Node
 	to    *Node
+	tag   string
+	was   []string
+	order []string
 }
 
 func diff(base, next *File, path []string, a, b []*Node, ops *[]op) {
@@ -286,6 +290,12 @@ func diff(base, next *File, path []string, a, b []*Node, ops *[]op) {
 			*ops = append(*ops, op{kind: opDelete, path: append(slices.Clone(path), k), from: a[i]})
 		}
 	}
+	was := base.runs(a, ka)
+	for _, r := range next.runs(b, kb) {
+		if i := slices.IndexFunc(was, func(w run) bool { return w.id == r.id }); i >= 0 && moved(was[i].keys, r.keys) {
+			*ops = append(*ops, op{kind: opOrder, path: slices.Clone(path), tag: r.tag, was: was[i].keys, order: r.keys})
+		}
+	}
 }
 
 type PatchResult struct {
@@ -308,7 +318,7 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 	res := PatchResult{File: conf, Base: next}
 	var held []op
 	conflict := func(o op) {
-		tag := ""
+		tag := o.tag
 		if o.to != nil {
 			tag = next.Tag(o.to)
 		}
@@ -328,6 +338,16 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 	var err error
 	f := conf
 	for _, o := range ops {
+		if o.kind == opOrder {
+			var done bool
+			if f, done, err = o.arrange(f, force); err != nil {
+				return res, err
+			}
+			if !done {
+				conflict(o)
+			}
+			continue
+		}
 		cur := Locate(f, o.path)
 		switch o.kind {
 		case opDelete:
@@ -384,8 +404,14 @@ func mergeFile(conf, base, next *File, force, hold bool) (PatchResult, error) {
 }
 
 func unapplied(nb, base *File, o op) (*File, error) {
-	if o.kind == opDelete {
+	switch o.kind {
+	case opDelete:
 		return keep(nb, base, o)
+	case opOrder:
+		if parent := Locate(nb, o.path); parent != nil || len(o.path) == 0 {
+			return nb.reorder(parent, o.was)
+		}
+		return nb, nil
 	}
 	cur := Locate(nb, o.path)
 	switch {

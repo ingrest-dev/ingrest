@@ -1,0 +1,4 @@
+comment = 'configuration tables for restore tests'
+default_version = '1'
+relocatable = false
+schema = zz_conf

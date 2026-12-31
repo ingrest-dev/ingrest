@@ -67,6 +67,8 @@ type PgExecInput struct {
 	SQL     string `json:"sql" minLength:"1" maxLength:"1048576" doc:"One or more statements. Several statements run in one transaction unless they contain their own COMMIT"`
 	MaxRows int    `json:"max_rows,omitempty" minimum:"1" maximum:"1000" doc:"Rows to return per statement, default 100"`
 	Timeout int    `json:"timeout,omitempty" minimum:"1" maximum:"300" doc:"Seconds to wait, default 60"`
+
+	Superuser bool `json:"superuser,omitempty" doc:"Run as the instance administrator. Triggers, views, checks and other functions that apps made in this database then run with administrator rights over the whole instance: use it only when the statement needs them and you trust the code in the database"`
 }
 
 type PgResult struct {
@@ -497,16 +499,19 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	defer cancel()
-	conn, err := s.connect(ctx, r, database)
+	conn, run, err := s.consoleConn(ctx, r, database, in.Superuser, time.Duration(seconds)*time.Second+runRoleSpare)
 	if err != nil {
-		return nil, missingDB(err, database)
+		return nil, err
 	}
 	limitBody(conn)
 	finished := false
 	pid := conn.PgConn().PID()
 	defer func() {
 		closeConn(conn)
-		if !finished {
+		switch {
+		case run != nil:
+			s.dropRun(ctx, r, run)
+		case !finished:
 			s.terminate(r, database, r.Username, pid)
 		}
 	}()
@@ -515,18 +520,11 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	out := &PgExecResult{Results: []PgResult{}}
 	fail := func(err error, sql string) error {
 		finished = serverAnswered(err)
-		shown := execErr(err, out, seconds, sql)
+		shown := execErr(err, out, seconds, sql, run)
 		if lostOn(ctx, conn, err) {
 			return s.connLost(parent, r, shown)
 		}
 		return shown
-	}
-	var def string
-	if err := conn.QueryRow(ctx, "SELECT reset_val FROM pg_catalog.pg_settings WHERE name = 'search_path'", pgx.QueryExecModeSimpleProtocol).Scan(&def); err != nil {
-		return nil, fail(err, "")
-	}
-	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, false)", pgx.QueryExecModeSimpleProtocol, consolePath(def)); err != nil {
-		return nil, fail(err, "")
 	}
 	res := conn.PgConn().Exec(ctx, in.SQL)
 	defer func() { _ = res.Close() }()
@@ -548,6 +546,60 @@ func (s *Service) Execute(ctx context.Context, id, database string, in PgExecInp
 	}
 	finished = true
 	return out, nil
+}
+
+func (s *Service) consoleConn(ctx context.Context, r db.PgInstance, database string, super bool, ttl time.Duration) (*pgx.Conn, *runLogin, error) {
+	admin, err := s.connect(ctx, r, database)
+	if err != nil {
+		return nil, nil, missingDB(err, database)
+	}
+	var rights dbRights
+	if !super {
+		rights, err = rightsOf(ctx, admin, database)
+	}
+	if err == nil && !rights.adminSuper {
+		if err = setConsolePath(ctx, admin); err == nil {
+			return admin, nil, nil
+		}
+	}
+	lost := lostOn(ctx, admin, err)
+	closeConn(admin)
+	switch {
+	case lost:
+		return nil, nil, s.connLost(ctx, r, sqlErr(err))
+	case errors.Is(err, ErrMissing):
+		return nil, nil, err
+	case err != nil:
+		return nil, nil, &ExecError{Msg: sqlErr(err).Error()}
+	case rights.standby:
+		return nil, nil, &SQLError{Msg: "this server is a standby or is recovering, and a temporary role cannot be made there; run the statement on the primary, or repeat it with superuser: true to read as the administrator"}
+	case rights.ownerSuper:
+		return nil, nil, &SQLError{Msg: fmt.Sprintf("database %s belongs to %s, which has administrator rights, so there is no ordinary owner to run the statement as; give the database an ordinary owner, or repeat with superuser: true", database, rights.owner)}
+	}
+	run, err := s.newRun(ctx, r, rights.owner, ttl)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := s.connectRun(ctx, r, run, database, nil)
+	if err == nil {
+		if err = setConsolePath(ctx, conn); err != nil {
+			closeConn(conn)
+		}
+	}
+	if err != nil {
+		s.dropRun(ctx, r, run)
+		return nil, nil, missingDB(err, database)
+	}
+	return conn, run, nil
+}
+
+func setConsolePath(ctx context.Context, conn *pgx.Conn) error {
+	var def string
+	if err := conn.QueryRow(ctx, "SELECT reset_val FROM pg_catalog.pg_settings WHERE name = 'search_path'", pgx.QueryExecModeSimpleProtocol).Scan(&def); err != nil {
+		return err
+	}
+	_, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, false)", pgx.QueryExecModeSimpleProtocol, consolePath(def))
+	return err
 }
 
 func consolePath(def string) string {
@@ -655,10 +707,13 @@ func errorAt(pe *pgconn.PgError, sql string) string {
 	return fmt.Sprintf(" (line %d, column %d)", line, col)
 }
 
-func execErr(err error, out *PgExecResult, seconds int, sql string) error {
+func execErr(err error, out *PgExecResult, seconds int, sql string, run *runLogin) error {
 	msg := sqlErr(err).Error()
 	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
 		msg += errorAt(pe, sql)
+		if pe.Code == "42501" && run != nil {
+			msg += fmt.Sprintf("; the statement ran as %s, the owner of the database; what only the administrator may do needs superuser: true", run.owner)
+		}
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -710,7 +765,7 @@ func registerQuery(r *api.Registry, svc *Service, tag string) {
 	api.Register(r, api.Op{
 		ID: "executePgSql", Method: http.MethodPost, Path: "/postgres/{id}/databases/{database}/execute", Tag: tag, Scope: "postgres:write", Sudo: true, Destructive: true, MaxBody: maxExecSQL + 64<<10, ProxyTimeout: 310 * time.Second,
 		Summary:     "Run SQL that changes data or schema",
-		Description: "Runs the statements as the instance administrator, so nothing limits what they do. Several statements run in one transaction unless they contain their own COMMIT. A failed statement returns 409 sql_failed: earlier work may have been committed, so check before running it again. Prefer postgres_query for reading.",
+		Description: "Runs the statements as the owner of the database, through a temporary login without administrator rights. With superuser=true they run as the instance administrator instead: needed for roles, server settings, objects of other owners and databases that belong to the administrator, but then triggers, views and functions that apps made in the database get the same rights over the whole instance. Extensions have their own operation, setPgExtension. Several statements run in one transaction unless they contain their own COMMIT. A failed statement returns 409 sql_failed: earlier work may have been committed, so check before running it again. Prefer postgres_query for reading.",
 	}, func(ctx context.Context, in *pgSQLIn[PgExecInput]) (*pgExecOut, error) {
 		audit.SetTarget(ctx, in.Database)
 		audit.Detail(ctx, "instance", in.ID)

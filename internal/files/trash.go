@@ -31,20 +31,18 @@ type TrashItem struct {
 	Actor     string    `json:"actor"`
 }
 
-func (s *Service) Delete(paths []string, permanent, sudo bool, actor string) ([]string, error) {
-	reals := make([]string, 0, len(paths))
-	for _, p := range paths {
-		real, err := s.entryOp("paths", p, sudo)
-		if err != nil {
-			return nil, err
-		}
+func (s *Service) Delete(paths []string, permanent, sudo bool, actor string, confirmed ...string) ([]string, error) {
+	reals, err := s.entryOps(paths, sudo, confirmed...)
+	if err != nil {
+		return nil, err
+	}
+	for _, real := range reals {
 		if fsutil.Within(real, s.trash) || fsutil.Within(s.trash, real) {
 			return nil, invalid("paths", "use the trash operations for trashed items")
 		}
 		if s.policy.holdsProtected(real) {
 			return nil, invalid("paths", "this directory holds panel data")
 		}
-		reals = append(reals, real)
 	}
 	ids := []string{}
 	for _, real := range reals {
@@ -162,13 +160,13 @@ func (s *Service) Trash() ([]TrashItem, error) {
 	return out, nil
 }
 
-func (s *Service) Restore(id string, sudo bool) (*TrashItem, error) {
+func (s *Service) Restore(id string, sudo bool, confirmed ...string) (*TrashItem, error) {
 	item, err := s.readMeta(id)
 	if err != nil {
 		return nil, err
 	}
 	dst := location(item.Path)
-	if err := s.checkWrite(dst, sudo); err != nil {
+	if err := s.checkTarget(item.Path, dst, sudo, confirmed...); err != nil {
 		return nil, err
 	}
 	dr, err := openDirs(filepath.Dir(dst), true, 0o755)
@@ -191,12 +189,16 @@ func (s *Service) Restore(id string, sudo bool) (*TrashItem, error) {
 	return item, os.RemoveAll(filepath.Join(s.trash, id))
 }
 
+func (s *Service) purgeNeedsSudo(item TrashItem) bool {
+	return s.policy.zone(item.Path) != ZoneFree || secretPath(item.Path)
+}
+
 func (s *Service) Purge(id string, sudo bool) error {
 	item, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
-	if !sudo && s.policy.zone(item.Path) != ZoneFree {
+	if !sudo && s.purgeNeedsSudo(*item) {
 		return ErrSudo
 	}
 	return os.RemoveAll(filepath.Join(s.trash, id))
@@ -210,7 +212,7 @@ func (s *Service) EmptyTrashFor(sudo bool) (int, error) {
 		return 0, err
 	}
 	for _, item := range items {
-		if !sudo && s.policy.zone(item.Path) != ZoneFree {
+		if !sudo && s.purgeNeedsSudo(item) {
 			return 0, ErrSudo
 		}
 	}

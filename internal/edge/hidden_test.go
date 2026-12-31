@@ -377,3 +377,29 @@ func TestHiddenMapsSurviveInternalRedirects(t *testing.T) {
 		}
 	}
 }
+
+func TestFilesPolicyOpens(t *testing.T) {
+	on := EdgeFiles{Hidden: EdgeHidden{Groups: map[string]bool{"docs": true}, Extra: []string{"*.map", "notes/"}}}
+	for name, tc := range map[string]struct {
+		old, next EdgeFiles
+		want      bool
+	}{
+		"same":                 {on, on, false},
+		"explicit default":     {on, EdgeFiles{Hidden: on.Hidden, Symlinks: SymlinksOwner}, false},
+		"more patterns":        {on, EdgeFiles{Hidden: EdgeHidden{Groups: map[string]bool{"docs": true}, Extra: []string{"NOTES/", "*.map", "*.tmp"}}}, false},
+		"more groups":          {EdgeFiles{}, on, false},
+		"strict links":         {on, EdgeFiles{Hidden: on.Hidden, Symlinks: SymlinksStrict}, false},
+		"list on again":        {EdgeFiles{Hidden: EdgeHidden{Off: true}}, EdgeFiles{}, false},
+		"list stays off":       {EdgeFiles{Hidden: EdgeHidden{Off: true}}, EdgeFiles{Hidden: EdgeHidden{Off: true, Extra: []string{"x"}}}, false},
+		"list off":             {on, EdgeFiles{Hidden: EdgeHidden{Off: true}}, true},
+		"fewer patterns":       {on, EdgeFiles{Hidden: EdgeHidden{Groups: map[string]bool{"docs": true}, Extra: []string{"*.map"}}}, true},
+		"own group off":        {on, EdgeFiles{Hidden: EdgeHidden{Extra: []string{"*.map", "notes/"}}}, true},
+		"default group off":    {EdgeFiles{}, EdgeFiles{Hidden: EdgeHidden{Groups: map[string]bool{HiddenGroups[0].Key: false}}}, true},
+		"links are followed":   {on, EdgeFiles{Hidden: on.Hidden, Symlinks: SymlinksOff}, true},
+		"strict to same owner": {EdgeFiles{Symlinks: SymlinksStrict}, EdgeFiles{}, true},
+	} {
+		if got := tc.next.opens(tc.old); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

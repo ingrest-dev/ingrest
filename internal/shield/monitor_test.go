@@ -11,11 +11,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/store/storetest"
@@ -195,12 +198,12 @@ func TestMonitorDisabled(t *testing.T) {
 	if b := drainBans(m); len(b) != 0 {
 		t.Fatalf("ban while disabled: %v", b)
 	}
-	if err := m.SetAutoban(t.Context(), Autoban{BanTTL: 1, Window: 600}); err == nil {
+	if err := m.SetAutoban(t.Context(), Autoban{BanTTL: 1, Window: 600}, true); err == nil {
 		t.Fatal("short ttl accepted")
 	}
 	a := DefaultAutoban()
 	a.Enabled = true
-	if err := m.SetAutoban(t.Context(), a); err != nil {
+	if err := m.SetAutoban(t.Context(), a, true); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := m.Autoban(t.Context()); !got.Enabled {
@@ -210,8 +213,8 @@ func TestMonitorDisabled(t *testing.T) {
 
 func TestMonitorRecordsNothingWithoutABan(t *testing.T) {
 	m := newMonitor(t)
-	m.deps.Ban = func(context.Context, string, time.Duration, string, bool) (time.Duration, int, error) {
-		return 0, 0, nil
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		return make([]firewall.BanResult, len(list)), nil
 	}
 	m.ban(t.Context(), banRequest{ip: "198.51.100.1", reason: "rule r1", ttl: time.Hour})
 	if len(m.pending) != 0 {
@@ -222,9 +225,11 @@ func TestMonitorRecordsNothingWithoutABan(t *testing.T) {
 func TestMonitorBanDeps(t *testing.T) {
 	m := newMonitor(t)
 	var calls []string
-	m.deps.Ban = func(_ context.Context, ip string, ttl time.Duration, reason string, _ bool) (time.Duration, int, error) {
-		calls = append(calls, fmt.Sprintf("%s %s %s", ip, ttl, reason))
-		return ttl, 1, io.ErrUnexpectedEOF
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		for _, b := range list {
+			calls = append(calls, fmt.Sprintf("%s %s %s", b.IP, b.TTL, b.Reason))
+		}
+		return nil, io.ErrUnexpectedEOF
 	}
 	m.ban(t.Context(), banRequest{ip: "198.51.100.1", reason: "rule r1", ttl: time.Hour})
 	if len(calls) != 1 || calls[0] != "198.51.100.1 1h0m0s shield: rule r1" {
@@ -314,12 +319,12 @@ func TestFailedAutobanIsRetried(t *testing.T) {
 	m := newMonitor(t)
 	fail := true
 	var calls int
-	m.deps.Ban = func(_ context.Context, _ string, ttl time.Duration, _ string, _ bool) (time.Duration, int, error) {
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
 		calls++
 		if fail {
-			return 0, 0, errors.New("database is locked")
+			return nil, errors.New("database is locked")
 		}
-		return ttl, 1, nil
+		return []firewall.BanResult{{TTL: list[0].TTL, Repeat: 1}}, nil
 	}
 	hit := func() {
 		m.handleAccess(access("198.51.100.7", "/.env", 444, "r1:ban"))
@@ -847,5 +852,170 @@ func TestPreviewSeeksThroughBufferedWorkers(t *testing.T) {
 	}
 	if res.Matched != want || res.Truncated {
 		t.Fatalf("worker buffers out of order made the preview read all: matched %d of %d, truncated %v", res.Matched, want, res.Truncated)
+	}
+}
+
+func TestEventsStayUnderTheLimitBetweenPurges(t *testing.T) {
+	m := newMonitor(t)
+	const keep, flushes = 3000, 20
+	m.maxEvents = keep
+	last, most := "", 0
+	for i := range flushes {
+		for j := range maxPending {
+			last = fmt.Sprintf("/%d/%d", i, j)
+			m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: ActionChallenge, IP: "198.51.100.7", Site: "shop", URI: last})
+		}
+		if err := m.flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var rows int
+		if err := m.st.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM shield_events").Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		most = max(most, rows)
+	}
+	if most > keep+eventsTrim {
+		t.Fatalf("%d events kept of %d, want at most %d", most, flushes*maxPending, keep+eventsTrim)
+	}
+	var newest string
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT uri FROM shield_events ORDER BY id DESC LIMIT 1").Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if newest != last {
+		t.Fatalf("newest event %s, want %s", newest, last)
+	}
+}
+
+func TestBlockDecisionOfABanRuleCountsToTheThreshold(t *testing.T) {
+	m := newMonitor(t)
+	m.settings, m.guarded = DefaultAutoban(), true
+	m.settings.Enabled = true
+	for i := range m.settings.Blocks {
+		m.handleAccess(access("198.51.100.7", "/.env", 403, "r1:block"))
+		if last := i == m.settings.Blocks-1; (len(m.bans) > 0) != last {
+			t.Fatalf("request %d: %d bans", i+1, len(m.bans))
+		}
+	}
+	m.handleAccess(access("198.51.100.8", "/.env", 444, "r1:ban"))
+	if len(m.bans) != 2 {
+		t.Fatalf("%d bans, want the ban rule to act at once", len(m.bans))
+	}
+}
+
+func TestBansAreSentTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const slow = 100 * time.Millisecond
+		m := NewMonitor(nil, nil, MonitorDeps{})
+		m.settings = Autoban{Enabled: true, BanTTL: 3600, Window: 600, Blocks: 1}
+		var sizes []int
+		var gaps []time.Duration
+		var last time.Time
+		seen := map[string]int{}
+		m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+			if !last.IsZero() {
+				gaps = append(gaps, time.Since(last))
+			}
+			sizes = append(sizes, len(list))
+			out := make([]firewall.BanResult, len(list))
+			for i, b := range list {
+				seen[b.IP]++
+				out[i] = firewall.BanResult{TTL: b.TTL, Repeat: 1}
+			}
+			time.Sleep(slow)
+			last = time.Now()
+			return out, nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			m.banLoop(ctx)
+			close(done)
+		}()
+		hit := func(from, n int) {
+			for i := range n {
+				m.handleAccess(access(fmt.Sprintf("198.51.%d.%d", 100+(from+i)>>8, (from+i)&255), "/.env", 444, "r1:block"))
+			}
+		}
+		hit(0, 1)
+		synctest.Wait()
+		if len(sizes) != 1 {
+			t.Fatalf("the first ban waits: %v", sizes)
+		}
+		hit(1, 700)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !slices.Equal(sizes, []int{1, 700}) || len(seen) != 701 {
+			t.Fatalf("batches %v, addresses %d", sizes, len(seen))
+		}
+		if gaps[0] != banRest*slow {
+			t.Fatalf("rest %s after a batch of %s", gaps[0], slow)
+		}
+		cancel()
+		<-done
+	})
+}
+
+func TestABigBatchOfBansIsAllInTheJournal(t *testing.T) {
+	for name, scope := range map[string]string{"direct": "", "behind a proxy": "s1"} {
+		t.Run(name, func(t *testing.T) { bigBatch(t, scope) })
+	}
+}
+
+func bigBatch(t *testing.T, scope string) {
+	t.Helper()
+	m := newMonitor(t)
+	m.deps.Ban = func(_ context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		out := make([]firewall.BanResult, len(list))
+		for i := range out {
+			out[i] = firewall.BanResult{TTL: time.Hour, Repeat: 1}
+		}
+		return out, nil
+	}
+	m.deps.Edge = &EdgeBans{}
+	list := make([]banRequest, banQueue)
+	for i := range list {
+		list[i] = banRequest{scope: scope, ip: fmt.Sprintf("198.51.%d.%d", 100+i>>8, i&255), reason: "rule r1", ttl: time.Hour}
+		if scope != "" {
+			list[i].ip = "refused"
+		}
+	}
+	m.pending = make([]ShieldEvent, maxPending-1)
+	for i := range m.pending {
+		m.pending[i] = ShieldEvent{ID: NewID(), At: m.now(), Source: SourceWeb, Action: "block", IP: "192.0.2.1"}
+	}
+	for range 2 {
+		m.ban(t.Context(), list...)
+	}
+	if m.dropped != 0 || len(m.pending) != 0 {
+		t.Fatalf("%d events dropped, %d left", m.dropped, len(m.pending))
+	}
+	var n int
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM shield_events WHERE action = 'autoban'").Scan(&n); err != nil || n != 2*banQueue {
+		t.Fatalf("%d bans in the journal of %d: %v", n, 2*banQueue, err)
+	}
+}
+
+func TestABanDuringShutdownIsInTheJournal(t *testing.T) {
+	m := newMonitor(t)
+	started := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	m.deps.Ban = func(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		return []firewall.BanResult{{TTL: time.Hour, Repeat: 1}}, nil
+	}
+	m.bans <- banRequest{ip: "198.51.100.7", reason: "rule r1", ttl: time.Hour}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Run(ctx)
+	}()
+	<-started
+	cancel()
+	<-done
+	var n int
+	if err := m.st.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM shield_events WHERE action = 'autoban'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d bans in the journal: %v", n, err)
 	}
 }

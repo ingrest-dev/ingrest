@@ -150,6 +150,8 @@ func apiErr(err error) error {
 		return api.NewError(http.StatusUnprocessableEntity, "config_test_failed", "The web server rejected the configuration: "+te.Output)
 	case errors.Is(err, ErrActivation):
 		return api.Conflict("activation_failed", err.Error())
+	case errors.Is(err, ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	case errors.Is(err, ErrInvalid):
 		return api.BadRequest("invalid", err.Error())
 	case errors.Is(err, ErrNotDeployed):
@@ -299,7 +301,7 @@ func Register(r *api.Registry, m *Manager, runner *jobs.Runner) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateWebServerResolver", Method: http.MethodPut, Path: "/webserver/resolver", Tag: tag, Scope: "webserver:write", Idempotent: true,
+		ID: "updateWebServerResolver", Method: http.MethodPut, Path: "/webserver/resolver", Tag: tag, Scope: "webserver:write", Sudo: true, Idempotent: true, Destructive: true,
 		Summary:     "Override the web server DNS resolver",
 		Description: "Applies the configuration right away when the web server is running. An empty list returns to the host resolv.conf.",
 	}, func(ctx context.Context, in *resolverIn) (*resolverChangeOut, error) {

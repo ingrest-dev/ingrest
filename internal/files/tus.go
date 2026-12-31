@@ -149,6 +149,9 @@ func (u *Uploads) create(w http.ResponseWriter, r *http.Request, p *auth.Princip
 		err = u.s.checkWrite(up.target(), sudoOf(p))
 	}
 	if err == nil {
+		err = u.s.checkTarget(dir, up.Dir, sudoOf(p), meta["real_path"])
+	}
+	if err == nil {
 		if st, serr := os.Stat(up.Dir); serr != nil || !st.IsDir() {
 			err = ErrNotDir
 		}

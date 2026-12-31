@@ -28,3 +28,8 @@ DELETE FROM guard_findings WHERE node_id = ? AND last_seen < ?;
 
 -- name: ClearGuardFindings :exec
 DELETE FROM guard_findings WHERE node_id = ?;
+
+-- name: TrimGuardFindings :exec
+DELETE FROM guard_findings WHERE guard_findings.node_id = @node_id AND guard_findings.id IN (
+    SELECT g.id FROM guard_findings g WHERE g.node_id = @node_id AND g.severity = @severity ORDER BY g.last_seen DESC, g.id LIMIT -1 OFFSET @keep
+);

@@ -10,7 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -24,6 +24,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
 	"github.com/ingrest-dev/ingrest/internal/fielderr"
+	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/postgres"
 	"github.com/ingrest-dev/ingrest/internal/stacks"
 )
@@ -353,7 +354,7 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 		}
 		return invalid("compose", "%s", err.Error())
 	}
-	if err := m.servicePolicy(proj, m.sampleDir(), sampleLogs, strict); err != nil {
+	if err := m.servicePolicy(proj, nil, m.sampleDir(), sampleLogs, strict); err != nil {
 		return err
 	}
 	services := map[string]bool{}
@@ -361,6 +362,9 @@ func (m *LibraryManifest) Validate(ctx context.Context, strict bool) error {
 		services[name] = true
 	}
 	if err := m.objectPolicy(proj, samplePgNetwork, m.Slug); err != nil {
+		return err
+	}
+	if err := subnetPolicy(proj, nil); err != nil {
 		return err
 	}
 	if m.Web != nil && !services[m.Web.Service] {
@@ -443,7 +447,20 @@ func insideWritable(name string, svc types.ServiceConfig, writable []string) err
 	return nil
 }
 
-func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, strict bool) error {
+func annotationsKnown(deployed *types.Project, service string, list types.Mapping) bool {
+	var known types.Mapping
+	if deployed != nil {
+		known = allServices(deployed)[service].Annotations
+	}
+	for k, v := range list {
+		if old, ok := known[k]; !ok || old != v {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *LibraryManifest) servicePolicy(proj, deployed *types.Project, dir, logs string, strict bool) error {
 	all := allServices(proj)
 	writable := writableBinds(proj)
 	for name, svc := range all {
@@ -464,6 +481,9 @@ func (m *LibraryManifest) servicePolicy(proj *types.Project, dir, logs string, s
 		}
 		if len(svc.CapAdd) > 0 || len(svc.Devices) > 0 || len(svc.Gpus) > 0 || len(svc.VolumesFrom) > 0 || slices.ContainsFunc(svc.SecurityOpt, compose.WeakSecurityOpt) {
 			return invalid("compose", "service %s adds capabilities, devices, GPUs, volumes_from or unconfined security options", name)
+		}
+		if !annotationsKnown(deployed, name, svc.Annotations) {
+			return invalid("compose", "service %s sets annotations, which reach the container runtime on the host; use labels", name)
 		}
 		if svc.Runtime != "" && svc.Runtime != "runc" {
 			return invalid("compose", "service %s picks the container runtime %s", name, svc.Runtime)
@@ -530,19 +550,34 @@ func (m *LibraryManifest) objectPolicy(proj *types.Project, pgNetwork, owner str
 	return nil
 }
 
+func subnetPolicy(proj, deployed *types.Project) error {
+	var known []compose.NetworkSubnet
+	if deployed != nil {
+		known = compose.PublicSubnets(deployed)
+	}
+	for _, n := range compose.PublicSubnets(proj) {
+		if !slices.Contains(known, n) {
+			return invalid("compose", "network %s takes the subnet %s: only private ranges are allowed (%s)", n.Network, n.Subnet, hostres.PrivateRanges)
+		}
+	}
+	return nil
+}
+
 func (m *LibraryManifest) CheckRendered(ctx context.Context, name, dir, logs string, files stacks.Files, deployed *stacks.StackFiles) error {
 	proj, err := stacks.LoadProject(ctx, name, dir, files)
 	if err != nil {
 		return invalid("compose", "%s", err.Error())
 	}
-	if err := m.servicePolicy(proj, dir, logs, false); err != nil {
-		return err
-	}
+	var old *types.Project
 	if deployed != nil {
-		old, err := stacks.LoadStack(ctx, name, dir, deployed)
-		if err != nil {
+		if old, err = stacks.LoadStack(ctx, name, dir, deployed); err != nil {
 			return &fielderr.Error{Field: "compose", Msg: "the running stack does not load (" + err.Error() + "); fix its files in the stack editor, then retry", Err: err}
 		}
+	}
+	if err := m.servicePolicy(proj, old, dir, logs, false); err != nil {
+		return err
+	}
+	if old != nil {
 		all, writable := allServices(proj), writableBinds(old)
 		for _, n := range slices.Sorted(maps.Keys(all)) {
 			if err := insideWritable(n, all[n], writable); err != nil {
@@ -576,38 +611,44 @@ func noLinksOnDisk(proj *types.Project, dir string) error {
 	defer func() { _ = root.Close() }()
 	all := allServices(proj)
 	for _, name := range slices.Sorted(maps.Keys(all)) {
-		svc := all[name]
-		var paths []string
-		for _, v := range svc.Volumes {
-			if v.Type == "bind" {
-				paths = append(paths, v.Source)
+		for _, p := range servicePaths(all[name], dir) {
+			link, err := compose.LinkIn(root, strings.TrimPrefix(p, dir+"/"))
+			if err != nil {
+				return err
 			}
-		}
-		for _, f := range svc.EnvFiles {
-			paths = append(paths, f.Path)
-		}
-		for _, p := range paths {
-			rel, ok := strings.CutPrefix(p, dir+"/")
-			if !ok {
-				continue
-			}
-			cur := ""
-			for part := range strings.SplitSeq(rel, "/") {
-				cur = path.Join(cur, part)
-				fi, err := root.Lstat(cur)
-				if errors.Is(err, fs.ErrNotExist) {
-					break
-				}
-				if err != nil {
-					return err
-				}
-				if fi.Mode()&fs.ModeSymlink != 0 {
-					return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, cur)
-				}
+			if link != "" {
+				return invalid("compose", "service %s uses %s, but %s is a symlink in the stack directory", name, p, link)
 			}
 		}
 	}
 	return nil
+}
+
+func servicePaths(svc types.ServiceConfig, dir string) []string {
+	var paths []string
+	for _, v := range svc.Volumes {
+		if v.Type == "bind" {
+			paths = append(paths, v.Source)
+		}
+	}
+	for _, f := range svc.EnvFiles {
+		paths = append(paths, f.Path)
+	}
+	return slices.DeleteFunc(paths, func(p string) bool { return !strings.HasPrefix(p, dir+"/") })
+}
+
+func (s *Service) mountPaths(ctx context.Context, name string, files stacks.Files) ([]string, error) {
+	dir := filepath.Join(s.deps.Stacks.Root(), name)
+	proj, err := stacks.LoadProject(ctx, name, dir, files)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, svc := range allServices(proj) {
+		paths = append(paths, servicePaths(svc, dir)...)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 func (m *LibraryManifest) serviceSandbox(name string, svc types.ServiceConfig, dir string) error {

@@ -433,7 +433,7 @@ func TestPresetOfDeletedSitesTurnsOnForNewSites(t *testing.T) {
 		}
 		return cfg.Rules[i]
 	}
-	if _, err := c.sh.SetPreset(c.ctx, ui, "wordpress-probes", true, PresetScope{Sites: []string{a}}); err != nil {
+	if _, err := c.sh.SetPreset(c.ctx, sudo, "wordpress-probes", true, PresetScope{Sites: []string{a}}); err != nil {
 		t.Fatal(err)
 	}
 	first := rule("enabled")
@@ -446,7 +446,7 @@ func TestPresetOfDeletedSitesTurnsOnForNewSites(t *testing.T) {
 	if r := rule("site deleted"); !r.Orphaned || !r.Disabled {
 		t.Fatalf("site deleted: %+v", r)
 	}
-	if _, err := c.sh.SetPreset(c.ctx, ui, "wordpress-probes", true, PresetScope{Sites: []string{b}}); err != nil {
+	if _, err := c.sh.SetPreset(c.ctx, sudo, "wordpress-probes", true, PresetScope{Sites: []string{b}}); err != nil {
 		t.Fatal(err)
 	}
 	r := rule("new site")
@@ -459,7 +459,7 @@ func TestPresetOfDeletedSitesTurnsOnForNewSites(t *testing.T) {
 	if _, err := c.sh.SetRuleEnabled(c.ctx, ui, r.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.sh.SetPreset(c.ctx, ui, "wordpress-probes", true, PresetScope{All: true}); err != nil {
+	if _, err := c.sh.SetPreset(c.ctx, sudo, "wordpress-probes", true, PresetScope{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	if r := rule("owner disabled, then all sites"); !r.Disabled || r.Orphaned || len(r.Sites) != 0 {

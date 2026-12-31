@@ -26,7 +26,6 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/auth"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
-
 	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
@@ -43,13 +42,15 @@ const (
 	statusNo    = "rejected"
 	statusDone  = "executed"
 	maxPreview  = 16 << 10
+	maxTarget   = 8 << 10
+	planBudget  = 64 << 20
 )
 
 var targetKeys = []string{"name", "domain", "title", "username", "image", "slug", "path", "key"}
 
 const maxAuditText = 512
 
-var assignRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
+var secretLineRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]`)
 
 func pairName(m map[string]any) string {
 	for _, k := range []string{"key", "name"} {
@@ -89,23 +90,13 @@ func redactText(x string) string {
 	if strings.Contains(x, "\n") || len(x) > maxAuditText {
 		return fmt.Sprintf("***%d bytes", len(x))
 	}
-	if m := assignRe.FindStringSubmatch(x); m != nil && audit.SecretKey(m[1]) {
+	if m := secretLineRe.FindStringSubmatch(x); m != nil && audit.SecretKey(m[1]) {
 		return m[1] + "=***"
 	}
 	return audit.MaskURL(x)
 }
 
-func maskLines(x string) string {
-	lines := strings.Split(x, "\n")
-	for i, l := range lines {
-		if m := assignRe.FindStringSubmatch(strings.TrimLeft(l, "+- ")); m != nil && audit.SecretKey(m[1]) {
-			lines[i] = m[1] + "=***"
-		}
-	}
-	return audit.MaskURL(strings.Join(lines, "\n"))
-}
-
-func redact(v any) any { return mask(v, redactText, audit.SQL) }
+func redact(v any) any { return mask(v, redactText, map[string]func(string) string{"sql": audit.SQL}) }
 
 func maskAll(v any) any {
 	switch x := v.(type) {
@@ -130,7 +121,7 @@ func maskAll(v any) any {
 	return v
 }
 
-func mask(v any, text, sql func(string) string) any {
+func mask(v any, text func(string) string, keyed map[string]func(string) string) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -146,11 +137,11 @@ func mask(v any, text, sql func(string) string) any {
 				out[k] = maskAll(item)
 				continue
 			}
-			if ok && k == "sql" && sql != nil {
-				out[k] = sql(s)
+			if own := keyed[k]; ok && own != nil {
+				out[k] = own(s)
 				continue
 			}
-			out[k] = mask(item, text, sql)
+			out[k] = mask(item, text, keyed)
 		}
 		return out
 	case string:
@@ -158,7 +149,7 @@ func mask(v any, text, sql func(string) string) any {
 	case []any:
 		out := make([]any, len(x))
 		for i, item := range x {
-			out[i] = mask(item, text, sql)
+			out[i] = mask(item, text, keyed)
 		}
 		return out
 	}
@@ -172,15 +163,21 @@ func (s *Server) changed(op, target string) {
 }
 
 func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[string]any, canonical string, g gate) *mcp.CallToolResult {
-	if _, _, err := buildRequest(t, args); err != nil {
+	target, body, err := buildRequest(t, args)
+	if err != nil {
 		return errorResult(err.Error())
+	}
+	if len(target) > maxTarget {
+		return errorResult("no plan was made: an id or a query argument is too long")
+	}
+	if limit := cmp.Or(t.op.MaxBody, api.DefaultMaxBody); limit > 0 && int64(len(body)) > limit {
+		return errorResult(fmt.Sprintf("no plan was made: the arguments take %d bytes, this tool accepts %d", len(body), limit))
 	}
 	if err := t.op.Permit(p); err != nil {
 		return errorResult(err.Error())
 	}
 	var preview []byte
 	if !t.dryRun {
-		_, body, _ := buildRequest(t, args)
 		if out := t.invalidBody(body); out != nil {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(out)}}}
 		}
@@ -209,11 +206,31 @@ func (s *Server) plan(ctx context.Context, t *tool, p *auth.Principal, args map[
 			preview = bytes.TrimSpace(out)
 		}
 	}
+	if bound, ok := t.bindPlan(args, preview); ok {
+		canonical = bound
+	}
 	view := t.previewView(preview, args)
 	if view != nil && g.closed() && needsSudo(t) {
 		view = "shown to the person who approves this plan: it can hold data that needs sudo"
 	}
 	return s.newPlan(ctx, t, p, canonical, s.targetName(ctx, t, p, args), preview, view)
+}
+
+func (t *tool) bindPlan(args map[string]any, preview []byte) (string, bool) {
+	if t.op.PlanBind == "" {
+		return "", false
+	}
+	v, _ := decodeJSON(preview)
+	doc, _ := v.(map[string]any)
+	id, _ := doc[t.op.PlanBind].(string)
+	if id == "" {
+		return "", false
+	}
+	bound := maps.Clone(args)
+	delete(bound, detailArg)
+	bound[t.op.PlanBind] = id
+	raw, _ := json.Marshal(bound)
+	return string(raw), true
 }
 
 func cutPreview(preview []byte) []byte {
@@ -362,6 +379,13 @@ func (s *Server) newPlan(ctx context.Context, t *tool, p *auth.Principal, args, 
 	}
 	if n >= maxPlans {
 		return errorResult("too many pending plans, try again later")
+	}
+	kept, err := s.deps.Store.Q.MCPPlanBytes(ctx, db.MCPPlanBytesParams{Owner: owner, CreatedAt: now.Add(-24 * time.Hour)})
+	if err != nil {
+		return errorResult("cannot create a plan: " + err.Error())
+	}
+	if kept+int64(len(args)) > planBudget {
+		return errorResult(fmt.Sprintf("no plan was made: the plans of this connection took %d MB in the last 24 hours, the most it may keep; try again later or send less text", planBudget>>20))
 	}
 	waiting, err := s.deps.Store.Q.CountPendingMCPPlans(ctx, db.CountPendingMCPPlansParams{Owner: owner, ExpiresAt: now})
 	if err != nil {
@@ -536,14 +560,14 @@ func (s *Server) approvalView(r db.McpPlan, nodes map[string]string) MCPApproval
 			if node := argNode(args); node != "" {
 				out.Node = cmp.Or(nodes[node], node)
 			}
-			if b, err := json.Marshal(mask(v, maskLines, nil)); err == nil {
+			if b, err := json.Marshal(mask(v, maskLines, approvalText)); err == nil {
 				out.Arguments, out.Readable = b, true
 			}
 		}
 	}
 	if len(r.Preview) > 0 {
 		if plain, err := s.deps.Box.Open(r.Preview, planContext); err == nil {
-			out.Preview = maskLines(string(plain))
+			out.Preview = maskPreview(string(plain))
 		}
 	}
 	return out

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
 	"github.com/ingrest-dev/ingrest/internal/mounts"
@@ -193,7 +194,7 @@ func (e *pinnedErr) Error() string {
 
 func (e *pinnedErr) Unwrap() error { return e.err }
 
-func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapshot, src string, pin *pinnedDir, clear bool, keep map[fileID]bool) error {
+func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapshot, src string, pin *pinnedDir, clear bool, keep keepSet) error {
 	top, err := s.snapshotNode(ctx, t, snapshot, src)
 	if err == nil && top.Type != "dir" {
 		err = fmt.Errorf("%s is not a folder in the snapshot", src)
@@ -202,10 +203,26 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 		return fmt.Errorf("read %s: %w; %w", src, err, errUnchanged)
 	}
 	target := pin.path()
-	if parent, ok := pin.stageParent(); ok {
-		defer func() { _ = parent.Close() }()
-		if s.stageFits(ctx, log, t, snapshot, src, parent) {
-			return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+	var kept []string
+	if clear {
+		if kept, err = keptPaths(target, keep); err != nil {
+			return fmt.Errorf("%w; %w", pin.named(err), errUnchanged)
+		}
+	}
+	size, err := s.treeSize(ctx, t, snapshot, src, kept)
+	if err != nil {
+		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
+	} else {
+		if parent, ok := pin.stageParent(); ok {
+			defer func() { _ = parent.Close() }()
+			if s.stageFits(log, size, src, parent) {
+				return pin.named(s.stagedRestore(ctx, log, t, snapshot, src, pin, parent, top, clear, keep))
+			}
+		}
+		if clear {
+			if err := s.roomInPlace(size, src, pin, keep); err != nil {
+				return err
+			}
 		}
 	}
 	return pin.named(s.resticTree(ctx, log, t, snapshot, src, func(br *bufio.Reader) error {
@@ -221,17 +238,100 @@ func (s *Service) restoreInto(ctx context.Context, log Logger, t target, snapsho
 	}))
 }
 
+func keptPaths(dir string, keep keepSet) ([]string, error) {
+	if len(keep) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return keptUnder(root, ".", keep)
+}
+
+func keptUnder(root *os.Root, dir string, keep keepSet) ([]string, error) {
+	ents, err := fs.ReadDir(root.FS(), dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		fi, err := e.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		id, ok := idOf(fi)
+		if !ok || !keep.has(id) {
+			continue
+		}
+		name := filepath.Join(dir, e.Name())
+		if keep[id] || !fi.IsDir() {
+			out = append(out, name)
+			continue
+		}
+		more, err := keptUnder(root, name, keep)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
+}
+
 const (
 	stageHeadroom = 64 << 20
 	stageBlock    = 4096
 )
 
-func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot, src string, parent *pinnedDir) bool {
-	c, err := s.treeSize(ctx, t, snapshot, src)
-	if err != nil {
-		log.Logf("warning: size of %s in the snapshot: %v; restoring in place", src, err)
-		return false
+func (s *Service) roomInPlace(c sizeCount, src string, pin *pinnedDir, keep keepSet) error {
+	free, ok := s.room(pin.fd())
+	if !ok || c.data <= free {
+		return nil
 	}
+	root, err := os.OpenRoot(pin.path())
+	if err != nil {
+		return fmt.Errorf("%w; %w", err, errUnchanged)
+	}
+	defer func() { _ = root.Close() }()
+	have := free
+	err = walkRoot(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if id, ok := idOf(fi); ok && keep.has(id) {
+			if d.IsDir() && keep[id] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			have += st.Blocks * 512
+		}
+		return nil
+	})
+	if err != nil || c.data <= have {
+		return nil
+	}
+	return fmt.Errorf("%s needs %s and only %s would be free once the current files are gone: free up space or restore into a folder on a larger disk; %w", src, fsutil.HumanBytes(c.data), fsutil.HumanBytes(have), errUnchanged)
+}
+
+func plainRoom(fd int) (int64, bool) {
+	var st unix.Statfs_t
+	if err := unix.Fstatfs(fd, &st); err != nil || st.Bsize <= 0 || st.Type != unix.EXT4_SUPER_MAGIC && st.Type != unix.XFS_SUPER_MAGIC {
+		return 0, false
+	}
+	return mounts.Bytes(st.Bfree * uint64(st.Bsize)), true
+}
+
+func (s *Service) stageFits(log Logger, c sizeCount, src string, parent *pinnedDir) bool {
 	free, err := s.free(parent.name)
 	var st unix.Statfs_t
 	if err == nil {
@@ -252,8 +352,8 @@ func (s *Service) stageFits(ctx context.Context, log Logger, t target, snapshot,
 	return true
 }
 
-func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) (sizeCount, error) {
-	var c sizeCount
+func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string, kept []string) (sizeCount, error) {
+	c := sizeCount{src: src, kept: kept}
 	if err := s.restic(ctx, t.repo, &c, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, src); err != nil {
 		return c, err
 	}
@@ -262,8 +362,11 @@ func (s *Service) treeSize(ctx context.Context, t target, snapshot, src string) 
 }
 
 type sizeCount struct {
+	src   string
+	kept  []string
 	buf   []byte
 	bytes int64
+	data  int64
 	nodes uint64
 }
 
@@ -283,6 +386,7 @@ func (c *sizeCount) add(line []byte) {
 	var n struct {
 		StructType string `json:"struct_type"`
 		Type       string `json:"type"`
+		Path       string `json:"path"`
 		Size       int64  `json:"size"`
 	}
 	if json.Unmarshal(line, &n) != nil || n.StructType != "node" {
@@ -291,11 +395,14 @@ func (c *sizeCount) add(line []byte) {
 	c.nodes++
 	c.bytes += stageBlock
 	if n.Type == "file" {
+		if !slices.ContainsFunc(c.kept, func(rel string) bool { return fsutil.Within(filepath.Join(c.src, rel), n.Path) }) {
+			c.data += n.Size
+		}
 		c.bytes += (n.Size + stageBlock - 1) / stageBlock * stageBlock
 	}
 }
 
-func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep map[fileID]bool) error {
+func (s *Service) stagedRestore(ctx context.Context, log Logger, t target, snapshot, src string, pin, parent *pinnedDir, top lsNode, clear bool, keep keepSet) error {
 	name := stagePrefix + rand.Text()[:12]
 	stage := filepath.Join(parent.name, name)
 	if err := s.noteStage(ctx, stage, true); err != nil {
@@ -416,7 +523,7 @@ func (p *pinnedDir) noMounts() error {
 	return nil
 }
 
-func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
+func moveInto(from, to int, keep keepSet, log Logger) error {
 	f, err := os.Open("/proc/self/fd/" + strconv.Itoa(from))
 	if err != nil {
 		return err
@@ -441,7 +548,7 @@ func moveInto(from, to int, keep map[fileID]bool, log Logger) error {
 	return nil
 }
 
-func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
+func moveOver(from, to int, n string, keep keepSet, log Logger) error {
 	var a, b unix.Stat_t
 	if err := unix.Fstatat(from, n, &a, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return err
@@ -450,10 +557,11 @@ func moveOver(from, to int, n string, keep map[fileID]bool, log Logger) error {
 		return err
 	}
 	aDir, bDir := a.Mode&unix.S_IFMT == unix.S_IFDIR, b.Mode&unix.S_IFMT == unix.S_IFDIR
+	id := fileID{dev: b.Dev, ino: b.Ino}
 	switch {
-	case aDir && bDir:
+	case aDir && bDir && !keep[id]:
 		return moveDirs(from, to, n, keep, log)
-	case keep[fileID{dev: b.Dev, ino: b.Ino}]:
+	case keep.has(id):
 		if log != nil {
 			log.Logf("Kept the live %s", n)
 		}
@@ -492,7 +600,7 @@ func removeIn(dir int, name string) error {
 	return root.RemoveAll(name)
 }
 
-func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error {
+func moveDirs(from, to int, name string, keep keepSet, log Logger) error {
 	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 	a, err := unix.Openat(from, name, flags, 0)
 	if err != nil {
@@ -507,9 +615,9 @@ func moveDirs(from, to int, name string, keep map[fileID]bool, log Logger) error
 	return moveInto(a, b, keep, log)
 }
 
-func (n lsNode) applyUnlessKept(pin *pinnedDir, keep map[fileID]bool) error {
+func (n lsNode) applyUnlessKept(pin *pinnedDir, keep keepSet) error {
 	var st unix.Stat_t
-	if err := unix.Fstat(pin.fd(), &st); err != nil || keep[fileID{dev: st.Dev, ino: st.Ino}] {
+	if err := unix.Fstat(pin.fd(), &st); err != nil || keep.has(fileID{dev: st.Dev, ino: st.Ino}) {
 		return err
 	}
 	return n.applyTo(pin.path())

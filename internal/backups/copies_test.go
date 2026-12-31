@@ -116,6 +116,10 @@ func TestRestoreCopiesRotation(t *testing.T) {
 		t.Fatalf("a copy is walked again although its folder did not change: %d then %d", first.Size, again.Copies[0].Size)
 	}
 	put(t, filepath.Join(dir, first.ID), map[string]string{"top.txt": "12345"})
+	later := before.ModTime().Add(time.Second)
+	if err := os.Chtimes(filepath.Join(dir, first.ID), later, later); err != nil {
+		t.Fatal(err)
+	}
 	if again, _ := r.s.RestoreCopies(ctx); again.Copies[0].Size <= first.Size+5 {
 		t.Fatalf("a changed copy keeps its old size: %d then %d", first.Size, again.Copies[0].Size)
 	}

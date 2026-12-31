@@ -323,7 +323,7 @@ func TestRecreateUpdatesSiteAndRefusesClash(t *testing.T) {
 	var servers []string
 	r := newRig(t, func(d *Deps) {
 		d.Sites = func(ctx) ([]SiteInfo, error) {
-			return []SiteInfo{{ID: "s1", Name: "web", Domain: "a.example.com", Domains: []string{"a.example.com"}, Ports: []int{8080}}, {ID: "s2", Name: "taken", Domain: "t.example.com", Domains: []string{"t.example.com"}}}, nil
+			return []SiteInfo{{ID: "s1", Name: "web", Domain: "a.example.com", Domains: []string{"a.example.com"}, Ports: loopback(8080)}, {ID: "s2", Name: "taken", Domain: "t.example.com", Domains: []string{"t.example.com"}}}, nil
 		}
 		d.Discovery = func(ctx) (string, error) { return "docker@edge", nil }
 		d.EnsureSite = func(_ ctx, _, _, server, _ string) (string, error) {

@@ -75,7 +75,7 @@ export function initialForm(a: App | undefined, runtimes: Runtime[]): AppForm {
     install: s.build.install ?? "",
     command: s.build.command ?? "",
     output: s.build.output || "dist",
-    image: (s.build.builder === "static" && s.build.image) || "node:26.14.0-alpine",
+    image: (s.build.builder === "static" && s.build.image) || "node:26.15.1-alpine",
     prebuilt: s.build.builder === "image" ? (s.build.image ?? "") : "",
     imageTrigger: s.source.trigger === "manual" ? "manual" : "webhook",
     url: s.source.url ?? "",

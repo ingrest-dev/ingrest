@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import { useDebounced } from "@/lib/hooks";
 import { useTranslation } from "react-i18next";
 import { useState, Fragment } from "react";
@@ -19,8 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/kit/spinner";
 import { formatDate } from "@/composables/datetime";
-import { describeError } from "@/composables/feedback";
-import { withNode } from "@/composables/node";
+import { describeError, notifyError } from "@/composables/feedback";
 import { tx } from "@/i18n";
 import { auditSubject, shortTime, sourceIcons } from "./audit";
 import { RowButton } from "@/components/kit/row-button";
@@ -93,7 +93,9 @@ export default function SettingsAudit(_props: Props) {
             {["jsonl", "csv"].map((f) => (
               <DropdownMenuItem
                 key={f}
-                render={<a href={withNode(`/api/v1/audit/export?format=${f}`)} download />}
+                onClick={() =>
+                  void startDownload(`/api/v1/audit/export?format=${f}`).catch(notifyError)
+                }
               >
                 {f.toUpperCase()}
               </DropdownMenuItem>

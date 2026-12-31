@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -22,6 +23,8 @@ import (
 type PanelRestore struct {
 	Actor      string
 	ForgetUndo bool
+	Unsigned   bool
+	NoSetName  bool
 	Restic     string
 	Repo       string
 	Snapshot   string
@@ -29,6 +32,9 @@ type PanelRestore struct {
 	Env        []string
 	Rclone     string
 	Options    []string
+	Archive    string
+	Box        *secrets.Box
+	Carry      CarryRevoked
 	Out        io.Writer
 }
 
@@ -39,6 +45,7 @@ type PanelRestored struct {
 	Paths    []string
 	Database string
 	Other    []string
+	Access   PanelRestoreAccess
 }
 
 func (o PanelRestore) run(ctx context.Context, stdout io.Writer, args ...string) error {
@@ -156,6 +163,7 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 		return nil, fmt.Errorf("the panel database in the backup: %w", err)
 	}
 	setID := filepath.Base(stage)
+	access := settleAccess(ctx, asLogger(o.Out), src, filepath.Join(o.Target, data, "ingrest.db"), o.Carry)
 	hold := RestoreHold{SetID: setID, Set: set, Snapshot: short8(snap.ID), Taken: snap.Time.UTC(), Actor: o.Actor, Items: holdItems(items)}
 	if err := markRestored(ctx, src, hold); err != nil {
 		o.dropStage(stage, data)
@@ -199,7 +207,7 @@ func (o PanelRestore) restore(ctx context.Context, snap resticSnapshot, set, sta
 	}
 	o.dropStage(stage, data)
 	other := slices.DeleteFunc(slices.Clone(snap.Paths), func(p string) bool { return p == stage || slices.Contains(it.Paths, p) })
-	return &PanelRestored{Snapshot: snap.ShortID, SetID: setID, Set: set, Paths: paths, Database: dst, Other: other}, nil
+	return &PanelRestored{Snapshot: snap.ShortID, SetID: setID, Set: set, Paths: paths, Database: dst, Other: other, Access: access}, nil
 }
 
 func (o PanelRestore) dropStage(stage, data string) {
@@ -285,6 +293,9 @@ func markRestored(ctx context.Context, path string, hold RestoreHold) error {
 		if err := q.DeleteSetting(ctx, restoreFailedSetting); err != nil {
 			return err
 		}
+		if err := errors.Join(q.DeleteAllSessions(ctx), q.DeleteAllTrustedDevices(ctx)); err != nil {
+			return err
+		}
 		return setRestoreHold(ctx, q, hold)
 	})
 }
@@ -316,23 +327,42 @@ func checkArchiveDB(ctx context.Context, st localStore, folder, snap string, it 
 	return path, drop, nil
 }
 
-func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetUndo bool, out io.Writer) (*PanelRestored, error) {
+var ErrUnsignedArchive = errors.New("the list of this snapshot is not signed by the master key of this server: it is from another server, from an older version, or was changed")
+
+func RestorePanelArchive(ctx context.Context, o PanelRestore) (*PanelRestored, error) {
+	target, forgetUndo, out := o.Target, o.ForgetUndo, o.Out
 	if out == nil {
 		out = io.Discard
 	}
 	if target == "" {
 		target = "/"
 	}
-	dir = filepath.Clean(dir)
+	dir, err := filepath.Abs(o.Archive)
+	if err != nil {
+		return nil, err
+	}
 	snap, setDir := filepath.Base(dir), filepath.Dir(dir)
 	if !archiveSnapRe.MatchString(snap) {
 		return nil, fmt.Errorf("%s is not a snapshot folder (<storage>/<set id>/<YYYYMMDDTHHMMSSZ>)", dir)
 	}
 	st := localStore{root: filepath.Dir(setDir)}
 	folder := filepath.Base(setDir)
-	m, err := readArchiveManifest(ctx, st, folder, snap)
+	m, err := readArchiveManifest(ctx, st, folder, snap, newManifestKey(o.Box))
 	if err != nil {
 		return nil, err
+	}
+	set := folder
+	if o.NoSetName {
+		set = m.SetID
+	}
+	if err := m.belongs(set, snap); err != nil {
+		return nil, err
+	}
+	if m.unsigned && o.Box != nil && !o.Unsigned {
+		return nil, ErrUnsignedArchive
+	}
+	if m.unsigned {
+		_, _ = fmt.Fprintln(out, "The list of this snapshot is not signed by the master key of this server (a new server, an older backup or a changed file): go on only if you trust the storage")
 	}
 	idx := slices.IndexFunc(m.Items, func(it BackupItem) bool { return it.Kind == SourcePanel })
 	if idx < 0 {
@@ -362,7 +392,8 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetU
 	}
 	defer drop()
 	at, _ := time.Parse(archiveLayout, snap)
-	hold := RestoreHold{SetID: setID, Set: m.Set, Snapshot: snap, Taken: at.UTC(), Actor: actor, Items: holdItems(m.Items)}
+	hold := RestoreHold{SetID: setID, Set: m.Set, Snapshot: snap, Taken: at.UTC(), Actor: o.Actor, Items: holdItems(m.Items)}
+	access := settleAccess(ctx, asLogger(out), checked, dst, o.Carry)
 	if err := markRestored(ctx, checked, hold); err != nil {
 		return nil, fmt.Errorf("update the panel database from the backup, nothing was changed: %w", err)
 	}
@@ -403,5 +434,5 @@ func RestorePanelArchive(ctx context.Context, dir, target, actor string, forgetU
 			other = append(other, x.Label+" ("+x.File+")")
 		}
 	}
-	return &PanelRestored{Snapshot: snap, SetID: setID, Set: m.Set, Paths: slices.Clone(it.Paths[1:]), Database: dst, Other: other}, nil
+	return &PanelRestored{Snapshot: snap, SetID: setID, Set: m.Set, Paths: slices.Clone(it.Paths[1:]), Database: dst, Other: other, Access: access}, nil
 }

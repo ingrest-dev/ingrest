@@ -193,19 +193,23 @@ func (s *Service) record(ctx context.Context, h hit, at time.Time) {
 	fp := h.fingerprint(workload)
 	s.bufMu.Lock()
 	defer s.bufMu.Unlock()
+	folded := false
+	if _, ok := s.buf[fp]; !ok {
+		full := len(s.buf) >= bufferMax && h.Severity != SeverityCritical
+		if folded = full || !s.limit.admit(group{h.Rule, workload}, fp, time.Now()); folded {
+			h.Target = otherTargets
+			fp = h.Rule + "|" + workload + "|" + otherTargets
+		}
+	}
 	if p, ok := s.buf[fp]; ok {
 		p.count++
 		p.last = at
 		p.hit = h
 		return
 	}
-	if len(s.buf) >= bufferMax {
-		return
-	}
 	s.buf[fp] = &pending{hit: h, workload: workload, count: 1, first: at, last: at}
-	s.recent = append(s.recent, Recent{Rule: h.Rule, Name: h.Name, Severity: h.Severity, Workload: workload, Target: h.Target, At: at, fp: fp})
-	if len(s.recent) > recentMax {
-		s.recent = s.recent[len(s.recent)-recentMax:]
+	if !folded {
+		s.recent = addRecent(s.recent, Recent{Rule: h.Rule, Name: h.Name, Severity: h.Severity, Workload: workload, Target: h.Target, At: at, fp: fp})
 	}
 }
 
@@ -351,7 +355,7 @@ func (s *Service) Clear(ctx context.Context) error {
 	defer s.flushMu.Unlock()
 	s.bufMu.Lock()
 	s.buf = map[string]*pending{}
-	s.recent = nil
+	s.recent, s.limit = nil, groupLimit{}
 	s.bufMu.Unlock()
 	if err := s.d.Store.Q.ClearGuardFindings(ctx, store.LocalNode); err != nil {
 		return err
@@ -381,7 +385,10 @@ func (s *Service) prune(ctx context.Context) error {
 	s.setMu.Lock()
 	days := s.set.RetentionDays
 	s.setMu.Unlock()
-	return s.d.Store.Q.PruneGuardFindings(ctx, db.PruneGuardFindingsParams{NodeID: store.LocalNode, LastSeen: store.Now().AddDate(0, 0, -days)})
+	if err := s.d.Store.Q.PruneGuardFindings(ctx, db.PruneGuardFindingsParams{NodeID: store.LocalNode, LastSeen: store.Now().AddDate(0, 0, -days)}); err != nil {
+		return err
+	}
+	return s.trim(ctx, severityRows)
 }
 
 func (s *Service) Settings(ctx context.Context) (RuntimeSettings, error) {

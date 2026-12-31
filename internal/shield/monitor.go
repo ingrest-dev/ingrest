@@ -15,6 +15,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/accesslog"
 	"github.com/ingrest-dev/ingrest/internal/events"
+	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 	"github.com/ingrest-dev/ingrest/internal/textx"
@@ -32,9 +33,13 @@ const (
 	maxCounters   = 100000
 	eventsKeep    = 14 * 24 * time.Hour
 	eventsMax     = 200000
+	eventsTrim    = 10000
 	statsKeep     = 60 * 24 * time.Hour
+	banQueue      = 4096
+	banRest       = 3
 
-	SourceWeb = "web"
+	SourceWeb     = "web"
+	actionAutoban = "autoban"
 )
 
 type Autoban struct {
@@ -61,6 +66,15 @@ func (a Autoban) validate() error {
 		return invalid("blocks", "thresholds cannot be negative")
 	}
 	return nil
+}
+
+func (a Autoban) bansMore(cur Autoban) bool {
+	if !a.Enabled {
+		return false
+	}
+	lower := func(next, cur int) bool { return next > 0 && (cur == 0 || next < cur) }
+	return !cur.Enabled || a.BanTTL > cur.BanTTL || a.Window > cur.Window || a.Escalate && !cur.Escalate ||
+		lower(a.Blocks, cur.Blocks) || lower(a.Limited, cur.Limited) || lower(a.Errors, cur.Errors)
 }
 
 type ShieldEvent struct {
@@ -97,7 +111,7 @@ type MonitorDeps struct {
 	WAFLog    string
 	Geo       func(ip netip.Addr) (country string, asn uint32, org string)
 	Lists     func(ctx context.Context) ([]ListEntry, error)
-	Ban       func(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error)
+	Ban       func(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error)
 	Protected func(ctx context.Context) ([]netip.Prefix, error)
 	Scopes    func(ctx context.Context) (map[string]string, error)
 	Edge      *EdgeBans
@@ -206,6 +220,8 @@ type Monitor struct {
 	pending    []ShieldEvent
 	dropped    int
 	flushFails int
+	untrimmed  int
+	maxEvents  int64
 	counters   *counterSet
 	banned     map[string]time.Time
 	bans       chan banRequest
@@ -234,10 +250,12 @@ func NewMonitor(st *store.Store, broker *events.Broker, deps MonitorDeps) *Monit
 		hits:     map[hitKey]int64{},
 		counters: newCounterSet(maxCounters),
 		banned:   map[string]time.Time{},
-		bans:     make(chan banRequest, 256),
+		bans:     make(chan banRequest, banQueue),
 		scopes:   map[string]string{},
 		scoped:   deps.Scopes == nil,
 		guarded:  deps.Protected == nil,
+
+		maxEvents: eventsMax,
 	}
 	m.protected = localNets
 	if deps.Edge != nil {
@@ -314,11 +332,20 @@ func (m *Monitor) Autoban(ctx context.Context) (Autoban, error) {
 	return out, err
 }
 
-func (m *Monitor) SetAutoban(ctx context.Context, a Autoban) error {
+func (m *Monitor) SetAutoban(ctx context.Context, a Autoban, sudo bool) error {
 	if err := a.validate(); err != nil {
 		return err
 	}
-	if err := store.SaveJSON(ctx, m.st.Q, autobanKey, a); err != nil {
+	if err := m.st.Tx(ctx, func(q *db.Queries) error {
+		cur := DefaultAutoban()
+		if _, err := store.LoadJSON(ctx, q, autobanKey, &cur); err != nil {
+			return err
+		}
+		if !sudo && a.bansMore(cur) {
+			return ErrBanSudo
+		}
+		return store.SaveJSON(ctx, q, autobanKey, a)
+	}); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -517,7 +544,11 @@ func (m *Monitor) bucket(at time.Time) *stats {
 }
 
 func (m *Monitor) record(e ShieldEvent) {
-	if len(m.pending) >= maxPending {
+	limit := maxPending
+	if e.Action == actionAutoban {
+		limit += banQueue
+	}
+	if len(m.pending) >= limit {
 		m.dropped++
 		return
 	}
@@ -611,46 +642,105 @@ func (m *Monitor) trigger(ip netip.Addr, scope, kind string, threshold int, reas
 	}
 }
 
-func (m *Monitor) ban(ctx context.Context, b banRequest) {
-	var (
-		ttl    time.Duration
-		repeat int
-		err    error
-	)
-	switch {
-	case b.scope != "" && m.deps.Edge != nil:
-		ttl, repeat, err = m.deps.Edge.Ban(ctx, b.scope, b.ip, b.ttl, b.reason, b.escalate)
-	case b.scope == "" && m.deps.Ban != nil:
-		ttl, repeat, err = m.deps.Ban(ctx, b.ip, b.ttl, "shield: "+b.reason, b.escalate)
-	default:
+func (m *Monitor) banLoop(ctx context.Context) {
+	rest := time.NewTimer(0)
+	defer rest.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-rest.C:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case b := <-m.bans:
+			start := time.Now()
+			m.ban(ctx, m.queued(b)...)
+			rest.Reset(banRest * time.Since(start))
+		}
+	}
+}
+
+func (m *Monitor) queued(first banRequest) []banRequest {
+	list := []banRequest{first}
+	for len(list) < banQueue {
+		select {
+		case b := <-m.bans:
+			list = append(list, b)
+		default:
+			return list
+		}
+	}
+	return list
+}
+
+func (m *Monitor) ban(ctx context.Context, list ...banRequest) {
+	var direct []banRequest
+	for _, b := range list {
+		switch {
+		case b.scope == "":
+			direct = append(direct, b)
+		case m.deps.Edge != nil:
+			ttl, repeat, err := m.deps.Edge.Ban(ctx, b.scope, b.ip, b.ttl, b.reason, b.escalate)
+			if err != nil && !errors.Is(err, errEdgeExempt) {
+				slog.Warn("shield autoban", "ip", b.ip, "err", err)
+			}
+			m.banDone(b, firewall.BanResult{TTL: ttl, Repeat: repeat}, err)
+		}
+	}
+	m.banDirect(ctx, direct)
+	m.mu.Lock()
+	full := len(m.pending) >= maxPending
+	m.mu.Unlock()
+	if !full {
 		return
 	}
+	if err := m.flush(context.WithoutCancel(ctx)); err != nil {
+		slog.Warn("shield events", "err", err)
+	}
+}
+
+func (m *Monitor) banDirect(ctx context.Context, direct []banRequest) {
+	if len(direct) == 0 || m.deps.Ban == nil {
+		return
+	}
+	in := make([]firewall.BanInput, 0, len(direct))
+	for _, b := range direct {
+		in = append(in, firewall.BanInput{IP: b.ip, TTL: b.ttl, Reason: "shield: " + b.reason, Source: "shield", Escalate: b.escalate})
+	}
+	res, err := m.deps.Ban(ctx, in)
+	if err != nil {
+		slog.Warn("shield autoban", "addresses", len(direct), "first", direct[0].ip, "err", err)
+		res = make([]firewall.BanResult, len(direct))
+	}
+	for i, b := range direct {
+		m.banDone(b, res[i], err)
+	}
+}
+
+func (m *Monitor) banDone(b banRequest, res firewall.BanResult, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if errors.Is(err, errEdgeExempt) {
-		m.mu.Lock()
 		m.banned[b.key] = m.now().Add(time.Minute)
-		m.mu.Unlock()
 		return
 	}
-	if err == nil && repeat == 0 {
+	if err == nil && res.Repeat == 0 {
 		return
 	}
 	detail := b.reason
 	if b.scope != "" {
 		detail += " · edge"
 	}
-	if repeat > 1 {
-		detail += fmt.Sprintf(" · repeat ×%d, %s", repeat, ttl)
+	if res.Repeat > 1 {
+		detail += fmt.Sprintf(" · repeat ×%d, %s", res.Repeat, res.TTL)
 	}
 	if err != nil {
-		slog.Warn("shield autoban", "ip", b.ip, "err", err)
 		detail += ": " + err.Error()
-	}
-	m.mu.Lock()
-	if err != nil {
 		delete(m.banned, b.key)
 	}
-	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: "autoban", IP: b.ip, Detail: textx.Cut(detail, 256)})
-	m.mu.Unlock()
+	m.record(ShieldEvent{At: m.now(), Source: SourceWeb, Action: actionAutoban, IP: b.ip, Detail: textx.Cut(detail, 256)})
 }
 
 func (m *Monitor) flush(ctx context.Context) error {
@@ -665,6 +755,9 @@ func (m *Monitor) flush(ctx context.Context) error {
 		return nil
 	}
 	err := m.save(ctx, evs, st, hits)
+	if err == nil {
+		m.trim(ctx, len(evs))
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err == nil {
@@ -678,6 +771,22 @@ func (m *Monitor) flush(ctx context.Context) error {
 	}
 	m.requeue(evs, st, hits)
 	return err
+}
+
+func (m *Monitor) trim(ctx context.Context, saved int) {
+	m.mu.Lock()
+	m.untrimmed += saved
+	due := m.untrimmed >= eventsTrim
+	if due {
+		m.untrimmed = 0
+	}
+	m.mu.Unlock()
+	if !due {
+		return
+	}
+	if _, err := m.st.Q.TrimShieldEvents(ctx, m.maxEvents); err != nil {
+		slog.Warn("trim shield events", "err", err)
+	}
 }
 
 func (m *Monitor) requeue(evs []ShieldEvent, st map[time.Time]*stats, hits map[hitKey]int64) {
@@ -768,7 +877,7 @@ func (m *Monitor) purge(ctx context.Context) {
 	now := m.now()
 	_, err := m.st.Q.PurgeShieldEvents(ctx, now.Add(-eventsKeep))
 	if err == nil {
-		_, err = m.st.Q.TrimShieldEvents(ctx, eventsMax)
+		_, err = m.st.Q.TrimShieldEvents(ctx, m.maxEvents)
 	}
 	if err == nil {
 		err = m.st.Q.PurgeShieldStats(ctx, now.Add(-statsKeep))
@@ -792,16 +901,8 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 	m.housekeeping(ctx)
 	m.purge(ctx)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case b := <-m.bans:
-				m.ban(ctx, b)
-			}
-		}
-	}()
+	var bans sync.WaitGroup
+	bans.Go(func() { m.banLoop(ctx) })
 	tail := &tailer{path: m.deps.AccessLog}
 	defer tail.close()
 	wafTail := &tailer{path: m.deps.WAFLog}
@@ -812,7 +913,10 @@ func (m *Monitor) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			if err := m.flush(context.WithoutCancel(ctx)); err != nil {
+			last := context.WithoutCancel(ctx)
+			err := m.flush(last)
+			bans.Wait()
+			if err := errors.Join(err, m.flush(last)); err != nil {
 				slog.Error("flush shield events", "err", err)
 			}
 			return

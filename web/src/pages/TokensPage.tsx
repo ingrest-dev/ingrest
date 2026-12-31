@@ -1,3 +1,5 @@
+import { notifyError } from "@/composables/feedback";
+import { startDownload } from "@/composables/download";
 import { LinkButton } from "@/components/kit/link-button";
 import { useTranslation } from "react-i18next";
 import { useRoute, useRouter } from "@/lib/nav";
@@ -84,8 +86,9 @@ export default function TokensPage(_props: Props) {
         </LinkButton>
         <Button
           variant="outline"
-          render={<a href="/api/openapi.json" target="_blank" rel="noopener" />}
-          nativeButton={false}
+          onClick={() =>
+            void startDownload("/api/openapi.json", "ingrest-openapi.json").catch(notifyError)
+          }
         >
           <FileJson />
           OpenAPI 3.1

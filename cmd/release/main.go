@@ -46,7 +46,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: release keygen -out DIR | release manifest -version V -channel C -dist DIR -key FILE [-notes FILE] [-security] | release components -key FILE [-in FILE] [-out DIR]")
+	fmt.Fprintln(os.Stderr, "usage: release keygen -out DIR | release manifest -version V -channel C -dist DIR [-notes FILE] [-security] | release components [-in FILE] [-out DIR]")
 	os.Exit(2)
 }
 
@@ -151,14 +151,13 @@ func manifest(args []string) error {
 	ver := fs.String("version", "", "release version, as printed by ingrest version")
 	channel := fs.String("channel", "stable", "stable or beta")
 	dist := fs.String("dist", "dist", "directory with ingrest_<platform> binaries")
-	keyPath := fs.String("key", "", "unencrypted minisign secret key")
 	notesPath := fs.String("notes", "", "release notes, one per line: new|fix|sec: text")
 	security := fs.Bool("security", false, "the release fixes security issues")
 	previousPath := fs.String("previous", "", "manifest the channel serves now; carries security_version over (a missing file means none)")
 	tag := fs.String("tag", "", "release tag the binaries are attached to; default the version with a v prefix")
 	_ = fs.Parse(args)
-	if *ver == "" || *keyPath == "" {
-		return errors.New("-version and -key are required")
+	if *ver == "" {
+		return errors.New("-version is required")
 	}
 	if !relchan.Published(*ver) {
 		return fmt.Errorf("-version %q is not a published semantic version", *ver)
@@ -168,14 +167,6 @@ func manifest(args []string) error {
 	}
 	if *tag == "" {
 		*tag = "v" + strings.TrimPrefix(*ver, "v")
-	}
-	raw, err := os.ReadFile(*keyPath)
-	if err != nil {
-		return err
-	}
-	sk, err := minisign.ParseSecretKey(string(raw))
-	if err != nil {
-		return err
 	}
 	notes, err := readNotes(*notesPath)
 	if err != nil {
@@ -215,22 +206,14 @@ func manifest(args []string) error {
 	}
 	data = append(data, '\n')
 	file := *channel + ".json"
-	if err := writeSigned(sk, *dist, file, data, *ver); err != nil {
+	if err := os.WriteFile(filepath.Join(*dist, file), data, 0o600); err != nil {
 		return err
 	}
-	if err := writeSigned(sk, *dist, sumsFile, []byte(strings.Join(sums, "\n")+"\n"), *ver); err != nil {
+	if err := os.WriteFile(filepath.Join(*dist, sumsFile), []byte(strings.Join(sums, "\n")+"\n"), 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s and %s with signatures in %s\n", file, sumsFile, *dist)
+	fmt.Printf("wrote %s and %s in %s\n", file, sumsFile, *dist)
 	return nil
-}
-
-func writeSigned(sk *minisign.SecretKey, dir, file string, data []byte, ver string) error {
-	if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
-		return err
-	}
-	sig := sk.Sign(data, fmt.Sprintf("timestamp:%d\tfile:%s\tversion:%s", time.Now().Unix(), file, ver))
-	return os.WriteFile(filepath.Join(dir, file+".minisig"), []byte(sig), 0o600)
 }
 
 func readPrevious(path string) (*panel.Release, error) {

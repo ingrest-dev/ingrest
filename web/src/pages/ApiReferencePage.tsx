@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { ApiReferenceReact } from "@scalar/api-reference-react";
 import "@scalar/api-reference-react/style.css";
+import { signedFetch } from "@/api/csrf";
 import { useTheme } from "@/composables/theme";
 
 type Props = Record<string, never>;
@@ -40,6 +41,7 @@ export default function ApiReferencePage(_props: Props) {
 `;
   const configuration = {
     url: "/api/openapi.json",
+    fetch: signedFetch,
     theme: "none" as const,
     customCss,
     forceDarkModeState: resolved === "dark" ? ("dark" as const) : ("light" as const),

@@ -30,18 +30,18 @@ type shAPI struct {
 	api humatest.TestAPI
 	s   *Service
 	reg *api.Registry
+	as  *auth.Principal
 }
 
 func newShieldAPI(t *testing.T, s *Service) *shAPI {
 	t.Helper()
 	mux := chi.NewMux()
+	h := &shAPI{t: t, s: s, as: &auth.Principal{Source: auth.SourceToken, Actor: "token:t", TokenID: "t", Scopes: []string{"*", auth.ScopeSudo}, IP: netip.MustParseAddr("198.51.100.20")}}
 	mux.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p := &auth.Principal{Source: auth.SourceToken, Actor: "token:t", TokenID: "t", Scopes: []string{"*", auth.ScopeSudo}, IP: netip.MustParseAddr("198.51.100.20")}
-			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), h.as)))
 		})
 	})
-	h := &shAPI{t: t, s: s}
 	h.api = humatest.Wrap(t, humachi.New(mux, huma.DefaultConfig("t", "1")))
 	h.reg = api.NewRegistry(h.api, audit.NewRecorder(s.st))
 	Register(h.reg, s)
@@ -50,7 +50,7 @@ func newShieldAPI(t *testing.T, s *Service) *shAPI {
 
 func (h *shAPI) call(name string, want int, wantIn, method, path string, body any) map[string]any {
 	h.t.Helper()
-	var args []any
+	args := []any{"X-CSRF-Token: " + h.as.CSRFToken}
 	if body != nil {
 		args = append(args, body)
 	}

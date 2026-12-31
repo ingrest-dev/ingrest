@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/components"
 	"github.com/ingrest-dev/ingrest/internal/fsutil"
+	"github.com/ingrest-dev/ingrest/internal/hostres"
 	"github.com/ingrest-dev/ingrest/internal/textx"
 	"github.com/ingrest-dev/ingrest/internal/upstream"
 
@@ -26,7 +27,9 @@ const TrivyImage = upstream.Trivy
 const (
 	scanTimeout   = 10 * time.Minute
 	dbTimeout     = 15 * time.Minute
-	maxReport     = 256 << 20
+	maxReport     = 128 << 20
+	minMemory     = 768 << 20
+	maxMemory     = 2 << 30
 	maxText       = 2000
 	trivyParallel = 2
 	trivyDBName   = "ingrest-trivy-db"
@@ -45,6 +48,13 @@ type trivyCall struct {
 	Env     []string
 	Mounts  []engine.Mount
 	Network bool
+}
+
+func scanMemory(total int64) int64 {
+	if total <= 0 {
+		return maxMemory
+	}
+	return min(max(total/2, minMemory), maxMemory)
 }
 
 type trivyRunner func(ctx context.Context, c trivyCall) (int, []byte, error)
@@ -101,11 +111,19 @@ func dockerRunner(rt func(ctx context.Context) (engine.Runtime, error)) trivyRun
 		if image == "" {
 			image = CurrentTrivy()
 		}
-		return engine.RunPulled(ctx, r, engine.ContainerSpec{
+		var memory int64
+		if !c.Network {
+			memory = scanMemory(hostres.ReadMemory().Total)
+		}
+		code, out, err := engine.RunPulled(ctx, r, engine.ContainerSpec{
 			Name: c.Name, Image: image, Cmd: c.Args, Env: c.Env, Mounts: c.Mounts, WorkDir: c.Dir,
-			NoNetwork: !c.Network, NoNewPrivileges: true, CPUShares: 256, BlkioWeight: 100,
+			NoNetwork: !c.Network, NoNewPrivileges: true, CPUShares: 256, BlkioWeight: 100, Memory: memory,
 			Labels: map[string]string{"dev.ingrest.system": "true", "dev.ingrest.component": "trivy"},
 		})
+		if errors.Is(err, engine.ErrOutOfMemory) {
+			return code, out, fmt.Errorf("%w: stopped at %d MiB (half of the server's memory, from %d to %d MiB)", errScanMemory, memory>>20, minMemory>>20, maxMemory>>20)
+		}
+		return code, out, err
 	}
 }
 
@@ -228,6 +246,11 @@ func (t *trivy) scan(ctx context.Context, mode, dir, keep string) (*report, erro
 
 var offline = []string{"--skip-db-update", "--skip-java-db-update", "--skip-vex-repo-update", "--offline-scan"}
 
+var (
+	errScanMemory = errors.New("the scan needs more memory than it may use")
+	errReportSize = errors.New("the scan report is too large")
+)
+
 const skipChecks = "--skip-check-update"
 
 func (t *trivy) inWork(dir string) bool {
@@ -292,8 +315,15 @@ func readReport(path string) (*report, error) {
 		return nil, err
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > maxReport {
+		return nil, fmt.Errorf("%w: %d MiB, at most %d MiB", errReportSize, fi.Size()>>20, maxReport>>20)
+	}
 	var r report
-	if err := json.NewDecoder(io.LimitReader(f, maxReport)).Decode(&r); err != nil {
+	if err := json.NewDecoder(f).Decode(&r); err != nil {
 		return nil, fmt.Errorf("parse trivy report: %w", err)
 	}
 	return &r, nil

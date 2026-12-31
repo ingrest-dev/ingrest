@@ -16,6 +16,7 @@ const (
 	KeySSHRate     = "ssh_rate"
 	KeyPolicy      = "policy"
 	KeyGeo         = "geo"
+	KeyASN         = "asn"
 	chainIntel     = "intel"
 	setACME        = "acme_open"
 	KeyACME        = "acme"
@@ -89,7 +90,7 @@ func prefixSet(w *writer, name string, prefixes []netip.Prefix) {
 }
 
 func (in renderInput) hasIntel() bool {
-	return len(in.Config.GeoBlock) > 0 || slices.ContainsFunc(in.activeLists(), func(i int) bool { return !in.Config.Lists[i].source() })
+	return len(in.Config.GeoBlock) > 0 || len(in.Config.ASNBlock) > 0 || slices.ContainsFunc(in.activeLists(), func(i int) bool { return !in.Config.Lists[i].source() })
 }
 
 func (in renderInput) gatesACME() bool {
@@ -230,8 +231,8 @@ func renderChains(w *writer, in renderInput, rate bool) {
 	if c.Policy == "drop" {
 		w.line("ct state invalid drop")
 	}
-	intelJump(w, in)
 	w.line("icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query, mld-listener-report, mld2-listener-report } accept")
+	intelJump(w, in)
 	w.line("ip6 saddr fe80::/10 udp dport 546 accept")
 	if c.AllowPing {
 		w.line("icmp type echo-request accept")

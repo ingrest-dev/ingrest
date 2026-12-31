@@ -208,6 +208,52 @@ func (s *Service) checkWrite(path string, sudo bool) error {
 	return nil
 }
 
+func (s *Service) checkTarget(typed, real string, sudo bool, confirmed ...string) error {
+	if err := s.checkWrite(real, sudo); err != nil {
+		return err
+	}
+	return s.checkLink(typed, real, confirmed...)
+}
+
+func (s *Service) checkLink(typed, real string, confirmed ...string) error {
+	if s.policy.zone(typed) != ZoneFree || slices.Contains(confirmed, real) {
+		return nil
+	}
+	for _, dir := range s.policy.Free {
+		if !fsutil.Within(dir, typed) {
+			continue
+		}
+		top := location(topOf(dir, typed))
+		if fsutil.Within(top, real) || fsutil.Within(linkedTop(resolved(dir), top), real) {
+			return nil
+		}
+	}
+	return &LinkedError{Real: []string{real}}
+}
+
+func linkedTop(dir, top string) string {
+	to, err := os.Readlink(top)
+	if err != nil {
+		return top
+	}
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(filepath.Dir(top), to)
+	}
+	return resolved(topOf(dir, filepath.Clean(to)))
+}
+
+func topOf(dir, p string) string {
+	if !fsutil.Within(dir, p) {
+		return p
+	}
+	rel, err := filepath.Rel(dir, p)
+	if err != nil {
+		return p
+	}
+	first, _, _ := strings.Cut(rel, "/")
+	return filepath.Join(dir, first)
+}
+
 func (s *Service) List(path string, o ListOptions) (*FileListing, error) {
 	p, err := clean("path", path)
 	if err != nil {
@@ -472,7 +518,7 @@ func isBinary(b []byte) bool {
 	return true
 }
 
-func (s *Service) Write(path, content, base string, create, sudo bool) (*FileContent, error) {
+func (s *Service) Write(path, content, base string, create, sudo bool, confirmed ...string) (*FileContent, error) {
 	p, err := clean("path", path)
 	if err != nil {
 		return nil, err
@@ -481,7 +527,10 @@ func (s *Service) Write(path, content, base string, create, sudo bool) (*FileCon
 		return nil, ErrTooLarge
 	}
 	real := resolved(p)
-	if err := s.checkWrite(real, sudo); err != nil {
+	if base != "" {
+		confirmed = append(confirmed, real)
+	}
+	if err := s.checkTarget(p, real, sudo, confirmed...); err != nil {
 		return nil, err
 	}
 	if real == "/" {
@@ -554,7 +603,7 @@ func ownerOf(st fs.FileInfo) (int, int) {
 	return -1, -1
 }
 
-func (s *Service) Mkdir(path string, sudo bool) error {
+func (s *Service) Mkdir(path string, sudo bool, confirmed ...string) error {
 	p, err := clean("path", path)
 	if err != nil {
 		return err
@@ -563,7 +612,7 @@ func (s *Service) Mkdir(path string, sudo bool) error {
 	if err := validName("path", filepath.Base(real)); err != nil {
 		return err
 	}
-	if err := s.checkWrite(real, sudo); err != nil {
+	if err := s.checkTarget(p, real, sudo, confirmed...); err != nil {
 		return err
 	}
 	r, name, err := openParent(real)
@@ -574,7 +623,7 @@ func (s *Service) Mkdir(path string, sudo bool) error {
 	return mkdirAt(r, name, 0o755)
 }
 
-func (s *Service) MkdirParents(path string, sudo bool) error {
+func (s *Service) MkdirParents(path string, sudo bool, confirmed ...string) error {
 	p, err := clean("path", path)
 	if err != nil {
 		return err
@@ -593,6 +642,9 @@ func (s *Service) MkdirParents(path string, sudo bool) error {
 		if err := s.checkWrite(d, sudo); err != nil {
 			return err
 		}
+		if err := s.checkTarget(p, real, sudo, confirmed...); err != nil {
+			return err
+		}
 	}
 	r, err := openDirs(filepath.Dir(real), true, 0o755)
 	if err != nil {
@@ -608,7 +660,7 @@ func (s *Service) MkdirParents(path string, sudo bool) error {
 	return err
 }
 
-func (s *Service) entryOp(field, path string, sudo bool) (string, error) {
+func (s *Service) entryOp(field, path string, sudo bool, confirmed ...string) (string, error) {
 	p, err := clean(field, path)
 	if err != nil {
 		return "", err
@@ -626,20 +678,17 @@ func (s *Service) entryOp(field, path string, sudo bool) (string, error) {
 	if _, err := os.Lstat(real); err != nil {
 		return "", notExist(err)
 	}
-	return real, nil
+	return real, s.checkLink(filepath.Dir(p), filepath.Dir(real), confirmed...)
 }
 
-func (s *Service) Move(from, to string, overwrite, sudo bool) error {
-	src, err := s.entryOp("from", from, sudo)
-	if err != nil {
+func (s *Service) Move(from, to string, overwrite, sudo bool, confirmed ...string) error {
+	src, serr := s.entryOp("from", from, sudo, confirmed...)
+	dst, derr := s.destination(to, sudo, confirmed...)
+	if err := linked(serr, derr); err != nil {
 		return err
 	}
 	if s.policy.holdsProtected(src) {
 		return invalid("from", "this directory holds panel data")
-	}
-	dst, err := s.destination(to, sudo)
-	if err != nil {
-		return err
 	}
 	if src == dst {
 		return nil
@@ -668,7 +717,7 @@ func (s *Service) Move(from, to string, overwrite, sudo bool) error {
 	return moveOver(sr, sname, dr, dname)
 }
 
-func (s *Service) Copy(from, to string, overwrite, sudo bool) error {
+func (s *Service) Copy(from, to string, overwrite, sudo bool, confirmed ...string) error {
 	f, err := clean("from", from)
 	if err != nil {
 		return err
@@ -680,7 +729,7 @@ func (s *Service) Copy(from, to string, overwrite, sudo bool) error {
 	if !sudo && s.policy.holdsEdgeSecret(resolved(f)) {
 		return ErrSudo
 	}
-	dst, err := s.destination(to, sudo)
+	dst, err := s.destination(to, sudo, confirmed...)
 	if err != nil {
 		return err
 	}
@@ -750,7 +799,7 @@ func (s *Service) panelDir(p string) bool {
 	return slices.Contains(s.policy.Fixed, p) || slices.Contains(s.policy.Protected, p)
 }
 
-func (s *Service) destination(to string, sudo bool) (string, error) {
+func (s *Service) destination(to string, sudo bool, confirmed ...string) (string, error) {
 	t, err := clean("to", to)
 	if err != nil {
 		return "", err
@@ -759,7 +808,7 @@ func (s *Service) destination(to string, sudo bool) (string, error) {
 	if err := validName("to", filepath.Base(dst)); err != nil {
 		return "", err
 	}
-	if err := s.checkWrite(dst, sudo); err != nil {
+	if err := s.checkTarget(t, dst, sudo, confirmed...); err != nil {
 		return "", err
 	}
 	return dst, nil
@@ -784,7 +833,7 @@ func openTarget(dst string, overwrite bool) (*os.Root, string, bool, error) {
 	return dr, dname, true, nil
 }
 
-func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bool) error {
+func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bool, confirmed ...string) error {
 	fm, err := parseMode("mode", mode)
 	if err != nil {
 		return err
@@ -798,7 +847,7 @@ func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bo
 	if (fm|dm)&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 && !sudo {
 		return ErrSudo
 	}
-	reals, err := s.entryOps(paths, sudo)
+	reals, err := s.entryOps(paths, sudo, confirmed...)
 	if err != nil {
 		return err
 	}
@@ -844,16 +893,12 @@ func (s *Service) Chmod(paths []string, mode, dirMode string, recursive, sudo bo
 	return nil
 }
 
-func (s *Service) entryOps(paths []string, sudo bool) ([]string, error) {
-	reals := make([]string, 0, len(paths))
-	for _, p := range paths {
-		real, err := s.entryOp("paths", p, sudo)
-		if err != nil {
-			return nil, err
-		}
-		reals = append(reals, real)
+func (s *Service) entryOps(paths []string, sudo bool, confirmed ...string) ([]string, error) {
+	reals, errs := make([]string, len(paths)), make([]error, len(paths))
+	for i, p := range paths {
+		reals[i], errs[i] = s.entryOp("paths", p, sudo, confirmed...)
 	}
-	return reals, nil
+	return reals, linked(errs...)
 }
 
 func (s *Service) walkRoot(dir string, fn func(root *os.Root, rel string, d fs.DirEntry) error) error {
@@ -907,7 +952,7 @@ func parseMode(field, s string) (os.FileMode, error) {
 	return m, nil
 }
 
-func (s *Service) Chown(paths []string, owner, group string, recursive, sudo bool) error {
+func (s *Service) Chown(paths []string, owner, group string, recursive, sudo bool, confirmed ...string) error {
 	uid, gid := -1, -1
 	if owner != "" {
 		id, err := lookupID("owner", owner, func(n string) (string, error) {
@@ -941,7 +986,7 @@ func (s *Service) Chown(paths []string, owner, group string, recursive, sudo boo
 	if !sudo {
 		return ErrSudo
 	}
-	reals, err := s.entryOps(paths, sudo)
+	reals, err := s.entryOps(paths, sudo, confirmed...)
 	if err != nil {
 		return err
 	}

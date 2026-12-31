@@ -275,6 +275,7 @@ export default {
     passkeyStepTitle: "Confirm with a passkey",
     passkeyStepHint: "This account has a passkey, so the password alone does not sign in.",
     passkeyElsewhere: "Passkeys work only at {{domain}}. Open the panel there to sign in.",
+    passkeyRejected: "The panel does not know this passkey. Try again and choose another one.",
     passkeyLost:
       "Lost every passkey? Run sudo ingrest reset-2fa on the server: sign-in then needs only the password.",
     panel: {
@@ -288,6 +289,7 @@ export default {
     },
     errors: {
       invalid_credentials: "Invalid username or password",
+      linked_path: "Nothing was changed: the path leads through a link out of the site folder",
       invalid_code: "Invalid code",
       invalid_challenge: "The sign-in attempt expired, start again",
       invalid_setup_token: "The setup token is invalid or expired",
@@ -1038,7 +1040,7 @@ export default {
       allowHint: "Skips the remaining rules",
       ban: "Ban IP",
       banHint:
-        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403",
+        "Closes the connection (444); autoban adds the address to the firewall blocklist, or on sites behind a proxy bans it in the edge, which answers its later requests with 403. A request a browser sends from another site's page is only blocked and counts toward the autoban threshold",
       requests: "Requests",
       window: "Per",
       limitNote: "Bursts up to twice the rate pass without delay.",
@@ -1229,14 +1231,20 @@ export default {
       geoCount_other: "{{count}} countries blocked",
       geoNone: "No countries blocked",
       dropped24: "{{n}} dropped in 24 h",
+      asnTitle: "Network blocking (ASN)",
+      asnHint:
+        "Drops every address of these autonomous systems on every port. By the GeoIP database. A cloud or carrier network also carries VPN users and webhooks.",
+      asnInvalid: "{{value}} is not an AS number. Example: AS64496",
+      asnCount_one: "{{count}} network blocked",
+      asnCount_other: "{{count}} networks blocked",
       listsTitle: "Block lists",
       listsHint: "Drop their addresses on every port. Refresh every 6 h.",
       exceptionsTitle: "Exceptions",
       acmeNote:
-        "While a certificate is validated over HTTP-01, tcp/80 skips country blocking and block lists for that order, 10 minutes at most: certificate authorities validate from several countries and do not publish their addresses. Bans and rules still apply. A DNS credential with the domain's zone avoids it.",
+        "While a certificate is validated over HTTP-01, tcp/80 skips country and network blocking and block lists for that order, 10 minutes at most: certificate authorities validate from several countries and do not publish their addresses. Bans and rules still apply. A DNS credential with the domain's zone avoids it.",
       acmeOpen: "tcp/80 is open to every source for certificate validation until {{time}}.",
       exceptionsHint:
-        "Countries, block lists and automatic bans do not stop them. Bans by hand, rules and the policy apply as usual.",
+        "Country and network blocking, block lists and automatic bans do not stop them. Bans by hand, rules and the policy apply as usual.",
       updateNow: "Update now",
       updated: "Lists updated",
       afterApply: "Loads after apply",
@@ -1496,6 +1504,7 @@ export default {
         "These sources pass, everyone else is dropped on these ports. The firewall sees the peer address: behind a CDN that is the CDN. A Shield allow cannot undo this drop. Published Docker ports follow it only when container filtering is on.",
       warn: {
         country: "This country is blocked globally, so the rule never fires. Add it to Exceptions.",
+        asn: "This network is blocked globally, so the rule never fires. Add it to Exceptions.",
         essential:
           "This port stays open to everyone: system ports are accepted after the rules. Limit its sources in its locked row instead.",
         limited:
@@ -1524,6 +1533,7 @@ export default {
       access: "the sources of a locked port",
       lists: "a blocked list",
       geo: "country blocking",
+      asn: "network blocking",
       policy: "the default policy",
       ifaces: "the interfaces of the port",
     },
@@ -1574,7 +1584,7 @@ export default {
         fail2ban: "fail2ban, SSH ports only",
         allowlist: "Allowlist",
         bans: "Bans",
-        intel: "Countries and lists, after exceptions and trusted bots on site ports",
+        intel: "Countries, networks and lists, after exceptions and trusted bots on site ports",
         ssh_rate: "SSH rate",
         rules: "Rules",
         essential: "Essential ports",
@@ -4340,7 +4350,8 @@ export default {
       dns: "DNS servers",
       dnsHint: "Empty: containers use the host resolvers.",
       mirrors: "Docker Hub mirrors",
-      mirrorsHint: "One URL per line; images are looked up in the mirror first.",
+      mirrorsHint:
+        "One URL per line; images, also those of app builds, are looked up in the mirror first.",
       pools: "Network address pools",
       poolsHint:
         "Subnets of new networks are carved from them; useful when the default 172.17-31 overlaps your network.",
@@ -4478,7 +4489,7 @@ export default {
       limit: "At most at once",
       forks: "Build pull requests from forks",
       forksHint:
-        "Their code runs on this server with this app’s environment and the secrets marked for previews. Leave off for public repositories.",
+        "Their code runs on this server with this app’s environment and the secrets marked for previews, but without registry logins. Leave off for public repositories.",
       database: "Connect previews to the app database",
       databaseHint:
         "On: pull request code can change production data. Off: previews get no DATABASE_*, DB_*, POSTGRES_*, MYSQL_*, MARIADB_*, MONGO* or PG* variables (PGID and PGP_* pass) and do not join an ingrest-pg-* network. Release commands never run in previews.",
@@ -5126,6 +5137,13 @@ export default {
     choose: "Choose this folder",
   },
   files: {
+    linked: {
+      title: "This path leads elsewhere",
+      message:
+        "The path goes through a link that leads out of the site folder. The site itself may have made this link. Continue only if you expect to change files here:",
+      server: "Server: {{name}}",
+      confirm: "Continue",
+    },
     accounts: {
       search: {
         user: "User name or uid",
@@ -5581,7 +5599,7 @@ export default {
     },
     restore: {
       title: "Restore from a dump",
-      hint: "Custom and tar dumps are restored with pg_restore, .sql and .sql.gz with psql.",
+      hint: "Accepts custom and tar dumps, .sql and .sql.gz. The dump runs with the rights of the database owner, not of the administrator.",
       source: "Source",
       fromDump: "Panel dump",
       fromPath: "File on the server",
@@ -5597,7 +5615,7 @@ export default {
       target: "Target database",
       pickDatabase: "Pick a database",
       newName: "New database name",
-      defaultOwner: "Instance user",
+      defaultOwner: "New role named like the database",
       cleanWarn: "Objects in {{name}} are replaced with the dump contents.",
       run: "Restore",
     },
@@ -6371,6 +6389,15 @@ export default {
         backupListen: "The panel takes the address from the backup: {{listen}}",
         lockouts: "The restored panel would block your address",
         lockoutsAck: "I have another way in, such as SSH, and restore anyway",
+        access: {
+          title: "These work again after the restore",
+          tokens: "API tokens: {{names}}",
+          grants: "Apps with OAuth access: {{names}}",
+          samePanel:
+            "Tokens, apps and passkeys removed since the backup stay removed. Revoke what you do not need.",
+          otherPanel:
+            "They come from the backup. Revoke the ones you do not know once the restored panel runs.",
+        },
         reconnect: "Connect these storages again after the restore: {{names}}.",
         oldCopies: "Copies kept by an earlier panel restore are removed:",
         discard: "Discard prepared restore",
@@ -6983,6 +7010,12 @@ export default {
       choose: "Choose files",
       only_one: "Only {{count}} path: {{paths}}",
       only_other: "Only {{count}} paths: {{paths}}",
+      outside: "not a source of this set now",
+      unsigned: {
+        title: "This server did not sign this snapshot",
+        hint: "It was made before snapshots were signed, by another server, or its list was changed. Check above what is written and where.",
+        accept: "I checked the targets, restore from it",
+      },
       missing: "Not in this snapshot: {{items}}. Choose another snapshot.",
       change: "Change",
       plan: {
@@ -8811,6 +8844,7 @@ export default {
     },
   },
   runtime: {
+    otherTargets: "Others over the hourly limit of 500 for this rule and source",
     title: "Runtime security",
     subtitle: "What processes on this server run, write and connect to.",
     turnOn: "Turn on",
@@ -9008,6 +9042,7 @@ export default {
     },
   },
   outbound: {
+    otherNames: "Other names (over the hourly limit of new names)",
     rangeLabel: "Period",
     viewWorkload: "All destinations of this workload",
     title: "Outbound traffic",
@@ -9887,6 +9922,7 @@ export default {
         ntfy: "ntfy",
         slack: "Slack",
         discord: "Discord",
+        fluxer: "Fluxer",
         matrix: "Matrix",
         gotify: "Gotify",
         pushover: "Pushover",
@@ -9907,6 +9943,7 @@ export default {
       serviceHints: {
         bark: "Push to iPhone through the Bark app",
         discord: "Message through a channel webhook",
+        fluxer: "Message through a channel webhook",
         generic: "JSON with the alert to any http or https address",
         googlechat: "Message through a space webhook",
         gotify: "Push through your own Gotify server",

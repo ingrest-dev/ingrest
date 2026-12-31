@@ -16,7 +16,7 @@ type ctrUpdatesOut struct {
 }
 
 type ctrUpdateIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID   string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" doc:"Container id or name"`
 	Body *struct {
 		Snapshot *bool  `json:"snapshot,omitempty" doc:"Snapshot the container's named volumes into the local safety repository first; default true"`
@@ -26,7 +26,7 @@ type ctrUpdateIn struct {
 }
 
 type ctrPolicyIn struct {
-	ctrRuntimeIn
+	CtrRuntimeIn
 	ID   string `path:"id" minLength:"1" maxLength:"128" pattern:"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"`
 	Body struct {
 		When   string `json:"when" enum:"notify,window" doc:"notify: show the update; window: update automatically in the nightly window"`

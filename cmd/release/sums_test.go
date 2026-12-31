@@ -42,7 +42,7 @@ func TestManifestSignsTheChecksums(t *testing.T) {
 		}
 	}
 	for _, channel := range []string{"stable", "beta"} {
-		if err := manifest([]string{"-version", "9.9.9", "-channel", channel, "-dist", dist, "-key", filepath.Join(keys, "ingrest.key")}); err != nil {
+		if err := signedManifest(dist, keys, "9.9.9", channel); err != nil {
 			t.Fatal(err)
 		}
 		pubRaw, err := os.ReadFile(filepath.Join(keys, "ingrest.pub"))

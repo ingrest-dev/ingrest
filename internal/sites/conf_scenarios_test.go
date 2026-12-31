@@ -1186,3 +1186,85 @@ func TestRollbackReportsAnInterruptedMainConf(t *testing.T) {
 	}
 	c.svc.restoreConf = restore
 }
+
+func (c *confScene) ageVersion(version, site string, age func(string) string) {
+	c.t.Helper()
+	var raw string
+	if err := c.svc.st.DB.QueryRowContext(c.ctx, "SELECT snapshot FROM config_versions WHERE id = ?", version).Scan(&raw); err != nil {
+		c.t.Fatal(err)
+	}
+	var snap []snapSite
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		c.t.Fatal(err)
+	}
+	for i := range snap {
+		if f := snap[i].File; snap[i].ID == site {
+			f.Conf, f.Base, f.Gen = age(f.Conf), age(f.Base), "0.2.0"
+		}
+	}
+	out, err := json.Marshal(snap)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := c.svc.st.DB.ExecContext(c.ctx, "UPDATE config_versions SET snapshot = ? WHERE id = ?", string(out), version); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestRollbackToOldFilesKeepsGuards(t *testing.T) {
+	c := newScene(t)
+	s := wpSite("wp")
+	s.Spec.RealIP = &RealIP{Source: "cloudflare"}
+	id := c.create(s)
+	c.hand(id, "    server_name wp.test;\n", "    server_name wp.test;\n"+handEdit)
+	version := c.svc.edge.CurrentVersion()
+	guards := []string{phpSourceGuard, phpUploadGuard, edge.BanVar, edge.HiddenVar, "location ^~ /wp-admin/ {"}
+	c.ageVersion(version, id, func(text string) string {
+		text = dropBanLines(dropUploadGuard(dropPHPGuard(unguard(t, text))))
+		text = strings.ReplaceAll(text, "    if ("+edge.HiddenVar+") {\n        return 404;\n    }\n", "")
+		for _, g := range guards {
+			if strings.Contains(text, g) {
+				t.Fatalf("%q is still in the old file:\n%s", g, text)
+			}
+		}
+		return text
+	})
+	check := func(step string) {
+		t.Helper()
+		c.checkHand(id, "wp")
+		c.wantLines(id, guards...)
+		site, err := c.svc.Get(c.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkGuardedPaths(t, *site, c.config(id).Content)
+	}
+	c.mustUpdate(id, func(s *Site) { s.Spec.MaxBodySize = "10m" })
+	check("edit")
+	if _, err := c.svc.Rollback(c.ctx, version, sudoOpts); err != nil {
+		t.Fatal(err)
+	}
+	if size := c.spec(id).MaxBodySize; size != "" {
+		t.Fatalf("body size %q after the rollback", size)
+	}
+	check("rollback")
+	c.restart()
+	check("restart")
+	c.mustUpdate(id, func(s *Site) { s.Spec.MaxBodySize = "20m" })
+	check("edit after the rollback")
+}
+
+func TestRollbackKeepsGuardsRemovedByHand(t *testing.T) {
+	c := newScene(t)
+	id := c.create(wpSite("wp"))
+	guard := "    if (" + edge.HiddenVar + ") {\n        return 404;\n    }\n"
+	c.hand(id, guard, "")
+	version := c.svc.edge.CurrentVersion()
+	c.mustUpdate(id, func(s *Site) { s.Spec.MaxBodySize = "10m" })
+	if _, err := c.svc.Rollback(c.ctx, version, sudoOpts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(c.config(id).Content, edge.HiddenVar) {
+		t.Fatalf("a guard removed by hand came back:\n%s", c.config(id).Content)
+	}
+}

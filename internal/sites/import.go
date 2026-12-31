@@ -70,8 +70,7 @@ func (s *Service) Import(ctx context.Context, in ImportSite, saveDir string, opt
 	}
 	var file *SiteFile
 	if in.File != nil {
-		up := upgradeFile(db.SiteFile{SiteID: site.ID, Conf: in.File.Conf, Base: in.File.Base, Gen: in.File.Gen, GenFrom: in.File.GenFrom})
-		file = &SiteFile{Conf: up.Conf, Base: up.Base, Gen: up.Gen, GenFrom: up.GenFrom}
+		file = new(upgradeStored(*in.File))
 		if spec, _, ok, err := legacyRoutes(in.Spec, file.Conf, func(sp Spec, l legacyLocation) string {
 			x := site
 			x.Spec = sp

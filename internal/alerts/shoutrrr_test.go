@@ -462,8 +462,10 @@ func TestChannelServices(t *testing.T) {
 	for _, sv := range list {
 		by[sv.Scheme] = sv
 	}
-	if _, ok := by["logger"]; ok {
-		t.Fatal("logger is listed")
+	for _, scheme := range []string{"logger", "healthchecks", "watchgoose"} {
+		if _, ok := by[scheme]; ok {
+			t.Fatalf("%s is listed", scheme)
+		}
 	}
 	genFields := map[string]ChannelServiceField{}
 	for _, f := range by["generic"].Fields {
@@ -518,12 +520,25 @@ func TestShoutrrrEditKeepsSecretsHome(t *testing.T) {
 		t.Fatalf("case of a default kept: %+v %v", na, err)
 	}
 
-	mail, err := s.CreateChannel(ctx, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"host": "smtp.example.com", "port": "587", "username": "u", "password": "SECRETPW", "fromaddress": "p@example.com", "toaddresses": "a@example.com", "auth": "OAuth2", "clientid": "c", "clientsecret": "CLIENTSECRET", "refreshtoken": "REFRESHTOKEN", "tokenurl": "https://oauth.example.com/token"}})
+	mail, err := s.CreateChannel(ctx, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"host": "smtp.example.com", "port": "587", "requirestarttls": "Yes", "username": "u", "password": "SECRETPW", "fromaddress": "p@example.com", "toaddresses": "a@example.com", "auth": "OAuth2", "clientid": "c", "clientsecret": "CLIENTSECRET", "refreshtoken": "REFRESHTOKEN", "tokenurl": "https://oauth.example.com/token"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: map[string]string{"tokenurl": "https://evil.example.com/token"}}); !strings.HasPrefix(fieldOf(err), "fields.") || fieldOf(err) == "fields.tokenurl" {
 		t.Fatalf("token URL change keeps the OAuth2 secrets: %v", err)
+	}
+	for _, f := range []map[string]string{{"encryption": "None"}, {"usestarttls": "No"}, {"requirestarttls": "No"}} {
+		if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: f}); err == nil || !strings.HasPrefix(fieldOf(err), "fields.") {
+			t.Fatalf("smtp %v keeps the secrets: %v", f, err)
+		}
+	}
+	if _, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: maps.Clone(mail.Fields)}); err != nil {
+		t.Fatalf("smtp saved without a change: %v", err)
+	}
+	same := maps.Clone(mail.Fields)
+	maps.Copy(same, map[string]string{"encryption": "Auto", "usestarttls": "Yes", "toaddresses": "b@example.com"})
+	if ch, err := s.UpdateChannel(ctx, mail.ID, AlertChannelInput{Name: "mail", Service: "smtp", Fields: same}); err != nil || ch.Fields["toaddresses"] != "b@example.com" {
+		t.Fatalf("smtp recipient change: %+v %v", ch, err)
 	}
 
 	raw := "opsgenie://api.opsgenie.com/APIKEY123?details=" + url.QueryEscape("team:ops")
@@ -545,6 +560,52 @@ func TestShoutrrrEditKeepsSecretsHome(t *testing.T) {
 	rule, err := s.CreateRule(ctx, AlertRuleInput{Kind: KindCron, Severity: SeverityWarning, Channels: []string{ops.ID, ops.ID}})
 	if err != nil || len(rule.Channels) != 1 {
 		t.Fatalf("rule %+v %v", rule, err)
+	}
+}
+
+func TestMqttEditWithoutPort(t *testing.T) {
+	s := newTestService(t, Deps{})
+	ctx := t.Context()
+	for scheme, port := range map[string]string{"mqtt": "1883", "mqtts": "8883"} {
+		raw := scheme + "://u:SECRETPW@broker.example.com/alerts"
+		ch, err := s.CreateChannel(ctx, AlertChannelInput{Name: scheme, URL: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch.Fields["port"] != "" {
+			t.Fatalf("%s shows port %q", scheme, ch.Fields["port"])
+		}
+		edit := func(name string, changed map[string]string) error {
+			fields := maps.Clone(ch.Fields)
+			maps.Copy(fields, changed)
+			_, err := s.UpdateChannel(ctx, ch.ID, AlertChannelInput{Name: name, Service: scheme, Fields: fields})
+			return err
+		}
+		stored := func() string {
+			row, err := s.channelRow(ctx, ch.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tgt, err := s.target(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tgt.secret.URL
+		}
+		if err := edit(scheme+"2", map[string]string{"port": port}); err != nil || stored() != raw {
+			t.Fatalf("%s rename with the usual port: %v %q", scheme, err, stored())
+		}
+		for _, f := range []map[string]string{{"port": "9999"}, {"websocketpath": "/mqtt"}} {
+			if err := edit(scheme, f); fieldOf(err) != "fields.password" {
+				t.Fatalf("%s %v keeps the password: %v", scheme, f, err)
+			}
+		}
+		if err := edit(scheme, map[string]string{"port": port, "clientid": "panel"}); err != nil || !strings.Contains(stored(), "SECRETPW") || !strings.Contains(stored(), "clientid=panel") {
+			t.Fatalf("%s other field: %v %q", scheme, err, stored())
+		}
+		if err := edit(scheme, map[string]string{"port": "", "clientid": "panel2"}); err != nil {
+			t.Fatalf("%s without a port: %v %q", scheme, err, stored())
+		}
 	}
 }
 

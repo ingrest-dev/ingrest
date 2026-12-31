@@ -96,6 +96,7 @@ type Service struct {
 	drainGap time.Duration
 	flushGap time.Duration
 	buf      *buffer
+	newNames newNames
 	now      func() time.Time
 	findMu   sync.Mutex
 	findings []Finding
@@ -330,7 +331,7 @@ func (s *Service) prune(ctx context.Context, st stored) {
 		q.PruneEgressDestinations(ctx, db.PruneEgressDestinationsParams{NodeID: store.LocalNode, LastSeen: now.AddDate(0, 0, -st.ConnCfg.Retention)}),
 		q.PruneEgressStats(ctx, db.PruneEgressStatsParams{NodeID: store.LocalNode, Hour: now.AddDate(0, 0, -days)}),
 	)
-	if err != nil {
+	if err = errors.Join(err, s.trimNames(ctx)); err != nil {
 		slog.Error("prune egress data", "err", err)
 	}
 }
@@ -346,6 +347,7 @@ func (s *Service) ClearData(ctx context.Context) error {
 	})
 	if err == nil {
 		s.buf.take()
+		s.newNames = newNames{}
 	}
 	s.flushMu.Unlock()
 	if err != nil {

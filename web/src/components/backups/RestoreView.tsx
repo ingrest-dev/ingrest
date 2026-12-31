@@ -100,6 +100,7 @@ export default function RestoreView(props: Props) {
     target: "",
     instances: {} as Record<string, string>,
     browse: "",
+    unsigned: false,
     confirm: false,
     jobId: "",
   });
@@ -142,6 +143,7 @@ export default function RestoreView(props: Props) {
     mode: form.mode,
     target: target || undefined,
     subpaths: cleanSubpaths(form.subpaths, chosen),
+    accept_unsigned: form.unsigned || undefined,
     ...(databases.length
       ? { instances: Object.fromEntries(Object.entries(instances).filter(([, v]) => v)) }
       : {}),
@@ -186,6 +188,7 @@ export default function RestoreView(props: Props) {
     update((d) => {
       d.snapshot = id;
       d.subpaths = subpaths ?? {};
+      d.unsigned = false;
     });
   }
   function start() {
@@ -345,6 +348,11 @@ export default function RestoreView(props: Props) {
                               {title.detail ? (
                                 <span className="text-muted-foreground font-mono text-xs break-all">
                                   {title.detail}
+                                </span>
+                              ) : null}
+                              {it.outside ? (
+                                <span className="text-warning-fg text-xs">
+                                  {t("backups.restore.outside")}
                                 </span>
                               ) : null}
                             </span>
@@ -519,6 +527,7 @@ export default function RestoreView(props: Props) {
                     }))}
                     blockers={blockers.filter(
                       (b) =>
+                        !(plan.data?.unsigned && b.includes("accept_unsigned")) &&
                         !(plan.data?.items ?? []).some(
                           (pi) => pi.blocker && b.endsWith(pi.blocker),
                         ),
@@ -529,6 +538,29 @@ export default function RestoreView(props: Props) {
                       (plan.data?.items ?? []).some((pi) => pi.action === "files")
                     }
                   />
+                  {form.unsigned || plan.data?.unsigned ? (
+                    <Alert variant="warning">
+                      <TriangleAlert />
+                      <AlertTitle className="line-clamp-none">
+                        {t("backups.restore.unsigned.title")}
+                      </AlertTitle>
+                      <AlertDescription className="flex flex-col gap-3">
+                        {t("backups.restore.unsigned.hint")}
+                        <label className="text-foreground flex cursor-pointer items-start gap-2">
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={form.unsigned}
+                            onCheckedChange={(v) =>
+                              update((d) => {
+                                d.unsigned = v;
+                              })
+                            }
+                          />
+                          <span>{t("backups.restore.unsigned.accept")}</span>
+                        </label>
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
                 </SheetSection>
               </>
             )}

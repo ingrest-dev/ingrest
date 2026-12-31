@@ -1666,7 +1666,7 @@
             "type": "string"
           },
           "image": {
-            "description": "Static builder: image to build in, default node:26.14.0-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4",
+            "description": "Static builder: image to build in, default node:26.15.1-alpine. Image builder: the image to deploy, such as ghcr.io/acme/shop:1.4",
             "maxLength": 255,
             "type": "string"
           },
@@ -2931,6 +2931,10 @@
               "$ref": "#/components/schemas/BackupItem"
             },
             "type": "array"
+          },
+          "unsigned": {
+            "description": "Archive sets: the list is not signed by this server (an older backup, another server or a changed file); restoring from it needs accept_unsigned",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3229,6 +3233,10 @@
           },
           "label": {
             "type": "string"
+          },
+          "outside": {
+            "description": "Archive sets: not a source of the set now",
+            "type": "boolean"
           },
           "paths": {
             "items": {
@@ -3561,6 +3569,10 @@
       "BackupRestoreInput": {
         "additionalProperties": false,
         "properties": {
+          "accept_unsigned": {
+            "description": "Archive sets: restore although the list of the snapshot is not signed by this server (unsigned in the plan). Check the targets first",
+            "type": "boolean"
+          },
           "at": {
             "description": "Read the storage as it was at this time (protected S3 storages keep earlier versions)",
             "format": "date-time",
@@ -3637,6 +3649,10 @@
               "$ref": "#/components/schemas/BackupRestorePlanItem"
             },
             "type": "array"
+          },
+          "unsigned": {
+            "description": "Archive sets: the list of the snapshot is not signed by this server (an older backup, another server or a changed file); restoring it needs accept_unsigned",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5941,6 +5957,16 @@
           "allow_ping": {
             "type": "boolean"
           },
+          "asn_block": {
+            "description": "Autonomous system numbers dropped on every port before the rules, by the GeoIP ASN database; allowlisted addresses still pass. While a certificate is validated over HTTP-01, tcp/80 skips it for the order, at most 10 minutes",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
           "containers": {
             "description": "Also filter ports published by Docker containers",
             "type": "boolean"
@@ -5954,7 +5980,7 @@
             "type": "boolean"
           },
           "exceptions": {
-            "description": "Addresses, CIDRs, @country:XX, @asn:NNN and @list:\u003cid\u003e of source lists that skip geo_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply",
+            "description": "Addresses, CIDRs, @country:XX, @asn:NNN and @list:\u003cid\u003e of source lists that skip geo_block, asn_block, block lists and automatic bans; bans by hand, the SSH rate, rules and the policy still apply",
             "items": {
               "type": "string"
             },
@@ -6014,7 +6040,7 @@
             "type": "integer"
           },
           "trusted_bots_off": {
-            "description": "Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too",
+            "description": "Stop letting trusted bots (search engines, AI crawlers, uptime monitors and service webhooks from a signed list of their published ranges) past country restrictions on site ports: geo_block, asn_block, block lists, @country and @asn in web and site access. Address and list restrictions, rules and other ports never let them through; Shield country conditions and challenge mode follow this setting too",
             "type": "boolean"
           }
         },
@@ -7226,7 +7252,7 @@
             "type": "integer"
           },
           "key": {
-            "description": "rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, ssh_rate, policy, geo or list:\u003cid\u003e",
+            "description": "rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, ssh_rate, policy, geo, asn or list:\u003cid\u003e",
             "type": "string"
           },
           "packets": {
@@ -9143,6 +9169,34 @@
         ],
         "type": "object"
       },
+      "DownloadLinkInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Address of the GET operation with its query, as the browser sends it: /api/v1/files/download?path=…",
+            "maxLength": 8192,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "DownloadLinkOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "The same address with a ticket. It works for a minute, only for this address and only with the session cookie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "EabItem": {
         "additionalProperties": false,
         "properties": {
@@ -9796,7 +9850,7 @@
         "additionalProperties": false,
         "properties": {
           "content": {
-            "description": "Current daemon.json",
+            "description": "Current daemon.json, with passwords and tokens masked",
             "type": "string"
           },
           "error": {
@@ -9988,7 +10042,7 @@
             "type": "string"
           },
           "registry_mirrors": {
-            "description": "Pull-through mirrors for Docker Hub, as https URLs",
+            "description": "Pull-through mirrors for Docker Hub, as https URLs; app builds use them too",
             "items": {
               "type": "string"
             },
@@ -11261,7 +11315,7 @@
             "type": "string"
           },
           "field": {
-            "description": "Setting that blocks the address: rules[i], access[i], geo_block, lists[i], policy or panel",
+            "description": "Setting that blocks the address: rules[i], access[i], geo_block, asn_block, lists[i], policy or panel",
             "type": "string"
           },
           "message": {
@@ -11451,6 +11505,94 @@
           "protocol",
           "port",
           "target_port"
+        ],
+        "type": "object"
+      },
+      "FwConfirmOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "acme_window_until": {
+            "description": "While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
+            "format": "date-time",
+            "type": "string"
+          },
+          "active": {
+            "description": "Whether the ingrest table is loaded",
+            "type": "boolean"
+          },
+          "available": {
+            "description": "Whether the nft command is installed",
+            "type": "boolean"
+          },
+          "change": {
+            "description": "Id of the pending change, returned by dry_run",
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/Config",
+            "description": "Confirmed configuration"
+          },
+          "diff": {
+            "description": "What confirming makes permanent, returned by dry_run: unified diff of the nftables script",
+            "type": "string"
+          },
+          "drop_log_error": {
+            "description": "Why the drop log cannot read the kernel log group now; it retries every minute",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "True when nothing was confirmed",
+            "type": "boolean"
+          },
+          "essentials": {
+            "description": "Ports always opened after user rules: panel, SSH, the web server and stream sites",
+            "items": {
+              "$ref": "#/components/schemas/Port"
+            },
+            "type": "array"
+          },
+          "held": {
+            "description": "Sources of only rules that lost most of their addresses in an update; the previous data stays until it is accepted",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept_allow_ips": {
+            "description": "allow_ips of config.yaml the firewall could not take as panel sources; they limit who reaches the panel until the panel row has sources",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/Pending",
+            "description": "Applied change waiting for confirmation; reverted at the deadline"
+          },
+          "ruleset_command": {
+            "description": "Command that prints the whole loaded ruleset on the host, service rules included",
+            "type": "string"
+          },
+          "system": {
+            "description": "Rules the panel checks before user rules: IPv6 neighbour discovery, DHCPv6, container DNS, PostgreSQL replication ports",
+            "items": {
+              "$ref": "#/components/schemas/FirewallSystemRule"
+            },
+            "type": "array"
+          },
+          "trusted_bots": {
+            "$ref": "#/components/schemas/FirewallTrustedBots",
+            "description": "Signed list of search engine, AI crawler, monitor and webhook ranges that skips country restrictions on site ports unless trusted_bots_off is set"
+          }
+        },
+        "required": [
+          "config",
+          "essentials",
+          "system",
+          "active",
+          "available",
+          "ruleset_command",
+          "trusted_bots"
         ],
         "type": "object"
       },
@@ -17380,6 +17522,7 @@
             "type": "number"
           },
           "name": {
+            "description": "* sums the names above the limit of new names per workload and hour",
             "type": "string"
           },
           "nxdomain": {
@@ -18097,6 +18240,35 @@
         ],
         "type": "object"
       },
+      "PanelRestoreAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "grants": {
+            "description": "Applications signed in over OAuth in the backup that keep their access after the restore",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "same_panel": {
+            "description": "The backup is of the panel this server runs: tokens, grants and passkeys removed since the backup stay removed",
+            "type": "boolean"
+          },
+          "tokens": {
+            "description": "API tokens of the backup that work after the restore",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "same_panel",
+          "tokens",
+          "grants"
+        ],
+        "type": "object"
+      },
       "PanelRestoreAccount": {
         "additionalProperties": false,
         "properties": {
@@ -18233,6 +18405,9 @@
       "PanelRestoreReport": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/PanelRestoreAccess"
+          },
           "account": {
             "$ref": "#/components/schemas/PanelRestoreAccount",
             "description": "Sign in with this account once the restored panel runs"
@@ -19644,6 +19819,10 @@
             "maxLength": 1048576,
             "minLength": 1,
             "type": "string"
+          },
+          "superuser": {
+            "description": "Run as the instance administrator. Triggers, views, checks and other functions that apps made in this database then run with administrator rights over the whole instance: use it only when the statement needs them and you trust the code in the database",
+            "type": "boolean"
           },
           "timeout": {
             "description": "Seconds to wait, default 60",
@@ -22926,6 +23105,10 @@
             "description": "The primary is gone: promote without waiting for its last changes. The panel still fences it if it answers",
             "type": "boolean"
           },
+          "primary_node": {
+            "description": "Node of the primary; empty takes the recorded one or looks it up",
+            "type": "string"
+          },
           "replica_instance": {
             "format": "uuid",
             "type": "string"
@@ -22944,7 +23127,7 @@
         "additionalProperties": false,
         "properties": {
           "fenced": {
-            "description": "The old primary was stopped and fenced",
+            "description": "The old primary was stopped and fenced; false when a node that does not answer could be its real one",
             "type": "boolean"
           },
           "job_id": {
@@ -25279,7 +25462,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "new: owner role; default the instance user",
+            "description": "new: owner role. Without it, or with an owner that has superuser rights, a new role without login named like the database becomes the owner",
             "maxLength": 63,
             "type": "string"
           },
@@ -25880,7 +26063,7 @@
             "type": "string"
           },
           "target": {
-            "description": "File path, or parent and child of a process start",
+            "description": "File path, or parent and child of a process start; * counts what is over 500 different findings of one rule and workload an hour",
             "type": "string"
           },
           "uid": {
@@ -26760,6 +26943,7 @@
         "additionalProperties": false,
         "properties": {
           "csrf_token": {
+            "description": "Secret of the session: send it as X-CSRF-Token with every request, the cookie alone is refused. It is shown only here",
             "type": "string"
           }
         },
@@ -27655,7 +27839,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy. A browser request that comes from another site's page is blocked without the ban and counts toward the autoban threshold",
             "type": "boolean"
           },
           "conditions": {
@@ -27751,7 +27935,7 @@
             "type": "string"
           },
           "ban": {
-            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy",
+            "description": "Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy. A browser request that comes from another site's page is blocked without the ban and counts toward the autoban threshold",
             "type": "boolean"
           },
           "conditions": {
@@ -29877,7 +30061,7 @@
         "additionalProperties": false,
         "properties": {
           "acme_window_until": {
-            "description": "While set, tcp/80 skips geo_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
+            "description": "While set, tcp/80 skips geo_block, asn_block, block lists and web access so a certificate authority can validate an HTTP-01 order; it closes after the order and at this time at the latest",
             "format": "date-time",
             "type": "string"
           },
@@ -30100,9 +30284,6 @@
         "properties": {
           "authenticated": {
             "type": "boolean"
-          },
-          "csrf_token": {
-            "type": "string"
           },
           "insecure_skip_2fa": {
             "description": "Second factor is switched off by dev.insecure_skip_2fa",
@@ -34118,7 +34299,7 @@
     }
   },
   "info": {
-    "description": "Every action of the panel is an operation of this API; the web UI and the MCP server use the same operations, permissions and audit log.\n\n**Authentication.** Send an API token as `Authorization: Bearer igt_…`. Tokens are created on the API \u0026 MCP page and carry per-area scopes (`\u003carea\u003e:read`, `\u003carea\u003e:write`); the scope an operation needs is listed in `x-ingrest-scope`. Signed-in browsers use the session cookie and must send `X-CSRF-Token` with every request that changes data.\n\n**Extensions.** `x-ingrest-sudo` operations ask a signed-in user for a recent second factor and need the `sudo` scope on a token; `x-ingrest-session` operations are available only to signed-in users; `x-ingrest-destructive` marks operations that can lose data, stop services, weaken protection or run code. A token calling them over REST needs the `sudo` scope: REST calls are not covered by the plan approval of MCP. Tokens issued through OAuth work only on the MCP endpoint.\n\n**Retries.** Send `Idempotency-Key: \u003cunique string\u003e` with POST, PUT, PATCH or DELETE to make a retry safe: for 24 hours the same key and request return the stored response with `Idempotent-Replayed: true`, a different request with the same key gets 422, and a retry while the first call still runs gets 409. Server errors (5xx) are not stored.\n\n**Jobs.** Long-running operations return a job. Follow it with `GET /jobs/{id}/wait` or `GET /jobs/{id}`, its log with `GET /jobs/{id}/logs` or the server-sent events at `GET /jobs/{id}/events`.\n\n**Errors** are RFC 9457 problem details (`application/problem+json`); validation errors point at the field in `errors[].location`.",
+    "description": "Every action of the panel is an operation of this API; the web UI and the MCP server use the same operations, permissions and audit log.\n\n**Authentication.** Send an API token as `Authorization: Bearer igt_…`. Tokens are created on the API \u0026 MCP page and carry per-area scopes (`\u003carea\u003e:read`, `\u003carea\u003e:write`); the scope an operation needs is listed in `x-ingrest-scope`. Signed-in browsers use the session cookie and must send `X-CSRF-Token` (the `csrf_token` of the sign-in reply) with every request: the cookie alone is refused.\n\n**Extensions.** `x-ingrest-sudo` operations ask a signed-in user for a recent second factor and need the `sudo` scope on a token; `x-ingrest-session` operations are available only to signed-in users; `x-ingrest-destructive` marks operations that can lose data, stop services, weaken protection or run code. A token calling them over REST needs the `sudo` scope: REST calls are not covered by the plan approval of MCP. Tokens issued through OAuth work only on the MCP endpoint.\n\n**Retries.** Send `Idempotency-Key: \u003cunique string\u003e` with POST, PUT, PATCH or DELETE to make a retry safe: for 24 hours the same key and request return the stored response with `Idempotent-Replayed: true`, a different request with the same key gets 422, and a retry while the first call still runs gets 409. Server errors (5xx) are not stored.\n\n**Jobs.** Long-running operations return a job. Follow it with `GET /jobs/{id}/wait` or `GET /jobs/{id}`, its log with `GET /jobs/{id}/logs` or the server-sent events at `GET /jobs/{id}/events`.\n\n**Errors** are RFC 9457 problem details (`application/problem+json`); validation errors point at the field in `errors[].location`.",
     "title": "Ingrest API",
     "version": "dev"
   },
@@ -34296,6 +34477,59 @@
         "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
+        "x-ingrest-read-only": false,
+        "x-ingrest-scope": "",
+        "x-ingrest-session": true,
+        "x-ingrest-sudo": false
+      }
+    },
+    "/account/download-link": {
+      "post": {
+        "operationId": "createDownloadLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadLinkInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLinkOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Sign an address for a download the browser makes itself",
+        "tags": [
+          "Account"
+        ],
+        "x-ingrest-destructive": false,
+        "x-ingrest-external": false,
+        "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "",
         "x-ingrest-session": true,
@@ -43121,6 +43355,17 @@
         "operationId": "deleteContainer",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -43181,6 +43426,17 @@
         "operationId": "getContainer",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43240,6 +43496,17 @@
         "description": "Runs as a job: renames and stops the current container, creates and starts the new one and removes the old one. If the new container fails to start the old one is restored. The new container is cloned from the current one and only the fields changed in the form differ, so settings the form does not show are kept. Anonymous volumes are carried over by mount path.",
         "operationId": "recreateContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43313,6 +43580,17 @@
         "operationId": "runContainerCommand",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name, from listContainers",
             "in": "path",
             "name": "id",
@@ -43384,6 +43662,17 @@
         "operationId": "getContainerEnv",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43445,6 +43734,17 @@
         "description": "Returns a one-time ticket valid for 30 seconds. Connect to /api/v1/terminal/ws?ticket=…\u0026cols=…\u0026rows=… with a WebSocket: binary frames carry terminal data, text frames carry JSON control messages (resize from the client; ready, exit and error from the server). Sessions are recorded in asciinema format.",
         "operationId": "execContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43515,6 +43815,17 @@
         "operationId": "getContainerForm",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43575,6 +43886,17 @@
       "get": {
         "operationId": "inspectContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43638,6 +43960,17 @@
         "description": "Lines are prefixed with the RFC 3339 timestamp and, without a stream filter, the stream name. Output keeps the last 32 MB; X-Logs-Truncated says when earlier lines were dropped.",
         "operationId": "getContainerLogs",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -43747,6 +44080,17 @@
         "operationId": "getContainerShells",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "description": "Container id or name",
             "in": "path",
             "name": "id",
@@ -43808,6 +44152,17 @@
         "description": "Runs as a job. Named volumes are snapshotted first unless snapshot is false; the snapshot is taken while the container runs, so a database in it is only crash-consistent. Standalone containers are recreated with the same configuration and rolled back if the new one exits right away; services of panel-managed stacks are recreated with docker compose, after their bind volumes get the numeric user: of the service as owner.",
         "operationId": "updateContainer",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "description": "Container id or name",
             "in": "path",
@@ -43880,6 +44235,17 @@
         "operationId": "setContainerUpdatePolicy",
         "parameters": [
           {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -43949,6 +44315,17 @@
         "description": "System containers only allow restart.",
         "operationId": "containerAction",
         "parameters": [
+          {
+            "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "Runtime of the container. Without it the id or name must match in exactly one runtime",
+              "pattern": "^docker(@[a-z_][a-z0-9_-]{0,31})?$",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -45885,6 +46262,22 @@
     "/files/archive": {
       "post": {
         "operationId": "archiveFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -45942,6 +46335,22 @@
       "post": {
         "description": "Setuid, setgid and sticky bits need sudo. Recursive changes skip panel data and .env files below the given folder: change a .env file on its own, with sudo. Keep site code read-only for the app (folders 755, files 644), give write access only to data folders such as uploads or cache, keep secrets such as .env at 640 with the app's group or 600 owned by the app's user, never use 777.",
         "operationId": "chmodFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -45992,6 +46401,22 @@
       "post": {
         "description": "Keep site code owned by root; give the app's user only its data folders (uploads, cache, storage), never the whole site.",
         "operationId": "chownFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46101,6 +46526,22 @@
       "put": {
         "description": "Atomic write that keeps the mode and owner. New files inherit the owner of the directory. Outside sites, and for .env files, the caller needs sudo.",
         "operationId": "writeFile",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46157,6 +46598,22 @@
     "/files/copy": {
       "post": {
         "operationId": "copyFile",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46207,6 +46664,22 @@
       "post": {
         "description": "Moves them to the trash, where they are kept for 7 days, unless permanent is set.",
         "operationId": "deleteFiles",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46327,6 +46800,22 @@
       "post": {
         "description": "Entries with absolute paths, .. or links leaving the target are skipped; existing files are kept unless overwrite is set.",
         "operationId": "extractArchive",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46384,6 +46873,22 @@
       "post": {
         "description": "http and https only. Private, loopback and link-local addresses are refused, also after a redirect or a DNS change, and so are files over 512 MiB. The target must not exist unless overwrite is set.",
         "operationId": "fetchFileURL",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46440,6 +46945,22 @@
     "/files/mkdir": {
       "post": {
         "operationId": "createDirectory",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46489,6 +47010,22 @@
     "/files/move": {
       "post": {
         "operationId": "moveFile",
+        "parameters": [
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46925,6 +47462,20 @@
               "minLength": 36,
               "type": "string"
             }
+          },
+          {
+            "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+            "explode": true,
+            "in": "query",
+            "name": "real_path",
+            "schema": {
+              "description": "Every real path named in the linked_path error: confirms a change that a link leads out of its site folder",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            }
           }
         ],
         "responses": {
@@ -47189,13 +47740,37 @@
     },
     "/firewall/confirm": {
       "post": {
+        "description": "Makes the change of applyFirewall permanent. Apply it first: with nothing pending there is nothing to confirm.",
         "operationId": "confirmFirewall",
+        "parameters": [
+          {
+            "description": "Return the id and the diff of the pending change without confirming it",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Return the id and the diff of the pending change without confirming it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Id from dry_run: confirm only this change, refuse when another one is pending",
+            "explode": false,
+            "in": "query",
+            "name": "change",
+            "schema": {
+              "description": "Id from dry_run: confirm only this change, refuse when another one is pending",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/FwConfirmOutBody"
                 }
               }
             },
@@ -47235,7 +47810,7 @@
     },
     "/firewall/counters": {
       "get": {
-        "description": "Sums sampled nftables counters. Keys: rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, geo, list:\u003cid\u003e, ssh_rate and policy.",
+        "description": "Sums sampled nftables counters. Keys: rule:\u003cid\u003e, access:\u003cservice\u003e, blocklist, geo, asn, list:\u003cid\u003e, ssh_rate and policy.",
         "operationId": "getFirewallCounters",
         "parameters": [
           {
@@ -55795,7 +56370,7 @@
     },
     "/postgres/{id}/databases/{database}/execute": {
       "post": {
-        "description": "Runs the statements as the instance administrator, so nothing limits what they do. Several statements run in one transaction unless they contain their own COMMIT. A failed statement returns 409 sql_failed: earlier work may have been committed, so check before running it again. Prefer postgres_query for reading.",
+        "description": "Runs the statements as the owner of the database, through a temporary login without administrator rights. With superuser=true they run as the instance administrator instead: needed for roles, server settings, objects of other owners and databases that belong to the administrator, but then triggers, views and functions that apps made in the database get the same rights over the whole instance. Extensions have their own operation, setPgExtension. Several statements run in one transaction unless they contain their own COMMIT. A failed statement returns 409 sql_failed: earlier work may have been committed, so check before running it again. Prefer postgres_query for reading.",
         "operationId": "executePgSql",
         "parameters": [
           {
@@ -57777,7 +58352,7 @@
     },
     "/postgres/{id}/restore": {
       "post": {
-        "description": "Custom and tar dumps go through pg_restore (objects owned by the database owner), .sql and .sql.gz through psql with ON_ERROR_STOP. clean takes a safety dump of the target first. A path needs files:read as well.",
+        "description": "The dump is restored with the rights of the database owner, not of the administrator, and all objects belong to that owner. Custom and tar dumps go through pg_restore, .sql and .sql.gz statement by statement up to the first error; psql commands such as \\i are refused. The panel creates the extensions itself. Event triggers, subscriptions and grants that need more rights are left out and listed in the job log. A database of a superuser gets a new owner role without login. clean takes a safety dump of the target first. A path needs files:read as well.",
         "operationId": "restorePgDatabase",
         "parameters": [
           {
@@ -59135,13 +59710,12 @@
         "operationId": "previewPrune",
         "parameters": [
           {
-            "description": "Keep objects younger than this; -1 uses the age guard from the container settings",
+            "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
             "explode": false,
             "in": "query",
             "name": "min_age_hours",
             "schema": {
-              "default": -1,
-              "description": "Keep objects younger than this; -1 uses the age guard from the container settings",
+              "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
               "format": "int64",
               "maximum": 8760,
               "minimum": -1,
@@ -59194,6 +59768,21 @@
       "post": {
         "description": "Runs as a job: removes exactly what the preview lists when the job starts; the log reports failures per object and the result holds the totals.",
         "operationId": "prune",
+        "parameters": [
+          {
+            "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
+            "explode": false,
+            "in": "query",
+            "name": "min_age_hours",
+            "schema": {
+              "description": "Keep objects younger than this; -1 or no value uses the age guard from the container settings",
+              "format": "int64",
+              "maximum": 8760,
+              "minimum": -1,
+              "type": "integer"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -62054,13 +62643,13 @@
         "tags": [
           "Shield"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": true,
         "x-ingrest-idempotent": false,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "shield:write",
         "x-ingrest-session": false,
-        "x-ingrest-sudo": false
+        "x-ingrest-sudo": true
       }
     },
     "/shield/waf/sites/{id}": {
@@ -69716,13 +70305,13 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
         "x-ingrest-scope": "webserver:write",
         "x-ingrest-session": false,
-        "x-ingrest-sudo": false
+        "x-ingrest-sudo": true
       }
     },
     "/webserver/settings": {
@@ -69896,7 +70485,7 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,
@@ -69979,7 +70568,7 @@
         "tags": [
           "Web server"
         ],
-        "x-ingrest-destructive": false,
+        "x-ingrest-destructive": true,
         "x-ingrest-external": false,
         "x-ingrest-idempotent": true,
         "x-ingrest-read-only": false,

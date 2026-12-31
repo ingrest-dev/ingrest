@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -1669,7 +1670,7 @@ func (s *Service) choosePitrBackup(ctx context.Context, run *pitrRun) error {
 	if run.cli, err = s.client(ctx, run.target); err != nil {
 		return err
 	}
-	if err = checkRestoreSpace(ctx, run.cli, src, run.b); err != nil {
+	if err = s.checkRestoreSpace(ctx, run); err != nil {
 		return err
 	}
 	run.timeline, run.archived = sourceWAL(ctx, run.cli, src, run.b, run.log)
@@ -1737,9 +1738,15 @@ func (s *Service) fetchBase(ctx context.Context, run *pitrRun) error {
 	if err != nil {
 		return err
 	}
-	pgdata := filepath.Join(dataPath, pgdataRel(int(run.target.Major)))
+	pgdata, err := preparePgdata(dataPath, pgdataRel(int(run.target.Major)))
+	if err != nil {
+		return err
+	}
+	if err := s.chownData(dataPath, pgUID); err != nil {
+		return err
+	}
 	run.log.Logf("Fetching base backup %s (finished %s) from %s", b.Name, b.Finish.UTC().Format(time.RFC3339), run.rst.Name)
-	if err := run.rw.run(ctx, run.log, "backup-fetch", pgdata, b.Name); err != nil {
+	if err := s.unpack(ctx, baseFetch{cli: run.cli, target: run.target, w: run.rw, backup: b.Name, log: run.log}); err != nil {
 		return err
 	}
 	if err := s.copyWALTail(ctx, run, dataPath); err != nil {
@@ -1757,6 +1764,20 @@ func (s *Service) fetchBase(ctx context.Context, run *pitrRun) error {
 		run.log.Logf("Replaying all archived WAL")
 	}
 	return nil
+}
+
+func preparePgdata(volume, rel string) (string, error) {
+	root, err := os.OpenRoot(volume)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	if rel != "" {
+		if err := root.MkdirAll(rel, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(volume, rel), nil
 }
 
 func (s *Service) replay(ctx context.Context, run *pitrRun) error {
@@ -1830,12 +1851,29 @@ func (s *Service) finishCopy(run *pitrRun) error {
 	return nil
 }
 
-func checkRestoreSpace(ctx context.Context, cli *client.Client, src db.PgInstance, b walgBackup) error {
-	path, err := volumePath(ctx, cli, ContainerName(src.Name))
+func (s *Service) checkRestoreSpace(ctx context.Context, run *pitrRun) error {
+	path, err := volumePath(ctx, run.cli, ContainerName(run.src.Name))
 	if err != nil {
 		return err
 	}
-	return hostres.CheckFree(path, "restore", b.Size+b.Size/10)
+	need := run.b.Size + run.b.Size/10
+	if err := hostres.CheckFree(path, "restore", need); err != nil {
+		return err
+	}
+	extra, err := copySize(run.rw, run.b.Name)
+	if err != nil || extra == 0 {
+		return err
+	}
+	tmp := filepath.Dir(filepath.Dir(s.walTmpBase()))
+	if sameDisk(path, tmp) {
+		extra += need
+	}
+	return hostres.CheckFree(tmp, "restore with a copy of the base backup", extra)
+}
+
+func sameDisk(a, b string) bool {
+	var x, y syscall.Stat_t
+	return syscall.Stat(a, &x) == nil && syscall.Stat(b, &y) == nil && x.Dev == y.Dev
 }
 
 func (s *Service) finishRecovery(ctx context.Context, cli *client.Client, r db.PgInstance, log Logger, resets []string) error {

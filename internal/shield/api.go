@@ -219,8 +219,12 @@ func apiErr(err error) error {
 		return api.NewError(http.StatusBadGateway, "crs_download", err.Error())
 	case errors.Is(err, ErrManaged):
 		return api.Conflict("managed", "rules of a preset are removed by disabling the preset")
+	case errors.Is(err, ErrBanSudo):
+		return api.Forbidden("sudo_required", "confirm with a second factor: the change can ban visitors in the firewall")
 	case errors.Is(err, edge.ErrActivation):
 		return api.NewError(http.StatusBadGateway, "activation_failed", err.Error())
+	case errors.Is(err, edge.ErrKernelRules):
+		return api.Conflict("kernel_rules_failed", err.Error())
 	}
 	return err
 }
@@ -233,7 +237,7 @@ func opts(ctx context.Context, dry bool) Options {
 	if dry {
 		audit.Detail(ctx, "dry_run", true)
 	}
-	return Options{Actor: auth.ActorOf(ctx), DryRun: dry}
+	return Options{Actor: auth.ActorOf(ctx), DryRun: dry, Sudo: auth.Elevated(ctx)}
 }
 
 func auditDetails(ctx context.Context, details map[string]any) {
@@ -340,7 +344,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "createShieldRule", Method: http.MethodPost, Path: "/shield/rules", Tag: tag, Scope: "shield:write", Status: http.StatusCreated, Destructive: true, External: true,
+		ID: "createShieldRule", Method: http.MethodPost, Path: "/shield/rules", Tag: tag, Scope: "shield:write", Status: http.StatusCreated, Destructive: true, External: true, SudoIf: "the rule bans visitors",
 		Summary:     "Add a Shield rule",
 		Description: "Rules run top to bottom and the first match decides. New rules are appended; reorder with PUT /shield/rules/order.",
 	}, func(ctx context.Context, in *shieldCreateIn) (*shieldChangeOut, error) {
@@ -353,7 +357,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true,
+		ID: "updateShieldRule", Method: http.MethodPut, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, External: true, SudoIf: "the rule starts to ban visitors, or its conditions or sites cover more than before, or a rule above one that bans visitors covers less",
 		Summary:     "Replace a Shield rule",
 		Description: "Preset rules accept only disabled, log_only and sites.",
 	}, func(ctx context.Context, in *shieldUpdateIn) (*shieldChangeOut, error) {
@@ -364,7 +368,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldRuleEnabled", Method: http.MethodPut, Path: "/shield/rules/{id}/enabled", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on a rule that bans visitors, or turns off a rule above one",
 		Summary:     "Turn a Shield rule on or off",
 		Description: "Changes only this flag, so it cannot overwrite a concurrent edit of the rule.",
 	}, func(ctx context.Context, in *shieldRuleEnabledIn) (*shieldChangeOut, error) {
@@ -375,7 +379,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "deleteShieldRule", Method: http.MethodDelete, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "deleteShieldRule", Method: http.MethodDelete, Path: "/shield/rules/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "the rule is above one that bans visitors",
 		Summary: "Delete a Shield rule",
 	}, func(ctx context.Context, in *shieldIDIn) (*shieldChangeOut, error) {
 		auditRule(ctx, s, in.ID)
@@ -384,7 +388,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "orderShieldRules", Method: http.MethodPut, Path: "/shield/rules/order", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "orderShieldRules", Method: http.MethodPut, Path: "/shield/rules/order", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "a rule that bans visitors moves above another rule",
 		Summary: "Reorder Shield rules",
 	}, func(ctx context.Context, in *shieldOrderIn) (*shieldChangeOut, error) {
 		res, err := s.OrderRules(ctx, opts(ctx, in.DryRun), in.Body.IDs)
@@ -392,7 +396,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldSiteMode", Method: http.MethodPut, Path: "/shield/sites/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldSiteMode", Method: http.MethodPut, Path: "/shield/sites/{id}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "the mode becomes on or challenge and a rule bans visitors of the site",
 		Summary: "Turn Shield off, to log-only or on for a site",
 	}, func(ctx context.Context, in *shieldSiteIn) (*shieldChangeOut, error) {
 		audit.SetTarget(ctx, in.ID)
@@ -402,7 +406,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldPreset", Method: http.MethodPut, Path: "/shield/presets/{key}", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "it turns on rules that ban visitors, adds sites to them, or removes or moves rules above one",
 		Summary:     "Enable or disable a preset",
 		Description: "Enabling adds the preset rules at the top of the list for the chosen sites; disabling removes them.",
 	}, func(ctx context.Context, in *shieldPresetIn) (*shieldChangeOut, error) {
@@ -423,7 +427,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldFingerprints", Method: http.MethodPut, Path: "/shield/fingerprints", Tag: tag, Scope: "shield:write", Idempotent: true,
+		ID: "setShieldFingerprints", Method: http.MethodPut, Path: "/shield/fingerprints", Tag: tag, Scope: "shield:write", Idempotent: true, SudoIf: "rules on TLS fingerprints ban visitors or stand above one that does",
 		Summary:     "Turn TLS fingerprints on or off",
 		Description: "The web server computes the JA4 fingerprint of every TLS client hello and logs it with each request of that connection to an enabled HTTP site whose server block the panel renders, whatever its Shield mode (sites with hand-written server blocks are skipped). It costs about 7 to 8 percent of CPU per new TLS connection. Requests that reach a site through a proxy trusted for the client address get no fingerprint, since it would describe the proxy.",
 	}, func(ctx context.Context, in *shieldFingerprintsIn) (*shieldChangeOut, error) {
@@ -433,7 +437,7 @@ func Register(r *api.Registry, s *Service) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "setShieldAttack", Method: http.MethodPut, Path: "/shield/attack", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true,
+		ID: "setShieldAttack", Method: http.MethodPut, Path: "/shield/attack", Tag: tag, Scope: "shield:write", Idempotent: true, Destructive: true, SudoIf: "attack mode starts or ends later and a rule bans visitors of a site where Shield is off or only logs",
 		Summary:     "Turn attack mode on or off",
 		Description: "Attack mode sends every visitor of every enabled HTTP site without a solved check through the browser check and turns itself off after the given minutes. Sites with a custom configuration are not covered.",
 	}, func(ctx context.Context, in *shieldAttackIn) (*shieldChangeOut, error) {
@@ -466,7 +470,7 @@ func registerWAF(r *api.Registry, s *Service, tag string) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateShieldCRS", Method: http.MethodPost, Path: "/shield/waf/crs", Tag: tag, Scope: "shield:write", External: true,
+		ID: "updateShieldCRS", Method: http.MethodPost, Path: "/shield/waf/crs", Tag: tag, Scope: "shield:write", Sudo: true, Destructive: true, External: true,
 		Summary:     "Install another OWASP CRS release",
 		Description: "Downloads the release, re-renders the configuration and rolls back to the previous release when the web server rejects it.",
 	}, func(ctx context.Context, in *shieldCRSIn) (*shieldCRSOut, error) {

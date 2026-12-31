@@ -1,10 +1,12 @@
 package vulns
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -150,7 +152,10 @@ func (s *Service) scanTarget(ctx context.Context, t *trivy, tg target) (int, err
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			_ = s.saveTarget(context.WithoutCancel(ctx), tg, nil, err)
+			last := context.WithoutCancel(ctx)
+			if s.saveTarget(last, tg, nil, err) == nil && overLimit(err) && tg.kind != KindSite {
+				_ = s.saveFingerprint(last, tg, nil)
+			}
 		}
 		return 0, err
 	}
@@ -173,6 +178,9 @@ func (s *Service) scanTarget(ctx context.Context, t *trivy, tg target) (int, err
 
 func (s *Service) recheckTarget(ctx context.Context, t *trivy, tg target, id string) error {
 	rep, err := t.rescan(ctx, s.reportPath(id))
+	if overLimit(err) {
+		return errors.Join(err, s.d.Store.Q.SetVulnTargetError(ctx, db.SetVulnTargetErrorParams{Error: textx.Clip(err.Error(), 500), ID: id}))
+	}
 	if err != nil {
 		return err
 	}
@@ -261,7 +269,7 @@ func (s *Service) collect(tg target, rep *report) map[string]db.VulnFinding {
 			}
 			score, vector := v.score()
 			f := db.VulnFinding{
-				VulnID: v.VulnerabilityID, Source: SourceTrivy, Pkg: v.PkgName, Version: v.InstalledVersion, PkgPath: textx.Clip(path, 300),
+				VulnID: v.VulnerabilityID, Source: SourceTrivy, Pkg: textx.Clip(v.PkgName, 300), Version: textx.Clip(v.InstalledVersion, 300), PkgPath: textx.Clip(path, 300),
 				Ecosystem: r.Type, Class: r.Class, Role: role, Severity: v.severity(), Cvss: score, CvssVector: vector,
 				Title: textx.Clip(v.Title, 300), Description: textx.Clip(v.Description, maxText), FixedVersion: textx.Clip(v.FixedVersion, 200), Url: textx.Clip(webURL(v.PrimaryURL), 500),
 			}
@@ -293,10 +301,100 @@ func (s *Service) merge(ctx context.Context, tg target, rep *report) (int, error
 		return 0, err
 	}
 	cur := s.collect(tg, rep)
-	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
-		return applyFindings(ctx, q, row.ID, cur, SourceTrivy, true)
+	return int(row.Packages), s.storeFindings(ctx, row.ID, cur, SourceTrivy, true)
+}
+
+func (s *Service) storeFindings(ctx context.Context, targetID string, cur map[string]db.VulnFinding, source string, closeMissing bool) error {
+	total := len(cur)
+	left := s.leaveOut(cur)
+	own := partialNote + " from " + source
+	return s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		row, err := q.GetVulnTarget(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		note := row.Error
+		switch mine := strings.HasPrefix(note, own); {
+		case len(left) > 0:
+			if err := dropLeftOut(ctx, q, targetID, source, left); err != nil {
+				return err
+			}
+			if note == "" || mine {
+				note = fmt.Sprintf("%s: %d of %d are kept, the most severe and those with a fix first", own, len(cur), total)
+			}
+		case mine && closeMissing:
+			note = ""
+		}
+		if note != row.Error {
+			if err := q.SetVulnTargetError(ctx, db.SetVulnTargetErrorParams{Error: note, ID: targetID}); err != nil {
+				return err
+			}
+		}
+		return applyFindings(ctx, q, targetID, cur, source, closeMissing)
 	})
-	return int(row.Packages), err
+}
+
+const (
+	maxFindings = 10000
+	partialNote = "too many findings"
+)
+
+func partial(row db.VulnTarget) bool { return strings.HasPrefix(row.Error, partialNote) }
+
+func (s *Service) leaveOut(cur map[string]db.VulnFinding) map[string]bool {
+	if len(cur) <= s.maxFindings {
+		return nil
+	}
+	s.ensureIntel()
+	type item struct {
+		key string
+		kev bool
+		f   db.VulnFinding
+	}
+	list := make([]item, 0, len(cur))
+	for k, f := range cur {
+		list = append(list, item{key: k, kev: s.intel.lookup(f.VulnID).KEV, f: f})
+	}
+	first := func(a, b bool) int {
+		switch {
+		case a == b:
+			return 0
+		case a:
+			return -1
+		}
+		return 1
+	}
+	slices.SortFunc(list, func(a, b item) int {
+		return cmp.Or(
+			first(a.kev, b.kev), cmp.Compare(rank(a.f.Severity), rank(b.f.Severity)), first(a.f.FixedVersion != "", b.f.FixedVersion != ""),
+			cmp.Compare(b.f.Cvss, a.f.Cvss), strings.Compare(a.key, b.key),
+		)
+	})
+	left := map[string]bool{}
+	for _, it := range list[s.maxFindings:] {
+		left[it.key] = true
+		delete(cur, it.key)
+	}
+	return left
+}
+
+func dropLeftOut(ctx context.Context, q *db.Queries, targetID, source string, left map[string]bool) error {
+	rows, err := q.ListVulnFindingsByTarget(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, r := range rows {
+		if r.Source == source && left[findingKey(r.VulnID, r.Pkg, r.Version, r.PkgPath)] {
+			ids = append(ids, r.ID)
+		}
+	}
+	for chunk := range slices.Chunk(ids, 1000) {
+		if err := q.DeleteVulnFindings(ctx, db.DeleteVulnFindingsParams{NodeID: store.LocalNode, Ids: chunk}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func applyFindings(ctx context.Context, q *db.Queries, targetID string, cur map[string]db.VulnFinding, source string, closeMissing bool) error {

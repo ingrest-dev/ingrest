@@ -60,6 +60,24 @@ describe("LoginPage", () => {
     }
   });
 
+  it("says that the passkey is unknown instead of blaming the password", async () => {
+    await page.viewport(1440, 900);
+    updateSession({ passkeysEnabled: true, passkeyDomain: "panel.example.com" });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ code: "invalid_credentials", status: 401 }, { status: 401 }),
+    );
+    await using screen = await render(<LoginPage />);
+    await signIn();
+    await vi.waitFor(() =>
+      expect(screen.container.textContent).toContain("Invalid username or password"),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Sign in with a passkey" }));
+    await vi.waitFor(() =>
+      expect(screen.container.textContent).toContain("The panel does not know this passkey"),
+    );
+    expect(screen.container.textContent).not.toContain("Invalid username or password");
+  });
+
   it("still shows the code step while TOTP is on", async () => {
     await page.viewport(1440, 900);
     stub("totp");

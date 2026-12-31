@@ -21,7 +21,7 @@ const (
 	nucleiVersion  = "3.11.1"
 	nucleiURL      = "https://github.com/projectdiscovery/nuclei/releases/download/v" + nucleiVersion + "/nuclei_" + nucleiVersion + "_linux_amd64.zip"
 	nucleiSHA256   = "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6"
-	composerImage  = "composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365"
+	composerImage  = "composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e"
 	laravelVersion = "13.11.0"
 	nucleiFPMPort  = 19901
 	browserUA      = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -222,7 +224,7 @@ func TestArmorEditSequence(t *testing.T) {
 	}
 	version := r.m.CurrentVersion()
 	err := r.apply(t, r.siteBundle("a", sites+"/a/new"))
-	if !errors.Is(err, broken) || !strings.Contains(err.Error(), armorHint) {
+	if !errors.Is(err, broken) || !errors.Is(err, ErrKernelRules) || !strings.Contains(err.Error(), armorHint) {
 		t.Fatalf("a failed load must fail the apply: %v", err)
 	}
 	if r.m.CurrentVersion() != version {
@@ -571,5 +573,50 @@ func TestArmorLoadRefreshesDenialClasses(t *testing.T) {
 		if a, b := class("a"), class("b"); a != st.a || b != st.b {
 			t.Fatalf("%s: a %q b %q, want %q %q", st.name, a, b, st.a, st.b)
 		}
+	}
+}
+
+func TestHostArmorRetriesWhenMemoryIsFragmented(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		fails, code, runs int
+		compacted, ok     bool
+	}{
+		{"loads at once", 0, 244, 1, false, true},
+		{"loads after compaction", 1, 244, 2, true, true},
+		{"loads at the last try", 2, 244, 3, true, true},
+		{"memory stays short", 9, 244, 3, true, false},
+		{"broken profile", 9, 1, 1, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, dir := t.TempDir(), t.TempDir()
+			runs, compact := filepath.Join(bin, "runs"), filepath.Join(bin, "compact")
+			script := fmt.Sprintf("#!/bin/sh\necho x >> %s\n[ $(wc -l < %s) -gt %d ] && exit 0\necho 'Out of memory' >&2\nexit %d\n",
+				runs, runs, tc.fails, tc.code)
+			if err := os.WriteFile(filepath.Join(bin, "apparmor_parser"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			h := HostArmor{Dir: dir, Compact: compact}
+			err := h.Load(t.Context(), []byte("new"))
+			if (err == nil) != tc.ok {
+				t.Fatalf("load: %v", err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "Out of memory") {
+				t.Fatalf("the reason is lost: %v", err)
+			}
+			if got := string(h.Saved()) == "new"; got != tc.ok {
+				t.Fatalf("saved %v, want %v", got, tc.ok)
+			}
+			if data, _ := os.ReadFile(runs); strings.Count(string(data), "x") != tc.runs {
+				t.Fatalf("parser runs %q, want %d", data, tc.runs)
+			}
+			if _, err := os.Stat(compact); (err == nil) != tc.compacted {
+				t.Fatalf("compaction: %v", err)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, ".*.new")); len(left) > 0 {
+				t.Fatalf("left behind %v", left)
+			}
+		})
 	}
 }

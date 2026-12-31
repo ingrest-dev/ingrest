@@ -334,6 +334,9 @@ func (c *Controller) newRemote(row db.Node) *remote {
 			}
 			if p := auth.PrincipalFrom(pr.In.Context()); p != nil {
 				pr.Out.Header.Set(HeaderPrincipal, encodePrincipal(p))
+				if pr.Out.Header.Get(HeaderCSRF) != "" {
+					pr.Out.Header.Set(HeaderCSRF, nodeCSRF)
+				}
 			}
 			setPeerHeaders(pr.Out.Header, c.deps.Version)
 		},
@@ -390,10 +393,11 @@ func dropResponseHeader(h string) bool {
 	h = http.CanonicalHeaderKey(h)
 	switch h {
 	case "Set-Cookie", "Set-Cookie2", "Clear-Site-Data", "Refresh", "Strict-Transport-Security", "Alt-Svc", "Link", "Service-Worker-Allowed",
-		"Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy":
+		"Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy",
+		"Nel", "Report-To", "Reporting-Endpoints", "Expect-Ct", "Public-Key-Pins", "Accept-Ch", "Critical-Ch", "Document-Policy", "Integrity-Policy", "Sourcemap", "X-Sourcemap":
 		return true
 	}
-	return strings.HasPrefix(h, "Access-Control-") || strings.HasPrefix(h, "Cross-Origin-")
+	return strings.HasSuffix(h, "-Report-Only") || strings.HasPrefix(h, "Attribution-Reporting-") || strings.HasPrefix(h, "Access-Control-") || strings.HasPrefix(h, "Cross-Origin-")
 }
 
 func clip(s string) string { return clipTo(s, 300) }
@@ -1074,7 +1078,7 @@ func (c *Controller) serveConn(ctx context.Context, ln net.Listener, conn *tls.C
 		_ = conn.Close()
 		return
 	}
-	sess, err := yamux.Client(conn, tunnelConfig())
+	sess, err := yamux.Client(limitPings(conn), tunnelConfig())
 	if err != nil {
 		_ = conn.Close()
 		return

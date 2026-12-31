@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/edge"
@@ -28,6 +29,33 @@ var (
 
 func invalid(field, format string, args ...any) error {
 	return fielderr.New(nil, field, format, args...)
+}
+
+type LinkedError struct{ Real []string }
+
+func (e *LinkedError) Error() string {
+	return "the path leads through a link out of its site folder, to " + strings.Join(e.Real, ", ") + "; to change files there, repeat the request with real_path set to every path named here"
+}
+
+func linked(errs ...error) error {
+	var all LinkedError
+	for _, err := range errs {
+		var le *LinkedError
+		switch {
+		case errors.As(err, &le):
+			for _, real := range le.Real {
+				if !slices.Contains(all.Real, real) {
+					all.Real = append(all.Real, real)
+				}
+			}
+		case err != nil:
+			return err
+		}
+	}
+	if len(all.Real) == 0 {
+		return nil
+	}
+	return &all
 }
 
 type Zone string

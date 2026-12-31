@@ -16,6 +16,7 @@ import (
 
 	"github.com/ingrest-dev/ingrest/internal/compose"
 	"github.com/ingrest-dev/ingrest/internal/edge"
+	"github.com/ingrest-dev/ingrest/internal/hostres"
 )
 
 func (d *deployRun) checkHostReach(p *types.Project, code, disk, composeFile string) error {
@@ -36,6 +37,21 @@ func (d *deployRun) checkHostReach(p *types.Project, code, disk, composeFile str
 		return fmt.Errorf("%w; allow it with host access in the app settings if the repository is trusted", err)
 	}
 	return externalReach(p, d.spec.Run)
+}
+
+func (d *deployRun) checkSubnets(p *types.Project) error {
+	if d.spec.Run.HostAccess && d.preview == nil {
+		return nil
+	}
+	nets := compose.PublicSubnets(p)
+	if len(nets) == 0 {
+		return nil
+	}
+	err := fmt.Errorf("network %s takes %s, and the server would send its own traffic for these addresses into the app: use a private range (%s)", nets[0].Network, nets[0].Subnet, hostres.PrivateRanges)
+	if d.preview != nil {
+		return fmt.Errorf("%w; previews never get host access", err)
+	}
+	return fmt.Errorf("%w or allow host access in the app settings if the repository is trusted", err)
 }
 
 type external struct{ volumes, networks []string }
@@ -301,10 +317,21 @@ func previewReach(p *types.Project) error {
 	return nil
 }
 
+func (h *hostPaths) mountedWritable(f string) bool {
+	real, ok := h.resolve(f)
+	return ok && slices.ContainsFunc(h.writable, func(w string) bool {
+		rw, ok := h.resolve(w)
+		return ok && rw == real
+	})
+}
+
 func (h *hostPaths) labelFiles(name string, files []string) error {
 	for _, f := range files {
 		if !h.inside(f) {
 			return fmt.Errorf("service %s reads label_file %s outside the repository", name, f)
+		}
+		if h.mountedWritable(f) {
+			return fmt.Errorf("service %s reads label_file %s, which a container may change", name, f)
 		}
 		labels, err := h.labelFile(f)
 		if err != nil {
@@ -330,6 +357,8 @@ func serviceHostReach(name string, svc types.ServiceConfig, composeFile string, 
 		return fmt.Errorf("service %s joins site upstreams through discovery labels", name)
 	case svc.UseAPISocket || svc.Provider != nil:
 		return fmt.Errorf("service %s uses use_api_socket or provider", name)
+	case len(svc.Annotations) > 0:
+		return fmt.Errorf("service %s sets annotations, which reach the container runtime on the host; remove them or use labels", name)
 	case svc.Runtime != "" && svc.Runtime != "runc":
 		return fmt.Errorf("service %s picks the container runtime %s", name, svc.Runtime)
 	case len(svc.PreStart) > 0 || slices.ContainsFunc(append(slices.Clone(svc.PostStart), svc.PreStop...), func(h types.ServiceHook) bool { return h.Privileged }):

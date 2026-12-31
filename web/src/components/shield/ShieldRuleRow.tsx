@@ -8,6 +8,7 @@ import { Badge } from "@/components/kit/badge";
 import { Switch } from "@/components/ui/switch";
 import { TableCell, TableRow } from "@/components/kit/table";
 import { notifyError } from "@/composables/feedback";
+import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 
 type Props = {
@@ -52,14 +53,16 @@ export default function ShieldRuleRow({
     setBusy(true);
     patch(!enabled);
     try {
-      await setShieldRuleEnabled({
-        path: {
-          id: rule.id,
-        },
-        body: {
-          enabled,
-        },
-      });
+      await withSudo(() =>
+        setShieldRuleEnabled({
+          path: {
+            id: rule.id,
+          },
+          body: {
+            enabled,
+          },
+        }),
+      );
     } catch (err) {
       patch(prev);
       notifyError(err);

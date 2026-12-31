@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -19,6 +20,8 @@ import (
 const (
 	BanMemory = 30 * 24 * time.Hour
 	maxBanTTL = 30 * 24 * time.Hour
+
+	maxAutoBans = 50000
 )
 
 type BanInput struct {
@@ -44,31 +47,84 @@ func Escalated(ttl time.Duration, repeat int) time.Duration {
 	return min(ttl, limit)
 }
 
-func (s *Service) Ban(ctx context.Context, in BanInput) (BanResult, error) {
-	ip, err := netip.ParseAddr(in.IP)
-	key := ip.Unmap().String()
-	if err != nil {
-		p, perr := netip.ParsePrefix(in.IP)
-		if perr != nil || !p.Addr().Is6() || p.Addr().Is4In6() || p.Bits() != 64 {
-			return BanResult{}, invalid("ip", "IP address or IPv6 /64 expected")
-		}
-		key = p.Masked().String()
+func banTarget(ip string) (string, error) {
+	if a, err := netip.ParseAddr(ip); err == nil {
+		return a.Unmap().String(), nil
 	}
-	exempt, err := s.Exempt(ctx, []netip.Prefix{prefixOf(key)})
+	p, err := netip.ParsePrefix(ip)
+	if err != nil || !p.Addr().Is6() || p.Addr().Is4In6() || p.Bits() != 64 {
+		return "", invalid("ip", "IP address or IPv6 /64 expected")
+	}
+	return p.Masked().String(), nil
+}
+
+func (s *Service) Ban(ctx context.Context, in BanInput) (BanResult, error) {
+	res, err := s.BanAll(ctx, []BanInput{in})
 	if err != nil {
 		return BanResult{}, err
 	}
-	if exempt[0] {
-		return BanResult{Excepted: true}, nil
+	return res[0], nil
+}
+
+func (s *Service) BanAll(ctx context.Context, list []BanInput) ([]BanResult, error) {
+	targets := make([]netip.Prefix, len(list))
+	for i := range list {
+		key, err := banTarget(list[i].IP)
+		if err != nil {
+			return nil, err
+		}
+		targets[i] = prefixOf(key)
+	}
+	exempt, err := s.Exempt(ctx, targets)
+	if err != nil {
+		return nil, err
 	}
 	now := s.now().UTC()
+	out := make([]BanResult, len(list))
+	entries := make([]EntryInput, 0, len(list))
+	owner := make([]int, 0, len(list))
+	for i, in := range list {
+		if exempt[i] {
+			out[i].Excepted = true
+			continue
+		}
+		res, e, err := s.banEntry(ctx, in, cidrOf(targets[i]), now)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = res
+		entries, owner = append(entries, e), append(owner, i)
+	}
+	if len(entries) == 0 {
+		return out, nil
+	}
+	added, err := s.addEntries(ctx, SetBlock, entries)
+	if err != nil {
+		return nil, err
+	}
+	return out, s.st.Tx(ctx, func(q *db.Queries) error {
+		for k, a := range added {
+			i := owner[k]
+			if a.refused != nil {
+				out[i] = BanResult{Already: true}
+				continue
+			}
+			if err := q.SaveFirewallBan(ctx, db.SaveFirewallBanParams{NodeID: store.LocalNode, IP: a.entry.CIDR, Count: int64(out[i].Repeat), LastAt: now}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) banEntry(ctx context.Context, in BanInput, key string, now time.Time) (BanResult, EntryInput, error) {
 	repeat := 1
 	row, err := s.st.Q.GetFirewallBan(ctx, db.GetFirewallBanParams{NodeID: store.LocalNode, IP: key})
 	switch {
 	case err == nil && now.Sub(row.LastAt) < BanMemory:
 		repeat = int(row.Count) + 1
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		return BanResult{}, err
+		return BanResult{}, EntryInput{}, err
 	}
 	res := BanResult{TTL: in.TTL, Repeat: repeat}
 	reason, suffix := in.Reason, ""
@@ -80,15 +136,8 @@ func (s *Service) Ban(ctx context.Context, in BanInput) (BanResult, error) {
 		_, size := utf8.DecodeLastRuneInString(reason)
 		reason = reason[:len(reason)-size]
 	}
-	comment := reason + suffix
-	_, err = s.AddEntry(ctx, SetBlock, EntryInput{CIDR: key, Comment: comment, TTL: res.TTL, Source: in.Source}, netip.Addr{})
-	if errors.Is(err, errListed) {
-		return BanResult{Already: true}, nil
-	}
-	if err != nil {
-		return BanResult{}, err
-	}
-	return res, s.st.Q.SaveFirewallBan(ctx, db.SaveFirewallBanParams{NodeID: store.LocalNode, IP: key, Count: int64(repeat), LastAt: now})
+	e := EntryInput{CIDR: key, Comment: reason + suffix, TTL: res.TTL, Source: in.Source}
+	return res, e, checkEntry(&e)
 }
 
 func (s *Service) Exempt(ctx context.Context, targets []netip.Prefix) ([]bool, error) {
@@ -155,10 +204,15 @@ func (s *Service) BanExceptions(ctx context.Context) (BanExceptions, error) {
 }
 
 func (s *Service) exceptionLists(ctx context.Context, cfg Config) map[string][]netip.Prefix {
-	if cfg.trustedNeeded() || slices.ContainsFunc(cfg.Exceptions, func(e string) bool { return strings.HasPrefix(e, listPrefix) }) {
-		return s.listPrefixes(ctx, cfg)
-	}
-	return nil
+	wanted := slices.DeleteFunc(slices.Clone(s.fetchLists(cfg)), func(l IPList) bool {
+		return l.ID != trustedID && !slices.Contains(cfg.Exceptions, listPrefix+l.ID)
+	})
+	s.parsedMu.Lock()
+	defer s.parsedMu.Unlock()
+	maps.DeleteFunc(s.parsed, func(id string, _ parsedList) bool {
+		return !slices.ContainsFunc(wanted, func(l IPList) bool { return l.ID == id })
+	})
+	return s.readLists(ctx, wanted, s.parsedList)
 }
 
 func exceptedIn(cfg Config, lists map[string][]netip.Prefix, p netip.Prefix) bool {
@@ -201,20 +255,20 @@ func (s *Service) liftExcepted(ctx context.Context, cfg Config) error {
 	}
 	var addrs []netip.Addr
 	for _, e := range bans {
-		if e.Source != "manual" {
+		if e.Source != sourceManual {
 			addrs = append(addrs, prefixOf(e.CIDR).Addr())
 		}
 	}
 	lists := s.exceptionLists(ctx, cfg)
 	lift := s.exceptedAddrs(cfg, lists, addrs)
-	var errs []error
+	var gone []Entry
 	for _, e := range bans {
 		p := prefixOf(e.CIDR)
-		if e.Source != "manual" && (lift[p.Addr()] || p.Bits() < p.Addr().BitLen() && exceptedIn(cfg, lists, p)) {
-			errs = append(errs, s.DeleteEntry(ctx, SetBlock, e.ID, Caller{}))
+		if e.Source != sourceManual && (lift[p.Addr()] || p.Bits() < p.Addr().BitLen() && exceptedIn(cfg, lists, p)) {
+			gone = append(gone, e)
 		}
 	}
-	return errors.Join(errs...)
+	return s.dropEntries(ctx, SetBlock, gone)
 }
 
 func (s *Service) ExceptionNetworks(ctx context.Context) ([]netip.Prefix, error) {

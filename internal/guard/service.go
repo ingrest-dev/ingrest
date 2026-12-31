@@ -84,6 +84,7 @@ type Service struct {
 	bufMu   sync.Mutex
 	buf     map[string]*pending
 	recent  []Recent
+	limit   groupLimit
 
 	ctrMu sync.Mutex
 	ctrs  []containers.ContainerSummary

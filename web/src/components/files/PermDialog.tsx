@@ -19,6 +19,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { describeError, notifySuccess } from "@/composables/feedback";
+import { atNode } from "@/composables/node";
 import { withSudo } from "@/composables/sudo";
 
 type Props = {
@@ -48,7 +49,7 @@ export default function PermDialog({ entries, open = false, onOpenChange, onDone
   const hasDir = entries.some((e) => e.type === "dir");
   const title =
     entries.length === 1
-      ? first?.name
+      ? first?.path
       : t("files.selected", { count: entries.length, n: entries.length });
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
@@ -105,11 +106,13 @@ export default function PermDialog({ entries, open = false, onOpenChange, onDone
     setBusy(true);
     setError("");
     const paths = entries.map((e) => e.path);
+    const at = atNode();
     try {
       const modeChanged = recursive || entries.some((e) => e.perm !== octal.padStart(4, "0"));
       if (modeChanged) {
         await withSudo(() =>
           chmodFiles({
+            ...at,
             body: {
               paths,
               mode: octal,
@@ -123,6 +126,7 @@ export default function PermDialog({ entries, open = false, onOpenChange, onDone
       if (ownerChanged && (owner || group)) {
         await withSudo(() =>
           chownFiles({
+            ...at,
             body: {
               paths,
               owner: owner || undefined,

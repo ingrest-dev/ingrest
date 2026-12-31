@@ -504,7 +504,7 @@ func TestResetPasswordEndsSessionsAndTrustedDevices(t *testing.T) {
 	if devices, err := s.ListTrustedDevices(ctx); err != nil || len(devices) != 1 {
 		t.Fatalf("devices before the reset: %d %v", len(devices), err)
 	}
-	if _, err := s.SessionPrincipal(ctx, res.Session.Token, "198.51.100.1"); err != nil {
+	if _, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, "198.51.100.1"); err != nil {
 		t.Fatalf("session before the reset: %v", err)
 	}
 	user, pw, err := s.ResetPassword(ctx)
@@ -514,7 +514,7 @@ func TestResetPasswordEndsSessionsAndTrustedDevices(t *testing.T) {
 	if devices, err := s.ListTrustedDevices(ctx); err != nil || len(devices) != 0 {
 		t.Fatalf("trusted browsers survive a password reset: %d %v", len(devices), err)
 	}
-	if _, err := s.SessionPrincipal(ctx, res.Session.Token, "198.51.100.1"); err == nil {
+	if _, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, "198.51.100.1"); err == nil {
 		t.Fatal("a session survives a password reset")
 	}
 	if _, err := s.Password(ctx, "192.0.2.95", "admin", guardPassword, ""); !errors.Is(err, ErrInvalidCredentials) {

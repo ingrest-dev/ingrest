@@ -110,7 +110,7 @@ test("static builds keep output and image and run only domain, tls, spa, keep", 
   const spec = buildSpec(
     form({ builder: "static", output: " out ", domain: " a.example.com ", port: "3000" }),
   );
-  expect(spec.build).toMatchObject({ output: "out", image: "node:26.14.0-alpine" });
+  expect(spec.build).toMatchObject({ output: "out", image: "node:26.15.1-alpine" });
   expect(spec.run).toEqual({ domain: "a.example.com", tls: true, spa: true, keep: 5 });
 });
 
@@ -248,7 +248,7 @@ test("detection fills the static toolchain and keeps manual edits across re-dete
     builder: "static" as const,
     command: "npm run build",
     output: "dist",
-    image: "node:26.14.0-alpine",
+    image: "node:26.15.1-alpine",
     install: "npm ci",
     lfs: false,
   };
@@ -274,7 +274,7 @@ test("detection fills the static toolchain and keeps manual edits across re-dete
 
   const rail = form();
   applyDetection(rail, { builder: "railpack", port: 3000, lfs: false });
-  expect(rail).toMatchObject({ builder: "railpack", image: "node:26.14.0-alpine", install: "" });
+  expect(rail).toMatchObject({ builder: "railpack", image: "node:26.15.1-alpine", install: "" });
 });
 
 const pocket = {

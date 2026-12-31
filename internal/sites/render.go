@@ -835,7 +835,9 @@ func (r Renderer) http(s Site) string {
 		if l.Match == "prefix" && l.Path == "/" {
 			hasRoot = true
 		}
-		r.location(&w, s, fmt.Sprintf("spec.locations[%d]", i), l, utf8)
+		field := fmt.Sprintf("spec.locations[%d]", i)
+		r.location(&w, s, field, l, utf8)
+		r.frontLocations(&w, s, field, l, utf8)
 	}
 	if !hasRoot {
 		r.defaultLocation(&w, s)

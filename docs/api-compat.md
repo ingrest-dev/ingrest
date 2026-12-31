@@ -50,6 +50,15 @@ and adapters of the level that fell out of support.
 - PUT /ssh removed the enum value `ipv6` of the request property `address_family`
 - PUT /ssh removed the required property `interfaces` from the response with the `200` status
 - PUT /vulns/sources removed the request property `disabled`
+- DELETE /panel/access/pending added the required property `host_interfaces/items/addrs` to the response with the `200` status
+- GET /mesh widened 'additionalProperties' of the `interfaces/items/addresses/items` response property from `false` to `true` for the status `200`
+- GET /panel/access added the required property `host_interfaces/items/addrs` to the response with the `200` status
+- GET /ssh added the required property `addresses` to the response with the `200` status
+- POST /panel/access/confirm added the required property `host_interfaces/items/addrs` to the response with the `200` status
+- POST /ssh/confirm added the required property `addresses` to the response with the `200` status
+- POST /ssh/revert added the required property `addresses` to the response with the `200` status
+- PUT /panel/access added the required property `host_interfaces/items/addrs` to the response with the `200` status
+- PUT /ssh added the required property `addresses` to the response with the `200` status
 
 ## Left out by the UI
 
@@ -116,6 +125,32 @@ The node shows as older in the UI; these calls fail there until it is updated.
 - PUT /backups/sets/{id} the request property `spec/keep/weekly` became required
 - PUT /backups/sets/{id} the request property `spec/keep/yearly` became required
 
+## Sent only when chosen
+
+Options added since that release. The UI leaves them out until the user picks them, so an older node refuses only the call
+that uses one; the rule preview sends conditions and sites alone.
+
+- POST /apps removed the request property `spec/run/external_networks`
+- POST /apps removed the request property `spec/run/external_volumes`
+- POST /backups/safety/{snapshot}/restore removed the request property `item`
+- POST /backups/sets/{id}/restore removed the request property `accept_unsigned`
+- POST /backups/sets/{id}/restore removed the request property `subpaths`
+- POST /files/mkdir removed the request property `parents`
+- POST /postgres/{id}/databases/{database}/execute removed the request property `superuser`
+- POST /shield/rules/preview removed the request property `action`
+- POST /shield/rules/preview removed the request property `ban`
+- POST /shield/rules/preview removed the request property `disabled`
+- POST /shield/rules/preview removed the request property `limit`
+- POST /shield/rules/preview removed the request property `log_only`
+- POST /shield/rules/preview removed the request property `name`
+- POST /sites removed the request property `spec/logs/skip_static`
+- POST /sites removed the request property `spec/static/front_controller`
+- PUT /apps/{id} removed the request property `spec/run/external_networks`
+- PUT /apps/{id} removed the request property `spec/run/external_volumes`
+- PUT /firewall removed the request property `asn_block`
+- PUT /sites/{id} removed the request property `spec/logs/skip_static`
+- PUT /sites/{id} removed the request property `spec/static/front_controller`
+
 ## Ignored by older nodes
 
 An operation without a body there skips the request body: the call works as before, without the new check.
@@ -124,8 +159,11 @@ An operation without a body there skips the request body: the call works as befo
 
 ## Not forwarded
 
-`/agent`, `/mcp`, `/oauth` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
+`/account`, `/agent`, `/auth`, `/mcp`, `/oauth`, `/replication` and `/tokens` are controller-only: they are never sent to a node, so the node's own UI serves them.
 
+- GET /auth/status added the optional property `csrf_token` to the response with the `200` status
+- POST /replication/promote removed the request property `primary_node`
+- POST /account/download-link API path removed without deprecation
 - GET /agent removed the required property `controllers/items/outdated` from the response with the `200` status
 - POST /agent/controllers removed the required property `outdated` from the response with the `200` status
 - GET /mcp/calls API path removed without deprecation

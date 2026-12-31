@@ -37,7 +37,8 @@ type ChannelService struct {
 }
 
 var (
-	skippedServices = []string{"logger", "hangouts"}
+	skippedServices = []string{"logger", "hangouts", "healthchecks", "watchgoose"}
+	tcpPorts        = map[string]string{"mqtt": "1883", "mqtts": "8883"}
 	managedFields   = map[string][]string{
 		"":         {"title"},
 		"generic":  {"template", "contenttype", "disabletls"},
@@ -45,7 +46,7 @@ var (
 		"ntfy":     {"priority", "tags", "click"},
 		"smtp":     {"subject"},
 	}
-	endpointKeys = []string{"apiurl", "scheme", "disabletls", "skiptlsverify", "host", "port", "tokenurl"}
+	endpointKeys = []string{"apiurl", "scheme", "disabletls", "skiptlsverify", "host", "port", "websocketpath", "tokenurl", "encryption", "usestarttls", "requirestarttls"}
 )
 
 var genericFields = []ChannelServiceField{
@@ -337,7 +338,7 @@ func readURL(raw string) (string, map[string]string, error) {
 			continue
 		}
 		v, err := fieldValue(res, rv, info, nodes[info.Name])
-		if err != nil || v == "" || sameValue(f, v, f.Default) {
+		if err != nil || v == "" || f.Key == "port" && v == "0" || sameValue(f, v, f.Default) {
 			continue
 		}
 		vals[f.Key] = v

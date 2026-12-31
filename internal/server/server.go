@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -97,8 +98,9 @@ func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit
 		open:         map[string]bool{},
 		ls:           listenSet{name: "panel", want: cfg.Binds(), open: map[string]net.Listener{}, index: map[string]int{}, errc: make(chan error, 1)},
 	}
+	s.ls.proxy = s.manyClients
 	s.pub.limiter = newIPLimiter(30, 120)
-	s.pub.ls = listenSet{name: "public port", open: map[string]net.Listener{}, index: map[string]int{}}
+	s.pub.ls = listenSet{name: "public port", open: map[string]net.Listener{}, index: map[string]int{}, proxy: s.manyClients}
 	_ = s.pub.bind(cfg.PublicListen, cfg.PublicInterfaces, cfg.PublicEdgeOnly && cfg.PublicListen != "")
 	s.apiMux = chi.NewRouter()
 	hc := huma.DefaultConfig("Ingrest API", version.Version)
@@ -114,6 +116,10 @@ func New(cfg *config.Config, authSvc *auth.Service, box *secrets.Box, rec *audit
 	}
 	s.registry = api.NewRegistry(humachi.New(s.apiMux, hc), rec)
 	return s, nil
+}
+
+func (s *Server) manyClients(ip netip.Addr) bool {
+	return s.cfg.Dev.RateExempt(ip) || slices.ContainsFunc(s.trusted, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 func (s *Server) Registry() *api.Registry { return s.registry }
@@ -194,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 		r.Use(s.gate)
 		r.Use(s.authenticate)
 		r.Use(crossOrigin)
+		r.Use(staleTab)
 		r.Use(s.nodeProxy)
 		s.mountAPI(r)
 		for pattern, h := range s.mounts {
@@ -359,6 +366,7 @@ func limitBody(w http.ResponseWriter, r *http.Request, d time.Duration) {
 }
 
 func authenticated(w http.ResponseWriter, r *http.Request) {
+	keepConn(r.Context())
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	if b, ok := r.Body.(*deadlineBody); ok && !b.cleared && strings.HasPrefix(r.URL.Path, uploadsPrefix) {
 		_ = b.rc.SetReadDeadline(time.Now().Add(uploadTimeout))
@@ -504,11 +512,18 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(ctx, p)))
 			return
 		}
-		if c, err := r.Cookie(SessionCookie); err == nil {
-			p, err := s.auth.SessionPrincipal(ctx, c.Value, ip.String())
+		bound, req := sessionBinding(r)
+		if c, err := r.Cookie(SessionCookie); err == nil && bound != nil {
+			p, err := s.auth.SessionPrincipal(ctx, c.Value, bound, ip.String())
 			if err == nil {
 				p.IP = ip
-				ctx = auth.WithPrincipal(ctx, p)
+				if p.Touched && s.entryIn(r, EntryCookie) {
+					s.EnterCookie(w)
+				}
+				ctx, r = auth.WithPrincipal(ctx, p), req
+				if isWebSocket(r) {
+					w.Header().Set(wsProtocolHeader, wsProtocol)
+				}
 				authenticated(w, r)
 			} else if !errors.Is(err, auth.ErrSessionInvalid) {
 				authUnavailable(w, r, ctxEntered(ctx), err)
@@ -545,7 +560,7 @@ func (s *Server) openAPI(w http.ResponseWriter, r *http.Request) {
 
 const apiDescription = `Every action of the panel is an operation of this API; the web UI and the MCP server use the same operations, permissions and audit log.
 
-**Authentication.** Send an API token as ` + "`Authorization: Bearer igt_…`" + `. Tokens are created on the API & MCP page and carry per-area scopes (` + "`<area>:read`, `<area>:write`" + `); the scope an operation needs is listed in ` + "`x-ingrest-scope`" + `. Signed-in browsers use the session cookie and must send ` + "`X-CSRF-Token`" + ` with every request that changes data.
+**Authentication.** Send an API token as ` + "`Authorization: Bearer igt_…`" + `. Tokens are created on the API & MCP page and carry per-area scopes (` + "`<area>:read`, `<area>:write`" + `); the scope an operation needs is listed in ` + "`x-ingrest-scope`" + `. Signed-in browsers use the session cookie and must send ` + "`X-CSRF-Token`" + ` (the ` + "`csrf_token`" + ` of the sign-in reply) with every request: the cookie alone is refused.
 
 **Extensions.** ` + "`x-ingrest-sudo`" + ` operations ask a signed-in user for a recent second factor and need the ` + "`sudo`" + ` scope on a token; ` + "`x-ingrest-session`" + ` operations are available only to signed-in users; ` + "`x-ingrest-destructive`" + ` marks operations that can lose data, stop services, weaken protection or run code. A token calling them over REST needs the ` + "`sudo`" + ` scope: REST calls are not covered by the plan approval of MCP. Tokens issued through OAuth work only on the MCP endpoint.
 
@@ -572,6 +587,20 @@ func crossOrigin(next http.Handler) http.Handler {
 			return
 		}
 		protected.ServeHTTP(w, r)
+	})
+}
+
+const uiHeader = "X-Ingrest-UI"
+
+var signInPaths = []string{"/api/v1/auth/login", "/api/v1/auth/passkey/begin"}
+
+func staleTab(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get("Sec-Fetch-Site") == "same-origin" && r.Header.Get(uiHeader) == "" && slices.Contains(signInPaths, r.URL.Path) {
+			writeProblem(w, api.Conflict("panel_updated", "the panel was updated: reload this page, then sign in"))
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

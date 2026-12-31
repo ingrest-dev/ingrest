@@ -139,7 +139,7 @@ func (m *shMachine) read(t *rapid.T, rel string) string {
 }
 
 func (m *shMachine) opts(t *rapid.T) Options {
-	return Options{Actor: "test", DryRun: rapid.IntRange(0, 4).Draw(t, "dry run") == 0}
+	return Options{Actor: "test", Sudo: true, DryRun: rapid.IntRange(0, 4).Draw(t, "dry run") == 0}
 }
 
 func (m *shMachine) do(t *rapid.T, opts Options, ok bool, what string, fn func() (*Result, error)) *Result {

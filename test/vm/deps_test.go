@@ -29,7 +29,7 @@ import (
 
 const (
 	whoamiImage  = "traefik/whoami:v1.11.0"
-	libForgejo   = "codeberg.org/forgejo/forgejo:17.0.3@sha256:7bf5cf75fd7041545a81f44581a2cc4683d8ecd71e9600c95cdc9294185306b8"
+	libForgejo   = "codeberg.org/forgejo/forgejo:17.0.5@sha256:cc87192575a363d76959d00d45a59d6412e965b48f06d43dca326fbbfaa0a8c5"
 	prepareSum   = "/root/cache/prepare.sum"
 	prepareCache = "/root/cache"
 )

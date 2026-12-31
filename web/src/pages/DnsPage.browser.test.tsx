@@ -25,7 +25,7 @@ function dns(enabled: boolean) {
 
 const plans: unknown[] = [];
 const seen: string[] = [];
-function stub(enabled: boolean) {
+function stub(enabled: boolean, names: unknown[] = []) {
   plans.length = 0;
   seen.length = 0;
   vi.stubGlobal("fetch", async (input: Request) => {
@@ -53,8 +53,25 @@ function stub(enabled: boolean) {
       });
     }
     if (path === "/outbound/summary") return respond({ workloads: [], hours: [] });
+    if (path === "/outbound/names") return respond({ items: names });
     return respond({ items: [] });
   });
+}
+
+function nameRow(id: string, name: string) {
+  return {
+    id,
+    workload: "container:web",
+    name,
+    queries: 7,
+    nxdomain: 0,
+    servfail: 0,
+    blocked: 0,
+    cached: 0,
+    latency_ms: 1,
+    first_seen: "2026-12-29T09:00:00Z",
+    last_seen: "2026-12-29T09:30:00Z",
+  };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -91,4 +108,21 @@ it("shows the period once the resolver is on", async () => {
   await screen.getByRole("combobox", { name: "Period" }).click();
   await screen.getByRole("option", { name: "Last 7 days" }).click();
   await expect.poll(() => seen.includes("/outbound/summary?range=7d")).toBe(true);
+});
+
+it("names the folded row and offers no rule for it", async () => {
+  stub(true, [
+    nameRow("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c", "a.test"),
+    nameRow("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d", "*"),
+  ]);
+  await using screen = await render(<DnsPage />, { path: "/dns" });
+  const rest = screen.getByRole("row", { name: /Other names/ });
+  await expect.element(rest).toBeVisible();
+  expect(rest.getByRole("button").elements()).toHaveLength(1);
+  expect(
+    screen
+      .getByRole("row", { name: /a\.test/ })
+      .getByRole("button")
+      .elements(),
+  ).toHaveLength(2);
 });

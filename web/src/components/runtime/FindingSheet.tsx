@@ -26,7 +26,7 @@ import { severityVariant } from "@/components/alerts/alerts";
 import { formatDateTime, formatRelative } from "@/composables/datetime";
 import { describeError, notifySuccess } from "@/composables/feedback";
 import { tx } from "@/i18n";
-import { baseName, isBuiltin, isOptIn, ruleTitle } from "@/components/runtime/runtime";
+import { baseName, isBuiltin, isOptIn, ruleTitle, targetText } from "@/components/runtime/runtime";
 
 type Props = {
   finding: RuntimeFinding | null;
@@ -92,7 +92,7 @@ export default function FindingSheet({ finding, open = false, onOpenChange }: Pr
                   ) : null}
                 </div>
                 <SheetDescription className="font-mono text-xs break-all">
-                  {f?.target}
+                  {f ? targetText(f.target) : ""}
                 </SheetDescription>
               </div>
               {f ? (

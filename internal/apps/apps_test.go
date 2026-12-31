@@ -608,9 +608,9 @@ type zeroReader struct{}
 func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
 func TestStaticDockerfile(t *testing.T) {
-	df := staticDockerfile(AppBuild{Image: "node:26.14.0-alpine", Install: "npm ci", Command: "npm run build", Output: "dist"}, []EnvVar{{Key: "VITE_API", Value: "x"}}, []EnvVar{{Key: "NPM_TOKEN", Value: "SECRETVAL"}})
+	df := staticDockerfile(AppBuild{Image: "node:26.15.1-alpine", Install: "npm ci", Command: "npm run build", Output: "dist"}, []EnvVar{{Key: "VITE_API", Value: "x"}}, []EnvVar{{Key: "NPM_TOKEN", Value: "SECRETVAL"}})
 	for _, want := range []string{
-		"FROM node:26.14.0-alpine AS build",
+		"FROM node:26.15.1-alpine AS build",
 		"ARG VITE_API\nENV VITE_API=${VITE_API}",
 		`RUN --mount=type=secret,id=NPM_TOKEN,env=NPM_TOKEN ["/bin/sh","-c","npm ci"]`,
 		"FROM scratch\nCOPY --from=build /app/dist/ /",

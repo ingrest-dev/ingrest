@@ -221,11 +221,11 @@ func TestPasskeySequences(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: sudo by passkey: %v", step, err)
 		}
-		p, err := s.SessionPrincipal(ctx, res.Session.Token, ip)
+		p, err := s.SessionPrincipal(ctx, res.Session.Token, anySecret, ip)
 		if err != nil || !p.SudoUntil.Equal(until) || !until.After(time.Now()) {
 			t.Fatalf("%s: sudo until %v, session %v %v", step, until, p, err)
 		}
-		if p, _ := s.SessionPrincipal(ctx, second.Session.Token, ip); !p.SudoUntil.IsZero() {
+		if p, _ := s.SessionPrincipal(ctx, second.Session.Token, anySecret, ip); !p.SudoUntil.IsZero() {
 			t.Fatalf("%s: sudo leaked to another session", step)
 		}
 	}
@@ -393,5 +393,66 @@ func TestPasskeyStepOutlastsAnonymousFloods(t *testing.T) {
 		if anon > maxAnonChallenges {
 			t.Fatalf("round %d: %d anonymous challenges", round, anon)
 		}
+	}
+}
+
+func TestPasskeyAfterPasswordOffersOnlyRegisteredKeys(t *testing.T) {
+	ctx := t.Context()
+	s := newTestService(t)
+	const ip, other = "198.51.100.41", "203.0.113.41"
+	sess := s.mustSession(t, passwordAdmin(t, s, ip).Session.Token, ip)
+	s.SetPasskeyOrigins(func(context.Context) []string { return []string{authtest.Origin} })
+	register := func() (*authtest.Key, string) {
+		t.Helper()
+		k := authtest.NewKey(t, s.adminHandle(t))
+		creation, id, err := s.BeginPasskeyRegistration(ctx, sess, ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk, err := s.FinishPasskeyRegistration(ctx, sess, ip, id, "key", k.Create(creation.Response.Challenge))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k, pk.ID
+	}
+	offered := func(from string) []string {
+		t.Helper()
+		assertion, _, err := s.BeginPasskeyLogin(ctx, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, d := range assertion.Response.AllowedCredentials {
+			ids = append(ids, string(d.CredentialID))
+		}
+		return ids
+	}
+	old, oldID := register()
+	if err := s.DeletePasskey(ctx, oldID); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := register()
+	if got := offered(ip); len(got) != 0 {
+		t.Fatalf("keys offered before the password: %d", len(got))
+	}
+	if step := s.mustPassword(t, ip); step.Next != StepPasskey {
+		t.Fatalf("login step %s", step.Next)
+	}
+	if got := offered(ip); !slices.Equal(got, []string{string(key.ID)}) {
+		t.Fatalf("%d keys offered after the password, want only the registered one", len(got))
+	}
+	if got := offered(other); len(got) != 0 {
+		t.Fatalf("keys offered to another address: %d", len(got))
+	}
+	if _, err := s.passkeyLogin(ip, old); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("login with the deleted key: %v", err)
+	}
+	key.Handle = nil
+	if _, err := s.passkeyLogin(ip, key); err != nil {
+		t.Fatalf("login with a key that sends no user handle: %v", err)
+	}
+	key.Handle = []byte("someone else")
+	if _, err := s.passkeyLogin(ip, key); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("login with a foreign user handle: %v", err)
 	}
 }

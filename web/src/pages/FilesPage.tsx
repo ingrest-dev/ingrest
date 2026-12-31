@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import EmptyRow from "@/components/EmptyRow";
 import { DisabledHint } from "@/components/kit/disabled-hint";
 import { TextButton } from "@/components/kit/text-button";
@@ -102,7 +103,7 @@ import { requestSudo, withSudo } from "@/composables/sudo";
 import { droppedFiles, useUploads } from "@/composables/uploads";
 import { session } from "@/session";
 import { useHeldQuery } from "@/composables/navigation";
-import { withNode } from "@/composables/node";
+import { currentNode } from "@/composables/node";
 import { RowButton } from "@/components/kit/row-button";
 import SearchInput from "@/components/SearchInput";
 
@@ -311,12 +312,7 @@ export default function FilesPage() {
   async function download(p: string) {
     try {
       if (readNeedsSudo(p) && !inSudo()) await requestSudo();
-      const a = document.createElement("a");
-      a.href = withNode(`/api/v1/files/download?path=${encodeURIComponent(p)}`);
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      await startDownload(`/api/v1/files/download?path=${encodeURIComponent(p)}`);
     } catch (err) {
       notifyError(err);
     }
@@ -754,9 +750,10 @@ export default function FilesPage() {
     setDragging(false);
     setDropTarget("");
     if (!e.dataTransfer || !writable) return;
+    const node = currentNode.get();
     try {
       const dropped = await droppedFiles(e.dataTransfer);
-      if (dropped.files.length || dropped.dirs.length) up.add(dropped, dir);
+      if (dropped.files.length || dropped.dirs.length) up.add(dropped, dir, node);
     } catch (err) {
       notifyError(err);
     }

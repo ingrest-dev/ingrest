@@ -57,6 +57,8 @@ describe("SetDetailSheet downloads", () => {
   it("downloads from the snapshot row, not from the restore form", async () => {
     vi.stubGlobal("fetch", async (input: Request) => {
       const url = new URL(input.url);
+      if (url.pathname.endsWith("/account/download-link"))
+        return Response.json({ url: ((await input.json()) as { path: string }).path });
       const body = url.pathname.endsWith("/snapshots")
         ? { items: [snap] }
         : url.pathname.endsWith("/restore/plan")
@@ -458,6 +460,8 @@ describe("SetDetailSheet storage as of", () => {
         input.method === "POST"
           ? ((await input.clone().json()) as Record<string, unknown>)
           : undefined;
+      if (url.pathname.endsWith("/account/download-link"))
+        return Response.json({ url: body?.path });
       seen.push({ path: url.pathname, at: url.searchParams.get("at"), body });
       const out =
         input.method === "POST" && url.pathname.endsWith("/restore/plan")

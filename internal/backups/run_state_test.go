@@ -2523,6 +2523,23 @@ func TestRestoreStagesAreRefusedOrSwept(t *testing.T) {
 		t.Fatalf("in-place restore = %q", b)
 	}
 
+	room := r.s.room
+	r.s.free = func(string) (int64, error) { return 0, nil }
+	r.s.room = func(int) (int64, bool) { return -1 << 40, true }
+	put(t, dir, map[string]string{"late": "z"})
+	err = restore()
+	if !errors.Is(err, errUnchanged) || !strings.Contains(err.Error(), "free up space") {
+		t.Fatalf("restore into a full disk: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "late")); string(b) != "z" {
+		t.Fatal("a refused restore cleared the folder")
+	}
+	r.s.room = func(int) (int64, bool) { return 0, true }
+	if err := restore(); err != nil {
+		t.Fatalf("the space of the current files was not counted: %v", err)
+	}
+	r.s.free, r.s.room = free, room
+
 	stale := filepath.Join(parent, stagePrefix+"stale1")
 	put(t, stale, map[string]string{"a/b": "x"})
 	for _, p := range []string{stale, "/etc", filepath.Join(parent, stagePrefix+"gone")} {

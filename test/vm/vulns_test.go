@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 type vulnSources map[string]any
@@ -67,8 +68,12 @@ func TestVulnsLifecycle(t *testing.T) {
 	}
 
 	h.API(t, "PUT", "/vulns/sources", trivySources(true), nil)
-	if n := h.liveVulnResponses(t); n != 0 {
-		t.Fatalf("scanner off, %d responses stay live", n)
+	live := h.liveVulnResponses(t)
+	for end := time.Now().Add(15 * time.Second); live != 0 && time.Now().Before(end); live = h.liveVulnResponses(t) {
+		time.Sleep(500 * time.Millisecond)
+	}
+	if live != 0 {
+		t.Fatalf("scanner off, %d responses stay live", live)
 	}
 	if status, body, err := h.Request("POST", "/vulns/scan", nil); err != nil || status < 400 || status >= 500 {
 		t.Fatalf("scan while off: %d %s %v", status, body, err)

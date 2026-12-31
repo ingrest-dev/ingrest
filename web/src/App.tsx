@@ -1,5 +1,6 @@
 import { Outlet } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import LinkedPathDialog from "@/components/LinkedPathDialog";
 import SudoDialog from "@/components/SudoDialog";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toast";
@@ -25,6 +26,7 @@ export default function App() {
       ) : (
         <Outlet key={`${i18n.language}:${hours}:${dates}`} />
       )}
+      <LinkedPathDialog />
       <SudoDialog />
       <Toaster />
     </>

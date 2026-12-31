@@ -101,10 +101,7 @@ func (s *Service) loaded(ctx context.Context, next *ruleset, rest string, parsed
 	}
 }
 
-func (s *Service) entriesToBoot(ctx context.Context, err *error) {
-	if *err != nil {
-		return
-	}
+func (s *Service) entriesToBoot(ctx context.Context) {
 	if s.bootDelay <= 0 {
 		s.flushBoot(ctx)
 		return

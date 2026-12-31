@@ -436,6 +436,10 @@ func (r *swapRig) service() *Service {
 		writeCluster(r.t, r.docker.volumes[work].dir, major)
 		return nil
 	}
+	s.unpack = func(ctx context.Context, f baseFetch) error {
+		volume := r.docker.volumes[ContainerName(f.target.Name)].dir
+		return f.w.run(ctx, f.log, "backup-fetch", filepath.Join(volume, pgdataRel(int(f.target.Major))), f.backup)
+	}
 	s.currentWAL = func(context.Context, *client.Client, db.PgInstance) (string, error) {
 		return "00000002FFFFFFFF000000FF", nil
 	}

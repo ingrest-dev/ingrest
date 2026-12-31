@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import EmptyRow from "@/components/EmptyRow";
 import { TextButton } from "@/components/kit/text-button";
 import { useTranslation } from "react-i18next";
@@ -46,9 +47,8 @@ import {
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/kit/spinner";
 import { formatDateTime, formatDay, formatTime } from "@/composables/datetime";
-import { describeError } from "@/composables/feedback";
+import { describeError, notifyError } from "@/composables/feedback";
 import { queries } from "@/queries";
-import { withNode } from "@/composables/node";
 import { tx } from "@/i18n";
 import { Chip } from "@/components/kit/chip";
 
@@ -440,7 +440,7 @@ export default function LogsPage(_props: Props) {
       if (v === undefined) continue;
       p.set(k, Array.isArray(v) ? v.join(",") : String(v));
     }
-    return withNode(`/api/v1/logs/download?${p}`);
+    return `/api/v1/logs/download?${p}`;
   })();
   const [storageOpen, setStorageOpen] = useState(false);
   const [rotationOpen, setRotationOpen] = useState(false);
@@ -516,7 +516,10 @@ export default function LogsPage(_props: Props) {
                 {t("logs.live")}
               </Toggle>
             )}
-            <Button variant="outline" render={<a href={downloadUrl} />} nativeButton={false}>
+            <Button
+              variant="outline"
+              onClick={() => void startDownload(downloadUrl).catch(notifyError)}
+            >
               <Download />
               {t("logs.download")}
             </Button>

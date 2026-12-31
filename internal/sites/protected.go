@@ -189,6 +189,7 @@ func syncProtected(conf, prev, base string) string {
 			}
 			next, done := syncStep(f, n, bf, generated, want, before, had[n.Values()[1]])
 			if done {
+				f = arrangeCopies(f, n, generated, want)
 				break
 			}
 			f = next
@@ -236,6 +237,19 @@ func syncStep(f *nginxconf.File, n *node, bf *nginxconf.File, generated map[stri
 		}
 	}
 	return f, true
+}
+
+func arrangeCopies(f *nginxconf.File, n *node, generated map[string]*node, want regexWant) *nginxconf.File {
+	var list []*node
+	for _, k := range want.order {
+		if i := slices.IndexFunc(n.Block, func(c *node) bool { return regexLocation(c) && locKey(c) == k }); i >= 0 && generated[k] != nil && sameText(f, n.Block[i], want.text[k]) {
+			list = append(list, n.Block[i])
+		}
+	}
+	if next, err := f.Arrange(list); err == nil {
+		return next
+	}
+	return f
 }
 
 func copyDue(k string, want, before regexWant, had map[string]bool) bool {

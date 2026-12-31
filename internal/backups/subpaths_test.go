@@ -3,6 +3,7 @@ package backups
 import (
 	"archive/tar"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -442,5 +443,91 @@ func TestForeignRestoreStaysInsideItsRoots(t *testing.T) {
 	}
 	if fi, err := os.Lstat(apps); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o755 {
 		t.Fatalf("root made by the restore: %v %v", fi.Mode(), err)
+	}
+}
+
+func TestRestoreKeepsBackupFolders(t *testing.T) {
+	bin := os.Getenv("INGREST_TEST_RESTIC")
+	if bin == "" {
+		t.Skip("set INGREST_TEST_RESTIC to a restic binary")
+	}
+	src := t.TempDir()
+	put(t, src, map[string]string{"etc/config.yaml": "one", "data/state": "one"})
+	r := newResticRig(t, []BackupSource{{Kind: SourcePath, Path: src}}, BackupKeep{Daily: 1})
+	r.s.deps.Data = filepath.Join(src, "data")
+	if err := os.Remove(r.s.deps.Tools.Path(Restic)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bin, r.s.deps.Tools.Path(Restic)); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(src, "data", "disk")
+	if err := os.MkdirAll(disk, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.CreateStorage(t.Context(), BackupStorageInput{Name: "disk", Kind: KindLocal, Path: disk}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, src, map[string]string{"data/disk/index": "old", "data/disk/gone": "old"})
+	backup, err := r.run("backup", nil)
+	if err != nil || backup.Status != "succeeded" {
+		t.Fatalf("backup %+v %v", backup, err)
+	}
+	put(t, src, map[string]string{"etc/config.yaml": "two", "data/state": "two", "data/stray": "x", "data/disk/pack": "copy", "data/disk/index": "new", "data/backups/safety/pack": "copy"})
+	if err := os.Remove(filepath.Join(disk, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	key := "path:" + src
+	run, err := r.run("restore", &BackupRestoreInput{Snapshot: backup.Snapshot, Mode: "original", Items: []string{key}})
+	if err != nil || run.Status != "succeeded" {
+		t.Fatalf("restore %+v %v", run, err)
+	}
+	got := tree(t, src)
+	for name, want := range map[string]string{"etc/config.yaml": "one", "data/state": "one", "data/disk/pack": "copy", "data/disk/index": "new", "data/disk/gone": "", "data/backups/safety/pack": "copy"} {
+		if got[name] != want {
+			t.Errorf("%s = %q, want %q", name, got[name], want)
+		}
+	}
+	if _, ok := got["data/stray"]; ok {
+		t.Error("a file the snapshot lacks is still there")
+	}
+}
+
+func TestSnapshotSizeSkipsKeptFolders(t *testing.T) {
+	src := t.TempDir()
+	put(t, src, map[string]string{"a": "x", "data/state": "x", "data/disk/pack": "x", "data/disk2/pack": "x"})
+	keep := keyChain(filepath.Join(src, "data", "disk"))
+	kept, err := keptPaths(src, keep)
+	if err != nil || !slices.Equal(kept, []string{"data/disk"}) {
+		t.Fatalf("kept %v, %v", kept, err)
+	}
+	c := sizeCount{src: "/old/src", kept: kept}
+	for name, size := range map[string]int{"a": 1, "data/state": 10, "data/disk/pack": 100, "data/disk/sub/pack": 1000, "data/disk2/pack": 10000} {
+		if _, err := fmt.Fprintf(&c, `{"struct_type":"node","type":"file","path":"/old/src/%s","size":%d}`+"\n", name, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.data != 10011 || c.nodes != 5 || c.bytes <= 10011+100+1000 {
+		t.Fatalf("%d bytes to write, %d nodes, %d for a copy", c.data, c.nodes, c.bytes)
+	}
+}
+
+func TestRoomInPlaceSkipsKeptFolders(t *testing.T) {
+	s := newTestService(t)
+	src := t.TempDir()
+	put(t, src, map[string]string{"a": strings.Repeat("x", 64<<10), "disk/pack": strings.Repeat("x", 1<<20)})
+	s.room = func(int) (int64, bool) { return 0, true }
+	pin, err := pinDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pin.Close() }()
+	keep := keyChain(filepath.Join(src, "disk"))
+	need := sizeCount{data: 512 << 10}
+	if err := s.roomInPlace(need, src, pin, nil); err != nil {
+		t.Fatalf("without kept folders: %v", err)
+	}
+	if err := s.roomInPlace(need, src, pin, keep); !errors.Is(err, errUnchanged) {
+		t.Fatalf("a kept folder counted as free space: %v", err)
 	}
 }

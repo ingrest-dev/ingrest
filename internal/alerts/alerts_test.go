@@ -403,8 +403,9 @@ func TestLogin(t *testing.T) {
 }
 
 func TestHeldSurvivesRestart(t *testing.T) {
+	state := "running"
 	deps := Deps{Containers: func(context.Context) ([]ContainerTarget, error) {
-		return []ContainerTarget{{ID: "c1", Name: "kuma", State: "running", Health: "unhealthy", FailingStreak: 3}}, nil
+		return []ContainerTarget{{ID: "c1", Name: "kuma", State: state, Health: "unhealthy", FailingStreak: 3}}, nil
 	}}
 	s := newTestService(t, deps)
 	ctx := t.Context()
@@ -426,6 +427,12 @@ func TestHeldSurvivesRestart(t *testing.T) {
 	after, resolved, _ := s.Incidents(ctx, 10)
 	if len(after) != 1 || after[0].ID != firing[0].ID || len(resolved) != 0 {
 		t.Fatalf("after restart firing %+v resolved %+v", after, resolved)
+	}
+	state = "exited"
+	now = now.Add(30 * time.Second)
+	s.Evaluate(ctx)
+	if left, _, _ := s.Incidents(ctx, 10); len(left) != 0 {
+		t.Fatalf("a stopped container stays unhealthy: %+v", left)
 	}
 }
 
@@ -613,7 +620,7 @@ func TestNotificationsRead(t *testing.T) {
 }
 
 func TestDriftMessages(t *testing.T) {
-	for _, code := range []string{"firewall_removed", "firewall_changed", "forward_removed", "only_shrunk", "firewall_ssh", "firewall_other", "cert_missing", "cert_lost", "backup_repo", "app_stopped", "app_missing", "pg_missing", "pg_stopped", "pg_crashing", "pg_auth", "pg_standby_down", "pg_standby_failed", "pg_fenced", "pg_fenced_running", "pg_replica_down", "pg_slot_lost", "pitr_failing", "rootless_linger", "terminal_user_missing", "terminal_user_replaced", "terminal_user_shell", "terminal_user_sudo", "terminal_user_sudo_added", "net_docker", "net_docker_restarted", "guard_agent_down", "dns_host", "dns_host_override"} {
+	for _, code := range []string{"firewall_removed", "firewall_changed", "forward_removed", "only_shrunk", "firewall_ssh", "firewall_other", "bans_full", "cert_missing", "cert_lost", "backup_repo", "app_stopped", "app_missing", "pg_missing", "pg_stopped", "pg_crashing", "pg_auth", "pg_standby_down", "pg_standby_failed", "pg_fenced", "pg_fenced_running", "pg_replica_down", "pg_slot_lost", "pitr_failing", "rootless_linger", "terminal_user_missing", "terminal_user_replaced", "terminal_user_shell", "terminal_user_sudo", "terminal_user_sudo_added", "net_docker", "net_docker_restarted", "guard_agent_down", "dns_host", "dns_host_override"} {
 		for _, lang := range []string{"en", "ru"} {
 			if catalog[lang]["drift."+code] == "" {
 				t.Errorf("%s: no text for drift.%s", lang, code)

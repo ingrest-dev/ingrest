@@ -337,8 +337,7 @@ func (s *Service) checkOSV(ctx context.Context, queue []osvTarget, logf func(str
 			}
 		}
 		before := len(cur)
-		err = s.d.Store.Tx(ctx, func(q *db.Queries) error { return applyFindings(ctx, q, row.ID, cur, SourceOSV, complete) })
-		if err != nil {
+		if err := s.storeFindings(ctx, row.ID, cur, SourceOSV, complete); err != nil {
 			return err
 		}
 		added += before

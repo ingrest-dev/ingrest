@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -54,7 +55,27 @@ type SiteInfo struct {
 	Domain    string
 	Domains   []string
 	Discovery []string
-	Ports     []int
+	Ports     []SitePort
+}
+
+type SitePort struct {
+	IP       netip.Addr
+	Port     int
+	Protocol string
+}
+
+func (p SitePort) servedBy(c ContainerPortItem) bool {
+	if c.Public == 0 || c.Public != p.Port || c.Protocol != p.Protocol {
+		return false
+	}
+	ip, err := netip.ParseAddr(c.IP)
+	if err != nil || ip.IsUnspecified() {
+		return true
+	}
+	if !p.IP.IsValid() {
+		return ip == netip.MustParseAddr("127.0.0.1") || ip == netip.IPv6Loopback()
+	}
+	return ip.Unmap() == p.IP.Unmap()
 }
 
 type Deps struct {
@@ -624,7 +645,11 @@ func (s *Service) summary(runtime string, ins container.InspectResponse, sites [
 	slices.SortFunc(c.Networks, func(a, b ContainerNetworkItem) int { return cmp.Compare(a.Name, b.Name) })
 	c.RecentDies = s.recentDies(c.ID)
 	c.RestartLoop = c.State == "restarting" || (c.RecentDies >= loopDies && c.RestartPolicy != "" && c.RestartPolicy != "no")
-	c.Sites = linkSites(labels, c.Ports, sites)
+	discovered := labels
+	if engine.UserOf(runtime) != "" {
+		discovered = nil
+	}
+	c.Sites = linkSites(discovered, c.Ports, sites)
 	return c
 }
 
@@ -677,7 +702,7 @@ func linkSites(labels map[string]string, ports []ContainerPortItem, sites []Site
 		}
 		if via == "" {
 			for _, p := range ports {
-				if p.Public > 0 && slices.Contains(site.Ports, p.Public) {
+				if slices.ContainsFunc(site.Ports, func(want SitePort) bool { return want.servedBy(p) }) {
 					via = "port"
 				}
 			}

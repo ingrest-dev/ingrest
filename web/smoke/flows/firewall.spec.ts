@@ -339,12 +339,11 @@ test("panel access: Settings shows the sources, the firewall panel row edits the
 test("fail2ban: a ban shows under Addresses and lifts from there", async ({ page }) => {
   const ip = "203.0.113.77";
   test.setTimeout(180_000);
-  onHost(
-    "curl -s -X POST --unix-socket /run/ingrest/ingrest.sock http://x/api/v1/fail2ban/install",
-  );
-  await expect
-    .poll(() => onHost("fail2ban-client status sshd 2>&1 || true"), { timeout: 150_000 })
-    .toContain("Banned IP list");
+  const api = "--unix-socket /run/ingrest/ingrest.sock http://x/api/v1";
+  const { job_id } = JSON.parse(onHost(`curl -s -X POST ${api}/fail2ban/install`));
+  const state = () => JSON.parse(onHost(`curl -s ${api}/jobs/${job_id}`)).status;
+  await expect.poll(state, { timeout: 150_000 }).toBe("succeeded");
+  expect(onHost("fail2ban-client status sshd")).toContain("Banned IP list");
   onHost(`fail2ban-client set sshd banip ${ip}`);
   await page.goto("/firewall#addresses");
   const row = page.getByRole("row").filter({ hasText: ip });

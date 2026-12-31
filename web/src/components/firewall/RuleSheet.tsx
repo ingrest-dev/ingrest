@@ -47,6 +47,7 @@ type Props = {
   presetIface?: string;
   lists?: IpList[];
   geo?: string[];
+  asns?: number[];
   exceptions?: string[];
   essentials?: Port[];
 } & { open?: boolean; onOpenChange?: (value: boolean) => void; onSave?: (rule: RuleDraft) => void };
@@ -57,6 +58,7 @@ export default function RuleSheet({
   presetIface = "",
   lists = [],
   geo = [],
+  asns = [],
   exceptions = [],
   essentials = [],
   open = false,
@@ -131,6 +133,7 @@ export default function RuleSheet({
   const preview = nftPreview(form);
   const warnings = ruleWarnings(form, {
     geo: geo,
+    asns: asns,
     exceptions: exceptions,
     essentials: essentials,
   });

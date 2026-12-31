@@ -58,6 +58,7 @@ func (h *hostileNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"Set-Cookie2", "Strict-Transport-Security", "Refresh", "Link", "Clear-Site-Data", "Permissions-Policy", "Alt-Svc",
 			"Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "Referrer-Policy", "Service-Worker-Allowed",
 			"Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy",
+			"NEL", "Report-To", "Reporting-Endpoints", "Permissions-Policy-Report-Only", "Document-Policy", "Accept-CH", "SourceMap",
 		} {
 			hdr.Set(k, "evil")
 		}

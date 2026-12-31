@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -208,7 +209,7 @@ type fakeContainer struct {
 	aliases                                 []string
 	created                                 int64
 	oneoff                                  bool
-	nets                                    []string
+	nets, writes                            []string
 }
 
 type apiRuntime struct {
@@ -266,10 +267,13 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start") {
-			id := strings.TrimSuffix(r.URL.Path, "/start")
+		if action := path.Base(r.URL.Path); r.Method == http.MethodPost && (action == "start" || action == "stop") {
+			if action == "stop" && !slices.ContainsFunc(*list, func(c fakeContainer) bool { return len(c.writes) > 0 }) {
+				http.NotFound(w, r)
+				return
+			}
 			fakeRemoved.Lock()
-			fakeRemoved.ids = append(fakeRemoved.ids, "start:"+id[strings.LastIndex(id, "/")+1:])
+			fakeRemoved.ids = append(fakeRemoved.ids, action+":"+path.Base(path.Dir(r.URL.Path)))
 			fakeRemoved.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -314,9 +318,13 @@ func fakeDocker(t *testing.T, list *[]fakeContainer) apiRuntimes {
 			for _, n := range c.nets {
 				nets[n] = map[string]any{}
 			}
+			mounts := []map[string]any{}
+			for _, src := range c.writes {
+				mounts = append(mounts, map[string]any{"Type": "bind", "Source": src, "RW": true})
+			}
 			out = append(out, map[string]any{
-				"NetworkSettings": map[string]any{"Networks": nets},
-				"Id":              strings.Repeat(string(rune('a'+i)), 12), "Names": append(slices.Clone(c.aliases), "/"+cmp.Or(c.name, c.project+"-"+c.service+"-1")),
+				"Mounts": mounts, "NetworkSettings": map[string]any{"Networks": nets},
+				"Id": strings.Repeat(string(rune('a'+i)), 12), "Names": append(slices.Clone(c.aliases), "/"+cmp.Or(c.name, c.project+"-"+c.service+"-1")),
 				"State": cmp.Or(c.state, "running"), "Status": "Up", "Image": "img", "Created": c.created,
 				"Labels": map[string]string{LabelProject: c.project, LabelService: c.service, LabelWorkdir: c.dir, LabelConfigFiles: c.files, LabelEnvFiles: c.env, LabelConfigHash: c.hash, LabelOneoff: map[bool]string{true: "True", false: "False"}[c.oneoff], compose.LabelNumber: cmp.Or(c.number, "1"), compose.LabelReplace: c.replace},
 			})

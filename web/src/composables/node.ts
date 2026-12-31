@@ -34,6 +34,23 @@ export function isRemote() {
   return currentNode.get() !== LOCAL_NODE;
 }
 
+export function atNode() {
+  return { headers: { [NODE_HEADER]: currentNode.get() } };
+}
+
+export function whileOn<T>(node: string, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    work.then(
+      (value) => {
+        if (currentNode.get() === node) resolve(value);
+      },
+      (err: unknown) => {
+        if (currentNode.get() === node) reject(err);
+      },
+    );
+  });
+}
+
 export function withNode(url: string) {
   if (!isRemote()) return url;
   return `${url}${url.includes("?") ? "&" : "?"}node=${encodeURIComponent(currentNode.get())}`;

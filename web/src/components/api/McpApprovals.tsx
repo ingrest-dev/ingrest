@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Check, Info, KeyRound, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { approveMcpApproval, openMcpWindow, rejectMcpApproval, type McpApproval } from "@/api/gen";
+import McpArguments from "@/components/api/McpArguments";
 import McpWindows from "@/components/api/McpWindows";
 import WindowLength from "@/components/api/WindowLength";
 import EmptyRow from "@/components/EmptyRow";
@@ -17,6 +18,7 @@ import { describeError, notifyError, notifySuccess } from "@/composables/feedbac
 import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 import SkeletonRows from "@/components/SkeletonRows";
+import VisibleText from "@/components/VisibleText";
 
 type Props = Record<string, never>;
 export default function McpApprovals(_props: Props) {
@@ -105,36 +107,44 @@ export default function McpApprovals(_props: Props) {
                         length: formatSeconds((x.minutes ?? 60) * 60),
                       })}
                     </span>
-                    <span className="text-muted-foreground text-sm break-words">{x.reason}</span>
+                    <span className="text-muted-foreground text-sm break-words">
+                      <VisibleText text={x.reason ?? ""} />
+                    </span>
                   </>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-baseline gap-2">
                       {x.node ? <Badge variant="outline">{x.node}</Badge> : null}
                       <span className="font-mono text-xs font-medium">{x.tool}</span>
-                      {x.target ? <span className="text-xs font-medium">{x.target}</span> : null}
+                      {x.target ? (
+                        <span className="text-xs font-medium">
+                          <VisibleText text={x.target} />
+                        </span>
+                      ) : null}
                       <span className="text-muted-foreground text-xs">{x.summary}</span>
                     </div>
                     <span className="text-muted-foreground font-mono text-xs break-all">
-                      {x.method} {x.path}
+                      {x.method} <VisibleText text={x.path} />
                     </span>
                   </>
                 )}
-                {args(x) ? (
+                {x.status === "pending" ? (
+                  <McpArguments args={x.arguments} />
+                ) : args(x) ? (
                   <code
                     title={args(x)}
                     className="bg-muted/50 line-clamp-3 rounded-md border px-2 py-1 font-mono text-xs break-all"
                   >
-                    {args(x)}
+                    <VisibleText text={args(x)} />
                   </code>
                 ) : null}
                 {x.preview ? (
-                  <details className="text-xs">
+                  <details open={x.status === "pending"} className="text-xs">
                     <summary className="text-muted-foreground cursor-pointer">
                       {t("apiPage.mcp.approvals.preview")}
                     </summary>
                     <pre className="bg-muted/50 mt-1 max-h-64 overflow-auto rounded-md border px-2 py-1 font-mono text-xs whitespace-pre-wrap">
-                      {x.preview}
+                      <VisibleText text={x.preview} />
                     </pre>
                   </details>
                 ) : null}

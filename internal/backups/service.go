@@ -65,10 +65,12 @@ type Deps struct {
 	Data         string
 	Panel        []string
 	MasterKey    string
+	Secrets      []string
 	ConfigPath   string
 	ForeignRoots []string
 	Lockouts     func(ctx context.Context, db string, allowIPs []string, ports []int, edge bool, listen *BackupListen) ([]PanelRestoreLockout, error)
 	StartSwap    func(ctx context.Context) error
+	CarryRevoked CarryRevoked
 	EntryNext    func(key []byte, entryPath string) (*http.Cookie, error)
 	OnChange     func(op, target string)
 	Drift        *drift.Board
@@ -80,6 +82,7 @@ type Service struct {
 	refsMu   sync.Mutex
 	now      func() time.Time
 	free     func(path string) (int64, error)
+	room     func(fd int) (int64, bool)
 	dbCopy   func(ctx context.Context, dst string) error
 	wake     chan struct{}
 	delay    []time.Duration
@@ -111,7 +114,7 @@ type Service struct {
 }
 
 func NewService(deps Deps) *Service {
-	return &Service{deps: deps, now: time.Now, free: freeBytes, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+	return &Service{deps: deps, now: time.Now, free: freeBytes, room: plainRoom, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
 }
 
 func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {

@@ -111,6 +111,7 @@ export function settingsOf(c: Config): FwSettings {
     drop_log: c.drop_log ?? false,
     trusted_bots_off: c.trusted_bots_off ?? false,
     geo_block: [...(c.geo_block ?? [])],
+    asn_block: [...(c.asn_block ?? [])],
     exceptions: [...(c.exceptions ?? [])],
     lists: (c.lists ?? []).map((l) => ({ ...l })),
     access: (c.access ?? []).map((a) => ({ service: a.service, sources: [...a.sources] })),
@@ -327,15 +328,20 @@ function inSources(source: string, sources: string[]) {
 
 export function ruleWarnings(
   d: Pick<RuleDraft, "action" | "protocol" | "ports" | "sources">,
-  ctx: { geo?: string[]; exceptions?: string[]; essentials?: Port[] },
+  ctx: { geo?: string[]; asns?: number[]; exceptions?: string[]; essentials?: Port[] },
 ) {
-  const out: ("country" | "essential" | "limited")[] = [];
+  const out: ("country" | "asn" | "essential" | "limited")[] = [];
   if (d.action !== "accept" && d.action !== "only") return out;
   const passes = (s: string) =>
     !s.startsWith("@country:") ||
     !ctx.geo?.includes(s.slice(9)) ||
     ctx.exceptions?.includes(s) === true;
   if (!d.sources.every(passes)) out.push("country");
+  const blockedAsn = (s: string) =>
+    s.startsWith("@asn:") &&
+    ctx.asns?.includes(Number(s.slice(5))) === true &&
+    !ctx.exceptions?.includes(s);
+  if (d.sources.some(blockedAsn)) out.push("asn");
   const onEssential = !!essentialAt(
     d,
     ctx.essentials?.filter((e) => !e.interfaces?.length && !e.sources?.length),
@@ -406,6 +412,11 @@ export function tagLabel(source: string, lists: IpList[], country: (code: string
 export function asnTag(value: string) {
   const m = /^as(\d+)$/i.exec(value);
   return m ? `@asn:${m[1]}` : value;
+}
+
+export function asnNumber(value: string) {
+  const n = Number(/^(?:@asn:)?(?:as)?(\d{1,10})$/i.exec(value.trim())?.[1]);
+  return n >= 1 && n <= 4294967295 ? n : undefined;
 }
 
 export function sourceSuggestions(

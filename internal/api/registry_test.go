@@ -57,3 +57,28 @@ func TestStreamedOpDeclaresMediaTypes(t *testing.T) {
 		t.Fatalf("application/gzip schema %s/%s, want binary", s.Type, s.Format)
 	}
 }
+
+type hiddenParams struct {
+	Age int `query:"age" default:"-1"`
+}
+
+type SharedParams struct {
+	Age int `query:"age" default:"-1"`
+}
+
+func TestEmbeddedParametersAreRead(t *testing.T) {
+	_, hapi := humatest.New(t)
+	r := NewRegistry(hapi, nil)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("an operation whose parameters are ignored registered")
+			}
+		}()
+		Register(r, Op{ID: "hidden", Method: http.MethodGet, Path: "/hidden", Scope: "x:read"}, func(context.Context, *struct{ hiddenParams }) (*struct{}, error) { return nil, nil })
+	}()
+	Register(r, Op{ID: "shared", Method: http.MethodGet, Path: "/shared", Scope: "x:read"}, func(context.Context, *struct{ SharedParams }) (*struct{}, error) { return nil, nil })
+	if p := hapi.OpenAPI().Paths["/shared"].Get.Parameters; len(p) != 1 || p[0].Name != "age" {
+		t.Fatalf("parameters: %+v", p)
+	}
+}

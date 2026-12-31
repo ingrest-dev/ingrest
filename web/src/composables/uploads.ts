@@ -1,13 +1,15 @@
 import { Upload } from "tus-js-client";
-import { getCsrfToken } from "@/api/http";
+import { CSRF_HEADER, getCsrfToken } from "@/api/csrf";
 import { tarBlob, type TarEntry } from "@/components/files/tar";
-import { currentNode, isRemote, NODE_HEADER } from "@/composables/node";
+import { confirmLinkedPaths, linkedPathsOf } from "@/composables/linkedPath";
+import { currentNode, LOCAL_NODE, NODE_HEADER } from "@/composables/node";
 import { requestSudo } from "@/composables/sudo";
 import { createStore, useStore } from "@/lib/store";
 import { queryClient } from "@/queryClient";
 
 export interface UploadItem {
   id: number;
+  node: string;
   name: string;
   dir: string;
   rel: string;
@@ -47,12 +49,15 @@ export function useUploadItems() {
 
 let seq = 0;
 
-function problemOf(err: unknown): { code: string; detail: string } {
+const realDirs = new Map<string, string>();
+const dirKey = (item: UploadItem) => `${item.node}|${item.dir}`;
+
+function problemOf(err: unknown): { code: string; detail: string; linked?: string } {
   const body =
     (err as { originalResponse?: { getBody(): string } })?.originalResponse?.getBody?.() ?? "";
   try {
     const p = JSON.parse(body) as { code?: string; detail?: string };
-    return { code: p.code ?? "", detail: p.detail ?? "" };
+    return { code: p.code ?? "", detail: p.detail ?? "", linked: linkedPathsOf(p)[0] };
   } catch {
     return { code: "", detail: err instanceof Error ? err.message : String(err) };
   }
@@ -86,10 +91,17 @@ async function walk(entry: FileSystemEntry, rel: string, out: Dropped) {
   if (!found) out.dirs.push(sub);
 }
 
-function authorize(req: { getUnderlyingObject(): unknown; setHeader(k: string, v: string): void }) {
-  (req.getUnderlyingObject() as XMLHttpRequest).withCredentials = true;
-  req.setHeader("X-CSRF-Token", getCsrfToken());
-  if (isRemote()) req.setHeader(NODE_HEADER, currentNode.get());
+type TusRequest = {
+  getUnderlyingObject(): unknown;
+  setHeader(k: string, v: string): void;
+};
+
+function authorizeFor(node: string) {
+  return (req: TusRequest) => {
+    (req.getUnderlyingObject() as XMLHttpRequest).withCredentials = true;
+    req.setHeader(CSRF_HEADER, getCsrfToken());
+    if (node !== LOCAL_NODE) req.setHeader(NODE_HEADER, node);
+  };
 }
 
 export function uploadOne(
@@ -98,6 +110,7 @@ export function uploadOne(
   name: string,
   onProgress: (sent: number) => void,
 ) {
+  const authorize = authorizeFor(currentNode.get());
   const send = () =>
     new Promise<void>((resolve, reject) => {
       new Upload(file, {
@@ -211,6 +224,8 @@ function start(id: number, overwrite: boolean, retried = false) {
   if (item.rel) meta.relative = item.rel;
   if (item.bundle) meta.bundle = "1";
   if (overwrite) meta.overwrite = "1";
+  const real = realDirs.get(dirKey(item));
+  if (real) meta.real_path = real;
   const up = new Upload(blob, {
     endpoint: "/api/v1/files/uploads",
     chunkSize: 16 << 20,
@@ -218,9 +233,17 @@ function start(id: number, overwrite: boolean, retried = false) {
     removeFingerprintOnSuccess: true,
     storeFingerprintForResuming: !item.bundle,
     fingerprint: async () =>
-      ["ingrest", item.dir, item.rel, item.name, item.size, item.file?.lastModified].join("|"),
+      [
+        "ingrest",
+        item.node,
+        item.dir,
+        item.rel,
+        item.name,
+        item.size,
+        item.file?.lastModified,
+      ].join("|"),
     metadata: meta,
-    onBeforeRequest: authorize,
+    onBeforeRequest: authorizeFor(item.node),
     onShouldRetry(err) {
       const status =
         (err as { originalResponse?: { getStatus(): number } }).originalResponse?.getStatus() ?? 0;
@@ -251,6 +274,17 @@ function start(id: number, overwrite: boolean, retried = false) {
           return;
         }
       }
+      if (p.linked && p.linked !== meta.real_path) {
+        const key = dirKey(item);
+        if (p.linked === realDirs.get(key) || (await confirmLinkedPaths(item.node, [p.linked]))) {
+          realDirs.set(key, p.linked);
+          start(id, overwrite, retried);
+        } else {
+          patch(id, { state: "canceled" });
+          settle(id);
+        }
+        return;
+      }
       patch(id, { state: "error", code: p.code, error: p.detail || p.code });
       settle(id);
     },
@@ -266,10 +300,13 @@ function start(id: number, overwrite: boolean, retried = false) {
   });
 }
 
-function queue(item: Omit<UploadItem, "id" | "sent" | "skipped" | "state" | "error" | "code">) {
+type Planned = Omit<UploadItem, "id" | "node" | "sent" | "skipped" | "state" | "error" | "code">;
+
+function queue(item: Planned, node: string) {
   const next: UploadItem = {
     ...item,
     id: ++seq,
+    node,
     sent: 0,
     skipped: 0,
     state: "queued",
@@ -283,7 +320,7 @@ export function planUploads(input: Dropped, dir: string) {
   const { files, dirs } = input;
   const small = files.filter((f) => f.file.size <= SMALL);
   const packed = new Set(small.length >= BUNDLE_MIN ? small : []);
-  const out: Omit<UploadItem, "id" | "sent" | "skipped" | "state" | "error" | "code">[] = [];
+  const out: Planned[] = [];
   for (const f of files) {
     if (packed.has(f)) continue;
     out.push({ name: f.file.name, dir, rel: f.rel, size: f.file.size, count: 1, file: f.file });
@@ -304,9 +341,9 @@ export function planUploads(input: Dropped, dir: string) {
   return out;
 }
 
-function addUploads(input: FileList | Dropped, dir: string) {
+function addUploads(input: FileList | Dropped, dir: string, node = currentNode.get()) {
   for (const item of planUploads(input instanceof FileList ? pickedFiles(input) : input, dir))
-    queue(item);
+    queue(item, node);
   pump();
 }
 

@@ -48,6 +48,7 @@ var (
 	ErrInvalid  = errors.New("invalid shield configuration")
 	ErrNotFound = errors.New("not found")
 	ErrManaged  = errors.New("managed rule")
+	ErrBanSudo  = errors.New("banning visitors needs sudo")
 
 	headerRe  = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 	countryRe = regexp.MustCompile(`^[A-Z]{2}$`)
@@ -123,7 +124,7 @@ type ShieldRule struct {
 	Sites      []string          `json:"sites,omitempty" doc:"Site ids the rule applies to; empty means every site with Shield enabled"`
 	Conditions []ShieldCondition `json:"conditions" minItems:"1" maxItems:"8" doc:"All conditions must match"`
 	Action     string            `json:"action" enum:"allow,block,limit,challenge"`
-	Ban        bool              `json:"ban,omitempty" doc:"Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy"`
+	Ban        bool              `json:"ban,omitempty" doc:"Also ban the source address when the rule blocks: in the firewall, or in the web server when the address came through a trusted proxy. A browser request that comes from another site's page is blocked without the ban and counts toward the autoban threshold"`
 	Limit      *ShieldLimit      `json:"limit,omitempty" doc:"Required for the limit action"`
 	Orphaned   bool              `json:"orphaned,omitempty" doc:"Every site of this rule was deleted, so it stays off until it gets sites again"`
 }
@@ -268,6 +269,22 @@ func (c Config) Mode(site string) string {
 		return m
 	}
 	return ModeOff
+}
+
+func (c Config) attack(now time.Time) bool {
+	return c.Attack != nil && now.Before(*c.Attack)
+}
+
+func (c Config) modeAt(site string, now time.Time) string {
+	if c.attack(now) {
+		return ModeChallenge
+	}
+	return c.Mode(site)
+}
+
+func (c Config) actsOn(site string, now time.Time) bool {
+	m := c.modeAt(site, now)
+	return m == ModeOn || m == ModeChallenge
 }
 
 func (c Config) rule(id string) (int, *ShieldRule) {

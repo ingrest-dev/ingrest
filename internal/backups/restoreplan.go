@@ -32,6 +32,8 @@ func (s *Service) PlanRestore(ctx context.Context, setID string, in BackupRestor
 	return s.planRestore(ctx, o.t, m, items, in, false), nil
 }
 
+const unsignedBlocker = "the list of this snapshot is not signed by this server (an older backup, another server or a changed file): check the targets, then restore with accept_unsigned"
+
 func pickItems(m *manifest, keys []string) ([]BackupItem, error) {
 	out := make([]BackupItem, 0, len(keys))
 	for _, key := range keys {
@@ -60,7 +62,10 @@ func copyDBName(database, snapshot string) string {
 }
 
 func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items []BackupItem, in BackupRestoreInput, atStart bool) *BackupRestorePlan {
-	p := &BackupRestorePlan{Items: []BackupRestorePlanItem{}, Blockers: []string{}}
+	p := &BackupRestorePlan{Items: []BackupRestorePlanItem{}, Blockers: []string{}, Unsigned: m.unsigned}
+	if m.unsigned && !in.AcceptUnsigned {
+		p.Blockers = append(p.Blockers, unsignedBlocker)
+	}
 	if in.Mode != "original" {
 		p.Dir = in.Target
 		if p.Dir == "" {
@@ -82,6 +87,9 @@ func (s *Service) planRestore(ctx context.Context, t target, m *manifest, items 
 		src, ok := in.sourceOf(m, it.Key)
 		subs := in.Subpaths[it.Key]
 		pi.Paths = subs
+		if it.Outside {
+			pi.Notes = append(pi.Notes, "not a source of this backup set now")
+		}
 		files := in.Mode == "directory" || in.Mode == "copy" && (it.Kind != SourcePG && it.Kind != SourceVolume || len(subs) > 0)
 		switch {
 		case files:
@@ -170,7 +178,7 @@ func (s *Service) planDatabase(ctx context.Context, pi *BackupRestorePlanItem, s
 		pi.Owner = src.Database
 	default:
 		pi.Owner = f.User
-		pi.Notes = append(pi.Notes, fmt.Sprintf("no role %s on this instance: the database is owned by %s; change the owner for the app", src.Database, f.User))
+		pi.Notes = append(pi.Notes, fmt.Sprintf("no role %s on this instance: %s or, if it has superuser rights, a new role without login owns the database; change the owner for the app", src.Database, f.User))
 	}
 	if pi.Blocker == "" && pi.Action == "new" && postgres.ValidDatabaseName(pi.Target) != nil {
 		pi.Blocker = "PostgreSQL refuses the name " + pi.Target + ": use lowercase letters, digits and _"

@@ -82,7 +82,10 @@ type Service struct {
 	wake      chan struct{}
 	every     time.Duration
 	keepDB    bool
-	dirty     atomic.Bool
+
+	maxFindings int
+	started     time.Time
+	dirty       atomic.Bool
 }
 
 func (s *Service) SetKeepDB(on bool) { s.keepDB = on }
@@ -106,7 +109,7 @@ func NewService(d Deps) *Service {
 	if d.OSVURL == "" {
 		d.OSVURL = upstream.OSV
 	}
-	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1)}
+	return &Service{d: d, runner: dockerRunner(d.Docker), intel: newIntel(filepath.Join(d.Data, "vulns", "intel")), osvCache: map[string]osvCached{}, wake: make(chan struct{}, 1), started: time.Now(), maxFindings: maxFindings}
 }
 
 func (s *Service) dir(parts ...string) string {
@@ -317,14 +320,14 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 		logf("Checking %d targets for changes", len(targets))
 	}
 	seen := map[string]bool{}
-	var failed, scanned, rechecked int
+	var failed, limited, scanned, rechecked int
 	for _, tg := range targets {
 		if ctx.Err() != nil {
 			return run, ctx.Err()
 		}
 		seen[tg.key] = true
 		row, ok := known[tg.key]
-		same := ok && row.Error == "" && row.Fingerprint != "" && row.Fingerprint == fingerprint(tg, rowInputs(row))
+		same := ok && (row.Error == "" || partial(row)) && row.Fingerprint != "" && row.Fingerprint == fingerprint(tg, rowInputs(row))
 		if same && (!run.full || tg.kind == KindImage) {
 			if !dbChanged {
 				if err := s.touchTarget(ctx, row.ID, tg); err != nil {
@@ -336,16 +339,30 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 				rechecked++
 				if err := s.recheckTarget(ctx, t, tg, row.ID); err != nil {
 					failed++
+					if overLimit(err) {
+						limited++
+					}
 					logf("%s: %v", tg.name, err)
 				}
 				continue
 			}
 		}
 		scanned++
+		if ok && !run.full && stillOverLimit(row, tg) {
+			if tg.kind != KindImage {
+				failed++
+				limited++
+			}
+			logf("%s: %s", tg.name, row.Error)
+			continue
+		}
 		n, err := s.scanTarget(ctx, t, tg)
 		if err != nil {
 			if tg.kind != KindImage {
 				failed++
+				if overLimit(err) {
+					limited++
+				}
 			}
 			logf("%s: %v", tg.name, err)
 			continue
@@ -373,14 +390,25 @@ func (s *Service) scan(ctx context.Context, st scanState, src VulnSources, full 
 	if err := s.intel.load(); err != nil {
 		logf("Loading threat intelligence failed: %v", err)
 	}
-	run.evaluated = failed == 0
-	if failed > 0 && failed == scanned+rechecked {
+	run.evaluated = failed == limited
+	if failed > limited && failed == scanned+rechecked {
 		return run, errors.New("every target failed to scan")
 	}
 	if t.listOnly && run.osvCheck.Error != "" {
 		return run, fmt.Errorf("OSV check failed: %s", run.osvCheck.Error)
 	}
 	return run, nil
+}
+
+var limitErrors = []error{errTooLarge, errScanMemory, errReportSize}
+
+func overLimit(err error) bool {
+	return slices.ContainsFunc(limitErrors, func(limit error) bool { return errors.Is(err, limit) })
+}
+
+func stillOverLimit(row db.VulnTarget, tg target) bool {
+	return tg.kind != KindSite && row.Fingerprint == fingerprint(tg, nil) &&
+		slices.ContainsFunc(limitErrors, func(limit error) bool { return strings.Contains(row.Error, limit.Error()) })
 }
 
 func (s *Service) trivy(listOnly bool) (*trivy, error) {

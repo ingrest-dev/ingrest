@@ -281,7 +281,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	edge.RegisterCacheZones(a.Server.Registry(), a.Edge)
 	edge.RegisterFiles(a.Server.Registry(), a.Edge)
 	ap := a.Edge.Paths()
-	a.Certs = certs.NewService(st, box, a.Jobs, a.Engines, certs.Paths{Certs: ap.Certs, ACME: ap.ACME, Export: filepath.Join(cfg.Paths.Data, "certs-export")})
+	a.Certs = certs.NewService(st, box, a.Jobs, a.Engines, certs.Paths{Certs: ap.Certs, ACME: ap.ACME, Export: certsExportDir(cfg)})
 	a.Certs.SetDrift(a.Drift)
 	certs.Register(a.Server.Registry(), a.Certs)
 	a.GeoIP = geoip.NewService(st, box, a.Jobs, ap.GeoIP)
@@ -528,11 +528,11 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Metrics.AddSource(a.PG.PoolerGauges)
 	a.Backups = backups.NewService(backups.Deps{
 		Store: st, Box: box, Tools: a.Tools, Runner: a.Jobs, PG: a.PG, Containers: a.Ctrs, Data: cfg.Paths.Data,
-		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), OnChange: func(op, target string) {
+		Panel: []string{cfg.Dir(), ap.Certs, ap.ACME, ap.GeoIP}, MasterKey: cfg.MasterKeyPath(), Secrets: liveSecrets(cfg, ap.Certs), OnChange: func(op, target string) {
 			hub.Publish(api.Change{Op: op, Tag: "Backups", Target: target, Scope: "backups:read"})
 		},
 		Drift: a.Drift, ConfigPath: cfg.Path(), ForeignRoots: []string{cfg.Paths.Sites, cfg.Paths.Apps, cfg.Paths.Stacks},
-		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(),
+		Lockouts: a.restoreLockouts, StartSwap: a.restoreSwapStarter(), CarryRevoked: panel.CarryRevoked,
 		EntryNext: restoredEntryCookie,
 	})
 	a.PG.SetBackupHold(func(ctx context.Context) bool { return a.Backups.RestoreHold(ctx) != nil })
@@ -816,7 +816,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	inner := sync.OnceValue(a.Server.RemoteHandler)
 	if a.Controller, err = agent.NewController(agent.ControllerDeps{
-		Store: st, Dir: filepath.Join(cfg.Paths.Data, "controller"), Name: hostsys.LiveHostname, OnChange: nodesChanged, Audit: a.Audit, Version: version.Version,
+		Store: st, Dir: controllerDir(cfg), Name: hostsys.LiveHostname, OnChange: nodesChanged, Audit: a.Audit, Version: version.Version,
 		DefaultHost: func(context.Context) string { return a.HostAddr.Main() },
 		OnEndpoint: func(ctx context.Context) {
 			if err := a.FW.Refresh(ctx); err != nil {
@@ -827,7 +827,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	if a.Agent, err = agent.NewAgent(agent.AgentDeps{
-		Store: st, Dir: filepath.Join(cfg.Paths.Data, "agent"), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
+		Store: st, Dir: agentDir(cfg), Version: version.Version, OnChange: nodesChanged, Audit: a.Audit,
 		Inner: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inner().ServeHTTP(w, r) }),
 		Info:  a.Nodes.LocalItem,
 		Panel: a.panelPolicy,
@@ -1317,12 +1317,12 @@ func proxyRanges(list []sites.Site) []netip.Prefix {
 	return slices.Compact(out)
 }
 
-func (a *App) ban(ctx context.Context, ip string, ttl time.Duration, reason string, escalate bool) (time.Duration, int, error) {
-	res, err := a.FW.Ban(ctx, firewall.BanInput{IP: ip, TTL: ttl, Reason: reason, Source: "shield", Escalate: escalate})
+func (a *App) ban(ctx context.Context, list []firewall.BanInput) ([]firewall.BanResult, error) {
+	res, err := a.FW.BanAll(ctx, list)
 	if err == nil {
 		a.bans.Publish()
 	}
-	return res.TTL, res.Repeat, err
+	return res, err
 }
 
 func (a *App) announce(t systasks.Task, tag, scope string) systasks.Task {
@@ -1647,6 +1647,30 @@ func (a *App) ensureSite(ctx context.Context, name, domain, server, actor string
 	return res.Site.ID, nil
 }
 
+func sitePorts(site sites.Site) []containers.SitePort {
+	proto := "tcp"
+	if site.Spec.Stream != nil {
+		proto = cmp.Or(site.Spec.Stream.Protocol, proto)
+	}
+	var out []containers.SitePort
+	for _, up := range site.Spec.Upstreams {
+		for _, srv := range up.Servers {
+			host, port, err := net.SplitHostPort(srv.Address)
+			if err != nil {
+				continue
+			}
+			ip, err := netip.ParseAddr(host)
+			if (err != nil || !ip.IsLoopback()) && host != "localhost" {
+				continue
+			}
+			if n, err := strconv.Atoi(port); err == nil {
+				out = append(out, containers.SitePort{IP: ip, Port: n, Protocol: proto})
+			}
+		}
+	}
+	return out
+}
+
 func (a *App) containerSites(ctx context.Context) ([]containers.SiteInfo, error) {
 	list, err := a.Sites.List(ctx)
 	if err != nil {
@@ -1662,18 +1686,8 @@ func (a *App) containerSites(ctx context.Context) ([]containers.SiteInfo, error)
 			if up.Discovery {
 				info.Discovery = append(info.Discovery, sites.UpstreamName(site.Name, up.Name))
 			}
-			for _, srv := range up.Servers {
-				host, port, err := net.SplitHostPort(srv.Address)
-				if err != nil {
-					continue
-				}
-				if ip, err := netip.ParseAddr(host); (err == nil && ip.IsLoopback()) || host == "localhost" {
-					if n, err := strconv.Atoi(port); err == nil {
-						info.Ports = append(info.Ports, n)
-					}
-				}
-			}
 		}
+		info.Ports = sitePorts(site)
 		out = append(out, info)
 	}
 	return out, nil
@@ -2032,7 +2046,7 @@ func (a *App) siteShield(ctx context.Context, siteID string, on bool) error {
 	if on {
 		mode = shield.ModeOn
 	}
-	_, err := a.Shield.SetSiteMode(ctx, shield.Options{Actor: "library"}, siteID, mode)
+	_, err := a.Shield.SetSiteMode(ctx, shield.Options{Actor: "library", Sudo: true}, siteID, mode)
 	return err
 }
 
@@ -2303,7 +2317,7 @@ func (a *App) acmeInbound(ctx context.Context) string {
 	if !a.FW.DropsSources(ctx) {
 		return ""
 	}
-	return "the firewall drops some sources by geo_block, block lists or web access; while a certificate is validated over HTTP-01, tcp/80 skips them for the order (10 minutes at most), or use a DNS credential with the domain's zone to validate over DNS"
+	return "the firewall drops some sources by geo_block, asn_block, block lists or web access; while a certificate is validated over HTTP-01, tcp/80 skips them for the order (10 minutes at most), or use a DNS credential with the domain's zone to validate over DNS"
 }
 
 func hostTotalMemory() int64 { return hostres.ReadMemory().Total }

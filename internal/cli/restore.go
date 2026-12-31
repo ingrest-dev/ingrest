@@ -14,6 +14,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/config"
 	"github.com/ingrest-dev/ingrest/internal/panel"
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/tools"
 )
 
@@ -37,9 +38,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	confirmTimeout := fs.Duration("confirm-timeout", 10*time.Minute, "with --swap: how long the restored panel has to run cleanly before the previous one is put back")
 	undo := fs.Bool("undo", false, "put back the panel files that the last restore from the Backups page replaced")
 	forgetUndo := fs.Bool("forget-undo", false, "restore in place even though the last restore from the Backups page can still be undone; that undo is dropped")
+	acceptUnsigned := fs.Bool("accept-unsigned", false, "with --archive: restore a snapshot whose list is not signed by the master key of this server, e.g. from another server or an older version; only when you trust the storage")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: ingrest restore --repo REPO [--password-file FILE] [--snapshot ID] [--target DIR]")
-		fmt.Fprintln(fs.Output(), "       ingrest restore --archive SNAPSHOT_DIR [--target DIR]")
+		fmt.Fprintln(fs.Output(), "       ingrest restore --archive SNAPSHOT_DIR [--target DIR] [--accept-unsigned]")
 		fmt.Fprintln(fs.Output(), "       ingrest restore --rclone-config FILE --repo rclone:REMOTE:PATH | --archive REMOTE:PATH")
 		fmt.Fprintln(fs.Output(), "       ingrest restore --undo")
 		fmt.Fprintln(fs.Output(), "\nStorage credentials are read from the environment like restic does: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD.")
@@ -102,8 +104,10 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		env = append(env, "RCLONE_CONFIG="+cfg)
 	}
 	if *archive != "" {
-		dir := *archive
+		dir, noSet := *archive, false
 		if remoteArchive(dir) {
+			_, rest, _ := strings.Cut(dir, ":")
+			noSet = !strings.Contains(strings.Trim(rest, "/"), "/")
 			if rcloneBin == "" {
 				return errors.New("a remote archive folder needs --rclone-config")
 			}
@@ -121,7 +125,14 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			}
 			dir = local
 		}
-		res, err := backups.RestorePanelArchive(ctx, dir, *target, "cli", *forgetUndo, os.Stderr)
+		box, err := secrets.LoadKey(filepath.Join(filepath.Dir(*cfgPath), "master.key"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		res, err := backups.RestorePanelArchive(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Unsigned: *acceptUnsigned, NoSetName: noSet, Archive: dir, Target: *target, Box: box, Carry: panel.CarryRevoked, Out: os.Stderr})
+		if errors.Is(err, backups.ErrUnsignedArchive) {
+			return fmt.Errorf("%w; if you trust the storage, repeat with --accept-unsigned", err)
+		}
 		if err != nil {
 			return err
 		}
@@ -162,7 +173,7 @@ func runRestore(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	default:
 		return errors.New("--s3-bucket-lookup is auto, dns or path")
 	}
-	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Out: os.Stderr})
+	res, err := backups.RestorePanel(ctx, backups.PanelRestore{Actor: "cli", ForgetUndo: *forgetUndo, Restic: path, Repo: *repo, Snapshot: *snapshot, Target: *target, Env: env, Rclone: rcloneBin, Options: opts, Carry: panel.CarryRevoked, Out: os.Stderr})
 	if err != nil {
 		return err
 	}
@@ -181,6 +192,15 @@ func printRestored(res *backups.PanelRestored, target string, inPlace bool) {
 		for _, p := range res.Other {
 			fmt.Println("  " + p)
 		}
+	}
+	if len(res.Access.Tokens) > 0 {
+		fmt.Println("API tokens that work again: " + strings.Join(res.Access.Tokens, ", "))
+	}
+	if len(res.Access.Grants) > 0 {
+		fmt.Println("Applications with OAuth access again: " + strings.Join(res.Access.Grants, ", "))
+	}
+	if len(res.Access.Tokens)+len(res.Access.Grants) > 0 {
+		fmt.Println("Revoke the ones you do not know once the panel runs. Every browser session has ended.")
 	}
 	if inPlace {
 		if _, err := os.Stat(unitPath); err == nil {

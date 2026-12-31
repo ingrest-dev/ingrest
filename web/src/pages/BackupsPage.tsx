@@ -1,3 +1,4 @@
+import { startDownload } from "@/composables/download";
 import { useTranslation } from "react-i18next";
 import { RouterLink, useRoute, useRouter } from "@/lib/nav";
 import { useState } from "react";
@@ -97,7 +98,7 @@ import { requestSudo, withSudo } from "@/composables/sudo";
 import { ApiError } from "@/api/http";
 import { session } from "@/session";
 import { queries } from "@/queries";
-import { LOCAL_NODE, useNode, withNode } from "@/composables/node";
+import { LOCAL_NODE, useNode } from "@/composables/node";
 import { LinkButton } from "@/components/kit/link-button";
 import StatusBadge from "@/components/StatusBadge";
 import SkeletonRows from "@/components/SkeletonRows";
@@ -190,12 +191,7 @@ export default function BackupsPage(_props: Props) {
   async function exportFile(path: string) {
     try {
       if (session().sudoUntil <= Date.now()) await requestSudo();
-      const a = document.createElement("a");
-      a.href = withNode(path);
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      await startDownload(path);
       setTimeout(
         () =>
           qc.invalidateQueries({

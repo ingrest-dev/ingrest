@@ -347,7 +347,7 @@ local function probe(p, h)
   local _, serr = sock:send("GET " .. h.path .. " HTTP/1.1\r\nHost: " .. h.host .. "\r\nUser-Agent: ingrest-health\r\nConnection: close\r\n\r\n")
   local line, rerr
   if not serr then
-    line, rerr = sock:receive("*l")
+    line, rerr = sock:receive(#"HTTP/1.1 200")
   end
   sock:close()
   if not line then

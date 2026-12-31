@@ -14,7 +14,7 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 	owner := fmt.Sprintf("zz_sp_%d", time.Now().UnixNano())
 	t.Cleanup(func() {
 		bg := context.Background()
-		_, _ = l.conn.Exec(bg, "ALTER DATABASE "+ident(l.db)+" OWNER TO postgres")
+		_, _ = l.conn.Exec(bg, "ALTER DATABASE "+ident(l.db)+" OWNER TO "+ident(l.db))
 		_, _ = l.conn.Exec(bg, "DROP OWNED BY "+ident(owner)+" CASCADE")
 		_, _ = l.conn.Exec(bg, "DROP ROLE IF EXISTS "+ident(owner))
 	})
@@ -27,7 +27,7 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 	l.exec(t, "CREATE SCHEMA app")
 	l.exec(t, "CREATE TABLE app.users (id int)")
 	l.exec(t, "ALTER DATABASE "+ident(l.db)+" SET search_path = app, public")
-	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO users VALUES (1); INSERT INTO notes VALUES (2)"}); err != nil {
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "INSERT INTO users VALUES (1); INSERT INTO notes VALUES (2)", Superuser: true}); err != nil {
 		t.Fatalf("the SQL console follows the database search path: %v", err)
 	}
 	l.exec(t, "CREATE ROLE "+ident(owner)+" LOGIN")
@@ -61,7 +61,7 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 		}
 	}
 
-	res, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM pg_extension WHERE extname = 'planted'"})
+	res, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM pg_extension WHERE extname = 'planted'", Superuser: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestOwnerSearchPathCannotShadowCatalogLive(t *testing.T) {
 	if got := *res.Results[0].Rows[0][0]; got != "0" {
 		t.Fatalf("the SQL console read the owner's view: %s rows", got)
 	}
-	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM evil.pg_extension WHERE false"}); err != nil {
+	if _, err := l.svc.Execute(ctx, l.id, l.db, PgExecInput{SQL: "SELECT count(*) FROM evil.pg_extension WHERE false", Superuser: true}); err != nil {
 		t.Fatalf("the SQL console reads the owner's schema by name: %v", err)
 	}
 

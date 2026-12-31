@@ -702,6 +702,17 @@ func readLocationList(f *nginxconf.File, s *Site) bool {
 		return false
 	}
 	s.Spec.Locations = slices.DeleteFunc(s.Spec.Locations, func(l Location) bool { return locationNode(f, l) == nil })
+	var slots []int
+	var regex []Location
+	for i, l := range s.Spec.Locations {
+		if l.Match == "regex" {
+			slots, regex = append(slots, i), append(regex, l)
+		}
+	}
+	slices.SortStableFunc(regex, func(a, b Location) int { return locationNode(f, a).Start - locationNode(f, b).Start })
+	for i, l := range regex {
+		s.Spec.Locations[slots[i]] = l
+	}
 	return true
 }
 
@@ -744,7 +755,7 @@ func (r Renderer) readLocation(f *nginxconf.File, s *Site, i int) bool {
 
 func routeLocation(s *Site, n *node) bool {
 	vals := n.Values()
-	if slices.Equal(vals, []string{"/"}) || slices.ContainsFunc(vals, reservedRe.MatchString) {
+	if slices.Equal(vals, []string{"/"}) || slices.ContainsFunc(vals, reservedRe.MatchString) || frontLocation(s, n) {
 		return true
 	}
 	m, p, ok := parseLocation(n)

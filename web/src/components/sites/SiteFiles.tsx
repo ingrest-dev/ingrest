@@ -49,6 +49,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/kit/spinner";
 import { Switch } from "@/components/ui/switch";
 import { describeError, notifySuccess } from "@/composables/feedback";
+import { atNode } from "@/composables/node";
 import { withSudo } from "@/composables/sudo";
 import { tx } from "@/i18n";
 
@@ -182,11 +183,13 @@ export default function SiteFiles() {
     const p = presets.find((x) => x.value === f.preset)!;
     const dirMode = "0" + p.dir;
     const fileMode = "0" + p.file;
+    const at = atNode();
     setBusy(true);
     setError("");
     try {
       await withSudo(() =>
         chownFiles({
+          ...at,
           body: {
             paths: [dir],
             owner: f.owner,
@@ -197,6 +200,7 @@ export default function SiteFiles() {
       );
       await withSudo(() =>
         chmodFiles({
+          ...at,
           body: {
             paths: [dir],
             mode: f.recursive ? fileMode : dirMode,
@@ -208,6 +212,7 @@ export default function SiteFiles() {
       if (f.writable.length)
         await withSudo(() =>
           chmodFiles({
+            ...at,
             body: {
               paths: f.writable,
               mode: "0664",

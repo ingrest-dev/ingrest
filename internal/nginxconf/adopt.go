@@ -129,7 +129,18 @@ func Changes(conf, base *File) []Change {
 	}
 	var walk func(path []string, list []*Node)
 	walk = func(path []string, list []*Node) {
-		for i, k := range keys(list) {
+		ks := keys(list)
+		var parent *Node
+		if len(path) > 0 {
+			parent = Locate(conf, path)
+		}
+		now := keys(children(conf, parent))
+		for _, r := range base.runs(list, ks) {
+			if moved(r.keys, now) {
+				out = append(out, Change{Tag: r.tag, Text: "order of " + strings.Join(r.keys, ", ")})
+			}
+		}
+		for i, k := range ks {
 			n := list[i]
 			p := append(slices.Clone(path), k)
 			c := Locate(conf, p)

@@ -159,7 +159,7 @@ func TestPlainArchiveLeavesOutTheMasterKey(t *testing.T) {
 	}
 	hide, _ := s.keyCopies(t.Context())
 	got := tarNames(t, hide, root)
-	for _, want := range []string{"config.yaml", "panel.pem", "ingrest.db", "index.html", "etc-link"} {
+	for _, want := range []string{"config.yaml", "panel.pem", "index.html", "etc-link"} {
 		if !hasSuffix(got, want) {
 			t.Fatalf("%s is gone: %v", want, got)
 		}
@@ -189,6 +189,50 @@ func TestPlainArchiveLeavesOutTheMasterKey(t *testing.T) {
 	s.deps.MasterKey = filepath.Join(root, "missing")
 	if h, err := s.keyCopies(t.Context()); h != nil || err != nil {
 		t.Fatalf("no key: %v %v", h, err)
+	}
+}
+
+func TestPlainArchiveLeavesOutPanelRestoreCopies(t *testing.T) {
+	s := newTestService(t)
+	root := t.TempDir()
+	etc := filepath.Join(root, "ingrest", "etc")
+	s.deps.Data = filepath.Join(root, "ingrest", "data")
+	s.deps.MasterKey = filepath.Join(etc, "master.key")
+	s.deps.Panel = []string{etc, filepath.Join(root, "ingrest", "certs")}
+	put(t, root, map[string]string{
+		"ingrest/etc/master.key":                            "KEY",
+		"ingrest/etc/config.yaml":                           "cfg",
+		"ingrest/certs/a.pem":                               "pem",
+		"ingrest/data/ingrest.db":                           "db",
+		"ingrest/data/ingrest.db.pre-restore":               "old",
+		"ingrest/data/ingrest.db-wal.post-restore":          "old",
+		"ingrest/data/ingrest.db.restore-new-wal":           "old",
+		"ingrest/data/restore/stage/tree/etc/old.key":       "ANOTHER KEY",
+		"ingrest/data/restore/updates-previous.pre-restore": "old",
+		"ingrest/etc.pre-restore/old.key":                   "ANOTHER KEY",
+		"ingrest/etc.post-restore/old.key":                  "ANOTHER KEY",
+		"ingrest/etc.restore-new/old.key":                   "ANOTHER KEY",
+		"ingrest/certs.pre-restore/old.key":                 "ANOTHER KEY",
+		"restored/etc/master.key":                           "KEY",
+		"restored/etc/other":                                "YEK",
+	})
+	hide, err := s.keyCopies(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tarNames(t, hide, root)
+	for _, n := range got {
+		if strings.HasSuffix(n, ".key") || strings.Contains(n, "-restore") || strings.Contains(n, "restore-new") || strings.Contains(n, "data/restore") {
+			t.Errorf("kept %s", n)
+		}
+	}
+	for _, want := range []string{"config.yaml", "a.pem", "restored/etc/other"} {
+		if !hasSuffix(got, want) {
+			t.Errorf("%s is gone: %v", want, got)
+		}
+	}
+	if hide.hits != 2 || len(hide.left) != 8 {
+		t.Errorf("hits %d, left out %v", hide.hits, hide.left)
 	}
 }
 

@@ -1,6 +1,8 @@
 package sites
 
 import (
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -72,9 +74,9 @@ func TestHiddenEditSequence(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{"site off", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }) }, []string{`"~^1:app:" 0;`, `map "$ingrest_hidden_plain:$uri" $ingrest_deny {`}, nil},
+		{"site off", func() { c.mustUpdateSudo(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }) }, []string{`"~^1:app:" 0;`, `map "$ingrest_hidden_plain:$uri" $ingrest_deny {`}, nil},
 		{"site allow", func() {
-			c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: []string{"env.local", "/.well-known/x/"}} })
+			c.mustUpdateSudo(id, func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: []string{"env.local", "/.well-known/x/"}} })
 		}, []string{`"~(?is)^1:app:.*?/env\.local(?:$|;|/(?:$|;))" 0;`, `"~(?is)^1:app:/\.well-known/x/" 0;`}, []string{`"~^1:app:" 0;`}},
 		{"site default", func() { c.mustUpdate(id, func(s *Site) { s.Spec.Hidden = nil }) }, []string{`map "$ingrest_hidden_plain:$uri" $ingrest_hidden {`}, []string{"$ingrest_deny"}},
 		{"groups", func() {
@@ -200,4 +202,56 @@ func TestHiddenGuardUpgradeWithPendingGenerator(t *testing.T) {
 		t.Fatalf("applied conf:\n--- want\n%s\n--- got\n%s", cur.Conf, got.Conf)
 	}
 	c.checkHand(id, "app")
+}
+
+func TestHiddenExceptionsNeedSudo(t *testing.T) {
+	c := newScene(t)
+	site := Site{Name: "docs", Type: TypeStatic, Enabled: true, Spec: Spec{Domains: []string{"docs.example.com"}, Static: &Static{}}}
+	id := c.create(site)
+	proxy := c.create(proxySite("app", "app.example.com"))
+	allow := func(p ...string) func(*Site) {
+		return func(s *Site) { s.Spec.Hidden = &SiteHidden{Allow: p} }
+	}
+	off := func(s *Site) { s.Spec.Hidden = &SiteHidden{Off: true} }
+	for _, st := range []struct {
+		name string
+		id   string
+		edit func(*Site)
+		sudo bool
+	}{
+		{"other settings", id, func(s *Site) { s.Spec.Root, s.Spec.MaxBodySize = "web", "10m" }, false},
+		{"empty block", id, func(s *Site) { s.Spec.Hidden = &SiteHidden{} }, false},
+		{"new exceptions", id, allow("*.sql", "docs/"), true},
+		{"same exceptions, other settings", id, func(s *Site) { s.Spec.MaxBodySize = "20m" }, false},
+		{"fewer exceptions", id, allow("*.SQL"), false},
+		{"another exception", id, allow("*.sql", "*.bak"), true},
+		{"serve all", id, off, true},
+		{"serve all, other settings", id, func(s *Site) { s.Spec.MaxBodySize = "30m" }, false},
+		{"serve all, another folder", id, func(s *Site) { s.Spec.Root = "." }, true},
+		{"exceptions in place of all", id, allow("*.sql"), false},
+		{"no exceptions", id, func(s *Site) { s.Spec.Hidden = nil }, false},
+		{"proxy site serves all", proxy, off, true},
+		{"proxy site turns static", proxy, func(s *Site) { s.Type, s.Spec.Proxy, s.Spec.Static = TypeStatic, nil, &Static{} }, true},
+		{"disabled", proxy, func(s *Site) { s.Enabled = false }, false},
+		{"enabled again", proxy, func(s *Site) { s.Enabled = true }, false},
+	} {
+		before := c.spec(st.id)
+		err := c.update(st.id, plainOpts, st.edit)
+		if st.sudo != errors.Is(err, ErrSudoRequired) || !st.sudo && err != nil {
+			t.Fatalf("%s: %v, want sudo %v", st.name, err, st.sudo)
+		}
+		if !st.sudo {
+			continue
+		}
+		if after := c.spec(st.id); !reflect.DeepEqual(before, after) {
+			t.Fatalf("%s: a refused change was saved: %+v", st.name, after)
+		}
+		if err := c.update(st.id, sudoOpts, st.edit); err != nil {
+			t.Fatalf("%s with sudo: %v", st.name, err)
+		}
+	}
+	site.Name, site.Spec.Domains, site.Spec.Hidden = "new", []string{"new.example.com"}, &SiteHidden{Off: true}
+	if _, err := c.svc.Create(c.ctx, site, plainOpts); !errors.Is(err, ErrSudoRequired) {
+		t.Fatalf("a new site that serves hidden files: %v", err)
+	}
 }

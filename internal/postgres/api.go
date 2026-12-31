@@ -887,7 +887,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 		if err != nil {
 			return nil, err
 		}
-		d, err := svc.NewDump(ctx, in.ID, in.Body.Database, in.Body.Format, "manual", auth.ActorOf(ctx))
+		d, err := svc.NewDump(ctx, in.ID, in.Body.Database, in.Body.Format, dumpManual, auth.ActorOf(ctx))
 		if err != nil {
 			return nil, apiErr(err)
 		}
@@ -940,7 +940,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner) {
 	api.Register(r, api.Op{
 		ID: "restorePgDatabase", Method: http.MethodPost, Path: "/postgres/{id}/restore", Tag: tag, Scope: "postgres:write", Sudo: true, Destructive: true, Status: http.StatusAccepted, External: true,
 		Summary:     "Restore a dump (job)",
-		Description: "Custom and tar dumps go through pg_restore (objects owned by the database owner), .sql and .sql.gz through psql with ON_ERROR_STOP. clean takes a safety dump of the target first. A path needs files:read as well.",
+		Description: "The dump is restored with the rights of the database owner, not of the administrator, and all objects belong to that owner. Custom and tar dumps go through pg_restore, .sql and .sql.gz statement by statement up to the first error; psql commands such as \\i are refused. The panel creates the extensions itself. Event triggers, subscriptions and grants that need more rights are left out and listed in the job log. A database of a superuser gets a new owner role without login. clean takes a safety dump of the target first. A path needs files:read as well.",
 	}, func(ctx context.Context, in *pgRestoreIn) (*api.Accepted, error) {
 		if p := auth.PrincipalFrom(ctx); in.Body.Path != "" && p != nil && !p.Allows("files:read") {
 			return nil, api.Forbidden("scope", "restoring from a file path also needs the files:read scope")

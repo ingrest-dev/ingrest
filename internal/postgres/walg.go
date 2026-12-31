@@ -207,8 +207,10 @@ func (s *Service) queue(id string) (*os.Root, error) {
 	return dir.OpenRoot(queueDir)
 }
 
+func (s *Service) walTmpBase() string { return filepath.Join(s.deps.Data, "postgres", "tmp") }
+
 func (s *Service) walTmp(prefix string) (string, error) {
-	base := filepath.Join(s.deps.Data, "postgres", "tmp")
+	base := s.walTmpBase()
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return "", err
 	}

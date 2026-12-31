@@ -26,6 +26,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/containers"
 	"github.com/ingrest-dev/ingrest/internal/events"
 	"github.com/ingrest-dev/ingrest/internal/jobs"
+	"github.com/ingrest-dev/ingrest/internal/secrets"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
 )
@@ -159,7 +160,7 @@ func (r *archiveRig) invariants(step string) {
 		}
 	}
 	for _, sn := range snaps {
-		items, err := r.s.Contents(r.Context(), r.set, r.st, sn.ID, time.Time{})
+		items, _, err := r.s.Contents(r.Context(), r.set, r.st, sn.ID, time.Time{})
 		if err != nil {
 			r.Fatalf("%s: contents of %s: %v", step, sn.ID, err)
 		}
@@ -221,7 +222,7 @@ func TestArchiveSequence(t *testing.T) {
 	wantVol := tree(t, r.vol)
 
 	first := r.backup("first backup")
-	items, err := r.s.Contents(t.Context(), r.set, r.st, first, time.Time{})
+	items, _, err := r.s.Contents(t.Context(), r.set, r.st, first, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +315,7 @@ func TestArchiveSequence(t *testing.T) {
 		if _, err := r.s.Snapshots(t.Context(), r.set, storage, time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("snapshots from a storage outside the set: %v", err)
 		}
-		if _, err := r.s.Contents(t.Context(), r.set, storage, second, time.Time{}); fieldOf(err) != "storage" {
+		if _, _, err := r.s.Contents(t.Context(), r.set, storage, second, time.Time{}); fieldOf(err) != "storage" {
 			t.Fatalf("contents from a storage outside the set: %v", err)
 		}
 		if _, err := r.s.PrepareDownload(t.Context(), r.set, storage, second, "volume:docker/data", "", time.Time{}); fieldOf(err) != "storage" {
@@ -333,7 +334,7 @@ func TestArchiveSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(buf.Bytes())
-	items, _ = r.s.Contents(t.Context(), r.set, r.st, second, time.Time{})
+	items, _, _ = r.s.Contents(t.Context(), r.set, r.st, second, time.Time{})
 	vi := slices.IndexFunc(items, func(it BackupItem) bool { return it.Kind == SourceVolume })
 	if !dl.File || dl.Name != "data-"+second+".tar.zst" || hex.EncodeToString(sum[:]) != items[vi].SHA256 || dl.Size != int64(buf.Len()) {
 		t.Fatalf("download %s %v %d", dl.Name, dl.File, buf.Len())
@@ -449,7 +450,7 @@ func TestArchiveGuards(t *testing.T) {
 	if err := r.s.PrepareRestore(t.Context(), r.set, &in); fieldOf(err) != "snapshot" {
 		t.Fatalf("restic id on an archive set: %v", err)
 	}
-	if _, err := r.s.Contents(t.Context(), r.set, r.st, "../../etc", time.Time{}); fieldOf(err) != "snapshot" {
+	if _, _, err := r.s.Contents(t.Context(), r.set, r.st, "../../etc", time.Time{}); fieldOf(err) != "snapshot" {
 		t.Fatalf("path as a snapshot id: %v", err)
 	}
 }
@@ -540,20 +541,20 @@ func TestRestorePanelArchive(t *testing.T) {
 	target := t.TempDir()
 	dbPath := filepath.Join(target, r.s.deps.Data, "ingrest.db")
 	journalAt(t, filepath.Join(target, r.s.deps.Data), swapSwapped)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); !errors.Is(err, errSwapUnfinished) {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); !errors.Is(err, errSwapUnfinished) {
 		t.Fatalf("restored over an unfinished swap: %v", err)
 	}
 	if exists(dbPath) {
 		t.Fatal("a refused restore wrote the database")
 	}
 	journalAt(t, filepath.Join(target, r.s.deps.Data), swapConfirmed)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); !errors.Is(err, ErrSwapUndoable) {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); !errors.Is(err, ErrSwapUndoable) {
 		t.Fatalf("restored over a swap that can be undone: %v", err)
 	}
 	if exists(dbPath) {
 		t.Fatal("a refused restore wrote the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", true, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: r.repo, Target: target, Actor: "test", ForgetUndo: true}); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
 	}
 	if st := journalState(t, filepath.Join(target, r.s.deps.Data)); st != swapConfirmed {
@@ -569,7 +570,7 @@ func TestRestorePanelArchive(t *testing.T) {
 	writeTree(t, filepath.Dir(live), map[string]string{"kept.pre-restore/a": "host"})
 	writeTree(t, filepath.Join(target, filepath.Dir(live)), map[string]string{"kept.pre-restore/a": "a"})
 	for i, want := range []bool{false, true} {
-		res, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", i == 0, nil)
+		res, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test", ForgetUndo: i == 0})
 		if err != nil {
 			t.Fatalf("restore %d: %v", i, err)
 		}
@@ -604,14 +605,89 @@ func TestRestorePanelArchive(t *testing.T) {
 	raw[len(raw)/2] ^= 0xff
 	_ = os.WriteFile(vol, raw, 0o600)
 	before, _ := os.ReadFile(dbPath)
-	if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); err == nil {
 		t.Fatal("a damaged archive was restored")
 	}
 	if after, _ := os.ReadFile(dbPath); !bytes.Equal(before, after) {
 		t.Fatal("a damaged archive changed the database")
 	}
-	if _, err := RestorePanelArchive(t.Context(), r.repo, target, "test", false, nil); err == nil {
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: r.repo, Target: target, Actor: "test"}); err == nil {
 		t.Fatal("the set folder was taken for a snapshot")
+	}
+}
+
+func TestRestorePanelArchiveAsksForAnUnsignedList(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("listen: x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.s.deps.Panel = []string{config}
+	snap := r.backup("backup")
+	own := r.s.deps.Box
+	other, err := secrets.New(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		box      *secrets.Box
+		accepted bool
+		refused  bool
+	}{
+		{"own list", own, false, false},
+		{"another key", other, false, true},
+		{"another key, accepted", other, true, false},
+		{"no key", nil, false, false},
+	} {
+		target := t.TempDir()
+		_, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test", Box: c.box, Unsigned: c.accepted})
+		if errors.Is(err, ErrUnsignedArchive) != c.refused || !c.refused && err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if left, _ := os.ReadDir(target); c.refused && len(left) != 0 {
+			t.Fatalf("%s: wrote %v", c.name, left)
+		}
+	}
+}
+
+func TestRestorePanelArchiveRefusesAMovedSnapshot(t *testing.T) {
+	r := newArchiveRig(t, BackupKeep{Daily: 2})
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("listen: x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.s.deps.Panel = []string{config}
+	snap := r.backup("backup")
+	restore := func(dir, target string) error {
+		_, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: dir, Target: target, Actor: "test", Box: r.s.deps.Box})
+		return err
+	}
+	for _, dir := range []string{filepath.Join(r.repo, "20991231T000000Z"), filepath.Join(filepath.Dir(r.repo), "another-set", snap)} {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(r.repo, snap))); err != nil {
+			t.Fatal(err)
+		}
+		target := t.TempDir()
+		if err := restore(dir, target); !errors.Is(err, ErrDamaged) {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		if left, _ := os.ReadDir(target); len(left) != 0 {
+			t.Fatalf("%s: wrote %v", dir, left)
+		}
+	}
+	if err := restore(filepath.Join(r.repo, snap), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	noSet := filepath.Join(t.TempDir(), "stage", snap)
+	if err := os.CopyFS(noSet, os.DirFS(filepath.Join(r.repo, snap))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: noSet, Target: t.TempDir(), Actor: "test", Box: r.s.deps.Box, NoSetName: true}); err != nil {
+		t.Fatalf("a remote rooted at the set folder: %v", err)
+	}
+	t.Chdir(r.repo)
+	if err := restore(snap, t.TempDir()); err != nil {
+		t.Fatalf("a relative path: %v", err)
 	}
 }
 
@@ -642,7 +718,7 @@ func TestRestorePanelArchiveRefusesAForeignDatabase(t *testing.T) {
 			if err := os.WriteFile(dbPath, []byte("current"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := RestorePanelArchive(t.Context(), filepath.Join(r.repo, snap), target, "test", false, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := RestorePanelArchive(t.Context(), PanelRestore{Archive: filepath.Join(r.repo, snap), Target: target, Actor: "test"}); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("a foreign database was restored: %v", err)
 			}
 			var files []string
@@ -720,7 +796,7 @@ func TestArchiveInPlaceRestoreKeepsDataWhenItemIsGone(t *testing.T) {
 	r := newArchiveRig(t, BackupKeep{Daily: 2})
 	put(t, r.src, map[string]string{"a.txt": "one"})
 	snap := r.backup("backup")
-	items, err := r.s.Contents(t.Context(), r.set, r.st, snap, time.Time{})
+	items, _, err := r.s.Contents(t.Context(), r.set, r.st, snap, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1141,7 +1217,7 @@ func TestTamperedManifestIsRefused(t *testing.T) {
 		if err := st.Put(t.Context(), snapDir("set1", "snap1")+archiveManifest, bytes.NewReader(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readArchiveManifest(t.Context(), st, "set1", "snap1"); (err == nil) != c.ok {
+		if _, err := readArchiveManifest(t.Context(), st, "set1", "snap1", nil); (err == nil) != c.ok {
 			t.Fatalf("read manifest %+v: %v", c.items, err)
 		}
 	}

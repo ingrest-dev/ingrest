@@ -1,6 +1,7 @@
 package replication
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/auth"
@@ -54,6 +57,10 @@ func nodeCode(code string) string {
 
 func (e *CallError) outdated() bool {
 	return e.Status == http.StatusNotFound && strings.Contains(e.Detail, "404 page not found")
+}
+
+func (e *CallError) unreachable() bool {
+	return slices.Contains([]int{0, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, e.Status)
 }
 
 func (e *CallError) Error() string {
@@ -203,61 +210,50 @@ func (s *Service) Add(ctx context.Context, in ReplAddInput) (*ReplAdded, error) 
 	}, &grant); err != nil {
 		return forget(err)
 	}
-	var job api.Accepted
-	if err := s.call(ctx, in.ReplicaNode, rName, http.MethodPost, "/postgres/"+prep.Instance+"/standby/seed", postgres.PgStandbySeedInput{
-		Cert: grant.Cert, CA: grant.CA, Host: grant.Host, Port: grant.Port, Slot: grant.Slot, User: grant.User, Password: grant.Password,
-		DBName: grant.DBName, Major: grant.Major, StandbyParams: grant.StandbyParams,
-	}, &job.Body); err != nil {
+	unregister := func(err error) (*ReplAdded, error) {
 		if derr := s.call(context.WithoutCancel(ctx), in.PrimaryNode, pName, http.MethodDelete, "/postgres/"+in.PrimaryInstance+"/replicas/"+grant.Replica.ID, nil, nil); derr != nil {
 			err = errors.Join(err, derr)
 		}
 		return forget(err)
 	}
+	pair := db.PgPair{StandbyInstance: prep.Instance, StandbyNode: in.ReplicaNode, PrimaryInstance: in.PrimaryInstance, PrimaryNode: nodeRef(in.PrimaryNode), CreatedAt: store.Now()}
+	if err := s.insertPair(ctx, pair); err != nil {
+		return unregister(err)
+	}
+	var job api.Accepted
+	if err := s.call(ctx, in.ReplicaNode, rName, http.MethodPost, "/postgres/"+prep.Instance+"/standby/seed", postgres.PgStandbySeedInput{
+		Cert: grant.Cert, CA: grant.CA, Host: grant.Host, Port: grant.Port, Slot: grant.Slot, User: grant.User, Password: grant.Password,
+		DBName: grant.DBName, Major: grant.Major, StandbyParams: grant.StandbyParams,
+	}, &job.Body); err != nil {
+		s.dropPair(ctx, prep.Instance)
+		return unregister(err)
+	}
 	return &ReplAdded{Node: in.ReplicaNode, Instance: prep.Instance, Replica: grant.Replica.ID, Source: prep.Source, JobID: job.Body.JobID}, nil
-}
-
-func (s *Service) locate(ctx context.Context, node, instance string) (string, string, error) {
-	if node != "" {
-		name, err := s.nodeName(ctx, node)
-		return node, name, err
-	}
-	nodes, err := s.st.Q.ListNodes(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	var down, claims []string
-	var found db.Node
-	for _, n := range nodes {
-		err := s.call(ctx, n.ID, n.Name, http.MethodGet, "/postgres/"+instance, nil, nil)
-		var ce *CallError
-		switch {
-		case err == nil:
-			found = n
-			claims = append(claims, n.Name)
-		case errors.As(err, &ce) && ce.Status == http.StatusNotFound:
-		default:
-			down = append(down, n.Name)
-		}
-	}
-	if len(claims) > 1 {
-		return "", "", api.Conflict("instance_ambiguous", "instance "+instance+" is claimed by several nodes: "+strings.Join(claims, ", ")+"; pass the node explicitly")
-	}
-	if len(claims) == 1 {
-		return found.ID, found.Name, nil
-	}
-	if len(down) > 0 {
-		return "", "", api.NewError(http.StatusBadGateway, "node_unreachable", "instance "+instance+" is on no reachable node; not answering: "+strings.Join(down, ", "))
-	}
-	return "", "", api.NewError(http.StatusNotFound, "instance_not_found", "instance "+instance+" is on no node")
 }
 
 func (s *Service) Remove(ctx context.Context, in ReplRemoveInput) (*ReplRemoved, error) {
 	out := &ReplRemoved{Problems: []string{}}
-	pNode, pName, perr := s.locate(ctx, in.PrimaryNode, in.PrimaryInstance)
+	pair, inv, err := s.pairOf(ctx, in.ReplicaInstance)
+	if err != nil {
+		return nil, err
+	}
+	pNode, pName, perr := s.locate(ctx, inv, in.PrimaryNode, primaryNode(pair, in.PrimaryInstance), in.PrimaryInstance)
+	switch {
+	case isCode(perr, "other_node"):
+		return nil, perr
+	case isCode(perr, "instance_unconfirmed"):
+		perr = nil
+	}
 	var rNode, rName string
 	var rerr error
 	if !in.KeepStandby {
-		rNode, rName, rerr = s.locate(ctx, in.ReplicaNode, in.ReplicaInstance)
+		rNode, rName, rerr = s.locate(ctx, inv, in.ReplicaNode, pair.StandbyNode, in.ReplicaInstance)
+		switch {
+		case isCode(rerr, "other_node"):
+			return nil, rerr
+		case isCode(rerr, "instance_unconfirmed"):
+			rerr = nil
+		}
 		if rerr == nil {
 			if err := s.standbyOnly(ctx, rNode, rName, in.ReplicaInstance, in.PrimaryInstance); err != nil {
 				return nil, err
@@ -271,6 +267,8 @@ func (s *Service) Remove(ctx context.Context, in ReplRemoveInput) (*ReplRemoved,
 		out.Problems = append(out.Problems, perr.Error())
 	} else if err := s.removeReplica(ctx, pNode, pName, in.PrimaryInstance, in.ReplicaInstance); err != nil {
 		out.Problems = append(out.Problems, err.Error())
+	} else {
+		s.dropPair(ctx, in.ReplicaInstance)
 	}
 	if in.KeepStandby {
 		return out, nil
@@ -303,15 +301,11 @@ func (s *Service) standbyOnly(ctx context.Context, node, name, id, primary strin
 }
 
 func (s *Service) removeReplica(ctx context.Context, node, name, primary, standby string) error {
-	var rep postgres.PgReplication
-	if err := s.call(ctx, node, name, http.MethodGet, "/postgres/"+primary+"/replication", nil, &rep); err != nil {
+	rep, err := s.replicaOn(ctx, node, name, primary, standby)
+	if err != nil || rep == nil {
 		return err
 	}
-	i := slices.IndexFunc(rep.Replicas, func(r postgres.PgReplica) bool { return r.ReplicaInstance == standby })
-	if i < 0 {
-		return nil
-	}
-	err := s.call(ctx, node, name, http.MethodDelete, "/postgres/"+primary+"/replicas/"+rep.Replicas[i].ID, nil, nil)
+	err = s.call(ctx, node, name, http.MethodDelete, "/postgres/"+primary+"/replicas/"+rep.ID, nil, nil)
 	var ce *CallError
 	if errors.As(err, &ce) && ce.Status == http.StatusNotFound {
 		return nil
@@ -320,15 +314,22 @@ func (s *Service) removeReplica(ctx context.Context, node, name, primary, standb
 }
 
 func (s *Service) Resync(ctx context.Context, in ReplResyncInput) error {
-	pNode, pName, err := s.locate(ctx, in.PrimaryNode, in.PrimaryInstance)
+	pair, inv, err := s.pairOf(ctx, in.ReplicaInstance)
 	if err != nil {
 		return err
 	}
-	rNode, rName, err := s.locate(ctx, in.ReplicaNode, in.ReplicaInstance)
+	pNode, pName, err := s.locate(ctx, inv, in.PrimaryNode, primaryNode(pair, in.PrimaryInstance), in.PrimaryInstance)
+	if err != nil {
+		return err
+	}
+	rNode, rName, err := s.locate(ctx, inv, in.ReplicaNode, pair.StandbyNode, in.ReplicaInstance)
 	if err != nil {
 		return err
 	}
 	if err := s.standbyOnly(ctx, rNode, rName, in.ReplicaInstance, in.PrimaryInstance); err != nil {
+		return err
+	}
+	if err := s.listed(ctx, pNode, pName, in.PrimaryInstance, in.ReplicaInstance); err != nil {
 		return err
 	}
 	var prim postgres.PgInstance
@@ -347,18 +348,23 @@ func (s *Service) Resync(ctx context.Context, in ReplResyncInput) error {
 type ReplPromoteInput struct {
 	ReplicaNode     string `json:"replica_node,omitempty" doc:"Node of the standby; empty looks it up by the instance id"`
 	ReplicaInstance string `json:"replica_instance" format:"uuid"`
+	PrimaryNode     string `json:"primary_node,omitempty" doc:"Node of the primary; empty takes the recorded one or looks it up"`
 	PrimaryDead     bool   `json:"primary_dead,omitempty" doc:"The primary is gone: promote without waiting for its last changes. The panel still fences it if it answers"`
 }
 
 type ReplPromoted struct {
 	Node   string `json:"node" doc:"Standby node: pass it as node to waitJob"`
 	JobID  string `json:"job_id" doc:"Promote job on the standby's node"`
-	Fenced bool   `json:"fenced" doc:"The old primary was stopped and fenced"`
+	Fenced bool   `json:"fenced" doc:"The old primary was stopped and fenced; false when a node that does not answer could be its real one"`
 	LSN    string `json:"lsn,omitempty" doc:"Shutdown checkpoint the standby replays up to before it takes over"`
 }
 
 func (s *Service) Promote(ctx context.Context, in ReplPromoteInput) (*ReplPromoted, error) {
-	rNode, rName, err := s.locate(ctx, in.ReplicaNode, in.ReplicaInstance)
+	pair, inv, err := s.pairOf(ctx, in.ReplicaInstance)
+	if err != nil {
+		return nil, err
+	}
+	rNode, rName, err := s.locate(ctx, inv, in.ReplicaNode, pair.StandbyNode, in.ReplicaInstance)
 	if err != nil {
 		return nil, err
 	}
@@ -373,24 +379,52 @@ func (s *Service) Promote(ctx context.Context, in ReplPromoteInput) (*ReplPromot
 		return nil, api.Conflict("not_ready", "the data copy of "+standby.Name+" did not finish: there is nothing to promote")
 	}
 	out := &ReplPromoted{Node: rNode}
-	pNode, pName, perr := s.locate(ctx, "", standby.Standby.PrimaryInstance)
-	if ambiguous(perr) {
+	primary := cmp.Or(pair.PrimaryInstance, standby.Standby.PrimaryInstance)
+	if uuid.Validate(primary) != nil {
+		return nil, api.Conflict("not_standby", standby.Name+" names no primary")
+	}
+	pNode, pName, perr := s.locate(ctx, inv, in.PrimaryNode, pair.PrimaryNode.String, primary)
+	confirmed := perr == nil
+	switch {
+	case confirmed, isCode(perr, "instance_not_found"), isCode(perr, "node_unreachable"):
+	case in.PrimaryDead && isCode(perr, "instance_unconfirmed"):
+		perr = nil
+	default:
 		return nil, perr
+	}
+	if perr == nil && !pair.PrimaryNode.Valid {
+		err := s.listed(ctx, pNode, pName, primary, in.ReplicaInstance)
+		if err != nil && !in.PrimaryDead {
+			return nil, err
+		}
+		if err == nil && confirmed {
+			pair.PrimaryNode = nodeRef(pNode)
+		}
+		perr = err
+	}
+	recorded := pair.StandbyInstance != ""
+	pair.StandbyInstance, pair.StandbyNode, pair.PrimaryInstance = in.ReplicaInstance, rNode, primary
+	if err := s.savePair(ctx, pair, recorded); err != nil {
+		return nil, err
 	}
 	if perr == nil {
 		var f postgres.PgFence
-		ferr := s.call(ctx, pNode, pName, http.MethodPost, "/postgres/"+standby.Standby.PrimaryInstance+"/fence", map[string]string{"reason": "failover to " + rName + " / " + standby.Name}, &f)
+		ferr := s.call(ctx, pNode, pName, http.MethodPost, "/postgres/"+primary+"/fence", map[string]string{"reason": "failover to " + rName + " / " + standby.Name}, &f)
 		switch {
 		case ferr == nil:
-			out.Fenced = true
+			out.Fenced = confirmed
 			if f.Clean && !in.PrimaryDead {
 				out.LSN = f.LSN
 			}
 		case !in.PrimaryDead:
-			return nil, fmt.Errorf("fence the primary on %s: %w", pName, ferr)
+			err := fmt.Errorf("fence the primary on %s: %w", pName, ferr)
+			if ce, ok := errors.AsType[*CallError](ferr); ok && ce.unreachable() {
+				return nil, primaryUnreachable(err)
+			}
+			return nil, err
 		}
 	} else if !in.PrimaryDead {
-		return nil, api.Conflict("primary_unreachable", perr.Error()+": promote with primary_dead if it is gone")
+		return nil, primaryUnreachable(perr)
 	}
 	if out.LSN == "" && !in.PrimaryDead {
 		return nil, api.Conflict("unclean_stop", "the primary did not stop cleanly, so its last changes are unknown: it stays fenced; promote with primary_dead to accept the loss, or unfence it")
@@ -400,64 +434,15 @@ func (s *Service) Promote(ctx context.Context, in ReplPromoteInput) (*ReplPromot
 	if err := s.call(ctx, rNode, rName, http.MethodPost, "/postgres/"+in.ReplicaInstance+"/promote", body, &job.Body); err != nil {
 		return nil, err
 	}
+	s.savePromoted(ctx, in.ReplicaInstance)
 	out.Node, out.JobID = rNode, job.Body.JobID
 	return out, nil
 }
 
+func primaryUnreachable(err error) error {
+	return api.Conflict("primary_unreachable", err.Error()+": promote with primary_dead if it is gone")
+}
+
 func System(ctx context.Context) context.Context {
 	return auth.WithPrincipal(ctx, &auth.Principal{Source: auth.SourceCLI, Actor: "system", Scopes: []string{"postgres:read", "postgres:write", auth.ScopeSudo}})
-}
-
-func (s *Service) Reconcile(ctx context.Context, _ bool) error {
-	ctx = System(ctx)
-	nodes, err := s.st.Q.ListNodes(ctx)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, n := range nodes {
-		var list struct {
-			Items []postgres.PgInstance `json:"items"`
-		}
-		if err := s.call(ctx, n.ID, n.Name, http.MethodGet, "/postgres", nil, &list); err != nil {
-			continue
-		}
-		for _, i := range list.Items {
-			if i.Standby == nil || i.Standby.State != "promoted" {
-				continue
-			}
-			if err := s.fenceOld(ctx, n.Name+" / "+i.Name, i.Standby); err != nil {
-				errs = append(errs, err)
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func (s *Service) fenceOld(ctx context.Context, by string, sb *postgres.PgStandbyInfo) error {
-	id := sb.PrimaryInstance
-	node, name, old, err := s.find(ctx, id)
-	if ambiguous(err) {
-		return fmt.Errorf("fence the old primary of %s: %w", by, err)
-	}
-	running := err == nil && old.Fenced == nil && (old.Standby == nil || old.Standby.State == "promoted")
-	unfenced := old.UnfencedAt != nil && sb.PromotedAt != nil && old.UnfencedAt.After(*sb.PromotedAt)
-	if !running || unfenced {
-		return nil
-	}
-	return s.call(ctx, node, name, http.MethodPost, "/postgres/"+id+"/fence", map[string]string{"reason": "found running after the failover to " + by}, nil)
-}
-
-func (s *Service) find(ctx context.Context, id string) (string, string, postgres.PgInstance, error) {
-	var inst postgres.PgInstance
-	node, name, err := s.locate(ctx, "", id)
-	if err == nil {
-		err = s.call(ctx, node, name, http.MethodGet, "/postgres/"+id, nil, &inst)
-	}
-	return node, name, inst, err
-}
-
-func ambiguous(err error) bool {
-	var e *api.Error
-	return errors.As(err, &e) && e.Code == "instance_ambiguous"
 }

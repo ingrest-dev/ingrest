@@ -138,6 +138,7 @@ export default function FirewallPage() {
     drop_log: false,
     trusted_bots_off: false,
     geo_block: [],
+    asn_block: [],
     exceptions: [],
     lists: [],
   });
@@ -167,11 +168,13 @@ export default function FirewallPage() {
   }
   const [intelErrors, updateIntelErrors] = useImmer<{
     geo?: string;
+    asn?: string;
     exceptions?: string;
     lists: Record<string, string>;
   }>({
     lists: {},
   });
+  const [badAsns, setBadAsns] = useState<string[]>([]);
   const base: Config | undefined = state.data?.pending?.config ?? state.data?.config;
   const baseRules = new Map((base?.rules ?? []).map((r) => [r.id, ruleKey(r)]));
   const baseDenies = new Map((base?.outbound ?? []).map((r) => [r.id, denyKey(r)]));
@@ -184,6 +187,7 @@ export default function FirewallPage() {
       Object.assign(d, settingsOf(c));
     });
     setLoadedFrom(JSON.stringify(c));
+    setBadAsns([]);
     updateRowErrors({});
     updateForwardFieldErrors({});
     updateDenyFieldErrors({});
@@ -266,6 +270,7 @@ export default function FirewallPage() {
   function build(): Config {
     return {
       ...settings,
+      asn_block: settings.asn_block?.length ? settings.asn_block : undefined,
       rules: rules.filter((r) => !r.removed).map(toRule),
       forwards: forwards.filter((f) => !f.removed).map(toForward),
       outbound: denies.filter((r) => !r.removed).map(toDeny),
@@ -310,7 +315,7 @@ export default function FirewallPage() {
       {
         value: "lists" as Tab,
         label: t("firewall.tabs.lists"),
-        count: settings.geo_block!.length + settings.lists!.length,
+        count: settings.geo_block!.length + settings.asn_block!.length + settings.lists!.length,
       },
       {
         value: "fail2ban" as Tab,
@@ -339,7 +344,9 @@ export default function FirewallPage() {
     allowlist: allowlist.data?.length,
     bans: blocklist.data?.length,
     intel:
-      settings.geo_block!.length + (settings.lists ?? []).filter((l) => l.use !== "source").length,
+      settings.geo_block!.length +
+      settings.asn_block!.length +
+      (settings.lists ?? []).filter((l) => l.use !== "source").length,
     rules: rules.filter((r) => !r.removed && !r.disabled).length,
     essential: state.data?.essentials.length,
     policy: settings.policy,
@@ -625,7 +632,12 @@ export default function FirewallPage() {
     const nextForwards: Record<string, Record<string, string>> = {};
     const nextDenies: Record<string, Record<string, string>> = {};
     const nextAccess: Record<string, string> = {};
-    const nextIntel: { geo?: string; exceptions?: string; lists: Record<string, string> } = {
+    const nextIntel: {
+      geo?: string;
+      asn?: string;
+      exceptions?: string;
+      lists: Record<string, string>;
+    } = {
       lists: {},
     };
     let nextTab: Tab | undefined;
@@ -655,6 +667,9 @@ export default function FirewallPage() {
       }
       if (loc.startsWith("geo_block")) {
         nextIntel.geo = e.message ?? "";
+        nextTab = "lists";
+      } else if (loc.startsWith("asn_block")) {
+        nextIntel.asn = e.message ?? "";
         nextTab = "lists";
       } else if (list) {
         nextIntel.lists[list[1]!] = e.message ?? "";
@@ -709,6 +724,7 @@ export default function FirewallPage() {
     if (/^access(\[\d+\])?$/.test(field)) return t("firewall.lockout.access");
     if (/^lists\[\d+\]$/.test(field)) return t("firewall.lockout.lists");
     if (field === "geo_block") return t("firewall.lockout.geo");
+    if (field === "asn_block") return t("firewall.lockout.asn");
     if (field === "policy") return t("firewall.lockout.policy");
     return t("firewall.lockout.ifaces");
   }
@@ -721,6 +737,11 @@ export default function FirewallPage() {
   const finishing = useRef(false);
   const flow = useDiffReview({
     check: async () => {
+      if (badAsns.length) {
+        notifyWarning(t("firewall.intel.asnInvalid", { value: badAsns[0] }));
+        void setTab("lists");
+        return null;
+      }
       const body = build();
       const { data } = await withSudo(() =>
         applyFirewall({
@@ -953,6 +974,17 @@ export default function FirewallPage() {
                     d.geo_block = v;
                   })
                 }
+                asns={settings.asn_block!}
+                badAsns={badAsns}
+                onAsnsChange={(v, bad) => {
+                  setBadAsns(bad);
+                  updateSettings((d) => {
+                    d.asn_block = v;
+                  });
+                  updateIntelErrors((d) => {
+                    d.asn = undefined;
+                  });
+                }}
                 lists={settings.lists!}
                 onListsChange={(v) =>
                   updateSettings((d) => {
@@ -967,6 +999,7 @@ export default function FirewallPage() {
                 }
                 counters={counters.data}
                 geoError={intelErrors.geo}
+                asnError={intelErrors.asn}
                 exceptionsError={intelErrors.exceptions}
                 listErrors={intelErrors.lists}
                 acmeUntil={state.data?.acme_window_until}
@@ -1043,6 +1076,7 @@ export default function FirewallPage() {
         })()}
         lists={settings.lists}
         geo={settings.geo_block}
+        asns={settings.asn_block}
         exceptions={settings.exceptions}
         essentials={draftEssentials}
         presetIface={presetIface}

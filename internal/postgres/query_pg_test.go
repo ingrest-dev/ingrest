@@ -57,7 +57,10 @@ func live(t *testing.T) *liveDB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'und'"); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE ROLE "+name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER "+name+" TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'und'"); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := s.connect(ctx, r, name)
@@ -72,6 +75,7 @@ func live(t *testing.T) *liveDB {
 		closeConn(conn)
 		_, _ = admin.Exec(bg, "DROP DATABASE "+name+" WITH (FORCE)")
 		_, _ = admin.Exec(bg, "DROP DATABASE "+name)
+		_, _ = admin.Exec(bg, "DROP ROLE "+name)
 		_, _ = admin.Exec(bg, "DROP OWNED BY zz_cloud CASCADE")
 		_, _ = admin.Exec(bg, "DROP ROLE IF EXISTS zz_cloud")
 		_, _ = admin.Exec(bg, "DROP ROLE IF EXISTS "+readerRole)

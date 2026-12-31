@@ -33,6 +33,7 @@ func authFailed(err error) bool {
 
 func (s *Service) Drift(ctx context.Context, _ bool) error {
 	s.resumeLeftovers(ctx)
+	s.sweepRuns(ctx)
 	return s.checkDrift(ctx)
 }
 

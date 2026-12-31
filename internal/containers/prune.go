@@ -402,7 +402,7 @@ type PruneParams struct {
 }
 
 func (p PruneParams) options() PruneOptions {
-	return prunePreviewIn{MinAgeHours: p.MinAgeHours}.options()
+	return pruneOptions(p.MinAgeHours)
 }
 
 func (s *Service) submitPrune(ctx context.Context, runner *jobs.Runner, p PruneParams) (*api.Accepted, error) {

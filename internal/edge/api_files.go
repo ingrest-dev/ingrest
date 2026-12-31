@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
 	"github.com/ingrest-dev/ingrest/internal/audit"
@@ -27,6 +29,20 @@ type filesOut struct {
 type filesIn struct {
 	DryRun bool `query:"dry_run" doc:"Return the configuration diff without applying it"`
 	Body   EdgeFiles
+}
+
+func (f EdgeFiles) opens(old EdgeFiles) bool {
+	order := []string{SymlinksStrict, SymlinksOwner, SymlinksOff}
+	if slices.Index(order, cmp.Or(f.Symlinks, SymlinksOwner)) > slices.Index(order, cmp.Or(old.Symlinks, SymlinksOwner)) {
+		return true
+	}
+	if old.Hidden.Off || f.Hidden.Off {
+		return !old.Hidden.Off
+	}
+	return slices.ContainsFunc(HiddenGroups, func(g EdgeHiddenGroup) bool { return old.Hidden.on(g) && !f.Hidden.on(g) }) ||
+		slices.ContainsFunc(old.Hidden.Extra, func(p string) bool {
+			return !slices.ContainsFunc(f.Hidden.Extra, func(q string) bool { return strings.EqualFold(p, q) })
+		})
 }
 
 func (m *Manager) Files(ctx context.Context) (EdgeFiles, error) {
@@ -65,13 +81,16 @@ func RegisterFiles(r *api.Registry, m *Manager) {
 	})
 
 	api.Register(r, api.Op{
-		ID: "updateWebServerFiles", Method: http.MethodPut, Path: "/webserver/files", Tag: tag, Scope: "webserver:write", Idempotent: true, Destructive: true,
+		ID: "updateWebServerFiles", Method: http.MethodPut, Path: "/webserver/files", Tag: tag, Scope: "webserver:write", Idempotent: true, Destructive: true, SudoIf: "the change hides fewer files or follows more symbolic links",
 		Summary:     "Change the hidden files and symbolic links policy",
 		Description: "Applies the configuration right away when the web server is running.",
 	}, func(ctx context.Context, in *filesIn) (*edgeChangeOut, error) {
 		before, err := m.Files(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if in.Body.opens(before) && !auth.Elevated(ctx) {
+			return nil, api.Forbidden("sudo_required", "confirm with a second factor to hide fewer files or to follow more symbolic links")
 		}
 		diff, err := m.SetFiles(ctx, in.Body, Meta{Actor: auth.ActorOf(ctx), Message: "hidden files"}, in.DryRun)
 		if err != nil {

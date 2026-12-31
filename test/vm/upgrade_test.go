@@ -5,6 +5,7 @@ package vm
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/agent"
+	"github.com/ingrest-dev/ingrest/internal/geoip/mmdbtest"
 	"github.com/ingrest-dev/ingrest/internal/store"
 )
 
@@ -141,8 +143,11 @@ func TestUpgrade(t *testing.T) {
 	phpID, oldGen := h.upgradePHP(t)
 	outside := h.outsideApp(t, knowsOutsideNames(t, commit))
 
+	fw := h.upgradeFirewall(t)
+
 	h.swapBinary(t, env(t, "VM_BINARY"))
 	check()
+	h.checkUpgradeFirewall(t, fw)
 
 	want := "0"
 	for _, v := range store.Migrations() {
@@ -166,8 +171,69 @@ func TestUpgrade(t *testing.T) {
 	h.Run(t, "ingrest doctor")
 }
 
+func (h *Host) firewallState(t *testing.T) string {
+	t.Helper()
+	var st struct {
+		Config map[string]any `json:"config"`
+		Active bool           `json:"active"`
+	}
+	h.API(t, "GET", "/firewall", nil, &st)
+	raw, err := json.Marshal(st.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Active {
+		t.Fatalf("the firewall is not loaded: %s", raw)
+	}
+	return string(raw)
+}
+
+func (h *Host) upgradeFirewall(t *testing.T) string {
+	t.Helper()
+	h.Arm(t, 20*time.Minute)
+	t.Cleanup(func() { _, _ = h.Try("ingrest firewall reset") })
+	h.Run(t, "mkdir -p "+geoDir)
+	h.installGeoDB(t, "country.mmdb", mmdbtest.Country(map[string]string{"198.18.0.0/24": "AQ"}))
+	h.installGeoDB(t, "asn.mmdb", mmdbtest.ASN(map[string]mmdbtest.AS{"198.18.1.0/24": {Number: 64500, Org: "test"}}))
+	h.restartPanel(t)
+	cfg := firewallConfig(sourceRule("accept", 18200, "@asn:64500"))
+	cfg["geo_block"] = []string{"AQ"}
+	cfg["exceptions"] = []string{"198.18.0.7"}
+	h.applyFirewall(t, cfg)
+	return h.firewallState(t)
+}
+
+func (h *Host) checkUpgradeFirewall(t *testing.T, before string) {
+	t.Helper()
+	if after := h.firewallState(t); after != before {
+		t.Fatalf("firewall settings changed in the upgrade:\n%s\n%s", before, after)
+	}
+	wantBlocked := func(country, asn bool) {
+		t.Helper()
+		out := h.Run(t, "nft list map inet ingrest intel4")
+		if strings.Contains(out, "intel_geo_aq") != country || strings.Contains(out, "198.18.1.0/24 : goto intel_asn_64500") != asn {
+			t.Fatalf("blocked country %v, blocked ASN %v expected:\n%s", country, asn, out)
+		}
+	}
+	wantBlocked(true, false)
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(before), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	h.applyFirewall(t, cfg)
+	if again := h.firewallState(t); again != before {
+		t.Fatalf("the settings of the old version do not save back:\n%s\n%s", before, again)
+	}
+	cfg["asn_block"] = []uint32{64500}
+	h.applyFirewall(t, cfg)
+	wantBlocked(true, true)
+	delete(cfg, "asn_block")
+	h.applyFirewall(t, cfg)
+	wantBlocked(true, false)
+}
+
 const (
-	fpmImage       = "php:8.6.0-fpm-alpine@sha256:31d659619113bbf45ca69dfb04c7220f095c2b814d58ea373204aaa237eeb2a1"
+	fpmImage       = "php:8.6.1-fpm-alpine@sha256:c4b07d9447585a52c9a8436ef86b416be68c9ba69cc6cfc174ad5a274be76499"
 	upgradePHPHost = "upphp.test.lan"
 	upgradePHPConf = "/opt/ingrest/edge/conf/current/http.d/upphp.conf"
 	upgradeOwnPHP  = "\n    location = /api.php {\n        fastcgi_pass upphp_fpm;\n        fastcgi_keep_conn on;\n" +

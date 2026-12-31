@@ -2,6 +2,7 @@ package apps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,10 +51,12 @@ type fakeComposeFile struct {
 }
 
 type fakeCompose struct {
+	upErr error
 	d     *fakeDocker
 	mu    sync.Mutex
 	calls []string
 	last  map[string][]byte
+	onUp  func()
 }
 
 func (c *fakeCompose) Run(_ context.Context, inv compose.Invocation) error {
@@ -75,7 +78,17 @@ func (c *fakeCompose) Run(_ context.Context, inv compose.Invocation) error {
 		if name := c.d.leftover(inv.Project); name != "" {
 			return fmt.Errorf("container %s of an interrupted recreate holds the service", name)
 		}
-		return c.d.composeUp(inv.Project, f)
+		if err := c.upErr; err != nil {
+			c.upErr = nil
+			return err
+		}
+		if err := c.d.composeUp(inv.Project, f); err != nil {
+			return err
+		}
+		if c.onUp != nil {
+			c.onUp()
+		}
+		return nil
 	case "down":
 		return c.d.composeUp(inv.Project, fakeComposeFile{})
 	case "logs":
@@ -451,6 +464,25 @@ func TestComposeStateSequence(t *testing.T) {
 	}
 
 	r.docker.stopAll()
+	release, ok := r.svc.runner.TryHold("app:" + r.row(t).ID)
+	if !ok {
+		t.Fatal("the app is still held after its deploy")
+	}
+	before := r.compose.count("up")
+	if held, err := r.svc.restoreHeld(t.Context(), cur(t, r, r.row(t))); held || err != nil || r.compose.count("up") != before {
+		t.Fatalf("a restore ran beside a job of the app: %v %v", held, err)
+	}
+	release()
+	if held, err := r.svc.restoreHeld(t.Context(), cur(t, r, r.row(t))); !held || err != nil {
+		t.Fatalf("restore after the job: %v %v", held, err)
+	}
+	r.check(t, "restore after the job")
+	if release, ok = r.svc.runner.TryHold("app:" + r.row(t).ID); !ok {
+		t.Fatal("the restore kept the app held")
+	}
+	release()
+
+	r.docker.stopAll()
 	if err := r.svc.restoreLive(t.Context(), cur(t, r, r.row(t))); err != nil {
 		t.Fatal(err)
 	}
@@ -803,6 +835,47 @@ func TestComposeBuildArgs(t *testing.T) {
 	svc.build = &types.BuildConfig{Context: dir, Dockerfile: "missing"}
 	if _, _, _, err := composeBuildArgs(work, svc); err == nil {
 		t.Fatal("a missing Dockerfile passed")
+	}
+}
+
+func TestComposeBuildSecretNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"Dockerfile", "token", "to,ken", `to"ken`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("FROM scratch\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		id, file string
+		ok       bool
+	}{
+		{"npmrc", "token", true},
+		{"my npm/rc=1", "token", true},
+		{"", "token", true},
+		{"a,b", "token", false},
+		{`a"b`, "token", false},
+		{"a\nb", "token", false},
+		{"npmrc", "to,ken", false},
+		{"npmrc", `to"ken`, false},
+		{"npmrc", "missing", false},
+		{"npmrc", ".", false},
+	} {
+		svc := &composeService{
+			name: "web", build: &types.BuildConfig{Context: dir, Secrets: []types.ServiceSecretConfig{{Source: "npm", Target: c.id}}},
+			secrets: types.Secrets{"npm": {File: filepath.Join(dir, c.file)}},
+		}
+		args, _, paths, err := composeBuildArgs(t.TempDir(), svc)
+		if (err == nil) != c.ok {
+			t.Fatalf("%q %q: %v", c.id, c.file, err)
+		}
+		if c.ok && (args[len(args)-1] != "id="+cmp.Or(c.id, "npm")+",src="+filepath.Join(dir, c.file) || !slices.Contains(paths, filepath.Join(dir, c.file))) {
+			t.Fatalf("%q: %v %v", c.id, args, paths)
+		}
+	}
+	svc := &composeService{name: "web", build: &types.BuildConfig{Context: dir, AdditionalContexts: types.Mapping{"a=b": dir}}}
+	if _, _, _, err := composeBuildArgs(t.TempDir(), svc); err == nil {
+		t.Fatal("a context name with = passed")
 	}
 }
 

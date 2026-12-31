@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/ingrest-dev/ingrest/internal/httpx"
 )
 
 type listenSet struct {
@@ -27,6 +29,7 @@ type listenSet struct {
 	index map[string]int
 	warn  map[string]bool
 	errc  chan error
+	proxy func(netip.Addr) bool
 }
 
 type bind struct {
@@ -102,10 +105,18 @@ type deviceConn struct {
 }
 
 func deviceOf(c net.Conn) string {
+	if d := connOf[*deviceConn](c); d != nil {
+		return d.dev
+	}
+	return ""
+}
+
+func connOf[T net.Conn](c net.Conn) T {
 	for {
+		if v, ok := c.(T); ok {
+			return v
+		}
 		switch v := c.(type) {
-		case *deviceConn:
-			return v.dev
 		case *tls.Conn:
 			c = v.NetConn()
 		case *sniffConn:
@@ -113,7 +124,8 @@ func deviceOf(c net.Conn) string {
 		case *trackedConn:
 			c = v.Conn
 		default:
-			return ""
+			var none T
+			return none
 		}
 	}
 }
@@ -124,10 +136,47 @@ type trackedListener struct {
 	conns   map[*trackedConn]struct{}
 	dropped bool
 	bind    bind
+	proxy   func(netip.Addr) bool
+	seq     uint64
 }
 
-func track(ln net.Listener, b bind) *trackedListener {
-	return &trackedListener{Listener: ln, conns: map[*trackedConn]struct{}{}, bind: b}
+var (
+	maxPendingPerAddr = 256
+	maxPending        = 2048
+)
+
+func track(ln net.Listener, b bind, proxy func(netip.Addr) bool) *trackedListener {
+	return &trackedListener{Listener: ln, conns: map[*trackedConn]struct{}{}, bind: b, proxy: proxy}
+}
+
+func (l *trackedListener) surplus(from netip.Addr) *trackedConn {
+	if len(l.conns) < maxPendingPerAddr {
+		return nil
+	}
+	var oldest, oldestHere *trackedConn
+	total, here := 0, 0
+	for c := range l.conns {
+		if c.signedIn.Load() {
+			continue
+		}
+		total++
+		if oldest == nil || c.seq < oldest.seq {
+			oldest = c
+		}
+		if c.from == from {
+			here++
+			if oldestHere == nil || c.seq < oldestHere.seq {
+				oldestHere = c
+			}
+		}
+	}
+	switch {
+	case here >= maxPendingPerAddr && (l.proxy == nil || !l.proxy(from)):
+		return oldestHere
+	case total >= maxPending:
+		return oldest
+	}
+	return nil
 }
 
 func (l *trackedListener) Accept() (net.Conn, error) {
@@ -135,15 +184,22 @@ func (l *trackedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	tc := &trackedConn{Conn: c, from: httpx.LimitAddr(addrOf(c.RemoteAddr()))}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.dropped {
+		l.mu.Unlock()
 		_ = c.Close()
 		return nil, net.ErrClosed
 	}
-	tc := &trackedConn{Conn: c}
+	old := l.surplus(tc.from)
+	l.seq++
+	tc.seq = l.seq
 	tc.l.Store(l)
 	l.conns[tc] = struct{}{}
+	l.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
 	return tc, nil
 }
 
@@ -236,8 +292,11 @@ func (b bind) accepts(c net.Conn) bool {
 
 type trackedConn struct {
 	net.Conn
-	l      atomic.Pointer[trackedListener]
-	closed atomic.Bool
+	l        atomic.Pointer[trackedListener]
+	closed   atomic.Bool
+	signedIn atomic.Bool
+	from     netip.Addr
+	seq      uint64
 }
 
 func (c *trackedConn) Close() error {
@@ -258,7 +317,18 @@ func (c *trackedConn) Close() error {
 type deviceKey struct{}
 
 func deviceContext(ctx context.Context, c net.Conn) context.Context {
+	if t := connOf[*trackedConn](c); t != nil {
+		ctx = context.WithValue(ctx, connKey{}, t)
+	}
 	return WithListenDevice(ctx, deviceOf(c))
+}
+
+type connKey struct{}
+
+func keepConn(ctx context.Context) {
+	if c, ok := ctx.Value(connKey{}).(*trackedConn); ok {
+		c.signedIn.Store(true)
+	}
 }
 
 func WithListenDevice(ctx context.Context, dev string) context.Context {
@@ -338,7 +408,7 @@ func (l *listenSet) reconcile() []error {
 			ln, err = b.listen(l.ctx)
 		}
 		if err == nil {
-			ln = track(ln, b)
+			ln = track(ln, b, l.proxy)
 		}
 		if err != nil {
 			if !l.warn[addr] {
@@ -388,6 +458,10 @@ func LocalAddr(ctx context.Context) netip.Addr {
 	if !ok {
 		return netip.Addr{}
 	}
+	return addrOf(a)
+}
+
+func addrOf(a net.Addr) netip.Addr {
 	ap, err := netip.ParseAddrPort(a.String())
 	if err != nil {
 		return netip.Addr{}

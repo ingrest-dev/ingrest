@@ -15,14 +15,11 @@ const (
 )
 
 func (g *Guard) attack() bool {
-	return g.cfg.Attack != nil && g.env.Now.Before(*g.cfg.Attack)
+	return g.cfg.attack(g.env.Now)
 }
 
 func (g *Guard) mode(s sites.Site) string {
-	if g.attack() {
-		return ModeChallenge
-	}
-	return g.cfg.Mode(s.ID)
+	return g.cfg.modeAt(s.ID, g.env.Now)
 }
 
 func (g *Guard) challengeSite(s sites.Site) bool {

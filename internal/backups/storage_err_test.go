@@ -41,7 +41,7 @@ func TestStorageReadErrorsAreBadGateway(t *testing.T) {
 	if snaps, err := s.Snapshots(ctx, set.ID, st.ID, time.Time{}); err != nil || len(snaps) != 0 {
 		t.Fatalf("reachable empty storage: %v %v", snaps, err)
 	}
-	if _, err := s.Contents(ctx, set.ID, st.ID, "../x", time.Time{}); status(err) != http.StatusUnprocessableEntity {
+	if _, _, err := s.Contents(ctx, set.ID, st.ID, "../x", time.Time{}); status(err) != http.StatusUnprocessableEntity {
 		t.Fatalf("bad snapshot id: %v", err)
 	}
 	snap := filepath.Join(dir, set.ID, "20261108T090039Z")
@@ -51,7 +51,7 @@ func TestStorageReadErrorsAreBadGateway(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(snap, archiveManifest), []byte(`{"items": [`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Contents(ctx, set.ID, st.ID, "20261108T090039Z", time.Time{})
+	_, _, err = s.Contents(ctx, set.ID, st.ID, "20261108T090039Z", time.Time{})
 	if ae := (*api.Error)(nil); !errors.As(apiErr(err), &ae) || ae.Status != http.StatusBadGateway || ae.Code != "snapshot_damaged" {
 		t.Fatalf("damaged manifest: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestStorageReadErrorsAreBadGateway(t *testing.T) {
 	if status(err) != http.StatusBadGateway || !strings.Contains(err.Error(), "storage disk: ") {
 		t.Fatalf("broken storage: %d %v", status(err), err)
 	}
-	if _, err := s.Contents(ctx, set.ID, st.ID, "20261108T090039Z", time.Time{}); status(err) != http.StatusBadGateway {
+	if _, _, err := s.Contents(ctx, set.ID, st.ID, "20261108T090039Z", time.Time{}); status(err) != http.StatusBadGateway {
 		t.Fatalf("broken storage contents: %d %v", status(err), err)
 	}
 	if _, err := s.Snapshots(ctx, set.ID, "01960000-0000-7000-8000-000000000001", time.Time{}); status(err) != http.StatusUnprocessableEntity {
@@ -123,7 +123,7 @@ func (c cutStore) Open(context.Context, string) (io.ReadCloser, error) {
 
 func TestArchiveManifestDamage(t *testing.T) {
 	ctx := t.Context()
-	if _, err := readArchiveManifest(ctx, cutStore{data: `{"items": []}`}, "s", "20261108T090039Z"); err == nil || errors.Is(err, ErrDamaged) {
+	if _, err := readArchiveManifest(ctx, cutStore{data: `{"items": []}`}, "s", "20261108T090039Z", nil); err == nil || errors.Is(err, ErrDamaged) {
 		t.Fatalf("cut read is not damage: %v", err)
 	}
 	dir := t.TempDir()
@@ -135,7 +135,7 @@ func TestArchiveManifestDamage(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(snap, archiveManifest), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := readArchiveManifest(ctx, localStore{root: dir}, "s", "20261108T090039Z")
+		_, err := readArchiveManifest(ctx, localStore{root: dir}, "s", "20261108T090039Z", nil)
 		if !errors.Is(err, ErrDamaged) {
 			t.Fatalf("manifest %.40q: %v", body, err)
 		}

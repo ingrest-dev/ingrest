@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,8 +120,52 @@ type Info struct {
 }
 
 type readers struct {
-	country *maxminddb.Reader
-	asn     *maxminddb.Reader
+	country     *maxminddb.Reader
+	asn         *maxminddb.Reader
+	countryNets netCache[string]
+	asnNets     netCache[uint32]
+}
+
+type netCache[K comparable] struct {
+	mu    sync.Mutex
+	lists map[K][]netip.Prefix
+}
+
+func (c *netCache[K]) get(db *maxminddb.Reader, keys []K, key func(maxminddb.Result) (K, error)) (map[K][]netip.Prefix, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	found := map[K][]netip.Prefix{}
+	for _, k := range keys {
+		if _, ok := c.lists[k]; !ok {
+			found[k] = nil
+		}
+	}
+	if len(found) > 0 {
+		for res := range db.Networks(maxminddb.SkipEmptyValues()) {
+			k, err := key(res)
+			if err != nil {
+				return nil, err
+			}
+			if list, ok := found[k]; ok {
+				p := res.Prefix()
+				if p.Addr().Is4In6() {
+					p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+				}
+				found[k] = append(list, p)
+			}
+		}
+		if c.lists == nil {
+			c.lists = map[K][]netip.Prefix{}
+		}
+		maps.Copy(c.lists, found)
+	}
+	out := map[K][]netip.Prefix{}
+	for _, k := range keys {
+		if list := c.lists[k]; len(list) > 0 {
+			out[k] = slices.Clone(list)
+		}
+	}
+	return out, nil
 }
 
 type Service struct {
@@ -255,61 +301,37 @@ func (s *Service) Lookup(ip netip.Addr) Info {
 }
 
 func (s *Service) CountryNetworks(codes []string) (map[string][]netip.Prefix, error) {
-	r := s.current.Load().country
-	if r == nil {
+	r := s.current.Load()
+	if r.country == nil {
 		return nil, errors.New("country database is not installed")
 	}
-	want := map[string]bool{}
-	for _, c := range codes {
-		want[strings.ToUpper(c)] = true
+	keys := make([]string, len(codes))
+	for i, c := range codes {
+		keys[i] = strings.ToUpper(c)
 	}
-	out := map[string][]netip.Prefix{}
-	for res := range r.Networks(maxminddb.SkipEmptyValues()) {
+	return r.countryNets.get(r.country, keys, func(res maxminddb.Result) (string, error) {
 		var rec struct {
 			Country struct {
 				ISOCode string `maxminddb:"iso_code"`
 			} `maxminddb:"country"`
 		}
-		if err := res.Decode(&rec); err != nil {
-			return nil, err
-		}
-		if want[rec.Country.ISOCode] {
-			p := res.Prefix()
-			if p.Addr().Is4In6() {
-				p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
-			}
-			out[rec.Country.ISOCode] = append(out[rec.Country.ISOCode], p)
-		}
-	}
-	return out, nil
+		err := res.Decode(&rec)
+		return rec.Country.ISOCode, err
+	})
 }
 
 func (s *Service) ASNNetworks(numbers []uint32) (map[uint32][]netip.Prefix, error) {
-	r := s.current.Load().asn
-	if r == nil {
+	r := s.current.Load()
+	if r.asn == nil {
 		return nil, errors.New("ASN database is not installed")
 	}
-	want := map[uint32]bool{}
-	for _, n := range numbers {
-		want[n] = true
-	}
-	out := map[uint32][]netip.Prefix{}
-	for res := range r.Networks(maxminddb.SkipEmptyValues()) {
+	return r.asnNets.get(r.asn, numbers, func(res maxminddb.Result) (uint32, error) {
 		var rec struct {
 			Number uint32 `maxminddb:"autonomous_system_number"`
 		}
-		if err := res.Decode(&rec); err != nil {
-			return nil, err
-		}
-		if want[rec.Number] {
-			p := res.Prefix()
-			if p.Addr().Is4In6() {
-				p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
-			}
-			out[rec.Number] = append(out[rec.Number], p)
-		}
-	}
-	return out, nil
+		err := res.Decode(&rec)
+		return rec.Number, err
+	})
 }
 
 func (s *Service) settings(ctx context.Context) (Settings, error) {

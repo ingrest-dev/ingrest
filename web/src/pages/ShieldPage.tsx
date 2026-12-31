@@ -89,6 +89,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/kit/tabs"
 import { formatTime } from "@/composables/datetime";
 import { describeError, notifyError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { useSubscription } from "@/composables/realtime";
+import { withSudo } from "@/composables/sudo";
 import { queries } from "@/queries";
 import { currentLocale, tx } from "@/i18n";
 import { Chip } from "@/components/kit/chip";
@@ -196,11 +197,13 @@ export default function ShieldPage(_props: Props) {
     setAttackBusy(true);
     const on = !attackUntil;
     try {
-      await setShieldAttack({
-        body: {
-          minutes: on ? 60 : 0,
-        },
-      });
+      await withSudo(() =>
+        setShieldAttack({
+          body: {
+            minutes: on ? 60 : 0,
+          },
+        }),
+      );
       await qc.invalidateQueries({
         queryKey: ["shield"],
       });
@@ -321,14 +324,16 @@ export default function ShieldPage(_props: Props) {
     const prev = s.mode;
     patchMode(s.id, mode);
     try {
-      const { data } = await setShieldSiteMode({
-        path: {
-          id: s.id,
-        },
-        body: {
-          mode,
-        },
-      });
+      const { data } = await withSudo(() =>
+        setShieldSiteMode({
+          path: {
+            id: s.id,
+          },
+          body: {
+            mode,
+          },
+        }),
+      );
       if (data?.conflicts.length) {
         notifyWarning(
           t("shield.sites.conflictNote", {
@@ -375,12 +380,14 @@ export default function ShieldPage(_props: Props) {
   ) {
     setPresetBusy(key);
     try {
-      await setShieldPreset({
-        path: {
-          key,
-        },
-        body,
-      });
+      await withSudo(() =>
+        setShieldPreset({
+          path: {
+            key,
+          },
+          body,
+        }),
+      );
       await qc.invalidateQueries({
         queryKey: ["shield"],
       });
@@ -433,11 +440,13 @@ export default function ShieldPage(_props: Props) {
   function moveRules(next: typeof rules) {
     const before = rules;
     updateRules(next);
-    orderShieldRules({
-      body: {
-        ids: next.map((r) => r.id),
-      },
-    }).catch((err: unknown) => {
+    withSudo(() =>
+      orderShieldRules({
+        body: {
+          ids: next.map((r) => r.id),
+        },
+      }),
+    ).catch((err: unknown) => {
       updateRules(before);
       notifyError(err);
     });

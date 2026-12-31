@@ -49,6 +49,7 @@ func TestPHPFrontController(t *testing.T) {
 		"locations": []map[string]any{
 			{"path": `\.php$`, "match": "regex", "action": "fastcgi", "upstream": "php", "script_root": "/var/www/html"},
 			{"path": "/members/", "action": "inherit"},
+			{"path": "/staff", "action": "inherit", "access": map[string]any{"rules": []map[string]any{{"action": "deny", "source": "all"}}}},
 		},
 	})
 	h.API(t, "PUT", "/shield/sites/"+id, map[string]any{"mode": "off"}, nil)
@@ -67,6 +68,9 @@ func TestPHPFrontController(t *testing.T) {
 		if body := h.waitPage(t, domain, target, http.StatusNotFound, ""); strings.Contains(body, "upload-ran") {
 			t.Fatalf("%s ran PHP from an upload folder", target)
 		}
+	}
+	for target, status := range map[string]int{"/staff/list": http.StatusForbidden, "/index.php/staff/list": http.StatusForbidden, "/index.phpstaff": http.StatusNotFound} {
+		h.waitPage(t, domain, target, status, "")
 	}
 	h.waitPage(t, domain, "/uploads/x.php/y", http.StatusOK, "front /uploads/x.php/y via /index.php")
 

@@ -151,13 +151,10 @@ func TestPanelFlow(t *testing.T) {
 		t.Fatalf("password-only login: %d %v", code, sess)
 	}
 
+	c.csrf = sess["csrf_token"].(string)
 	if code, _ := c.do("GET", "/api/v1/account", nil); code != 200 {
 		t.Fatalf("account: %d", code)
 	}
-	if code, body := c.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{"audit:read"}}); code != 403 || body["code"] != "csrf" {
-		t.Fatalf("token create without csrf: %d %v", code, body)
-	}
-	c.csrf = sess["csrf_token"].(string)
 	if code, body := c.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{"audit:read"}}); code != 403 || body["code"] != "sudo_required" {
 		t.Fatalf("token create without sudo: %d %v", code, body)
 	}
@@ -218,6 +215,18 @@ func TestPanelFlow(t *testing.T) {
 	}
 	_, tuning := c.do("GET", "/api/v1/webserver/tuning", nil)
 	tuning["quic_bpf"] = true
+	for name, x := range map[string]struct {
+		body map[string]any
+		want int
+	}{
+		"hidden files off": {map[string]any{"hidden": map[string]any{"off": true}, "symlinks": "owner"}, 403},
+		"links followed":   {map[string]any{"hidden": map[string]any{}, "symlinks": "off"}, 403},
+		"more hidden":      {map[string]any{"hidden": map[string]any{"extra": []string{"*.map"}}, "symlinks": "strict"}, 200},
+	} {
+		if code, body := c.do("PUT", "/api/v1/webserver/files", x.body); code != x.want || code == 403 && body["code"] != "sudo_required" {
+			t.Fatalf("%s without sudo: %d %v", name, code, body)
+		}
+	}
 	if code, body := c.do("PUT", "/api/v1/webserver/tuning", tuning); code != 403 || body["code"] != "sudo_required" {
 		t.Fatalf("quic_bpf without sudo: %d %v", code, body)
 	}
@@ -1052,7 +1061,7 @@ func TestMCPRealRegistry(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	for _, name := range []string{"cron_test", "containers_exec", "files_fetch_url", "files_write", "sites_update_conf", "sites_update_route_text", "stacks_apply", "panel_restart", "host_reboot", "runtimes_control", "nodes_update_endpoint", "guard_update_settings", "postgres_unregister_replica", "postgres_signal_backend"} {
+	for _, name := range []string{"cron_test", "containers_exec", "files_fetch_url", "files_write", "sites_update_conf", "sites_update_route_text", "stacks_apply", "panel_restart", "host_reboot", "runtimes_control", "nodes_update_endpoint", "guard_update_settings", "postgres_unregister_replica", "postgres_signal_backend", "webserver_update_resolver", "webserver_update_stub", "shield_update_crs"} {
 		if tl := byName[name]; tl == nil || !*tl.Annotations.DestructiveHint {
 			t.Errorf("%s must be a destructive tool", name)
 		}

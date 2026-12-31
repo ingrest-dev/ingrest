@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { sudoDone, sudoOpen } from "@/composables/sudo";
 import { render } from "../../../test/render";
 import ShieldSettingsSheet from "./ShieldSettingsSheet";
 
@@ -18,6 +19,8 @@ let serverAutoban = { ...autoban };
 let fingerprints = false;
 let bits = 17;
 let failFingerprints = false;
+let locked = false;
+let lockedFingerprints = false;
 const calls: { method: string; path: string; body: unknown }[] = [];
 
 function json(data: unknown) {
@@ -30,6 +33,8 @@ beforeEach(() => {
   fingerprints = false;
   bits = 17;
   failFingerprints = false;
+  locked = false;
+  lockedFingerprints = false;
   vi.stubGlobal("fetch", async (input: Request) => {
     const path = new URL(input.url).pathname;
     const body = await input.json().catch(() => null);
@@ -51,10 +56,18 @@ beforeEach(() => {
             headers: { "Content-Type": "application/problem+json" },
           },
         );
+      if (lockedFingerprints)
+        return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
       fingerprints = (body as { enabled: boolean }).enabled;
       return json({ changed: true, conflicts: [] });
     }
-    if (path === "/api/v1/shield/autoban") return json(serverAutoban);
+    if (path === "/api/v1/shield/autoban") {
+      if (input.method === "PUT") {
+        if (locked) return Response.json({ status: 403, code: "sudo_required" }, { status: 403 });
+        serverAutoban = body as typeof autoban;
+      }
+      return json(serverAutoban);
+    }
     if (path === "/api/v1/shield")
       return json({
         fingerprints,
@@ -186,6 +199,63 @@ describe("ShieldSettingsSheet TLS fingerprints", () => {
       "25",
     );
   });
+});
+
+it("asks for sudo to turn autoban on and keeps the draft when it is canceled", async () => {
+  locked = true;
+  let confirm = false;
+  let asked = 0;
+  const stop = sudoOpen.subscribe(() => {
+    if (!sudoOpen.get()) return;
+    asked++;
+    if (confirm) locked = false;
+    queueMicrotask(() => sudoDone(confirm));
+  });
+  try {
+    await using screen = await render(<Harness />);
+    await openSheet(screen);
+    const ban = page.getByRole("switch").first();
+    await userEvent.click(ban);
+    await expect.element(ban).toBeChecked();
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(asked).toBe(1));
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect.element(ban).toBeChecked();
+    expect(serverAutoban.enabled).toBe(false);
+    expect(puts()).toHaveLength(0);
+
+    confirm = true;
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(serverAutoban.enabled).toBe(true));
+    await vi.waitFor(() =>
+      expect(page.getByRole("switch", { name: "TLS fingerprints" }).query()).toBeNull(),
+    );
+    expect(asked).toBe(2);
+  } finally {
+    stop();
+  }
+});
+
+it("asks for sudo to switch TLS fingerprints", async () => {
+  lockedFingerprints = true;
+  const stop = sudoOpen.subscribe(() => {
+    if (!sudoOpen.get()) return;
+    lockedFingerprints = false;
+    queueMicrotask(() => sudoDone(true));
+  });
+  try {
+    await using screen = await render(<Harness />);
+    await openSheet(screen);
+    await userEvent.click(page.getByRole("switch", { name: "TLS fingerprints" }));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(fingerprints).toBe(true));
+    await vi.waitFor(() =>
+      expect(page.getByRole("switch", { name: "TLS fingerprints" }).query()).toBeNull(),
+    );
+    expect(puts().map((c) => c.body)).toEqual([{ enabled: true }, { enabled: true }]);
+  } finally {
+    stop();
+  }
 });
 
 it("browser check settings say how a web app manifest passes the check", async () => {

@@ -48,7 +48,7 @@ func init() {
 }
 
 func Unauthorized() error {
-	return NewError(http.StatusUnauthorized, "unauthorized", "authentication required")
+	return NewError(http.StatusUnauthorized, "unauthorized", "authentication required: send an API token, or the session cookie together with X-CSRF-Token")
 }
 
 func Forbidden(code, msg string) error { return NewError(http.StatusForbidden, code, msg) }

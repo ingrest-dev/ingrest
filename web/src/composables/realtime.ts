@@ -7,6 +7,7 @@ import {
 import { useEffect, useEffectEvent } from "react";
 import { createStore, useStore } from "@/lib/store";
 import type { RealtimeTopics } from "@/api/gen";
+import { socketProtocols } from "@/api/csrf";
 import { lastWrite, onWrite } from "@/api/http";
 import { finishedStatuses } from "@/composables/jobStatus";
 import { isRemote, withNode } from "@/composables/node";
@@ -67,7 +68,7 @@ function sendSub(s: Subscription) {
 function connect() {
   if (stopped || ws) return;
   clearTimeout(retryTimer);
-  const sock = new WebSocket(url());
+  const sock = new WebSocket(url(), socketProtocols());
   ws = sock;
   sock.onopen = () => {
     backoff = 500;

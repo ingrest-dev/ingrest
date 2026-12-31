@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -286,6 +287,11 @@ func (s *Service) sweepWork(ctx context.Context) {
 	}
 }
 
+const (
+	restoreTries = 36
+	restoreLimit = 10 * time.Minute
+)
+
 func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) {
 	pending := map[string]db.AppRelease{}
 	for _, r := range rels {
@@ -293,13 +299,22 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 			pending[r.AppID] = r
 		}
 	}
-	for range 36 {
+	tries := map[string]int{}
+	for {
 		for id, rel := range pending {
-			if err := s.restoreLive(ctx, rel); err != nil {
-				slog.Debug("restore interrupted release", "app", id, "err", err)
+			held, err := s.restoreHeld(ctx, rel)
+			if err == nil && held {
+				delete(pending, id)
 				continue
 			}
-			delete(pending, id)
+			if !held {
+				continue
+			}
+			slog.Debug("restore interrupted release", "app", id, "err", err)
+			if tries[id]++; tries[id] >= restoreTries {
+				slog.Warn("could not restore the live release after an interrupted deploy", "app", id, "err", err)
+				delete(pending, id)
+			}
 		}
 		if len(pending) == 0 {
 			return
@@ -310,9 +325,19 @@ func (s *Service) recoverInterrupted(ctx context.Context, rels []db.AppRelease) 
 		case <-time.After(5 * time.Second):
 		}
 	}
-	for id := range pending {
-		slog.Warn("could not restore the live release after an interrupted deploy", "app", id)
+}
+
+func (s *Service) restoreHeld(ctx context.Context, rel db.AppRelease) (bool, error) {
+	if s.runner != nil {
+		release, ok := s.runner.TryHold("app:" + rel.AppID)
+		if !ok {
+			return false, nil
+		}
+		defer release()
 	}
+	ctx, cancel := context.WithTimeout(jobs.WithPanelStop(ctx), restoreLimit)
+	defer cancel()
+	return true, s.restoreLive(ctx, rel)
 }
 
 func (s *Service) restoreLive(ctx context.Context, rel db.AppRelease) error {
@@ -828,6 +853,11 @@ func publishTree(tmp, final string) error {
 	return err
 }
 
+func (d *deployRun) buildRequest(dir string) buildRequest {
+	box := d.s.deps.Box
+	return buildRequest{spec: d.spec, workdir: d.workdir, context: dir, logf: d.logf, log: d.log, mask: d.mask, salt: box.Derive("app-build-salt:"+d.src.ID, 16), cache: hex.EncodeToString(box.Derive("app-build-cache:"+d.app.ID, 16)), fork: d.preview != nil && d.preview.Fork}
+}
+
 func (d *deployRun) runBuild(ctx context.Context, ctxDir string) error {
 	s := d.s
 	b, err := s.ensureBuilder(ctx, d.logf)
@@ -837,7 +867,8 @@ func (d *deployRun) runBuild(ctx context.Context, ctxDir string) error {
 	if err := b.limit(ctx, d.spec.Build.CPU, d.spec.Build.Memory); err != nil {
 		d.logf("warning: build limits were not applied: %v", err)
 	}
-	req := buildRequest{spec: d.spec, env: d.env, workdir: d.workdir, context: ctxDir, logf: d.logf, log: d.log, mask: d.mask, salt: s.deps.Box.Derive("app-build-salt:"+d.src.ID, 16), cache: d.src.ID}
+	req := d.buildRequest(ctxDir)
+	req.env = d.env
 	if d.spec.Static() {
 		base := filepath.Join(s.deps.SitesRoot, d.app.Name, "releases")
 		name := fmt.Sprintf("%d-%s", d.rel.Seq, short(d.rel.CommitSha))
