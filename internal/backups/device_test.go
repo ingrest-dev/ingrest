@@ -589,15 +589,36 @@ func TestDeviceLeavesRightAfterTheSnapshot(t *testing.T) {
 	withRestic(t, r.s)
 	r.s.devices.grace = 300 * time.Millisecond
 	r.create("@daily")
+	r.ran("partial", "excluded from the snapshot", 25*time.Hour)
+	failures := func() int {
+		t.Helper()
+		h, err := r.s.Health(t.Context())
+		if err != nil || len(h) != 1 {
+			t.Fatalf("health %+v: %v", h, err)
+		}
+		return len(h[0].Failures)
+	}
 	r.pc.LeaveWhenSaved.Store(true)
 	r.connect()
 	r.s.tick(t.Context())
 	d := r.settled()
-	if d.LastRun.Status != "succeeded" || len(d.LastRun.Warnings) != 1 || d.Connected {
-		t.Fatalf("a whole copy is reported as broken: %+v", d.LastRun)
+	if d.LastRun.Status != "failed" || d.LastRun.Reason != ReasonDeviceOffline || d.Connected || !d.Due {
+		t.Fatalf("an unchecked copy is not done again: %+v", d.LastRun)
 	}
-	if h, err := r.s.Health(t.Context()); err != nil || len(h) != 1 || len(h[0].Failures) != 0 {
-		t.Fatalf("health %+v: %v", h, err)
+	if n := failures(); n != 1 {
+		t.Fatalf("an unchecked copy changes the known failures: %d", n)
+	}
+	first := d.LastRun.ID
+	r.s.devices.grace = deviceGrace
+	r.pc = &devlinktest.Device{Dir: r.pc.Dir}
+	t.Cleanup(r.pc.Disconnect)
+	r.connect()
+	r.s.tick(t.Context())
+	if d = r.settled(); d.LastRun.ID == first || d.LastRun.Status != "succeeded" || d.LastRun.Added > 64<<10 {
+		t.Fatalf("the next connection does not finish it: %+v", d.LastRun)
+	}
+	if n := failures(); n != 0 {
+		t.Fatalf("%d failures after a checked copy", n)
 	}
 }
 
