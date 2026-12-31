@@ -172,7 +172,8 @@ func TestTopProcesses(t *testing.T) {
 	wg.Wait()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := svc.TopProcesses(ctx, 2); err == nil {
+	idle := &Service{procs: newProcFeed(root)}
+	if _, err := idle.TopProcesses(ctx, 2); err == nil {
 		t.Fatal("a cancelled read gave processes")
 	}
 }
