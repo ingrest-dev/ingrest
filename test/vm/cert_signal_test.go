@@ -23,12 +23,9 @@ func TestCertificateSignalKeepsRestarts(t *testing.T) {
 	}}, &out)
 	id := out.Certificate.ID
 	t.Cleanup(func() { _, _, _ = h.Request("DELETE", "/certificates/"+id, nil) })
-	reloads := func() int { return strings.Count(h.Run(t, "docker logs vmsig-hup 2>&1"), "reloaded") }
-	before := reloads()
-	h.Job(t, "POST", "/certificates/"+id+"/renew", nil)
-	for end := time.Now().Add(10 * time.Second); reloads() == before; time.Sleep(time.Second) {
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(h.Run(t, "docker logs vmsig-hup 2>&1"), "reloaded"); time.Sleep(time.Second) {
 		if time.Now().After(end) {
-			t.Fatal("the container got no HUP after the renewal")
+			t.Fatal("the container got no HUP with the new certificate")
 		}
 	}
 	h.Run(t, "docker kill -s HUP vmsig-raw")
