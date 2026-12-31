@@ -222,13 +222,11 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {
 			continue
 		}
-		if !slices.ContainsFunc(c.Mounts, func(m container.MountPoint) bool {
-			if !m.RW {
-				return false
-			}
-			source, _ := mountSource(ctx, api, m)
-			return holds(source, paths)
-		}) {
+		writes, err := writesTo(ctx, api, c, paths)
+		if err != nil {
+			return w, err
+		}
+		if !writes {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -243,6 +241,22 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 		}
 	}
 	return w, nil
+}
+
+func writesTo(ctx context.Context, api *client.Client, c container.Summary, paths []string) (bool, error) {
+	for _, m := range c.Mounts {
+		if !m.RW {
+			continue
+		}
+		source, err := mountSource(ctx, api, m)
+		if err != nil && !cerrdefs.IsNotFound(err) {
+			return false, fmt.Errorf("find the folder of volume %s in %s: %w", m.Name, canonicalName(c), err)
+		}
+		if holds(source, paths) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func holds(dir string, paths []string) bool {

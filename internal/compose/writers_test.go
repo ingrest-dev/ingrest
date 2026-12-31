@@ -255,6 +255,19 @@ func TestStopWriters(t *testing.T) {
 	w.Restart(t.Context(), fine)
 	expect("Docker comes back", out, "", "device", "looping", "parent")
 
+	blind := faulty(func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/volumes/held") {
+			return false
+		}
+		http.Error(w, `{"message":"try again"}`, http.StatusInternalServerError)
+		return true
+	})
+	fault.Store(&blind)
+	w, out = stop(t.Context(), true, "parent", "looping")
+	fault.Store(nil)
+	w.Restart(t.Context(), fine)
+	expect("a volume that cannot be read", out, "", "looping", "parent")
+
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil
 		w, err := StopWriters(t.Context(), io.Discard, rt, "app", paths)
