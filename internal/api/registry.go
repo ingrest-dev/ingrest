@@ -59,7 +59,7 @@ type Op struct {
 func (o *Op) MCP() bool { return !o.NoMCP && !o.Public && !o.SessionOnly }
 
 func (o *Op) Permit(p *auth.Principal) error {
-	if o.Scope != "" && !p.Allows(o.Scope) {
+	if o.Scope != "" && !p.MayRun(o.Scope) {
 		return Forbidden("scope", "token lacks scope "+o.Scope)
 	}
 	if o.Sudo && p.IsSession() && !p.InSudo(time.Now()) {

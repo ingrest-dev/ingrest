@@ -210,7 +210,7 @@ func channelAllowed(ctx context.Context) error {
 	switch {
 	case p == nil:
 		return api.Unauthorized()
-	case !p.Allows(auth.ScopeBackupsDevice):
+	case !p.MayRun(auth.ScopeBackupsDevice):
 		return api.Forbidden("scope", "the token has no scope "+auth.ScopeBackupsDevice)
 	}
 	return nil

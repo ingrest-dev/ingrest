@@ -56,3 +56,21 @@ func TestActorAndElevatedFromContext(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionsSeeComputerBackupsButDoNotRunThem(t *testing.T) {
+	ui := &Principal{Source: SourceUI, SessionID: "s", SudoUntil: time.Now().Add(time.Minute)}
+	app := &Principal{Source: SourceToken, TokenID: "t", Scopes: []string{ScopeBackupsDevice}}
+	all := &Principal{Source: SourceToken, TokenID: "t", Scopes: []string{"*", ScopeSudo}}
+	for _, c := range []struct {
+		name     string
+		p        *Principal
+		see, run bool
+	}{{"session", ui, true, false}, {"app", app, true, true}, {"full token", all, false, false}} {
+		if c.p.Allows(ScopeBackupsDevice) != c.see || c.p.MayRun(ScopeBackupsDevice) != c.run {
+			t.Errorf("%s: sees %v, runs %v", c.name, c.p.Allows(ScopeBackupsDevice), c.p.MayRun(ScopeBackupsDevice))
+		}
+	}
+	if !ui.MayRun("sites:write") {
+		t.Error("a session lost its other rights")
+	}
+}

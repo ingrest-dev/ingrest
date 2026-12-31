@@ -55,7 +55,7 @@ func (p *Principal) Elevated(now time.Time) bool {
 
 func (p *Principal) Allows(scope string) bool {
 	if p.IsSession() {
-		return scope != ScopeBackupsDevice
+		return true
 	}
 	for _, s := range p.Scopes {
 		if ScopeGrants(s, scope) {
@@ -63,6 +63,10 @@ func (p *Principal) Allows(scope string) bool {
 		}
 	}
 	return false
+}
+
+func (p *Principal) MayRun(scope string) bool {
+	return p.Allows(scope) && (scope != ScopeBackupsDevice || !p.IsSession())
 }
 
 func ScopeGrants(granted, need string) bool {
