@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -77,30 +78,71 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	if w.stopping {
 		busy, left = left[:1], left[1:]
 	}
-	var errs []error
-	w.answered = time.Now()
-	for retry := true; ; {
-		if retry {
-			left, errs, retry = w.startAll(ctx, left, check)
-		}
-		if len(busy) > 0 {
-			running, err := w.running(ctx, busy[0].ID)
-			w.heard(err)
-			if err == nil && !running {
-				errs = append(silent(busy), errs...)
-				left, busy, retry = append(busy, left...), nil, true
+	second := *w
+	second.out = &lockedWriter{out: w.out}
+	w.out = second.out
+	var late []container.Summary
+	var errs, lateErrs []error
+	stopped := true
+	var wg sync.WaitGroup
+	if len(busy) > 0 {
+		wg.Go(func() {
+			if stopped = second.ended(ctx, busy[0].ID); stopped {
+				late, lateErrs = second.bringUp(ctx, busy, check)
 			}
-		}
-		if len(busy) == 0 && !retry || time.Since(w.answered) > w.limits.docker || !pause(ctx) {
-			break
-		}
+		})
 	}
-	for _, c := range busy {
-		_, _ = fmt.Fprintf(w.out, "warning: %s did not stop in time and is not started again\n", canonicalName(c))
+	left, errs = w.bringUp(ctx, left, check)
+	wg.Wait()
+	errs = append(lateErrs, errs...)
+	if len(busy) > 0 && stopped && len(errs) > 0 && ctx.Err() == nil {
+		_, errs = w.bringUp(ctx, append(late, left...), check)
+	}
+	if !stopped {
+		_, _ = fmt.Fprintf(w.out, "warning: %s did not stop in time and is not started again\n", canonicalName(busy[0]))
 	}
 	for _, err := range errs {
 		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
 	}
+}
+
+type lockedWriter struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.out.Write(p)
+}
+
+func (w *Stopped) bringUp(ctx context.Context, left []container.Summary, check func(paths []string) error) ([]container.Summary, []error) {
+	w.answered = time.Now()
+	for {
+		rest, errs, retry := w.startAll(ctx, left, check)
+		if left = rest; !retry || !w.again(ctx) {
+			return left, errs
+		}
+	}
+}
+
+func (w *Stopped) ended(ctx context.Context, id string) bool {
+	w.answered = time.Now()
+	for {
+		running, err := w.running(ctx, id)
+		w.heard(err)
+		if err == nil && !running {
+			return true
+		}
+		if !w.again(ctx) {
+			return false
+		}
+	}
+}
+
+func (w *Stopped) again(ctx context.Context) bool {
+	return time.Since(w.answered) <= w.limits.docker && pause(ctx)
 }
 
 func (w *Stopped) heard(err error) bool {
@@ -218,17 +260,20 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 		return nil, fmt.Errorf("list the containers of %s: %w", project, err)
 	}
 	w := &Stopped{api: api, out: out, limits: restartLimits{total: restartWait, shutdown: shutdownWait, docker: dockerWait, inspect: inspectWait, start: dockerWait}}
+	var writers []container.Summary
 	for _, c := range res.Items {
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {
 			continue
 		}
 		writes, err := writesTo(ctx, api, c, paths)
 		if err != nil {
-			return w, err
+			return nil, err
 		}
-		if !writes {
-			continue
+		if writes {
+			writers = append(writers, c)
 		}
+	}
+	for _, c := range writers {
 		if err := ctx.Err(); err != nil {
 			return w, err
 		}
@@ -244,19 +289,19 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 }
 
 func writesTo(ctx context.Context, api *client.Client, c container.Summary, paths []string) (bool, error) {
+	var unread error
 	for _, m := range c.Mounts {
 		if !m.RW {
 			continue
 		}
 		source, err := mountSource(ctx, api, m)
 		if err != nil && !cerrdefs.IsNotFound(err) {
-			return false, fmt.Errorf("find the folder of volume %s in %s: %w", m.Name, canonicalName(c), err)
-		}
-		if holds(source, paths) {
+			unread = fmt.Errorf("find the folder of volume %s in %s: %w", m.Name, canonicalName(c), err)
+		} else if holds(source, paths) {
 			return true, nil
 		}
 	}
-	return false, nil
+	return false, unread
 }
 
 func holds(dir string, paths []string) bool {
@@ -267,7 +312,7 @@ func holds(dir string, paths []string) bool {
 }
 
 func mountSource(ctx context.Context, api *client.Client, m container.MountPoint) (string, error) {
-	if m.Type != mount.TypeVolume || m.Name == "" {
+	if m.Type != mount.TypeVolume || m.Name == "" || m.Driver != "" && m.Driver != "local" {
 		return m.Source, nil
 	}
 	v, err := api.VolumeInspect(ctx, m.Name, client.VolumeInspectOptions{})

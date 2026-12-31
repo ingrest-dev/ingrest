@@ -263,10 +263,39 @@ func TestStopWriters(t *testing.T) {
 		return true
 	})
 	fault.Store(&blind)
-	w, out = stop(t.Context(), true, "parent", "looping")
-	fault.Store(nil)
+	if w, _ = stop(t.Context(), true); w.Any() {
+		t.Fatalf("a volume that cannot be read: something is stopped")
+	}
+	device := boxes[len(boxes)-1]["Mounts"].([]any)
+	boxes[len(boxes)-1]["Mounts"] = append([]any{map[string]any{"Type": "volume", "Name": "held", "Driver": "local", "RW": true}}, bind("/srv/app/data", true))
+	w, _ = stop(t.Context(), false, all...)
 	w.Restart(t.Context(), fine)
-	expect("a volume that cannot be read", out, "", "looping", "parent")
+	boxes[len(boxes)-1]["Mounts"] = []any{map[string]any{"Type": "volume", "Name": "held", "Driver": "nfs", "Source": "/mnt/nfs", "RW": true}}
+	w, _ = stop(t.Context(), false, "parent", "looping")
+	w.Restart(t.Context(), fine)
+	boxes[len(boxes)-1]["Mounts"] = device
+	fault.Store(nil)
+
+	failStop, exited = "looping", make(chan struct{})
+	ctx, cancel = context.WithCancel(t.Context())
+	onStop = func() {
+		cancel()
+		close(exited)
+	}
+	w, out = stop(ctx, true, "parent")
+	w.limits.shutdown = time.Second
+	hung := faulty(func(_ http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/parent/start") {
+			return false
+		}
+		<-r.Context().Done()
+		return true
+	})
+	fault.Store(&hung)
+	w.Restart(ctx, fine)
+	expect("another start hangs while one stops", out, "parent did not start again", "saw the end of looping", "looping")
+	fault.Store(nil)
+	failStop, onStop = "", nil
 
 	for _, paths := range [][]string{nil, {"/srv/else"}} {
 		stopped, started = nil, nil
