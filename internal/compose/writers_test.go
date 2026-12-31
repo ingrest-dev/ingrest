@@ -159,7 +159,7 @@ func TestStopWriters(t *testing.T) {
 	}
 	onlyRestart := func(f func(w http.ResponseWriter, r *http.Request)) {
 		on := faulty(func(w http.ResponseWriter, r *http.Request) bool {
-			if !strings.HasSuffix(r.URL.Path, "/looping/json") && !strings.HasSuffix(r.URL.Path, "/start") {
+			if !strings.HasSuffix(r.URL.Path, "/looping/json") && !strings.HasSuffix(r.URL.Path, "/start") && !strings.HasSuffix(r.URL.Path, "/_ping") {
 				return false
 			}
 			f(w, r)
@@ -206,6 +206,44 @@ func TestStopWriters(t *testing.T) {
 
 	fault.Store(nil)
 	failStop, onStop = "", nil
+	w, out = stop(t.Context(), false, all...)
+	w.limits.total, w.limits.docker, w.limits.start = 2*time.Second, 300*time.Millisecond, 200*time.Millisecond
+	slow := faulty(func(_ http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/device/start") {
+			return false
+		}
+		<-r.Context().Done()
+		return true
+	})
+	fault.Store(&slow)
+	w.Restart(t.Context(), fine)
+	expect("the first start hangs", out, "device did not start again", "looping", "parent")
+	if strings.Contains(out.String(), "no answer from Docker") {
+		t.Fatalf("a slow container is taken for a silent Docker: %s", out)
+	}
+
+	w, out = stop(t.Context(), false, all...)
+	w.limits.docker = 300 * time.Millisecond
+	var dropped atomic.Bool
+	long := faulty(func(rw http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/start") {
+			return false
+		}
+		if strings.HasSuffix(r.URL.Path, "/parent/start") {
+			if dropped.CompareAndSwap(false, true) {
+				drop(rw)
+				return true
+			}
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+		return false
+	})
+	fault.Store(&long)
+	w.Restart(t.Context(), fine)
+	expect("a short outage after slow starts", out, "", "device", "looping", "parent")
+
+	fault.Store(nil)
 	w, out = stop(t.Context(), false, all...)
 	var misses atomic.Int32
 	onlyRestart(func(w http.ResponseWriter, _ *http.Request) {

@@ -56,6 +56,7 @@ type Stopped struct {
 	items    []container.Summary
 	stopping bool
 	limits   restartLimits
+	answered time.Time
 }
 
 type restartLimits struct {
@@ -77,29 +78,22 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 		busy, left = left[:1], left[1:]
 	}
 	var errs []error
-	answered, retry := time.Now(), true
-	for {
-		lost := false
+	w.answered = time.Now()
+	for retry := true; ; {
 		if retry {
 			left, errs, retry = w.startAll(ctx, left, check)
-			lost = retry
 		}
 		if len(busy) > 0 {
 			running, err := w.running(ctx, busy[0].ID)
+			w.heard(err)
 			if err == nil && !running {
+				errs = append(silent(busy), errs...)
 				left, busy, retry = append(busy, left...), nil, true
 			}
-			lost = lost || err != nil
 		}
-		if !lost {
-			answered = time.Now()
-		}
-		if len(busy) == 0 && !retry || time.Since(answered) > w.limits.docker || !pause(ctx) {
+		if len(busy) == 0 && !retry || time.Since(w.answered) > w.limits.docker || !pause(ctx) {
 			break
 		}
-	}
-	if retry && len(errs) == 0 {
-		errs = silent(left)
 	}
 	for _, c := range busy {
 		_, _ = fmt.Fprintf(w.out, "warning: %s did not stop in time and is not started again\n", canonicalName(c))
@@ -107,6 +101,21 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	for _, err := range errs {
 		_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
 	}
+}
+
+func (w *Stopped) heard(err error) bool {
+	if unreachable(err) {
+		return false
+	}
+	w.answered = time.Now()
+	return true
+}
+
+func (w *Stopped) alive(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, w.limits.inspect)
+	defer cancel()
+	_, err := w.api.Ping(ctx, client.PingOptions{})
+	return w.heard(err)
 }
 
 func pause(ctx context.Context) bool {
@@ -132,18 +141,24 @@ func (w *Stopped) startAll(ctx context.Context, left []container.Summary, check 
 	for {
 		var failed []container.Summary
 		var errs []error
+		slow := false
 		for i, c := range left {
 			err := w.start(ctx, c, check)
+			heard := w.heard(err)
 			if err == nil {
 				continue
 			}
 			failed, errs = append(failed, c), append(errs, err)
-			if unreachable(err) {
+			if heard {
+				continue
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || !w.alive(ctx) {
 				return append(failed, left[i+1:]...), append(errs, silent(left[i+1:])...), true
 			}
+			slow = true
 		}
-		if len(failed) == len(left) {
-			return failed, errs, false
+		if slow || len(failed) == len(left) {
+			return failed, errs, slow
 		}
 		left = failed
 	}
@@ -152,7 +167,7 @@ func (w *Stopped) startAll(ctx context.Context, left []container.Summary, check 
 func silent(left []container.Summary) []error {
 	errs := make([]error, 0, len(left))
 	for _, c := range left {
-		errs = append(errs, fmt.Errorf("%s did not start again: Docker does not answer", canonicalName(c)))
+		errs = append(errs, fmt.Errorf("%s did not start again: no answer from Docker in time", canonicalName(c)))
 	}
 	return errs
 }
