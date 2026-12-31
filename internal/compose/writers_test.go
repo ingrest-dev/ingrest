@@ -175,7 +175,7 @@ func TestStopWriters(t *testing.T) {
 		ctx, cancel = context.WithCancel(t.Context())
 		onStop = cancel
 		w, out = stop(ctx, true, "parent")
-		w.limits.docker, w.limits.inspect = 300*time.Millisecond, 100*time.Millisecond
+		w.limits.docker, w.limits.inspect, w.limits.start = 300*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond
 		onlyRestart(f)
 		began := time.Now()
 		w.Restart(t.Context(), fine)
@@ -187,6 +187,22 @@ func TestStopWriters(t *testing.T) {
 			t.Fatalf("%s: waited %s", name, took)
 		}
 	}
+
+	fault.Store(nil)
+	ctx, cancel = context.WithCancel(t.Context())
+	onStop = cancel
+	w, out = stop(ctx, true, "parent")
+	w.limits.docker, w.limits.inspect = 300*time.Millisecond, 100*time.Millisecond
+	onlyRestart(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/start") {
+			started = append(started, "parent")
+			rw.WriteHeader(http.StatusNoContent)
+			return
+		}
+		<-r.Context().Done()
+	})
+	w.Restart(t.Context(), fine)
+	expect("one container hangs", out, "looping did not stop in time and is not started again", "parent")
 
 	fault.Store(nil)
 	failStop, onStop = "", nil

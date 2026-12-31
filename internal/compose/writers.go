@@ -47,7 +47,6 @@ const (
 	shutdownWait = 15 * time.Second
 	dockerWait   = 2 * time.Minute
 	inspectWait  = 10 * time.Second
-	startWait    = time.Minute
 	restartPoll  = 200 * time.Millisecond
 )
 
@@ -60,7 +59,7 @@ type Stopped struct {
 }
 
 type restartLimits struct {
-	total, shutdown, docker, inspect time.Duration
+	total, shutdown, docker, inspect, start time.Duration
 }
 
 func (w *Stopped) Any() bool { return w != nil && len(w.items) > 0 }
@@ -80,17 +79,17 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	var errs []error
 	answered, retry := time.Now(), true
 	for {
-		lost, down := false, false
+		lost := false
+		if retry {
+			left, errs, retry = w.startAll(ctx, left, check)
+			lost = retry
+		}
 		if len(busy) > 0 {
 			running, err := w.running(ctx, busy[0].ID)
-			lost, down = err != nil, unreachable(err)
 			if err == nil && !running {
 				left, busy, retry = append(busy, left...), nil, true
 			}
-		}
-		if retry && !down {
-			left, errs, retry = w.startAll(ctx, left, check)
-			lost = lost || retry
+			lost = lost || err != nil
 		}
 		if !lost {
 			answered = time.Now()
@@ -164,7 +163,7 @@ func unreachable(err error) bool {
 }
 
 func (w *Stopped) start(ctx context.Context, c container.Summary, check func(paths []string) error) error {
-	ctx, cancel := context.WithTimeout(ctx, startWait)
+	ctx, cancel := context.WithTimeout(ctx, w.limits.start)
 	defer cancel()
 	name := canonicalName(c)
 	var sources []string
@@ -203,7 +202,7 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 	if err != nil {
 		return nil, fmt.Errorf("list the containers of %s: %w", project, err)
 	}
-	w := &Stopped{api: api, out: out, limits: restartLimits{total: restartWait, shutdown: shutdownWait, docker: dockerWait, inspect: inspectWait}}
+	w := &Stopped{api: api, out: out, limits: restartLimits{total: restartWait, shutdown: shutdownWait, docker: dockerWait, inspect: inspectWait, start: dockerWait}}
 	for _, c := range res.Items {
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {
 			continue
