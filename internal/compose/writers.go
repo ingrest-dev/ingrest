@@ -48,6 +48,7 @@ const (
 	shutdownWait = 15 * time.Second
 	dockerWait   = 2 * time.Minute
 	inspectWait  = 10 * time.Second
+	startTurn    = 3 * time.Second
 	restartPoll  = 200 * time.Millisecond
 )
 
@@ -57,11 +58,11 @@ type Stopped struct {
 	items    []container.Summary
 	stopping bool
 	limits   restartLimits
-	answered time.Time
+	all      *tally
 }
 
 type restartLimits struct {
-	total, shutdown, docker, inspect, start time.Duration
+	total, shutdown, docker, inspect, start, turn time.Duration
 }
 
 func (w *Stopped) Any() bool { return w != nil && len(w.items) > 0 }
@@ -72,36 +73,53 @@ func (w *Stopped) Restart(ctx context.Context, check func(paths []string) error)
 	}
 	ctx, cancel := jobs.Outlive(ctx, w.limits.total, w.limits.shutdown)
 	defer cancel()
+	order := slices.Clone(w.items)
+	slices.Reverse(order)
 	out := &lockedWriter{out: w.out}
-	all := &tally{working: len(w.items)}
-	errs := make([]error, len(w.items))
+	all := &tally{working: len(order), answered: time.Now()}
+	errs := make([]error, len(order))
+	turn := make(chan struct{})
+	close(turn)
 	var wg sync.WaitGroup
-	for i, c := range w.items {
+	for i, c := range order {
 		one := *w
-		one.out, one.stopping = out, w.stopping && i == len(w.items)-1
-		wg.Go(func() { errs[i] = one.bringUp(ctx, c, all, check) })
+		one.out, one.all, one.stopping = out, all, w.stopping && i == 0
+		mine, next := turn, make(chan struct{})
+		turn = next
+		wg.Go(func() { errs[i] = one.bringUp(ctx, c, check, mine, sync.OnceFunc(func() { close(next) })) })
 	}
 	wg.Wait()
-	for _, err := range slices.Backward(errs) {
+	for _, err := range errs {
 		if err != nil {
 			_, _ = fmt.Fprintf(w.out, "warning: %v\n", err)
 		}
 	}
 }
 
-func (w *Stopped) bringUp(ctx context.Context, c container.Summary, all *tally, check func(paths []string) error) (err error) {
-	defer func() { all.finish(err == nil) }()
-	if w.stopping && !w.ended(ctx, c.ID) {
-		return fmt.Errorf("%s did not stop in time and is not started again", canonicalName(c))
-	}
-	w.answered = time.Now()
-	for {
-		seen := all.started()
-		if err = w.start(ctx, c, check); err == nil {
-			return nil
+func (w *Stopped) bringUp(ctx context.Context, c container.Summary, check func(paths []string) error, turn <-chan struct{}, pass func()) (err error) {
+	defer func() { w.all.finish(err == nil) }()
+	defer pass()
+	if w.stopping {
+		pass()
+		if !w.ended(ctx, c.ID) {
+			return fmt.Errorf("%s did not stop in time and is not started again", canonicalName(c))
 		}
+	}
+	select {
+	case <-turn:
+	case <-ctx.Done():
+	}
+	for {
+		seen := w.all.started()
+		hung := time.AfterFunc(w.limits.turn, pass)
+		err = w.start(ctx, c, check)
+		hung.Stop()
 		if w.heard(err) {
-			if !all.another(ctx, seen) {
+			if err == nil {
+				return nil
+			}
+			pass()
+			if !w.all.another(ctx, seen) {
 				return err
 			}
 			continue
@@ -118,6 +136,19 @@ func (w *Stopped) bringUp(ctx context.Context, c container.Summary, all *tally, 
 type tally struct {
 	mu                   sync.Mutex
 	working, waiting, up int
+	answered             time.Time
+}
+
+func (t *tally) heard() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.answered = time.Now()
+}
+
+func (t *tally) silence() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return time.Since(t.answered)
 }
 
 func (t *tally) finish(started bool) {
@@ -171,7 +202,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 }
 
 func (w *Stopped) ended(ctx context.Context, id string) bool {
-	w.answered = time.Now()
 	for {
 		running, err := w.running(ctx, id)
 		w.heard(err)
@@ -185,14 +215,14 @@ func (w *Stopped) ended(ctx context.Context, id string) bool {
 }
 
 func (w *Stopped) again(ctx context.Context) bool {
-	return time.Since(w.answered) <= w.limits.docker && pause(ctx)
+	return w.all.silence() <= w.limits.docker && pause(ctx)
 }
 
 func (w *Stopped) heard(err error) bool {
 	if unreachable(err) {
 		return false
 	}
-	w.answered = time.Now()
+	w.all.heard()
 	return true
 }
 
@@ -267,7 +297,7 @@ func StopWriters(ctx context.Context, out io.Writer, rt engine.Runtime, project 
 	if err != nil {
 		return nil, fmt.Errorf("list the containers of %s: %w", project, err)
 	}
-	w := &Stopped{api: api, out: out, limits: restartLimits{total: restartWait, shutdown: shutdownWait, docker: dockerWait, inspect: inspectWait, start: dockerWait}}
+	w := &Stopped{api: api, out: out, limits: restartLimits{total: restartWait, shutdown: shutdownWait, docker: dockerWait, inspect: inspectWait, start: dockerWait, turn: startTurn}}
 	var writers []container.Summary
 	for _, c := range res.Items {
 		if c.State == container.StateExited || c.State == container.StateCreated || c.State == container.StateDead {

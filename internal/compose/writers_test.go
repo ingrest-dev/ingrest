@@ -104,8 +104,6 @@ func TestStopWriters(t *testing.T) {
 		t.Helper()
 		mu.Lock()
 		defer mu.Unlock()
-		slices.Sort(started)
-		slices.Sort(want)
 		if !slices.Equal(started, want) || strings.Contains(out.String(), "warning") != (warns != "") || !strings.Contains(out.String(), warns) {
 			t.Fatalf("%s: started %v, want %v: %s", step, started, want, out)
 		}
@@ -217,7 +215,7 @@ func TestStopWriters(t *testing.T) {
 	fault.Store(nil)
 	failStop, onStop = "", nil
 	w, out = stop(t.Context(), false, all...)
-	w.limits.total, w.limits.docker, w.limits.start = 2*time.Second, 300*time.Millisecond, 200*time.Millisecond
+	w.limits.total, w.limits.docker, w.limits.start, w.limits.turn = 2*time.Second, 300*time.Millisecond, 200*time.Millisecond, 50*time.Millisecond
 	slow := faulty(func(_ http.ResponseWriter, r *http.Request) bool {
 		if !strings.HasSuffix(r.URL.Path, "/device/start") {
 			return false
@@ -309,7 +307,7 @@ func TestStopWriters(t *testing.T) {
 
 	failStop, onStop, needs = "", nil, map[string]string{"looping": "parent"}
 	w, out = stop(t.Context(), false, all...)
-	w.limits.total = time.Second
+	w.limits.total, w.limits.turn = time.Second, 50*time.Millisecond
 	hung = faulty(func(_ http.ResponseWriter, r *http.Request) bool {
 		if !strings.HasSuffix(r.URL.Path, "/device/start") {
 			return false
@@ -319,7 +317,7 @@ func TestStopWriters(t *testing.T) {
 	})
 	fault.Store(&hung)
 	w.Restart(t.Context(), fine)
-	expect("one hangs, two depend on each other", out, "device did not start again", "looping", "parent")
+	expect("one hangs, two depend on each other", out, "device did not start again", "parent", "looping")
 	fault.Store(nil)
 	needs = nil
 	failStop, onStop = "", nil
