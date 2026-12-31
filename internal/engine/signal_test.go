@@ -2,9 +2,12 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -14,13 +17,8 @@ import (
 )
 
 func TestSignalProcess(t *testing.T) {
-	id := strings.Repeat("ab", 32)
-	child := exec.CommandContext(t.Context(), "sleep", "60")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill() })
-	pid := child.Process.Pid
+	const uid = 1234
+	id, other := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
 	var state map[string]any
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,47 +34,65 @@ func TestSignalProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := "0::/system.slice/docker-" + id + ".scope\n"
-	real := cgroupOf
-	t.Cleanup(func() { cgroupOf = real })
-	cgroupOf = func(int) (string, error) { return group, nil }
-	box := func(id string, pid int) map[string]any {
-		return map[string]any{"Id": id, "State": map[string]any{"Running": pid > 0, "Pid": pid}}
-	}
-	rt := &engineRuntime{cli: cli}
+	real := procDir
+	t.Cleanup(func() { procDir = real })
+
+	root := &engineRuntime{cli: cli, socket: "/run/docker.sock"}
+	bob := &engineRuntime{cli: cli, user: "bob", socket: UserSocket(uid)}
+	system := "0::/system.slice/docker-%s.scope\n"
+	users := "0::/user.slice/user-1234.slice/user@1234.service/user.slice/docker-%s.scope\n"
 	for name, c := range map[string]struct {
-		signal, group string
-		state         map[string]any
+		rt            Runtime
+		id, group     string
+		uids          string
+		still, paused bool
+		direct        bool
 	}{
-		"stopped":           {"HUP", group, box(id, 0)},
-		"another process":   {"HUP", "0::/system.slice/ssh.service\n", box(id, pid)},
-		"no container id":   {"HUP", group, box("", pid)},
-		"unknown signal":    {"NOPE", group, box(id, pid)},
-		"another container": {"HUP", strings.ReplaceAll(group, "ab", "cd"), box(id, pid)},
+		"own container":                {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", direct: true},
+		"stopped":                      {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", still: true},
+		"paused":                       {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", paused: true},
+		"another container":            {rt: root, id: id, group: fmt.Sprintf(system, other), uids: "0 0 0 0"},
+		"no container id":              {rt: root, group: fmt.Sprintf(system, id), uids: "0 0 0 0"},
+		"rootless":                     {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "101000 101000 101000 101000", direct: true},
+		"rootless names a system one":  {rt: bob, id: id, group: fmt.Sprintf(system, id), uids: "101000 101000 101000 101000"},
+		"rootless names a root one":    {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "1234 0 0 0"},
+		"rootless names another user":  {rt: bob, id: id, group: strings.ReplaceAll(fmt.Sprintf(users, id), "1234", "12345"), uids: "12345 12345 12345 12345"},
+		"rootless without own cgroups": {rt: bob, id: id, group: "0::/user.slice/user-1234.slice/user@1234.service/docker.service\n", uids: "1234 1234 1234 1234"},
 	} {
-		group, state = c.group, c.state
-		if err := SignalProcess(t.Context(), rt, "web", c.signal); err == nil {
-			t.Fatalf("%s: no error", name)
-		}
-	}
-	if err := child.Process.Signal(syscall.Signal(0)); err != nil {
-		t.Fatalf("a refused signal reached the process: %v", err)
-	}
-
-	state = box(id, pid)
-	if err := SignalProcess(t.Context(), &engineRuntime{cli: cli, user: "bob"}, "web", "HUP"); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"/v1.52/containers/web/kill?signal=HUP"}; !slices.Equal(calls, want) {
-		t.Fatalf("rootless calls %v, want %v", calls, want)
-	}
-
-	group = "0::/system.slice/docker-" + id + ".scope\n"
-	if err := SignalProcess(t.Context(), rt, "web", "USR1"); err != nil {
-		t.Fatal(err)
-	}
-	_ = child.Wait()
-	if st, _ := child.ProcessState.Sys().(syscall.WaitStatus); st.Signal() != syscall.SIGUSR1 || len(calls) != 1 {
-		t.Fatalf("the process ended with %v after %v, want SIGUSR1", child.ProcessState, calls)
+		t.Run(name, func(t *testing.T) {
+			child := exec.CommandContext(t.Context(), "sleep", "60")
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			pid := child.Process.Pid
+			procDir = t.TempDir()
+			dir := filepath.Join(procDir, fmt.Sprint(pid))
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for file, text := range map[string]string{"cgroup": c.group, "status": "Name:\tsleep\nUid:\t" + c.uids + "\nGid:\t0 0 0 0\n"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state = map[string]any{"Id": c.id, "State": map[string]any{"Running": !c.still, "Paused": c.paused, "Pid": pid}}
+			calls = nil
+			if err := SignalProcess(t.Context(), c.rt, "web", "NOPE"); err == nil {
+				t.Fatal("an unknown signal went through")
+			}
+			if err := SignalProcess(t.Context(), c.rt, "web", "USR1"); err != nil {
+				t.Fatal(err)
+			}
+			want, end := []string{"/v1.52/containers/web/kill?signal=USR1"}, syscall.SIGKILL
+			if c.direct {
+				want, end = nil, syscall.SIGUSR1
+			} else {
+				_ = child.Process.Kill()
+			}
+			_ = child.Wait()
+			if st, _ := child.ProcessState.Sys().(syscall.WaitStatus); st.Signal() != end || !slices.Equal(calls, want) {
+				t.Fatalf("the process ended with %v, Docker got %v; want %v and %v", child.ProcessState, calls, end, want)
+			}
+		})
 	}
 }
