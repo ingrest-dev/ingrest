@@ -56,7 +56,7 @@ func SignalProcess(ctx context.Context, rt Runtime, id, signal string) error {
 }
 
 func hostProcess(hc *container.HostConfig) bool {
-	return hc != nil && slices.Contains([]string{"", "runc", "io.containerd.runc.v2", "crun", "nvidia"}, hc.Runtime)
+	return hc != nil && (hc.Runtime == "" || strings.Contains(hc.Runtime, "runc") || strings.HasPrefix(hc.Runtime, "nvidia") || slices.Contains([]string{"crun", "youki"}, hc.Runtime))
 }
 
 func inContainer(pid, uid int, id string) bool {
