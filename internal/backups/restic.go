@@ -386,7 +386,7 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		if errors.Is(context.Cause(ctx), devlink.ErrOffline) {
-			return ErrDeviceOffline
+			return &deviceGone{unread: ee.ExitCode() == exitIncomplete || strings.Contains(stderr.buf.String(), `"message_type":"error"`)}
 		}
 		if r.device != nil && ee.ExitCode() != exitIncomplete && strings.Contains(stderr.buf.String(), "unexpected HTTP response (507)") {
 			return errDeviceFull
@@ -532,6 +532,8 @@ type progressWriter struct {
 	summary  backupSummary
 	warnings []string
 	last     int
+	under    string
+	saved    map[string]bool
 }
 
 func (p *progressWriter) Write(b []byte) (int, error) {
@@ -571,6 +573,10 @@ func (p *progressWriter) line(b []byte) {
 			p.warnings = append(p.warnings, msg)
 		}
 		p.log.Logf("warning: %s", msg)
+	case "verbose_status":
+		if p.saved != nil && strings.HasPrefix(m.Item, p.under) {
+			p.saved[m.Item] = true
+		}
 	case "summary":
 		p.summary = m
 	}

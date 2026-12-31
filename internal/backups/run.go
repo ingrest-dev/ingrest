@@ -701,6 +701,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	if rec, err := s.deps.Store.Q.GetBackupRepo(ctx, db.GetBackupRepoParams{SetID: set.ID, StorageID: t.view.id}); err == nil && !newRepo {
 		held = rec.Snapshots
 	}
+	var saved map[string]bool
 	attempt := func() error {
 		out = targetOutcome{}
 		created, err := s.ensureRepo(ctx, t.repo, log, held > 0)
@@ -720,19 +721,25 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 		for _, e := range sp.Excludes {
 			args = append(args, "--exclude", e)
 		}
+		pw := &progressWriter{log: log, last: -5, under: st.dir + "/"}
+		if t.view.kind == KindDevice {
+			pw.saved = map[string]bool{}
+			args = append(args, "--verbose=2")
+		}
 		args = append(args, st.paths...)
-		pw := &progressWriter{log: log, last: -5}
 		unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the snapshot was taken with running containers: ")
 		err = s.restic(ctx, t.repo.backing(st.paths), pw, log, args...)
 		if unpause != nil {
 			unpause()
 		}
 		out.warnings = append(out.warnings, pw.warnings...)
-		if err != nil && (exitCode(err) != exitIncomplete || pw.summary.SnapshotID == "") {
+		var gone *deviceGone
+		left := errors.As(err, &gone)
+		if err != nil && (exitCode(err) != exitIncomplete && !left || pw.summary.SnapshotID == "") {
 			return err
 		}
-		out.sum = pw.summary
-		if exitCode(err) == exitIncomplete {
+		out.sum, saved = pw.summary, pw.saved
+		if exitCode(err) == exitIncomplete || left && gone.unread {
 			out.incomplete = append(out.incomplete, t.view.name+": some files could not be read")
 		}
 		log.Logf("Snapshot %s: %s processed, %s added", short8(out.sum.SnapshotID), fsutil.HumanBytes(out.sum.TotalBytes), fsutil.HumanBytes(out.sum.DataAdded))
@@ -753,11 +760,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	if err != nil {
 		return out, err
 	}
-	lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st)
-	if errors.Is(err, ErrDeviceOffline) {
-		return out, err
-	}
-	if err != nil {
+	if lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st, saved); err != nil {
 		out.incomplete = append(out.incomplete, t.view.name+": cannot list the snapshot: "+err.Error())
 	} else if len(lost) > 0 {
 		out.incomplete = append(out.incomplete, t.view.name+": excluded from the snapshot: "+strings.Join(lost, ", "))
@@ -780,7 +783,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	return out, nil
 }
 
-func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st *staged) ([]string, error) {
+func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st *staged, saved map[string]bool) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(st.dir, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
@@ -790,6 +793,9 @@ func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if saved != nil {
+		return slices.DeleteFunc(files, func(p string) bool { return saved[p] }), nil
 	}
 	var out bytes.Buffer
 	if err := s.restic(ctx, t.repo, &out, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, st.dir); err != nil {

@@ -99,7 +99,7 @@ func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.mu.Lock()
-	leave := d.saved && r.Method == http.MethodGet
+	leave := d.saved
 	d.mu.Unlock()
 	if leave {
 		d.Disconnect()

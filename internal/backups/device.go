@@ -49,6 +49,12 @@ var (
 	deviceRetry = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour}
 )
 
+type deviceGone struct{ unread bool }
+
+func (*deviceGone) Error() string { return ErrDeviceOffline.Error() }
+
+func (*deviceGone) Unwrap() error { return ErrDeviceOffline }
+
 type BackupDeviceState struct {
 	Platform  string `json:"platform" enum:"darwin,windows,linux"`
 	Connected bool   `json:"connected"`

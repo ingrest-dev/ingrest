@@ -585,40 +585,57 @@ func TestDeviceBackup(t *testing.T) {
 
 func TestDeviceLeavesRightAfterTheSnapshot(t *testing.T) {
 	t.Parallel()
-	r := newDeviceRig(t)
-	withRestic(t, r.s)
-	r.s.devices.grace = 300 * time.Millisecond
-	r.create("@daily")
-	r.ran("partial", "excluded from the snapshot", 25*time.Hour)
-	failures := func() int {
-		t.Helper()
-		h, err := r.s.Health(t.Context())
-		if err != nil || len(h) != 1 {
-			t.Fatalf("health %+v: %v", h, err)
-		}
-		return len(h[0].Failures)
+	for _, c := range []struct {
+		name, exclude, status, says string
+		breaks                      func(r *deviceRig)
+	}{
+		{name: "whole", status: "succeeded"},
+		{name: "a dropped staged file", exclude: "manifest.json", status: "partial", says: "excluded from the snapshot: "},
+		{name: "a missing source", status: "partial", says: "/no/such/dir: not found", breaks: func(r *deviceRig) {
+			r.edit(BackupDeviceUpdate{Name: "MacBook", Enabled: true, Sources: []BackupSource{{Kind: SourcePath, Path: r.src}, {Kind: SourcePath, Path: "/no/such/dir"}}})
+		}},
+		{name: "an unreadable file", status: "partial", says: "some files could not be read", breaks: func(r *deviceRig) {
+			if os.Getuid() == 0 {
+				r.Skip("root reads every file")
+			}
+			if err := os.WriteFile(filepath.Join(r.src, "closed"), []byte("x"), 0o000); err != nil {
+				r.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newDeviceRig(t)
+			withRestic(t, r.s)
+			r.s.devices.grace = 300 * time.Millisecond
+			r.create("")
+			if c.exclude != "" {
+				r.edit(BackupDeviceUpdate{Name: "MacBook", Enabled: true, Sources: []BackupSource{{Kind: SourcePath, Path: r.src}}, Excludes: []string{c.exclude}})
+			}
+			if c.breaks != nil {
+				c.breaks(r)
+			}
+			r.pc.LeaveWhenSaved.Store(true)
+			r.connect()
+			if _, _, err := r.s.RunDevice(t.Context(), r.made.ID, r.made.StorageKey, ""); err != nil {
+				t.Fatal(err)
+			}
+			d := r.settled()
+			if d.LastRun.Status != c.status || !strings.Contains(d.LastRun.Error, c.says) || d.LastRun.Reason != "" || d.LastRun.Total == 0 || d.Connected {
+				t.Fatalf("%+v", d.LastRun)
+			}
+			h, err := r.s.Health(t.Context())
+			if err != nil || len(h) != 1 || (len(h[0].Failures) == 0) != (c.status == "succeeded") || h[0].LastStored == nil {
+				t.Fatalf("health %+v: %v", h, err)
+			}
+		})
 	}
-	r.pc.LeaveWhenSaved.Store(true)
-	r.connect()
-	r.s.tick(t.Context())
-	d := r.settled()
-	if d.LastRun.Status != "failed" || d.LastRun.Reason != ReasonDeviceOffline || d.Connected || !d.Due {
-		t.Fatalf("an unchecked copy is not done again: %+v", d.LastRun)
-	}
-	if n := failures(); n != 1 {
-		t.Fatalf("an unchecked copy changes the known failures: %d", n)
-	}
-	first := d.LastRun.ID
-	r.s.devices.grace = deviceGrace
-	r.pc = &devlinktest.Device{Dir: r.pc.Dir}
-	t.Cleanup(r.pc.Disconnect)
-	r.connect()
-	r.s.tick(t.Context())
-	if d = r.settled(); d.LastRun.ID == first || d.LastRun.Status != "succeeded" || d.LastRun.Added > 64<<10 {
-		t.Fatalf("the next connection does not finish it: %+v", d.LastRun)
-	}
-	if n := failures(); n != 0 {
-		t.Fatalf("%d failures after a checked copy", n)
+}
+
+func (r *deviceRig) edit(in BackupDeviceUpdate) {
+	r.Helper()
+	if _, err := r.s.UpdateDevice(r.Context(), r.made.ID, r.made.StorageKey, in); err != nil {
+		r.Fatal(err)
 	}
 }
 
