@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"golang.org/x/sys/unix"
 )
@@ -48,10 +49,14 @@ func SignalProcess(ctx context.Context, rt Runtime, id, signal string) error {
 	if rt.User() != "" {
 		uid = SocketOwner(rt.Socket())
 	}
-	if !inContainer(st.Pid, uid, res.Container.ID) {
+	if !hostProcess(res.Container.HostConfig) || !inContainer(st.Pid, uid, res.Container.ID) {
 		return fmt.Errorf("%w: pid %d", ErrUnknownProcess, st.Pid)
 	}
 	return p.Signal(sig)
+}
+
+func hostProcess(hc *container.HostConfig) bool {
+	return hc != nil && slices.Contains([]string{"", "runc", "io.containerd.runc.v2", "crun", "nvidia"}, hc.Runtime)
 }
 
 func inContainer(pid, uid int, id string) bool {

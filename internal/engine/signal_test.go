@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,7 @@ func TestSignalProcess(t *testing.T) {
 		id, group string
 		uids      string
 		state     string
+		runtime   string
 		direct    bool
 		unknown   bool
 	}{
@@ -52,6 +54,7 @@ func TestSignalProcess(t *testing.T) {
 		"restarting":                   {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", state: "restarting"},
 		"another container":            {rt: root, id: id, group: fmt.Sprintf(system, other), uids: "0 0 0 0", unknown: true},
 		"no container id":              {rt: root, group: fmt.Sprintf(system, id), uids: "0 0 0 0", unknown: true},
+		"runs in a virtual machine":    {rt: root, id: id, group: fmt.Sprintf(system, id), uids: "0 0 0 0", runtime: "kata", unknown: true},
 		"rootless":                     {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "101000 101000 101000 101000", direct: true},
 		"rootless names a system one":  {rt: bob, id: id, group: fmt.Sprintf(system, id), uids: "101000 101000 101000 101000", unknown: true},
 		"rootless names a root one":    {rt: bob, id: id, group: fmt.Sprintf(users, id), uids: "1234 0 0 0", unknown: true},
@@ -78,7 +81,7 @@ func TestSignalProcess(t *testing.T) {
 			if c.state == "exited" || c.state == "restarting" {
 				shown = 0
 			}
-			state = map[string]any{"Id": c.id, "State": map[string]any{"Running": c.state != "exited", "Paused": c.state == "paused", "Restarting": c.state == "restarting", "Pid": shown}}
+			state = map[string]any{"Id": c.id, "HostConfig": map[string]any{"Runtime": cmp.Or(c.runtime, "runc")}, "State": map[string]any{"Running": c.state != "exited", "Paused": c.state == "paused", "Restarting": c.state == "restarting", "Pid": shown}}
 			if err := SignalProcess(t.Context(), c.rt, "web", "NOPE"); err == nil {
 				t.Fatal("an unknown signal went through")
 			}
