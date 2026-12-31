@@ -694,6 +694,10 @@ type targetOutcome struct {
 	retention  string
 }
 
+func lasting(err error) bool {
+	return exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) || errors.Is(err, ErrDeviceOffline) || errors.Is(err, errDeviceFull)
+}
+
 func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp BackupSetSpec, st *staged, t target, newRepo bool) (targetOutcome, error) {
 	var out targetOutcome
 	key := "backup." + set.ID + "." + t.view.id
@@ -745,7 +749,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	}
 	var err error
 	for i := 0; ; i++ {
-		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) || errors.Is(err, ErrDeviceOffline) || errors.Is(err, errDeviceFull) {
+		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || lasting(err) {
 			break
 		}
 		log.Logf("Attempt %d failed: %v; retrying in %s", i+1, err, s.delay[i])
@@ -763,11 +767,12 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	} else if len(lost) > 0 {
 		out.incomplete = append(out.incomplete, t.view.name+": excluded from the snapshot: "+strings.Join(lost, ", "))
 	}
-	if t.view.kind == KindDevice {
+	switch {
+	case t.view.kind == KindDevice:
 		log.Logf("Old copies are removed by the app on the computer")
-	} else if len(st.missing) > 0 || len(out.incomplete) > 0 {
+	case len(st.missing) > 0 || len(out.incomplete) > 0:
 		log.Logf("Retention skipped: the snapshot is incomplete")
-	} else {
+	default:
 		log.Logf("Applying retention")
 		fargs := append([]string{"forget", "--prune", "--tag", "set:" + set.ID, "--group-by", "tags"}, keepArgs(sp.Keep)...)
 		if err := s.restic(ctx, t.repo, nil, log, fargs...); err != nil {
@@ -1917,18 +1922,7 @@ func (s *Service) tick(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		kind := ""
-		if sp.Schedule != "" && !held {
-			if next, err := s.nextRun(ctx, r, sp); err == nil && !next.After(now) {
-				kind = "backup"
-			}
-		}
-		if kind == "" && sp.Check && s.due(ctx, r.ID, "check", checkEvery, now) {
-			kind = "check"
-		}
-		if kind == "" && sp.TestRestore && s.due(ctx, r.ID, "test", testEvery, now) {
-			kind = "test"
-		}
+		kind := s.dueKind(ctx, r, sp, now, held)
 		if kind == "" {
 			continue
 		}
@@ -1936,6 +1930,21 @@ func (s *Service) tick(ctx context.Context) {
 			slog.Error("start backup "+kind, "set", r.Name, "err", err)
 		}
 	}
+}
+
+func (s *Service) dueKind(ctx context.Context, set db.BackupSet, sp BackupSetSpec, now time.Time, held bool) string {
+	if sp.Schedule != "" && !held {
+		if next, err := s.nextRun(ctx, set, sp); err == nil && !next.After(now) {
+			return "backup"
+		}
+	}
+	switch {
+	case sp.Check && s.due(ctx, set.ID, "check", checkEvery, now):
+		return "check"
+	case sp.TestRestore && s.due(ctx, set.ID, "test", testEvery, now):
+		return "test"
+	}
+	return ""
 }
 
 func (s *Service) due(ctx context.Context, setID, kind string, every time.Duration, now time.Time) bool {

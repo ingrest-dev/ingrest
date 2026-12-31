@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ingrest-dev/ingrest/internal/api"
@@ -64,49 +65,61 @@ func deviceErr(err error) error {
 	return apiErr(err)
 }
 
+func (s *Service) databaseSources(ctx context.Context) []BackupDeviceSource {
+	if s.deps.Databases == nil {
+		return nil
+	}
+	var out []BackupDeviceSource
+	list, err := s.deps.Databases.List(ctx)
+	if err != nil {
+		slog.Warn("backup sources: PostgreSQL", "err", err)
+	}
+	for _, inst := range list {
+		if inst.State != "running" {
+			continue
+		}
+		dbs, err := s.deps.Databases.Databases(ctx, inst.ID)
+		if err != nil {
+			slog.Warn("backup sources: databases", "instance", inst.Name, "err", err)
+			continue
+		}
+		for _, d := range dbs {
+			if !d.System {
+				out = append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePG, Instance: inst.ID, Database: d.Name}, Name: inst.Name + "/" + d.Name, Size: &d.Size, Default: true})
+			}
+		}
+	}
+	return out
+}
+
+func (s *Service) volumeSources(ctx context.Context) []BackupDeviceSource {
+	if s.deps.Containers == nil {
+		return nil
+	}
+	var out []BackupDeviceSource
+	list, err := s.deps.Containers.ListVolumes(ctx)
+	if err != nil {
+		slog.Warn("backup sources: volumes", "err", err)
+	}
+	for _, v := range list {
+		if v.System || strings.Contains(v.Runtime, "@") || v.Anonymous && len(v.Containers) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(v.Containers))
+		for _, c := range v.Containers {
+			names = append(names, c.Name)
+		}
+		it := BackupDeviceSource{Source: BackupSource{Kind: SourceVolume, Runtime: "docker", Volume: v.Name}, Name: v.Name, Note: strings.Join(names, ", "), Default: true}
+		if v.Size >= 0 {
+			it.Size = &v.Size
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 func (s *Service) DeviceSources(ctx context.Context) []BackupDeviceSource {
-	out := []BackupDeviceSource{}
-	if s.deps.Databases != nil {
-		list, err := s.deps.Databases.List(ctx)
-		if err != nil {
-			slog.Warn("backup sources: PostgreSQL", "err", err)
-		}
-		for _, inst := range list {
-			if inst.State != "running" {
-				continue
-			}
-			dbs, err := s.deps.Databases.Databases(ctx, inst.ID)
-			if err != nil {
-				slog.Warn("backup sources: databases", "instance", inst.Name, "err", err)
-				continue
-			}
-			for _, d := range dbs {
-				if !d.System {
-					out = append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePG, Instance: inst.ID, Database: d.Name}, Name: inst.Name + "/" + d.Name, Size: &d.Size, Default: true})
-				}
-			}
-		}
-	}
-	if s.deps.Containers != nil {
-		list, err := s.deps.Containers.ListVolumes(ctx)
-		if err != nil {
-			slog.Warn("backup sources: volumes", "err", err)
-		}
-		for _, v := range list {
-			if v.System || strings.Contains(v.Runtime, "@") || v.Anonymous && len(v.Containers) == 0 {
-				continue
-			}
-			names := make([]string, 0, len(v.Containers))
-			for _, c := range v.Containers {
-				names = append(names, c.Name)
-			}
-			it := BackupDeviceSource{Source: BackupSource{Kind: SourceVolume, Runtime: "docker", Volume: v.Name}, Name: v.Name, Note: strings.Join(names, ", "), Default: true}
-			if v.Size >= 0 {
-				it.Size = &v.Size
-			}
-			out = append(out, it)
-		}
-	}
+	out := slices.Concat(s.databaseSources(ctx), s.volumeSources(ctx))
 	for _, dir := range s.deps.ForeignRoots {
 		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 			out = append(out, BackupDeviceSource{Source: BackupSource{Kind: SourcePath, Path: dir}, Name: dir, Default: true})

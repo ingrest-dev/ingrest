@@ -480,12 +480,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				api.WriteProblem(w, api.NewError(http.StatusTooManyRequests, "locked", "too many failed attempts"))
 				return
 			}
-			if s.pairs(r, raw) {
-				if limited(r) {
-					tooMany(w, r)
-					return
-				}
-				next.ServeHTTP(w, r)
+			if s.servePairing(w, r, raw, next) {
 				return
 			}
 			p, err := s.auth.TokenPrincipal(ctx, raw, ip)

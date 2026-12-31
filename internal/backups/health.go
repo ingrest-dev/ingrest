@@ -59,6 +59,24 @@ func protectionFailure(ids []string, byID map[string]db.BackupStorage) (HealthFa
 	return HealthFailure{Kind: "storage_protection", Error: strings.Join(msgs, "; "), At: at}, true
 }
 
+func (s *Service) healthTimes(ctx context.Context, h *Health) error {
+	ok, err := s.deps.Store.Q.LastSucceededBackupRun(ctx, h.ID)
+	switch {
+	case err == nil:
+		h.LastSuccess = &ok.StartedAt
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	stored, err := s.deps.Store.Q.LastStoredBackupRun(ctx, h.ID)
+	switch {
+	case err == nil:
+		h.LastStored = nullTime(stored.FinishedAt)
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	return nil
+}
+
 func (s *Service) Health(ctx context.Context) ([]Health, error) {
 	rows, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
@@ -88,19 +106,7 @@ func (s *Service) Health(ctx context.Context) ([]Health, error) {
 			h.Failures = append(h.Failures, HealthFailure{Kind: "held", Error: "scheduled backups are paused since the panel was restored from a backup; resume them on the Backups page", At: hold.At})
 		}
 		h.Device = deviceSet(r, storages)
-		ok, err := s.deps.Store.Q.LastSucceededBackupRun(ctx, r.ID)
-		switch {
-		case err == nil:
-			t := ok.StartedAt
-			h.LastSuccess = &t
-		case !errors.Is(err, sql.ErrNoRows):
-			return nil, err
-		}
-		stored, err := s.deps.Store.Q.LastStoredBackupRun(ctx, r.ID)
-		switch {
-		case err == nil:
-			h.LastStored = nullTime(stored.FinishedAt)
-		case !errors.Is(err, sql.ErrNoRows):
+		if err := s.healthTimes(ctx, &h); err != nil {
 			return nil, err
 		}
 		for _, kind := range []string{"backup", "check", "test"} {

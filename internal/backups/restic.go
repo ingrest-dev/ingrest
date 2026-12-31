@@ -385,21 +385,27 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 	s.afterProcess(ctx, r.view, stderr, err != nil)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		if errors.Is(context.Cause(ctx), devlink.ErrOffline) && ee.ExitCode() != exitIncomplete {
-			return ErrDeviceOffline
-		}
-		if r.device != nil && ee.ExitCode() != exitIncomplete && strings.Contains(stderr.buf.String(), "unexpected HTTP response (507)") {
-			return errDeviceFull
-		}
-		if ctx.Err() != nil {
-			if last := lastLine(stderr.buf.String()); last != "" {
-				return fmt.Errorf("%w: %s", ctx.Err(), last)
-			}
-			return ctx.Err()
-		}
-		return &ResticError{Code: ee.ExitCode(), Stderr: stderr.buf.String()}
+		return exitError(ctx, r, ee.ExitCode(), stderr.buf.String())
 	}
 	return err
+}
+
+func exitError(ctx context.Context, r *repo, code int, stderr string) error {
+	if code != exitIncomplete {
+		if errors.Is(context.Cause(ctx), devlink.ErrOffline) {
+			return ErrDeviceOffline
+		}
+		if r.device != nil && strings.Contains(stderr, "unexpected HTTP response (507)") {
+			return errDeviceFull
+		}
+	}
+	if ctx.Err() == nil {
+		return &ResticError{Code: code, Stderr: stderr}
+	}
+	if last := lastLine(stderr); last != "" {
+		return fmt.Errorf("%w: %s", ctx.Err(), last)
+	}
+	return ctx.Err()
 }
 
 func (s *Service) resticJSON(ctx context.Context, r *repo, v any, args ...string) error {

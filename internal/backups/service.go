@@ -878,29 +878,37 @@ func (s *Service) Set(ctx context.Context, id string) (*BackupSet, error) {
 	return &v, nil
 }
 
-func (s *Service) checkRefs(ctx context.Context, sp BackupSetSpec, device string) error {
+func (s *Service) backupRoots(ctx context.Context, sp BackupSetSpec, device string) ([]string, error) {
 	roots := []string{s.backupsDir()}
 	for _, id := range sp.Storages {
 		r, err := s.storageRow(ctx, id)
 		if err != nil {
-			return invalid("spec.storages", "storage %s not found", id)
+			return nil, invalid("spec.storages", "storage %s not found", id)
 		}
 		if r.Kind == KindDevice {
 			if id != device {
-				return invalid("spec.storages", "%s is a computer with Ingrest Desktop: it keeps only its own backup, made in the app", r.Name)
+				return nil, invalid("spec.storages", "%s is a computer with Ingrest Desktop: it keeps only its own backup, made in the app", r.Name)
 			}
 			continue
 		}
 		if sp.Format == FormatArchive && !storageFeatures(r.Kind).Archive {
-			return invalid("spec.storages", "storage %s is a restic REST server; archive sets use local, S3 or SFTP storages", r.Name)
+			return nil, invalid("spec.storages", "storage %s is a restic REST server; archive sets use local, S3 or SFTP storages", r.Name)
 		}
 		if r.Kind == KindLocal {
 			v, err := s.open(r)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			roots = append(roots, v.cfg.Path)
 		}
+	}
+	return roots, nil
+}
+
+func (s *Service) checkRefs(ctx context.Context, sp BackupSetSpec, device string) error {
+	roots, err := s.backupRoots(ctx, sp, device)
+	if err != nil {
+		return err
 	}
 	for i, src := range sp.Sources {
 		if src.Kind != SourcePath {
@@ -1130,7 +1138,7 @@ func (s *Service) KeysState(ctx context.Context) KeysState {
 	if serr != nil {
 		out.Stale = true
 	}
-	sets = slices.DeleteFunc(sets, func(set db.BackupSet) bool { return archiveSet(set) || deviceSet(set, sts) })
+	sets = exportedSets(sets, sts)
 	for _, set := range sets {
 		if out.ExportedAt == nil || set.UpdatedAt.After(*out.ExportedAt) {
 			out.Stale = true
@@ -1178,6 +1186,30 @@ func (s *Service) ExportKeys(ctx context.Context) ([]byte, error) {
 	return iss.text, nil
 }
 
+func (s *Service) writeRepoKey(b *strings.Builder, set db.BackupSet, st db.BackupStorage, pw string) error {
+	v, err := s.open(st)
+	if err != nil {
+		return err
+	}
+	if v.kind == KindDevice {
+		b.WriteString("\n")
+		writeNote(b, "Copies on the computer ", st.Name, " are in the folder ", set.ID, " that Ingrest Desktop keeps there. Their password: ", pw)
+		return nil
+	}
+	r, err := s.repoAt(v, set.ID, pw)
+	if err != nil {
+		return err
+	}
+	b.WriteString("\n")
+	writeNote(b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
+	if v.cfg.VHost {
+		b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
+	}
+	writeVar(b, "RESTIC_REPOSITORY", r.url)
+	writeVar(b, "RESTIC_PASSWORD", pw)
+	return nil
+}
+
 func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 	sets, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
@@ -1208,26 +1240,9 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 			if !slices.Contains(sp.Storages, st.ID) {
 				continue
 			}
-			v, err := s.open(st)
-			if err != nil {
+			if err := s.writeRepoKey(&b, set, st, pw); err != nil {
 				return nil, false, err
 			}
-			if v.kind == KindDevice {
-				b.WriteString("\n")
-				writeNote(&b, "Copies on the computer ", st.Name, " are in the folder ", set.ID, " that Ingrest Desktop keeps there. Their password: ", pw)
-				continue
-			}
-			r, err := s.repoAt(v, set.ID, pw)
-			if err != nil {
-				return nil, false, err
-			}
-			b.WriteString("\n")
-			writeNote(&b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
-			if v.cfg.VHost {
-				b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
-			}
-			writeVar(&b, "RESTIC_REPOSITORY", r.url)
-			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	for _, st := range sts {

@@ -47,3 +47,15 @@ func (s *Server) ServedCertificate(host string) ([]*x509.Certificate, error) {
 	}
 	return out, nil
 }
+
+func (s *Server) servePairing(w http.ResponseWriter, r *http.Request, code string, next http.Handler) bool {
+	switch {
+	case !s.pairs(r, code):
+		return false
+	case limited(r):
+		tooMany(w, r)
+	default:
+		next.ServeHTTP(w, r)
+	}
+	return true
+}
