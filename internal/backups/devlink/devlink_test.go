@@ -213,6 +213,28 @@ func (r *rig) backup(src string) string {
 	return out
 }
 
+func TestGoneDeviceDoesNotHoldTheLockRemoval(t *testing.T) {
+	r := newRig(t)
+	lock, data := "/"+repoID+"/locks/"+strings.Repeat("a", 64), "/"+repoID+"/data/"+strings.Repeat("a", 64)
+	r.connect()
+	if got := r.request(http.MethodDelete, lock, nil); got != http.StatusNotFound {
+		t.Fatalf("a connected device answers itself: %d", got)
+	}
+	r.dev.Disconnect()
+	r.online(false)
+	if got := r.request(http.MethodDelete, lock, nil); got != http.StatusOK {
+		t.Errorf("lock removal without the device: %d", got)
+	}
+	for _, m := range []string{http.MethodGet, http.MethodPost} {
+		if got := r.request(m, data, nil); got != http.StatusBadGateway {
+			t.Errorf("%s without the device: %d", m, got)
+		}
+	}
+	if got := r.request(http.MethodDelete, data, nil); got != http.StatusNotFound {
+		t.Errorf("data removal: %d", got)
+	}
+}
+
 func TestShortCutStaysInOneRun(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)

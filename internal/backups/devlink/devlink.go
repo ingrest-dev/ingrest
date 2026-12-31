@@ -143,7 +143,7 @@ func (p *Port) dial() (net.Conn, error) {
 func (p *Port) Online() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.sess != nil
+	return p.sess != nil && !p.sess.IsClosed()
 }
 
 func (p *Port) Attach(ctx context.Context, sess *yamux.Session, up func()) error {
@@ -244,8 +244,11 @@ func (p *Port) handler() http.Handler {
 			pr.Out.Host = host
 		},
 		ErrorLog: debugLog(),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Debug("backup device", "err", err)
+			if r.Method == http.MethodDelete && !p.Online() {
+				return
+			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}

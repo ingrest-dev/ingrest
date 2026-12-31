@@ -52,6 +52,9 @@ SELECT * FROM backup_repos WHERE set_id = ? AND storage_id = ?;
 -- name: InsertBackupRepo :exec
 INSERT INTO backup_repos (set_id, storage_id, initialized_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING;
 
+-- name: AddBackupRepoSnapshot :exec
+UPDATE backup_repos SET snapshots = snapshots + 1 WHERE set_id = ? AND storage_id = ?;
+
 -- name: SetBackupRepoStats :exec
 UPDATE backup_repos SET snapshots = ?, size = ?, raw_size = ? WHERE set_id = ? AND storage_id = ?;
 

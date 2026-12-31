@@ -57,6 +57,20 @@ func (q *Queries) ActiveBackupRuns(ctx context.Context) ([]BackupRun, error) {
 	return items, nil
 }
 
+const addBackupRepoSnapshot = `-- name: AddBackupRepoSnapshot :exec
+UPDATE backup_repos SET snapshots = snapshots + 1 WHERE set_id = ? AND storage_id = ?
+`
+
+type AddBackupRepoSnapshotParams struct {
+	SetID     string
+	StorageID string
+}
+
+func (q *Queries) AddBackupRepoSnapshot(ctx context.Context, arg AddBackupRepoSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, addBackupRepoSnapshot, arg.SetID, arg.StorageID)
+	return err
+}
+
 const countFailedBackupRuns = `-- name: CountFailedBackupRuns :one
 SELECT count(*) FROM backup_runs WHERE set_id = ? AND kind = 'backup' AND status = 'failed' AND reason != 'device_offline' AND id > ?
 `

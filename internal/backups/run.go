@@ -733,13 +733,11 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 			unpause()
 		}
 		out.warnings = append(out.warnings, pw.warnings...)
-		var gone *deviceGone
-		left := errors.As(err, &gone)
-		if err != nil && (exitCode(err) != exitIncomplete && !left || pw.summary.SnapshotID == "") {
+		if err != nil && (exitCode(err) != exitIncomplete || pw.summary.SnapshotID == "") {
 			return err
 		}
 		out.sum, saved = pw.summary, pw.saved
-		if exitCode(err) == exitIncomplete || left && gone.unread {
+		if exitCode(err) == exitIncomplete {
 			out.incomplete = append(out.incomplete, t.view.name+": some files could not be read")
 		}
 		log.Logf("Snapshot %s: %s processed, %s added", short8(out.sum.SnapshotID), fsutil.HumanBytes(out.sum.TotalBytes), fsutil.HumanBytes(out.sum.DataAdded))
@@ -817,6 +815,7 @@ func (s *Service) refreshStats(ctx context.Context, log Logger, setID string, t 
 	var snaps []resticSnapshot
 	if err := s.resticJSON(ctx, t.repo, &snaps, "snapshots", "--no-lock"); err != nil {
 		log.Logf("warning: list snapshots: %v", err)
+		store.LogErr("record the new snapshot", s.deps.Store.Q.AddBackupRepoSnapshot(ctx, db.AddBackupRepoSnapshotParams{SetID: setID, StorageID: t.view.id}))
 		return
 	}
 	var raw, latest resticStats

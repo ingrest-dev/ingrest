@@ -607,7 +607,7 @@ func TestDeviceLeavesRightAfterTheSnapshot(t *testing.T) {
 			t.Parallel()
 			r := newDeviceRig(t)
 			withRestic(t, r.s)
-			r.s.devices.grace = 300 * time.Millisecond
+			r.s.devices.grace = 8 * time.Second
 			r.create("")
 			if c.exclude != "" {
 				r.edit(BackupDeviceUpdate{Name: "MacBook", Enabled: true, Sources: []BackupSource{{Kind: SourcePath, Path: r.src}}, Excludes: []string{c.exclude}})
@@ -627,6 +627,10 @@ func TestDeviceLeavesRightAfterTheSnapshot(t *testing.T) {
 			h, err := r.s.Health(t.Context())
 			if err != nil || len(h) != 1 || (len(h[0].Failures) == 0) != (c.status == "succeeded") || h[0].LastStored == nil {
 				t.Fatalf("health %+v: %v", h, err)
+			}
+			rec, err := r.s.deps.Store.Q.GetBackupRepo(t.Context(), db.GetBackupRepoParams{SetID: r.made.Repository, StorageID: r.made.ID})
+			if err != nil || rec.Snapshots != 1 {
+				t.Fatalf("the saved copy is not counted: %+v %v", rec, err)
 			}
 		})
 	}

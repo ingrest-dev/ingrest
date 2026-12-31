@@ -385,8 +385,8 @@ func (s *Service) resticOnce(ctx context.Context, r *repo, stdout io.Writer, log
 	s.afterProcess(ctx, r.view, stderr, err != nil)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		if errors.Is(context.Cause(ctx), devlink.ErrOffline) {
-			return &deviceGone{unread: ee.ExitCode() == exitIncomplete || strings.Contains(stderr.buf.String(), `"message_type":"error"`)}
+		if errors.Is(context.Cause(ctx), devlink.ErrOffline) && ee.ExitCode() != exitIncomplete {
+			return ErrDeviceOffline
 		}
 		if r.device != nil && ee.ExitCode() != exitIncomplete && strings.Contains(stderr.buf.String(), "unexpected HTTP response (507)") {
 			return errDeviceFull
