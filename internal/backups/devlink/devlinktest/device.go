@@ -94,7 +94,7 @@ func (d *Device) refuse(w http.ResponseWriter, code int) {
 
 func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	repo, name, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if !ok || repo == "" || strings.Contains(r.URL.Path, "..") {
+	if !ok || !filepath.IsLocal(repo) || strings.Contains(name, "..") {
 		d.refuse(w, http.StatusNotFound)
 		return
 	}
