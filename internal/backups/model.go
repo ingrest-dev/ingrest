@@ -43,6 +43,7 @@ const (
 	KindSFTP   = "sftp"
 	KindREST   = "rest"
 	KindRclone = "rclone"
+	KindDevice = "device"
 
 	SourcePG     = "pg"
 	SourceVolume = "volume"
@@ -89,6 +90,8 @@ type storageConfig struct {
 	Port      int               `json:"port,omitempty"`
 	User      string            `json:"user,omitempty"`
 	Protected bool              `json:"protected,omitempty"`
+	Platform  string            `json:"platform,omitempty"`
+	KeyHash   string            `json:"key_hash,omitempty"`
 }
 
 type storageSecret struct {
@@ -108,7 +111,7 @@ func (s storageSecret) isZero() bool {
 type BackupStorage struct {
 	ID            string                   `json:"id"`
 	Name          string                   `json:"name"`
-	Kind          string                   `json:"kind" enum:"local,s3,sftp,rest,rclone"`
+	Kind          string                   `json:"kind" enum:"local,s3,sftp,rest,rclone,device" doc:"device: a computer with Ingrest Desktop, made by the app"`
 	Provider      string                   `json:"provider" doc:"Provider id from GET /backups/providers"`
 	Backend       string                   `json:"backend,omitempty" doc:"rclone: backend type"`
 	Options       map[string]string        `json:"options,omitempty" doc:"rclone: options without secrets"`
@@ -139,6 +142,7 @@ type BackupStorage struct {
 	CheckError    string                   `json:"check_error,omitempty"`
 	Protected     bool                     `json:"protected" doc:"Protected mode: the bucket keeps history the server's key cannot destroy"`
 	Protection    *BackupStorageProtection `json:"protection,omitempty" doc:"Protected storages: result of the last protection check"`
+	Device        *BackupDeviceState       `json:"device,omitempty" doc:"device: state of the computer"`
 	CreatedAt     time.Time                `json:"created_at"`
 }
 
@@ -168,7 +172,7 @@ type BackupStorageFeatures struct {
 func storageFeatures(kind string) BackupStorageFeatures {
 	native := kind == KindLocal || kind == KindS3 || kind == KindSFTP
 	return BackupStorageFeatures{
-		Restic:     true,
+		Restic:     kind != KindDevice,
 		Archive:    native || kind == KindRclone,
 		Pitr:       native || kind == KindRclone,
 		FreeSpace:  kind == KindLocal,
@@ -315,6 +319,7 @@ type BackupRun struct {
 	Files      int64                 `json:"files"`
 	Warnings   []string              `json:"warnings"`
 	Error      string                `json:"error,omitempty"`
+	Reason     string                `json:"reason,omitempty" enum:"canceled,device_offline,device_full" doc:"Why the run stopped, when it is one of the known cases"`
 	StartedAt  time.Time             `json:"started_at"`
 	FinishedAt *time.Time            `json:"finished_at,omitempty"`
 	Duration   float64               `json:"duration" doc:"Seconds"`
@@ -696,7 +701,7 @@ func storageErr(v storageView, err error) error {
 	}
 	switch {
 	case err == nil, v.id == "", errors.As(err, &fe), errors.Is(err, syscall.ENOSPC), errors.Is(err, ErrNotFound), errors.Is(err, context.Canceled),
-		errors.Is(err, ErrInUse), errors.Is(err, ErrBusy), errors.Is(err, ErrStorageBusy), errors.Is(err, ErrReconnect), errors.Is(err, ErrConnectSession):
+		errors.Is(err, ErrInUse), errors.Is(err, ErrBusy), errors.Is(err, ErrStorageBusy), errors.Is(err, ErrReconnect), errors.Is(err, ErrConnectSession), errors.Is(err, ErrDeviceOffline):
 		return err
 	}
 	name := v.name

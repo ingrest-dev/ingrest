@@ -50,9 +50,12 @@ import StorageSheet from "@/components/backups/StorageSheet";
 import { protectionSummary } from "@/components/backups/StorageProtection";
 import {
   keepLabel,
+  cutShort,
   kindIcons,
+  ownStorages,
   runIcons,
   runTones,
+  setDevice,
   setSummary,
   storageNames,
 } from "@/components/backups/backups";
@@ -127,6 +130,7 @@ export default function BackupsPage(_props: Props) {
   const setTab = (v: string) => router.patch({}, `#${v}`);
   const sets = data.data?.sets ?? [];
   const storages = data.data?.storages ?? [];
+  const own = ownStorages(storages);
   const pg = useQuery({
     queryKey: ["postgres"],
     queryFn: async () => (await listPgInstances()).data,
@@ -204,6 +208,12 @@ export default function BackupsPage(_props: Props) {
     }
   }
   function storageStatus(s: BackupStorage) {
+    if (s.device)
+      return {
+        text: s.device.connected ? t("backups.device.connected") : t("backups.device.offline"),
+        tone: s.device.connected ? ("ok" as const) : ("off" as const),
+        failed: false,
+      };
     if (s.auth)
       return {
         text: t("backups.storage.connect.badge"),
@@ -316,6 +326,12 @@ export default function BackupsPage(_props: Props) {
         spin: true,
       };
     const when = formatRun(r.started_at);
+    if (cutShort(r))
+      return {
+        tone: "text-muted-foreground",
+        text: `${when} · ${t("backups.device.cut")}`,
+        spin: false,
+      };
     let detail: string;
     if (r.status === "failed") detail = (r.error ?? "").split("\n")[0] ?? "";
     else if (r.status === "partial" || r.warnings.length)
@@ -459,7 +475,7 @@ export default function BackupsPage(_props: Props) {
   return (
     <>
       <PageHeader title={t("nav.backups")} subtitle={t("backups.subtitle")}>
-        {tab === "storages" || !storages.length ? (
+        {tab === "storages" || !own.length ? (
           <Button
             onClick={() => {
               updateStorageDialog({
@@ -473,7 +489,6 @@ export default function BackupsPage(_props: Props) {
           </Button>
         ) : tab === "sets" ? (
           <Button
-            disabled={!storages.length}
             onClick={() => {
               updateSetSheet({
                 open: true,
@@ -733,10 +748,21 @@ export default function BackupsPage(_props: Props) {
                                 ? describeSchedule(s.spec.schedule)
                                 : t("backups.set.schedules.manual")}
                             </span>
-                            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                              <ArrowRight className="size-3" />
-                              {storageNames(s)}
-                            </span>
+                            {setDevice(s, storages) ? (
+                              <StatusBadge
+                                tone={setDevice(s, storages)?.connected ? "ok" : "off"}
+                                className="mt-0.5 self-start"
+                              >
+                                {setDevice(s, storages)?.connected
+                                  ? t("backups.device.connected")
+                                  : t("backups.device.offline")}
+                              </StatusBadge>
+                            ) : (
+                              <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                                <ArrowRight className="size-3" />
+                                {storageNames(s)}
+                              </span>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="max-w-[260px]">
@@ -757,8 +783,15 @@ export default function BackupsPage(_props: Props) {
                             <span className="truncate">{lastLine(s).text}</span>
                           </span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground font-mono text-xs whitespace-nowrap">
-                          {keepLabel(s.spec.keep)}
+                        <TableCell
+                          className={cn(
+                            "text-muted-foreground text-xs whitespace-nowrap",
+                            !setDevice(s, storages) && "font-mono",
+                          )}
+                        >
+                          {setDevice(s, storages)
+                            ? t("backups.device.keep")
+                            : keepLabel(s.spec.keep)}
                         </TableCell>
                         <TableCell className="pr-4">
                           <Button
@@ -827,9 +860,14 @@ export default function BackupsPage(_props: Props) {
                             </span>
                             <span
                               title={s.url}
-                              className="text-muted-foreground truncate font-mono text-xs"
+                              className={cn(
+                                "text-muted-foreground truncate text-xs",
+                                !s.device && "font-mono",
+                              )}
                             >
-                              {s.url}
+                              {s.device
+                                ? t(`backups.device.platforms.${s.device.platform}`)
+                                : s.url}
                             </span>
                           </div>
                         </div>
@@ -867,45 +905,47 @@ export default function BackupsPage(_props: Props) {
                         </StatusBadge>
                       </TableCell>
                       <TableCell className="pr-4">
-                        <DropdownMenu>
-                          <ActionsTrigger busy={checking === s.id} />
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() => {
-                                void check(s);
-                              }}
-                            >
-                              <PlugZap />
-                              {t("backups.storage.check")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                updateStorageDialog({
-                                  open: true,
-                                  storage: s,
-                                });
-                              }}
-                            >
-                              <Pencil />
-                              {t("common.edit")}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => {
-                                updateRemoveStorage({
-                                  open: true,
-                                  storage: s,
-                                  busy: false,
-                                  error: "",
-                                });
-                              }}
-                            >
-                              <Trash2 />
-                              {t("common.delete")}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        {s.device ? null : (
+                          <DropdownMenu>
+                            <ActionsTrigger busy={checking === s.id} />
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  void check(s);
+                                }}
+                              >
+                                <PlugZap />
+                                {t("backups.storage.check")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  updateStorageDialog({
+                                    open: true,
+                                    storage: s,
+                                  });
+                                }}
+                              >
+                                <Pencil />
+                                {t("common.edit")}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => {
+                                  updateRemoveStorage({
+                                    open: true,
+                                    storage: s,
+                                    busy: false,
+                                    error: "",
+                                  });
+                                }}
+                              >
+                                <Trash2 />
+                                {t("common.delete")}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -923,6 +963,7 @@ export default function BackupsPage(_props: Props) {
           open={detailOpen}
           onOpenChange={setDetailOpen}
           set={current}
+          device={setDevice(current, storages)}
           onEdit={() => {
             updateSetSheet({
               open: true,
@@ -975,7 +1016,11 @@ export default function BackupsPage(_props: Props) {
         title={t("backups.set.deleteTitle", {
           name: removeSet.set?.name ?? "",
         })}
-        message={t("backups.set.deleteWarn")}
+        message={
+          removeSet.set && setDevice(removeSet.set, storages)
+            ? t("backups.device.deleteWarn")
+            : t("backups.set.deleteWarn")
+        }
         confirmText={removeSet.set?.name}
         busy={removeSet.busy}
         error={removeSet.error}

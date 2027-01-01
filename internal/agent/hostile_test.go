@@ -40,6 +40,12 @@ func (h *hostileNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "<html>not json</html>")
 		case "huge":
 			_, _ = io.WriteString(w, `{"version":"`+strings.Repeat("v", 2<<20)+`"}`)
+		case "summary":
+			_, _ = io.WriteString(w, `{"version":"fake","summary":{"cpu":900,"incidents":[{"id":"../x","severity":"critical"},{"id":"01a16e00-0000-7000-8000-000000000001","severity":"warning","kind":"disk","title":"Disk\u001b[2J `+strings.Repeat("x", 5000)+`"}]}}`)
+		case "calm":
+			_, _ = io.WriteString(w, `{"version":"fake","summary":{"incidents":[]}}`)
+		case "summary-list":
+			_, _ = io.WriteString(w, `{"version":"fake","summary":[1]}`)
 		default:
 			_, _ = io.WriteString(w, `{"version":"fake"}`)
 		}
@@ -183,6 +189,46 @@ func TestHostileNodeHealth(t *testing.T) {
 	row, err := st.Q.GetNode(ctx, id)
 	if err != nil || !row.LastSeen.Valid {
 		t.Fatalf("online checks did not touch the node: %+v %v", row, err)
+	}
+}
+
+func TestNodeSummary(t *testing.T) {
+	st := openStore(t)
+	ctl, _ := startControllerWith(t, st, nil)
+	node := &hostileNode{}
+	node.health.Store("ok")
+	id := attachFake(t, ctl, st, node)
+	for i, c := range []struct {
+		mode      string
+		online    bool
+		known     bool
+		incidents int
+	}{
+		{"ok", true, false, 0},
+		{"summary", true, true, 1},
+		{"error", false, true, 1},
+		{"status", false, true, 1},
+		{"calm", true, true, 0},
+		{"error", false, true, 0},
+		{"summary-list", true, false, 0},
+	} {
+		node.health.Store(c.mode)
+		ctl.checkAll(t.Context())
+		st, _ := ctl.Status(id)
+		if st.Online != c.online || (st.Summary != nil) != c.known {
+			t.Fatalf("step %d %s: %+v", i, c.mode, st)
+		}
+		if st.Summary == nil {
+			continue
+		}
+		if len(st.Summary.Incidents) != c.incidents || st.Summary.Incidents == nil {
+			t.Fatalf("step %d %s: incidents %+v", i, c.mode, st.Summary.Incidents)
+		}
+		for _, inc := range st.Summary.Incidents {
+			if len(inc.Title) > 320 || strings.Contains(inc.Title, "\x1b") || *st.Summary.CPU != 100 {
+				t.Fatalf("step %d %s: not cleaned %+v", i, c.mode, st.Summary)
+			}
+		}
 	}
 }
 

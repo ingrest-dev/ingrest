@@ -100,10 +100,6 @@ func NewService(st *store.Store, broker *events.Broker) *Service {
 	}
 }
 
-func (s *Service) SubscribeProcesses(ctx context.Context) <-chan []MetricsProcess {
-	return s.procs.subscribe(ctx)
-}
-
 func (s *Service) AddSource(src Source) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

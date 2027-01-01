@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -45,6 +46,17 @@ func init() {
 		}
 		return e
 	}
+}
+
+func WriteProblem(w http.ResponseWriter, err error) {
+	var se huma.StatusError
+	if !errors.As(err, &se) {
+		se = NewError(http.StatusInternalServerError, "internal", "internal error")
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(se.GetStatus())
+	_ = json.NewEncoder(w).Encode(se)
 }
 
 func Unauthorized() error {

@@ -41,6 +41,7 @@ type procTimes struct {
 }
 
 type procReader struct {
+	total int
 	root  string
 	page  uint64
 	now   func() time.Time
@@ -86,6 +87,7 @@ func (r *procReader) read() []MetricsProcess {
 	slices.SortFunc(out, func(a, b MetricsProcess) int {
 		return cmp.Or(cmp.Compare(b.CPU, a.CPU), cmp.Compare(b.Memory, a.Memory), cmp.Compare(a.PID, b.PID))
 	})
+	r.total = len(out)
 	if len(out) > procsLimit {
 		out = out[:procsLimit]
 	}
@@ -154,10 +156,16 @@ func (r *procReader) user(uid uint32) string {
 	return name
 }
 
+type procSample struct {
+	at    time.Time
+	total int
+	items []MetricsProcess
+}
+
 type procFeed struct {
 	root string
 	now  func() time.Time
-	feed *realtime.Feed[[]MetricsProcess]
+	feed *realtime.Feed[procSample]
 }
 
 func newProcFeed(root string) *procFeed {
@@ -166,11 +174,11 @@ func newProcFeed(root string) *procFeed {
 	return p
 }
 
-func (p *procFeed) subscribe(ctx context.Context) <-chan []MetricsProcess {
+func (p *procFeed) subscribe(ctx context.Context) <-chan procSample {
 	return p.feed.Subscribe(ctx)
 }
 
-func (p *procFeed) loop(ctx context.Context, publish func([]MetricsProcess)) {
+func (p *procFeed) loop(ctx context.Context, publish func(procSample)) {
 	r := newProcReader(p.root, p.now)
 	r.read()
 	wait := procsWarmup
@@ -181,6 +189,7 @@ func (p *procFeed) loop(ctx context.Context, publish func([]MetricsProcess)) {
 		case <-time.After(wait):
 		}
 		wait = procsInterval
-		publish(r.read())
+		items := r.read()
+		publish(procSample{at: r.at, total: r.total, items: items})
 	}
 }

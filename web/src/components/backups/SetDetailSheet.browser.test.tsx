@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BackupSet } from "@/api/gen";
 import { enableMapSet } from "immer";
+import { useState } from "react";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { updateSession } from "@/session";
@@ -590,5 +591,48 @@ describe("SetDetailSheet storage as of", () => {
     await vi.waitFor(() => expect(input()?.value).toBe(""));
     await vi.waitFor(() => expect(shown()).toContain(snap.short_id));
     expect(shown()).not.toContain(old.short_id);
+  });
+});
+
+describe("SetDetailSheet of a computer", () => {
+  it("waits for the computer and shows its copies once it is connected", async () => {
+    let connected = false;
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => {
+      asked++;
+      return connected
+        ? Response.json({ items: [{ ...snap, storage_id: "s1" }] })
+        : new Response(JSON.stringify({ status: 409, code: "device_offline", detail: "away" }), {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          });
+    });
+    const pc = { ...set, spec: { ...set.spec, format: "restic" } } as BackupSet;
+    function Page() {
+      const [on, setOn] = useState(false);
+      return (
+        <>
+          <button
+            onClick={() => {
+              connected = true;
+              setOn(true);
+            }}
+          >
+            connect
+          </button>
+          <SetDetailSheet set={pc} device={{ platform: "linux", connected: on }} open />
+        </>
+      );
+    }
+    await using screen = await render(<Page />);
+    await expect
+      .element(screen.getByText("The computer is not connected.", { exact: false }))
+      .toBeVisible();
+    await expect.poll(() => asked).toBe(1);
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "connect")!.click();
+    await expect.element(screen.getByRole("button", { name: "Restore" })).toBeVisible();
+    await screen.getByRole("button", { name: "Actions" }).click();
+    await expect.element(screen.getByRole("menuitem", { name: "Run now" })).toBeVisible();
+    expect(document.querySelectorAll("[role=menuitem]")).toHaveLength(4);
   });
 });

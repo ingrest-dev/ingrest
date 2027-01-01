@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { expect, test } from "vite-plus/test";
 import {
   areasOf,
+  DEVICE_BACKUPS,
   DESTRUCTIVE,
   levelsFrom,
   rootAccess,
@@ -20,7 +21,16 @@ const areas: Area[] = [
 
 test("areasOf groups, sorts and skips what is not an area", () => {
   expect(
-    areasOf(["sites:read", "sites:write", "audit:read", "*:write", "*", SUDO, DESTRUCTIVE]),
+    areasOf([
+      "sites:read",
+      "sites:write",
+      "audit:read",
+      "*:write",
+      "*",
+      SUDO,
+      DESTRUCTIVE,
+      DEVICE_BACKUPS,
+    ]),
   ).toEqual([
     { key: "audit", write: false },
     { key: "sites", write: true },

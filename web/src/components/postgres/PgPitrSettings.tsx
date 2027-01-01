@@ -6,7 +6,7 @@ import { Dynamic } from "@/lib/dynamic";
 import { TriangleAlert } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPgPitr, setPgPitr, type PgInstance, type PgPitr } from "@/api/gen";
-import { kindIcons } from "@/components/backups/backups";
+import { kindIcons, ownStorages } from "@/components/backups/backups";
 import { Alert, AlertDescription, ErrorAlert } from "@/components/kit/alert";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -90,7 +90,7 @@ export default function PgPitrSettings({ instance, children, onDirtyChange }: Pr
   });
   const pitr = query.data;
   const backups = useQuery(queries.backups());
-  const storages = backups.data?.storages ?? [];
+  const storages = ownStorages(backups.data?.storages ?? []);
   const presets = ["@daily", "@weekly", "0 */6 * * *"];
   const base = fromPitr(pitr);
   const { form, dirty, setDraft } = useSettingsDraft(base, same, onDirtyChange);

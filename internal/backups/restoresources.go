@@ -65,6 +65,9 @@ func sourceID(repo string) string {
 }
 
 func (s *Service) restoreInputs(keys, access string) (*restoreInputs, error) {
+	if id, ok := strings.CutPrefix(strings.TrimSpace(keys), offerPrefix); ok {
+		return s.offerInputs(id)
+	}
 	blocks, err := parseKeys(keys)
 	if err != nil {
 		return nil, invalid("keys", "%v", err)
@@ -121,6 +124,17 @@ func (a *accessText) block(kb keyBlock, setID string) (accessBlock, bool) {
 	return accessBlock{}, false
 }
 
+func sourceEnv(tmp, password string) []string {
+	return []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + tmp,
+		"RESTIC_CACHE_DIR=" + filepath.Join(tmp, "cache"),
+		"RESTIC_PROGRESS_FPS=0.2",
+		"RESTIC_PASSWORD=" + password,
+		"TMPDIR=" + tmp,
+	}
+}
+
 func (s *Service) restoreSource(tmp string, kb keyBlock, acc *accessText) *restoreSource {
 	src := &restoreSource{view: PanelRestoreSource{ID: sourceID(kb.Repo), Set: kb.Set, Storage: kb.Storage, Kind: kb.Kind, Snapshots: []PanelRestoreSnapshot{}}}
 	setID, err := repoSetID(kb.Repo)
@@ -129,14 +143,7 @@ func (s *Service) restoreSource(tmp string, kb keyBlock, acc *accessText) *resto
 		return src
 	}
 	src.view.SetID = setID
-	r := &repo{readOnly: true, env: []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + tmp,
-		"RESTIC_CACHE_DIR=" + filepath.Join(tmp, "cache"),
-		"RESTIC_PROGRESS_FPS=0.2",
-		"RESTIC_PASSWORD=" + kb.Password,
-		"TMPDIR=" + tmp,
-	}}
+	r := &repo{readOnly: true, env: sourceEnv(tmp, kb.Password)}
 	useRemote := func(name string) bool {
 		remote, ok := acc.remote(name)
 		if !ok {

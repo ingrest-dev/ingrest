@@ -55,7 +55,14 @@ type Containers interface {
 	RemoveVolume(ctx context.Context, kind, name string) (containers.VolumeItem, error)
 }
 
+type Databases interface {
+	List(ctx context.Context) ([]postgres.PgInstance, error)
+	Databases(ctx context.Context, id string) ([]postgres.PgDatabase, error)
+}
+
 type Deps struct {
+	Databases    Databases
+	Sockets      string
 	Store        *store.Store
 	Box          *secrets.Box
 	Tools        *tools.Tools
@@ -109,12 +116,13 @@ type Service struct {
 	pausedMu    sync.Mutex
 	stagesMu    sync.Mutex
 
+	devices      deviceHub
 	exports      exportRegistry
 	panelRestore panelRestoreState
 }
 
 func NewService(deps Deps) *Service {
-	return &Service{deps: deps, now: time.Now, free: freeBytes, room: plainRoom, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
+	return &Service{deps: deps, devices: deviceHub{grace: deviceGrace, live: map[string]*liveDevice{}, offers: map[string]*deviceOffer{}}, now: time.Now, free: freeBytes, room: plainRoom, dbCopy: deps.Store.Backup, wake: make(chan struct{}, 1), delay: []time.Duration{15 * time.Second, time.Minute}}
 }
 
 func (s *Service) SetWaits(retry, ssh, walSettle time.Duration) {
@@ -329,6 +337,9 @@ func (s *Service) storageView(r db.BackupStorage, repos []db.BackupRepo, sets []
 		a, ok1 := device(c.Path)
 		b, ok2 := device(s.deps.Data)
 		out.SameDisk = ok1 && ok2 && a == b
+	}
+	if r.Kind == KindDevice {
+		out.Device = s.deviceState(r.ID, c)
 	}
 	if r.Kind == KindRclone {
 		st := parseStatus(r)
@@ -735,7 +746,7 @@ func (s *Service) TestStoredStorage(ctx context.Context, id string, in BackupSto
 func runView(r db.BackupRun) *BackupRun {
 	out := &BackupRun{
 		ID: r.ID, SetID: r.SetID, Kind: r.Kind, Trigger: r.Trigger, Actor: r.Actor, Status: r.Status, JobID: r.JobID, Snapshot: r.Snapshot,
-		Added: r.Added, Total: r.Total, Files: r.Files, Error: r.Error, StartedAt: r.StartedAt, Duration: float64(r.DurationMs) / 1000, Warnings: []string{},
+		Added: r.Added, Total: r.Total, Files: r.Files, Error: r.Error, Reason: r.Reason, StartedAt: r.StartedAt, Duration: float64(r.DurationMs) / 1000, Warnings: []string{},
 	}
 	if r.Warnings != "" {
 		_ = json.Unmarshal([]byte(r.Warnings), &out.Warnings)
@@ -780,7 +791,11 @@ func (s *Service) setView(ctx context.Context, r db.BackupSet, storages map[stri
 		out.Running = runView(a)
 	}
 	if out.Enabled && sp.Schedule != "" && !held {
-		if next, err := s.nextRun(ctx, r, sp); err == nil {
+		next, err := s.nextRun(ctx, r, sp)
+		if isDeviceSet(sp, storages) {
+			next, err = s.deviceNext(ctx, r, sp)
+		}
+		if err == nil {
 			out.NextRun = &next
 		}
 	}
@@ -863,23 +878,37 @@ func (s *Service) Set(ctx context.Context, id string) (*BackupSet, error) {
 	return &v, nil
 }
 
-func (s *Service) checkRefs(ctx context.Context, sp BackupSetSpec) error {
+func (s *Service) backupRoots(ctx context.Context, sp BackupSetSpec, device string) ([]string, error) {
 	roots := []string{s.backupsDir()}
 	for _, id := range sp.Storages {
 		r, err := s.storageRow(ctx, id)
 		if err != nil {
-			return invalid("spec.storages", "storage %s not found", id)
+			return nil, invalid("spec.storages", "storage %s not found", id)
+		}
+		if r.Kind == KindDevice {
+			if id != device {
+				return nil, invalid("spec.storages", "%s is a computer with Ingrest Desktop: it keeps only its own backup, made in the app", r.Name)
+			}
+			continue
 		}
 		if sp.Format == FormatArchive && !storageFeatures(r.Kind).Archive {
-			return invalid("spec.storages", "storage %s is a restic REST server; archive sets use local, S3 or SFTP storages", r.Name)
+			return nil, invalid("spec.storages", "storage %s is a restic REST server; archive sets use local, S3 or SFTP storages", r.Name)
 		}
 		if r.Kind == KindLocal {
 			v, err := s.open(r)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			roots = append(roots, v.cfg.Path)
 		}
+	}
+	return roots, nil
+}
+
+func (s *Service) checkRefs(ctx context.Context, sp BackupSetSpec, device string) error {
+	roots, err := s.backupRoots(ctx, sp, device)
+	if err != nil {
+		return err
 	}
 	for i, src := range sp.Sources {
 		if src.Kind != SourcePath {
@@ -938,7 +967,7 @@ func (s *Service) CreateSet(ctx context.Context, in BackupSetInput) (*BackupSet,
 	}
 	s.refsMu.Lock()
 	defer s.refsMu.Unlock()
-	if err := s.checkRefs(ctx, in.Spec); err != nil {
+	if err := s.checkRefs(ctx, in.Spec, ""); err != nil {
 		return nil, err
 	}
 	id := uuid.Must(uuid.NewV7()).String()
@@ -977,10 +1006,17 @@ func (s *Service) UpdateSet(ctx context.Context, id string, in BackupSetInput) (
 	if oerr == nil {
 		old.Keep.fill(&in.Spec.Keep, in.keepOld)
 	}
+	dev, isDevice, err := s.deviceOf(ctx, old)
+	if err != nil {
+		return nil, err
+	}
+	if isDevice {
+		deviceSpec(&in.Spec, dev.ID)
+	}
 	if err := normalizeSet(&in); err != nil {
 		return nil, err
 	}
-	if err := s.checkRefs(ctx, in.Spec); err != nil {
+	if err := s.checkRefs(ctx, in.Spec, dev.ID); err != nil {
 		return nil, err
 	}
 	if oerr == nil && old.Format != in.Spec.Format {
@@ -1000,6 +1036,11 @@ func (s *Service) UpdateSet(ctx context.Context, id string, in BackupSetInput) (
 				if err := q.DeleteBackupRepo(ctx, db.DeleteBackupRepoParams{SetID: id, StorageID: st}); err != nil {
 					return err
 				}
+			}
+		}
+		if isDevice && dev.Name != in.Name {
+			if err := q.UpdateBackupStorage(ctx, db.UpdateBackupStorageParams{Name: in.Name, Config: dev.Config, Secret: dev.Secret, UpdatedAt: store.Now(), ID: dev.ID}); err != nil {
+				return err
 			}
 		}
 		return q.UpdateBackupSet(ctx, db.UpdateBackupSetParams{Name: in.Name, Spec: string(spec), Enabled: boolInt(enabled), UpdatedAt: store.Now(), ID: id})
@@ -1036,8 +1077,28 @@ func (s *Service) DeleteSet(ctx context.Context, id string) (string, error) {
 	if slices.ContainsFunc(act, func(a db.BackupRun) bool { return a.SetID == id }) {
 		return "", ErrBusy
 	}
-	if err := s.deps.Store.Q.DeleteBackupSet(ctx, id); err != nil {
+	sp, _ := setSpec(r)
+	dev, isDevice, err := s.deviceOf(ctx, sp)
+	if err != nil {
 		return "", err
+	}
+	err = s.deps.Store.Tx(ctx, func(q *db.Queries) error {
+		if isDevice {
+			if err := q.DeleteBackupRepo(ctx, db.DeleteBackupRepoParams{SetID: id, StorageID: dev.ID}); err != nil {
+				return err
+			}
+		}
+		if err := q.DeleteBackupSet(ctx, id); err != nil || !isDevice {
+			return err
+		}
+		return q.DeleteBackupStorage(ctx, dev.ID)
+	})
+	if err != nil {
+		return "", err
+	}
+	if isDevice {
+		s.dropDevice(dev.ID)
+		s.forgetStorage(dev.ID)
 	}
 	_ = os.RemoveAll(s.backupsDir("stage", id))
 	return r.Name, nil
@@ -1073,15 +1134,15 @@ func (s *Service) KeysState(ctx context.Context) KeysState {
 	if err != nil {
 		out.Stale = true
 	}
-	sets = slices.DeleteFunc(sets, archiveSet)
+	sts, serr := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode)
+	if serr != nil {
+		out.Stale = true
+	}
+	sets = exportedSets(sets, sts)
 	for _, set := range sets {
 		if out.ExportedAt == nil || set.UpdatedAt.After(*out.ExportedAt) {
 			out.Stale = true
 		}
-	}
-	sts, err := s.deps.Store.Q.ListBackupStorages(ctx, store.LocalNode)
-	if err != nil {
-		out.Stale = true
 	}
 	for _, st := range sts {
 		if st.Kind != KindRclone || out.ExportedAt != nil && !st.CreatedAt.After(*out.ExportedAt) {
@@ -1125,6 +1186,30 @@ func (s *Service) ExportKeys(ctx context.Context) ([]byte, error) {
 	return iss.text, nil
 }
 
+func (s *Service) writeRepoKey(b *strings.Builder, set db.BackupSet, st db.BackupStorage, pw string) error {
+	v, err := s.open(st)
+	if err != nil {
+		return err
+	}
+	if v.kind == KindDevice {
+		b.WriteString("\n")
+		writeNote(b, "Copies on the computer ", st.Name, " are in the folder ", set.ID, " that Ingrest Desktop keeps there. Their password: ", pw)
+		return nil
+	}
+	r, err := s.repoAt(v, set.ID, pw)
+	if err != nil {
+		return err
+	}
+	b.WriteString("\n")
+	writeNote(b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
+	if v.cfg.VHost {
+		b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
+	}
+	writeVar(b, "RESTIC_REPOSITORY", r.url)
+	writeVar(b, "RESTIC_PASSWORD", pw)
+	return nil
+}
+
 func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 	sets, err := s.deps.Store.Q.ListBackupSets(ctx, store.LocalNode)
 	if err != nil {
@@ -1155,21 +1240,9 @@ func (s *Service) KeysFile(ctx context.Context) ([]byte, bool, error) {
 			if !slices.Contains(sp.Storages, st.ID) {
 				continue
 			}
-			v, err := s.open(st)
-			if err != nil {
+			if err := s.writeRepoKey(&b, set, st, pw); err != nil {
 				return nil, false, err
 			}
-			r, err := s.repoAt(v, set.ID, pw)
-			if err != nil {
-				return nil, false, err
-			}
-			b.WriteString("\n")
-			writeNote(&b, "set: ", set.Name, " · storage: ", st.Name, " (", st.Kind, ")")
-			if v.cfg.VHost {
-				b.WriteString("# The bucket is in the host name: run restic with -o s3.bucket-lookup=dns (ingrest restore --s3-bucket-lookup dns)\n")
-			}
-			writeVar(&b, "RESTIC_REPOSITORY", r.url)
-			writeVar(&b, "RESTIC_PASSWORD", pw)
 		}
 	}
 	for _, st := range sts {

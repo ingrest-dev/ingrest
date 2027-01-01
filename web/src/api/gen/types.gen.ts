@@ -1259,6 +1259,114 @@ export type BackupContentsOutBody = {
     unsigned?: boolean;
 };
 
+export type BackupDevice = {
+    connected: boolean;
+    /**
+     * A backup waits for the channel
+     */
+    due: boolean;
+    enabled: boolean;
+    excludes: Array<string>;
+    id: string;
+    last_run?: BackupDeviceRun;
+    last_success_at?: string;
+    name: string;
+    next_at?: string;
+    platform: 'darwin' | 'windows' | 'linux';
+    repository: string;
+    running?: BackupDeviceRunning;
+    schedule: string;
+    sources: Array<BackupSource>;
+    /**
+     * Somebody reads the copies of this computer in the panel
+     */
+    wanted: boolean;
+};
+
+export type BackupDeviceCreated = {
+    id: string;
+    /**
+     * Password of the restic repository; shown only once
+     */
+    password: string;
+    /**
+     * Folder of the restic repository inside the folder the app keeps copies in
+     */
+    repository: string;
+    /**
+     * Goes into X-Ingrest-Storage-Key; shown only once
+     */
+    storage_key: string;
+};
+
+export type BackupDeviceInput = {
+    excludes?: Array<string>;
+    /**
+     * Name of the computer; a number is added when it is taken
+     */
+    name: string;
+    platform: 'darwin' | 'windows' | 'linux';
+    /**
+     * Five cron fields or @hourly, @daily, @weekly in the server time zone; empty: only by hand
+     */
+    schedule: string;
+    sources: Array<BackupSource>;
+};
+
+export type BackupDeviceRun = {
+    /**
+     * Bytes added to the repository
+     */
+    added: number;
+    error?: string;
+    finished_at?: string;
+    id: string;
+    /**
+     * Why the run stopped, when it is one of the known cases
+     */
+    reason?: 'canceled' | 'device_offline' | 'device_full';
+    started_at: string;
+    status: 'succeeded' | 'partial' | 'failed';
+    /**
+     * Bytes processed
+     */
+    total: number;
+    warnings: Array<string>;
+};
+
+export type BackupDeviceRunning = {
+    id: string;
+    kind: 'backup' | 'check' | 'test' | 'restore';
+    started_at: string;
+};
+
+export type BackupDeviceSource = {
+    /**
+     * Chosen unless the user decides otherwise
+     */
+    default: boolean;
+    name: string;
+    note?: string;
+    /**
+     * Bytes, when known
+     */
+    size?: number;
+    source: BackupSource;
+};
+
+export type BackupDeviceState = {
+    connected: boolean;
+    platform: 'darwin' | 'windows' | 'linux';
+};
+
+export type BackupDeviceUpdate = {
+    enabled: boolean;
+    excludes: Array<string>;
+    name: string;
+    schedule: string;
+    sources: Array<BackupSource>;
+};
+
 export type BackupEnabledInBody = {
     enabled: boolean;
 };
@@ -1426,6 +1534,45 @@ export type BackupKeep = {
     monthly?: number;
     weekly?: number;
     yearly?: number;
+};
+
+export type BackupOffer = {
+    connected: boolean;
+    created_at: string;
+    id: string;
+    /**
+     * Send it as keys to inspectPanelRestore and the calls after it
+     */
+    keys: string;
+    name: string;
+    server: string;
+};
+
+export type BackupOfferCreated = {
+    id: string;
+    /**
+     * Goes into X-Ingrest-Storage-Key; shown only once
+     */
+    storage_key: string;
+};
+
+export type BackupOfferInput = {
+    /**
+     * Name of the computer
+     */
+    name: string;
+    /**
+     * Password of the restic repository; kept in memory only
+     */
+    password: string;
+    /**
+     * repository from createBackupDevice of that server
+     */
+    repository: string;
+    /**
+     * Name of the server the copies were made on
+     */
+    server: string;
 };
 
 export type BackupOverviewOutBody = {
@@ -1652,6 +1799,10 @@ export type BackupRun = {
     job_id?: string;
     kind: 'backup' | 'check' | 'test' | 'restore';
     /**
+     * Why the run stopped, when it is one of the known cases
+     */
+    reason?: 'canceled' | 'device_offline' | 'device_full';
+    /**
      * Restore runs: what was asked and what each item became
      */
     restore?: BackupRestoreDetails;
@@ -1812,6 +1963,10 @@ export type BackupStorage = {
     checked_at?: string;
     created_at: string;
     /**
+     * device: state of the computer
+     */
+    device?: BackupDeviceState;
+    /**
      * rclone: archive sets are encrypted with rclone crypt
      */
     encrypt?: boolean;
@@ -1824,7 +1979,10 @@ export type BackupStorage = {
     has_secret: boolean;
     host?: string;
     id: string;
-    kind: 'local' | 's3' | 'sftp' | 'rest' | 'rclone';
+    /**
+     * device: a computer with Ingrest Desktop, made by the app
+     */
+    kind: 'local' | 's3' | 'sftp' | 'rest' | 'rclone' | 'device';
     name: string;
     /**
      * rclone: options without secrets
@@ -3648,6 +3806,10 @@ export type DeviceItem = {
     ip: string;
     last_used_at: string;
     user_agent: string;
+};
+
+export type DeviceSourcesOutBody = {
+    items: Array<BackupDeviceSource>;
 };
 
 export type DevicesOutBody = {
@@ -6642,6 +6804,34 @@ export type MetricsSite = {
     spark: Array<number>;
 };
 
+export type MetricsTopProcess = {
+    /**
+     * Percent of one CPU since the previous read
+     */
+    cpu: number;
+    /**
+     * Resident set size in bytes
+     */
+    memory: number;
+    name: string;
+    pid: number;
+    user: string;
+};
+
+export type MetricsTopProcesses = {
+    at: string;
+    by_cpu: Array<MetricsTopProcess>;
+    by_memory: Array<MetricsTopProcess>;
+    /**
+     * Divide cpu by it to get the share of the server
+     */
+    cpus: number;
+    /**
+     * Running processes
+     */
+    total: number;
+};
+
 export type MigrateApp = {
     /**
      * Why the app cannot move here; nothing is renamed on its own
@@ -7154,6 +7344,10 @@ export type OsUpdates = {
     total: number;
 };
 
+export type OffersOutBody = {
+    items: Array<BackupOffer>;
+};
+
 export type OutboundBaseline = {
     /**
      * Direct IP destinations without a name
@@ -7528,6 +7722,54 @@ export type OutboundWorkloadStat = {
     queries: number;
     servfail: number;
     workload: string;
+};
+
+export type PairingCode = {
+    /**
+     * Address the app will use
+     */
+    address: string;
+    expires_at: string;
+    id: string;
+    /**
+     * Opens Ingrest Desktop; holds the one-time code
+     */
+    link: string;
+};
+
+export type PairingCodeInput = {
+    /**
+     * Let the app keep backups of this server and its nodes on that computer: it can then read everything in them
+     */
+    backups?: boolean;
+    /**
+     * Origin the panel is open at; used while the public address is off
+     */
+    origin?: string;
+};
+
+export type PairingRequest = {
+    /**
+     * Name of the computer
+     */
+    name: string;
+    platform: 'darwin' | 'windows' | 'linux';
+};
+
+export type PairingResult = {
+    /**
+     * API token, shown only once
+     */
+    key: string;
+    scopes: Array<string>;
+};
+
+export type PairingStatus = {
+    /**
+     * Name of the computer that used the code
+     */
+    name?: string;
+    status: 'pending' | 'used' | 'expired';
 };
 
 export type PanelAccess = {
@@ -9931,7 +10173,7 @@ export type ReportBackups = {
      */
     skipped?: 'scope' | 'off';
     /**
-     * Scheduled sets without a successful run for 48 hours
+     * Scheduled sets without a successful run for 48 hours, or 7 days when a computer keeps the copies
      */
     stale?: Array<ReportBackupSet>;
 };
@@ -13108,6 +13350,88 @@ export type SudoPasswordInBody = {
     password: string;
 };
 
+export type SummaryBackup = {
+    /**
+     * When the last backup with a snapshot finished
+     */
+    at?: string;
+    /**
+     * The last run of every enabled backup set went through
+     */
+    ok: boolean;
+};
+
+export type SummaryDevice = {
+    /**
+     * A backup waits for this computer
+     */
+    due: boolean;
+    id: string;
+    /**
+     * Somebody reads the copies of this computer in the panel
+     */
+    wanted: boolean;
+};
+
+export type SummaryHost = {
+    hostname?: string;
+    platform?: string;
+    uptime_seconds?: number;
+    version?: string;
+};
+
+export type SummaryIncident = {
+    id: string;
+    /**
+     * Kind of the alert rule
+     */
+    kind: string;
+    muted_until?: string;
+    severity: 'info' | 'warning' | 'critical';
+    started_at: string;
+    title: string;
+};
+
+export type SummaryOutBody = {
+    /**
+     * Destructive MCP calls that wait for a decision
+     */
+    approvals: number;
+    servers: Array<SummaryServer>;
+};
+
+export type SummaryServer = {
+    address?: string;
+    backup?: SummaryBackup;
+    cpu?: number;
+    devices?: Array<SummaryDevice>;
+    disk?: SummaryUsage;
+    /**
+     * SHA-256 of the certificate this server identifies itself with to other Ingrest servers
+     */
+    fingerprint?: string;
+    host?: SummaryHost;
+    id: string;
+    incidents?: Array<SummaryIncident>;
+    memory?: SummaryUsage;
+    name: string;
+    seen_at?: string;
+    /**
+     * The worst open incident that is not muted
+     */
+    severity?: 'info' | 'warning' | 'critical';
+    /**
+     * unknown: it has not connected yet
+     */
+    state: 'online' | 'offline' | 'unknown';
+    version?: string;
+};
+
+export type SummaryUsage = {
+    total: number;
+    used: number;
+};
+
 export type SwapDevice = {
     path: string;
     size: number;
@@ -13317,6 +13641,10 @@ export type TokenItem = {
      * Deprecated: the same list as sources
      */
     allowed_cidrs: Array<string>;
+    /**
+     * Platform of the Ingrest Desktop app that got this token by pairing; empty for tokens made by hand
+     */
+    app?: 'darwin' | 'windows' | 'linux';
     /**
      * The token never works from these sources, even when sources match. IP addresses, CIDRs, @country:XX, @asn:NNN (GeoIP databases) or @list:<id> of a firewall source list
      */
@@ -17204,6 +17532,268 @@ export type GetBackupsResponses = {
 };
 
 export type GetBackupsResponse = GetBackupsResponses[keyof GetBackupsResponses];
+
+export type CreateBackupDeviceData = {
+    body: BackupDeviceInput;
+    path?: never;
+    query?: never;
+    url: '/backups/device';
+};
+
+export type CreateBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateBackupDeviceError = CreateBackupDeviceErrors[keyof CreateBackupDeviceErrors];
+
+export type CreateBackupDeviceResponses = {
+    /**
+     * Created
+     */
+    201: BackupDeviceCreated;
+};
+
+export type CreateBackupDeviceResponse = CreateBackupDeviceResponses[keyof CreateBackupDeviceResponses];
+
+export type ListBackupOffersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/device-offers';
+};
+
+export type ListBackupOffersErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupOffersError = ListBackupOffersErrors[keyof ListBackupOffersErrors];
+
+export type ListBackupOffersResponses = {
+    /**
+     * OK
+     */
+    200: OffersOutBody;
+};
+
+export type ListBackupOffersResponse = ListBackupOffersResponses[keyof ListBackupOffersResponses];
+
+export type CreateBackupOfferData = {
+    body: BackupOfferInput;
+    path?: never;
+    query?: never;
+    url: '/backups/device-offers';
+};
+
+export type CreateBackupOfferErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateBackupOfferError = CreateBackupOfferErrors[keyof CreateBackupOfferErrors];
+
+export type CreateBackupOfferResponses = {
+    /**
+     * Created
+     */
+    201: BackupOfferCreated;
+};
+
+export type CreateBackupOfferResponse = CreateBackupOfferResponses[keyof CreateBackupOfferResponses];
+
+export type DeleteBackupOfferData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device-offers/{id}';
+};
+
+export type DeleteBackupOfferErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupOfferError = DeleteBackupOfferErrors[keyof DeleteBackupOfferErrors];
+
+export type DeleteBackupOfferResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupOfferResponse = DeleteBackupOfferResponses[keyof DeleteBackupOfferResponses];
+
+export type ListBackupDeviceSourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/backups/device/sources';
+};
+
+export type ListBackupDeviceSourcesErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListBackupDeviceSourcesError = ListBackupDeviceSourcesErrors[keyof ListBackupDeviceSourcesErrors];
+
+export type ListBackupDeviceSourcesResponses = {
+    /**
+     * OK
+     */
+    200: DeviceSourcesOutBody;
+};
+
+export type ListBackupDeviceSourcesResponse = ListBackupDeviceSourcesResponses[keyof ListBackupDeviceSourcesResponses];
+
+export type DeleteBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type DeleteBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteBackupDeviceError = DeleteBackupDeviceErrors[keyof DeleteBackupDeviceErrors];
+
+export type DeleteBackupDeviceResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBackupDeviceResponse = DeleteBackupDeviceResponses[keyof DeleteBackupDeviceResponses];
+
+export type GetBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type GetBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetBackupDeviceError = GetBackupDeviceErrors[keyof GetBackupDeviceErrors];
+
+export type GetBackupDeviceResponses = {
+    /**
+     * OK
+     */
+    200: BackupDevice;
+};
+
+export type GetBackupDeviceResponse = GetBackupDeviceResponses[keyof GetBackupDeviceResponses];
+
+export type UpdateBackupDeviceData = {
+    body: BackupDeviceUpdate;
+    headers?: {
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}';
+};
+
+export type UpdateBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type UpdateBackupDeviceError = UpdateBackupDeviceErrors[keyof UpdateBackupDeviceErrors];
+
+export type UpdateBackupDeviceResponses = {
+    /**
+     * OK
+     */
+    200: BackupDevice;
+};
+
+export type UpdateBackupDeviceResponse = UpdateBackupDeviceResponses[keyof UpdateBackupDeviceResponses];
+
+export type RunBackupDeviceData = {
+    body?: never;
+    headers?: {
+        /**
+         * storage_key from createBackupDevice
+         */
+        'X-Ingrest-Storage-Key'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/backups/device/{id}/run';
+};
+
+export type RunBackupDeviceErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RunBackupDeviceError = RunBackupDeviceErrors[keyof RunBackupDeviceErrors];
+
+export type RunBackupDeviceResponses = {
+    /**
+     * Accepted
+     */
+    202: BackupDevice;
+};
+
+export type RunBackupDeviceResponse = RunBackupDeviceResponses[keyof RunBackupDeviceResponses];
 
 export type GetBackupExportData = {
     body?: never;
@@ -22938,6 +23528,36 @@ export type GetMetricsResponses = {
 
 export type GetMetricsResponse = GetMetricsResponses[keyof GetMetricsResponses];
 
+export type GetProcessMetricsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Processes in each list
+         */
+        limit?: number;
+    };
+    url: '/metrics/processes';
+};
+
+export type GetProcessMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetProcessMetricsError = GetProcessMetricsErrors[keyof GetProcessMetricsErrors];
+
+export type GetProcessMetricsResponses = {
+    /**
+     * OK
+     */
+    200: MetricsTopProcesses;
+};
+
+export type GetProcessMetricsResponse = GetProcessMetricsResponses[keyof GetProcessMetricsResponses];
+
 export type GetPrometheusMetricsData = {
     body?: never;
     path?: never;
@@ -24042,6 +24662,116 @@ export type GetOutboundSummaryResponses = {
 };
 
 export type GetOutboundSummaryResponse = GetOutboundSummaryResponses[keyof GetOutboundSummaryResponses];
+
+export type PairAppData = {
+    body: PairingRequest;
+    headers?: {
+        /**
+         * Bearer with the one-time code
+         */
+        Authorization?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/pair';
+};
+
+export type PairAppErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PairAppError = PairAppErrors[keyof PairAppErrors];
+
+export type PairAppResponses = {
+    /**
+     * Created
+     */
+    201: PairingResult;
+};
+
+export type PairAppResponse = PairAppResponses[keyof PairAppResponses];
+
+export type CreatePairingCodeData = {
+    body: PairingCodeInput;
+    path?: never;
+    query?: never;
+    url: '/pair/codes';
+};
+
+export type CreatePairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreatePairingCodeError = CreatePairingCodeErrors[keyof CreatePairingCodeErrors];
+
+export type CreatePairingCodeResponses = {
+    /**
+     * Created
+     */
+    201: PairingCode;
+};
+
+export type CreatePairingCodeResponse = CreatePairingCodeResponses[keyof CreatePairingCodeResponses];
+
+export type CancelPairingCodeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/pair/codes/{id}';
+};
+
+export type CancelPairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CancelPairingCodeError = CancelPairingCodeErrors[keyof CancelPairingCodeErrors];
+
+export type CancelPairingCodeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CancelPairingCodeResponse = CancelPairingCodeResponses[keyof CancelPairingCodeResponses];
+
+export type GetPairingCodeData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/pair/codes/{id}';
+};
+
+export type GetPairingCodeErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetPairingCodeError = GetPairingCodeErrors[keyof GetPairingCodeErrors];
+
+export type GetPairingCodeResponses = {
+    /**
+     * OK
+     */
+    200: PairingStatus;
+};
+
+export type GetPairingCodeResponse = GetPairingCodeResponses[keyof GetPairingCodeResponses];
 
 export type GetPanelAccessData = {
     body?: never;
@@ -28997,6 +29727,31 @@ export type GetStackVersionResponses = {
 };
 
 export type GetStackVersionResponse = GetStackVersionResponses[keyof GetStackVersionResponses];
+
+export type GetSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/summary';
+};
+
+export type GetSummaryErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetSummaryError = GetSummaryErrors[keyof GetSummaryErrors];
+
+export type GetSummaryResponses = {
+    /**
+     * OK
+     */
+    200: SummaryOutBody;
+};
+
+export type GetSummaryResponse = GetSummaryResponses[keyof GetSummaryResponses];
 
 export type GetExternalAddressData = {
     body?: never;

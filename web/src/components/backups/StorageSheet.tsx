@@ -70,7 +70,7 @@ export default function StorageSheet({
   const { t } = useTranslation();
   const providers = useQuery(queries.backupProviders());
   const [form, updateForm] = useImmer({
-    kind: "s3" as StorageKind,
+    kind: "s3" as Exclude<StorageKind, "device">,
     provider: "s3",
     options: {} as Record<string, string>,
     secrets: {} as Record<string, string>,

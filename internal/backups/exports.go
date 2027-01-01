@@ -76,6 +76,10 @@ func digest(parts ...[]byte) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
+func exportedSets(sets []db.BackupSet, storages []db.BackupStorage) []db.BackupSet {
+	return slices.DeleteFunc(sets, func(set db.BackupSet) bool { return archiveSet(set) || deviceSet(set, storages) })
+}
+
 func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, error) {
 	var out []string
 	add := func(prefix, id string, parts ...[]byte) {
@@ -85,9 +89,10 @@ func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
+	own := slices.DeleteFunc(slices.Clone(sts), func(st db.BackupStorage) bool { return st.Kind == KindDevice })
 	switch kind {
 	case exportAccess:
-		for _, st := range sts {
+		for _, st := range own {
 			if st.Kind != KindLocal {
 				state, err := s.openState(st)
 				if err != nil {
@@ -101,10 +106,10 @@ func (s *Service) exportInputs(ctx context.Context, kind string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		for _, set := range slices.DeleteFunc(sets, archiveSet) {
+		for _, set := range exportedSets(sets, sts) {
 			add("set", set.ID, []byte(set.Name), []byte(set.Spec), set.Password)
 		}
-		for _, st := range sts {
+		for _, st := range own {
 			var secret []byte
 			if st.Kind == KindRclone {
 				secret = st.Secret

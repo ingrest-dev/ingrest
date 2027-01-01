@@ -31,6 +31,7 @@ import PanelRestoreText, {
 } from "@/components/backups/PanelRestoreText";
 import PanelRestoreWaiting from "@/components/backups/PanelRestoreWaiting";
 import MigrateView from "@/components/backups/MigrateView";
+import RestoreOffers from "@/components/backups/RestoreOffers";
 import RestoreView from "@/components/backups/RestoreView";
 import { Sheet, SheetContent } from "@/components/kit/sheet";
 import { Alert, AlertAction, AlertDescription, ErrorAlert } from "@/components/kit/alert";
@@ -131,10 +132,10 @@ function PanelRestoreFlow() {
   const staging = stageJob.running;
   const source = sources?.find((x) => x.id === choice?.source);
   const chosen = source?.snapshots.find((x) => x.id === choice?.snapshot);
-  async function inspect() {
+  async function inspect(text = keys.text) {
     await find.run(async () => {
       const { data } = await inspectPanelRestore({
-        body: { keys: keys.text, access: access.text || undefined },
+        body: { keys: text, access: access.text || undefined },
       });
       setSources(data.sources);
       setChoice(firstChoice(data.sources));
@@ -277,6 +278,16 @@ function PanelRestoreFlow() {
     );
   return (
     <div className="flex flex-col gap-6">
+      <RestoreOffers
+        disabled={find.busy || stage.busy || staging}
+        busy={find.busy ? keys.text : ""}
+        onUse={(v) => {
+          setSources(null);
+          setChoice(null);
+          setKeys(v);
+          void inspect(v.text);
+        }}
+      />
       <FormSection
         title={t("backups.panelRestore.keys.title")}
         description={t("backups.panelRestore.keys.hint")}
@@ -357,21 +368,21 @@ function PanelRestoreFlow() {
           <div className="flex flex-wrap justify-end gap-3">
             <Button
               variant="outline"
-              disabled={!chosen || staging}
+              disabled={!chosen || find.busy || staging}
               onClick={() => setData((d) => ({ open: true, round: d.round + 1 }))}
             >
               {t("backups.panelRestore.sources.data")}
             </Button>
             <Button
               variant="outline"
-              disabled={!chosen?.panel || stage.busy || staging}
+              disabled={!chosen?.panel || find.busy || stage.busy || staging}
               onClick={() => void prepare("import")}
             >
               {(stage.busy || staging) && purpose && <Spinner />}
               {t("backups.panelRestore.sources.move")}
             </Button>
             <Button
-              disabled={!chosen?.panel || stage.busy || staging}
+              disabled={!chosen?.panel || find.busy || stage.busy || staging}
               onClick={() => void prepare()}
             >
               {(stage.busy || staging) && !purpose && <Spinner />}

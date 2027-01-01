@@ -288,6 +288,7 @@ export default {
       footer: "After 5 failed attempts sign-in is locked",
     },
     errors: {
+      device_offline: "The computer is not connected: open Ingrest Desktop on it",
       invalid_credentials: "Invalid username or password",
       linked_path: "Nothing was changed: the path leads through a link out of the site folder",
       invalid_code: "Invalid code",
@@ -3102,6 +3103,29 @@ export default {
         ssh: "No token needed: ingrest mcp on the server has full rights over the local socket. --profile and --toolsets work as in the URL.",
         curl: "The same token works for REST. Responses are JSON, errors are RFC 9457.",
       },
+    },
+    pair: {
+      button: "Connect app",
+      title: "Connect Ingrest Desktop",
+      hint: "The app on your computer gets its own token. It only reads servers, alerts, metrics and events, unless you also let it keep backups.",
+      backups: "Let the computer with the app keep backups",
+      backupsHint:
+        "The app can then set up its own backup and receive full copies of this server and its nodes: databases, site files and secrets. Turn it on only for a computer you trust.",
+      create: "Create link",
+      linkHint: "The app will connect to {{address}}.",
+      open: "Open in the app",
+      paste: "The app is on another computer? Copy the link and paste it into the app there.",
+      expires: "Works once, until {{at}}. Do not share it.",
+      waiting: "Waiting for the app…",
+      connected: "Connected: {{name}}",
+      connectedHint: "The app is now in the token list. Revoke its token there to disconnect it.",
+      expired: "The link no longer works. Create a new one.",
+      cancel: "Cancel the link",
+      again: "New link",
+      platforms: { darwin: "App · macOS", windows: "App · Windows", linux: "App · Linux" },
+      scope: "Backups on that computer",
+      scopeHint:
+        "The app can receive full copies of this server and its nodes: databases, site files and secrets",
     },
     token: {
       createTitle: "New token",
@@ -6121,6 +6145,25 @@ export default {
     },
   },
   backups: {
+    device: {
+      cut: "cut short, the computer went away",
+      cutTitle: "The computer went away during the last backup",
+      cutHint:
+        "The rest is copied once it is connected again. What it already has is not sent twice.",
+      excludes: "Excludes",
+      connected: "Connected",
+      offline: "Not connected",
+      keep: "in the app",
+      platforms: {
+        darwin: "Computer · macOS",
+        windows: "Computer · Windows",
+        linux: "Computer · Linux",
+      },
+      setHint:
+        "What the server copies to this computer and when. Ingrest Desktop decides there how long copies are kept.",
+      away: "The computer is not connected. Open Ingrest Desktop on it, and its copies will appear here.",
+      deleteWarn: "The server stops sending backups to this computer. Copies already on it stay.",
+    },
     safety: {
       title: "Snapshots before changes",
       tab: "Copies",
@@ -6252,6 +6295,12 @@ export default {
         placeholder: "Paste the text of the file",
         tooBig: "{{name}} is larger than 1 MiB, the limit for these files",
         find: "Find backups",
+      },
+      offers: {
+        find: "Find backups on {{name}}",
+        title: "Computers",
+        hint: "Copies of other servers that Ingrest Desktop offers from a computer. This server only reads them.",
+        server: "Backups of {{server}}",
       },
       sources: {
         title: "Backups",

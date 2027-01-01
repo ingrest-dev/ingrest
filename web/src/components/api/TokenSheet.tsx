@@ -67,6 +67,7 @@ import { withSudo } from "@/composables/sudo";
 import {
   areasOf,
   DESTRUCTIVE,
+  DEVICE_BACKUPS,
   levelsFrom,
   rootAccess,
   scopesFrom,
@@ -136,6 +137,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
     levels: {} as Record<string, Level>,
     destructive: false,
     sudo: false,
+    device: false,
     expires: 90,
     sources: [] as string[],
     blocked: [] as string[],
@@ -152,6 +154,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
         levels: levelsFrom(initial, areas),
         destructive: initial.includes(DESTRUCTIVE),
         sudo: initial.includes(SUDO),
+        device: initial.includes(DEVICE_BACKUPS),
         expires: tk ? -1 : 90,
         sources: tk?.sources ?? tk?.allowed_cidrs ?? [],
         blocked: tk?.blocked_sources ?? [],
@@ -223,7 +226,13 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
       );
     });
   }
-  const selected = scopesFrom(form.levels, areas, form.destructive, form.sudo);
+  const selected = scopesFrom(
+    form.levels,
+    areas,
+    form.destructive,
+    form.sudo,
+    !!token?.app && form.device,
+  );
   const valid = form.name.trim() && selected.some((s) => s !== DESTRUCTIVE && s !== SUDO);
   const wide = rootAccess(form.levels);
   async function save() {
@@ -377,7 +386,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                   ))}
                   <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
                     <span className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-xs">{t("apiPage.token.destructive")}</span>
+                      <span className="text-sm">{t("apiPage.token.destructive")}</span>
                       <span className="text-muted-foreground text-sm">
                         {t("apiPage.token.destructiveHint")}
                       </span>
@@ -394,7 +403,7 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                   </label>
                   <label className="border-accent flex cursor-pointer items-start gap-3 border-t px-3 py-2.5">
                     <span className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-xs">{t("apiPage.token.sudo")}</span>
+                      <span className="text-sm">{t("apiPage.token.sudo")}</span>
                       <span className="text-muted-foreground text-sm">
                         {t("apiPage.token.sudoHint")}
                       </span>
@@ -409,6 +418,25 @@ export default function TokenSheet({ token, scopes, open = false, onOpenChange }
                       className="mt-px"
                     />
                   </label>
+                  {token?.app ? (
+                    <label className="border-accent flex cursor-pointer items-start gap-3 border-t px-3 py-2.5">
+                      <span className="flex flex-1 flex-col gap-0.5">
+                        <span className="text-sm">{t("apiPage.pair.scope")}</span>
+                        <span className="text-muted-foreground text-sm">
+                          {t("apiPage.pair.scopeHint")}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={form.device}
+                        onCheckedChange={(v) =>
+                          updateForm((d) => {
+                            d.device = v;
+                          })
+                        }
+                        className="mt-px"
+                      />
+                    </label>
+                  ) : null}
                 </div>
                 <span className="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
                   {selected.join(" ") || "—"}

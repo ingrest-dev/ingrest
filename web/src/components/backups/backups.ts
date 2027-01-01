@@ -8,6 +8,7 @@ import {
   Folder,
   Globe,
   HardDrive,
+  Laptop,
   LoaderCircle,
   Server,
 } from "lucide-react";
@@ -22,7 +23,20 @@ export const kindIcons: Record<StorageKind, typeof Cloud> = {
   local: HardDrive,
   rest: Globe,
   rclone: CloudCog,
+  device: Laptop,
 };
+
+export function ownStorages(storages: BackupStorage[]): BackupStorage[] {
+  return storages.filter((s) => s.kind !== "device");
+}
+
+export function cutShort(run?: BackupRun | null): boolean {
+  return run?.reason === "device_offline";
+}
+
+export function setDevice(set: BackupSet, storages: BackupStorage[]) {
+  return storages.find((s) => s.kind === "device" && set.spec.storages.includes(s.id))?.device;
+}
 
 export const sourceIcons = { pg: Database, volume: HardDrive, path: Folder, panel: Server };
 

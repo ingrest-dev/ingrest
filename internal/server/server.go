@@ -65,6 +65,7 @@ type Server struct {
 	panel        atomic.Pointer[domainCert]
 	nodes        func(id string) (http.Handler, bool)
 	tokenSeen    func(TokenUse)
+	pairing      func(code string) bool
 	rec          *audit.Recorder
 }
 
@@ -476,7 +477,10 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					notFound(w, r)
 					return
 				}
-				writeProblem(w, api.NewError(http.StatusTooManyRequests, "locked", "too many failed attempts"))
+				api.WriteProblem(w, api.NewError(http.StatusTooManyRequests, "locked", "too many failed attempts"))
+				return
+			}
+			if s.servePairing(w, r, raw, next) {
 				return
 			}
 			p, err := s.auth.TokenPrincipal(ctx, raw, ip)
@@ -493,7 +497,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					notFound(w, r)
 					return
 				}
-				writeProblem(w, api.Unauthorized())
+				api.WriteProblem(w, api.Unauthorized())
 				return
 			}
 			mcp := s.mcpPath(r.URL.Path)
@@ -501,7 +505,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				s.seen(TokenUse{TokenID: p.TokenID, Name: p.TokenName, Grant: p.Grant, IP: ip, MCP: mcp})
 			}
 			if p.Grant != "" && !mcp {
-				writeProblem(w, api.NewError(http.StatusForbidden, "mcp_only", "this token was issued for MCP and works only there"))
+				api.WriteProblem(w, api.NewError(http.StatusForbidden, "mcp_only", "this token was issued for MCP and works only there"))
 				return
 			}
 			if limited(r) {
@@ -545,12 +549,12 @@ func authUnavailable(w http.ResponseWriter, r *http.Request, entered bool, err e
 		notFound(w, r)
 		return
 	}
-	writeProblem(w, api.NewError(http.StatusServiceUnavailable, "store_unavailable", "the panel cannot read its database, try again"))
+	api.WriteProblem(w, api.NewError(http.StatusServiceUnavailable, "store_unavailable", "the panel cannot read its database, try again"))
 }
 
 func (s *Server) openAPI(w http.ResponseWriter, r *http.Request) {
 	if auth.PrincipalFrom(r.Context()) == nil {
-		writeProblem(w, api.Unauthorized())
+		api.WriteProblem(w, api.Unauthorized())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -597,7 +601,7 @@ var signInPaths = []string{"/api/v1/auth/login", "/api/v1/auth/passkey/begin"}
 func staleTab(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.Header.Get("Sec-Fetch-Site") == "same-origin" && r.Header.Get(uiHeader) == "" && slices.Contains(signInPaths, r.URL.Path) {
-			writeProblem(w, api.Conflict("panel_updated", "the panel was updated: reload this page, then sign in"))
+			api.WriteProblem(w, api.Conflict("panel_updated", "the panel was updated: reload this page, then sign in"))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -627,17 +631,6 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) { httpx.Deny(w, r) }
-
-func writeProblem(w http.ResponseWriter, err error) {
-	var se huma.StatusError
-	if !errors.As(err, &se) {
-		se = api.NewError(http.StatusInternalServerError, "internal", "internal error")
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(se.GetStatus())
-	_ = json.NewEncoder(w).Encode(se)
-}
 
 func (s *Server) mountAPI(r chi.Router) {
 	h := noStore(s.apiMux)

@@ -45,6 +45,9 @@ func (s *Service) Start(ctx context.Context, setID, kind, trigger, actor string,
 	if err != nil {
 		return nil, "", err
 	}
+	if err := s.deviceReady(ctx, r); err != nil {
+		return nil, "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	act, err := s.deps.Store.Q.ActiveBackupRuns(ctx)
@@ -92,6 +95,7 @@ type result struct {
 	files    int64
 	warnings []string
 	err      string
+	reason   string
 	soft     bool
 	details  *BackupRestoreDetails
 }
@@ -117,6 +121,23 @@ func (s *Service) restoreDetails(ctx context.Context, p RunParams) *BackupRestor
 	return runView(r).Restore
 }
 
+func stopReason(job context.Context) string {
+	if job.Err() == nil || jobs.PanelStopping(job) {
+		return ""
+	}
+	return ReasonCanceled
+}
+
+func failReason(err error) string {
+	switch {
+	case errors.Is(err, ErrDeviceOffline):
+		return ReasonDeviceOffline
+	case errors.Is(err, errDeviceFull):
+		return ReasonDeviceFull
+	}
+	return ""
+}
+
 func (s *Service) finish(ctx context.Context, runID string, started time.Time, res result) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -127,7 +148,7 @@ func (s *Service) finish(ctx context.Context, runID string, started time.Time, r
 	now := time.Now().UTC()
 	err := s.deps.Store.Q.FinishBackupRun(ctx, db.FinishBackupRunParams{
 		Status: res.status, Snapshot: res.snapshot, Added: res.added, Total: res.total, Files: res.files,
-		Warnings: string(w), Error: res.err, FinishedAt: sql.NullTime{Time: now, Valid: true}, DurationMs: now.Sub(started).Milliseconds(), ID: runID,
+		Warnings: string(w), Error: res.err, Reason: res.reason, FinishedAt: sql.NullTime{Time: now, Valid: true}, DurationMs: now.Sub(started).Milliseconds(), ID: runID,
 	})
 	if err != nil {
 		slog.Error("finish backup run", "err", err)
@@ -195,6 +216,9 @@ func (s *Service) targets(ctx context.Context, set db.BackupSet, sp BackupSetSpe
 			out = append(out, target{view: v, obj: st, set: set.ID, err: err})
 			continue
 		}
+		if only != "" {
+			s.wantDevice(v)
+		}
 		r, err := s.repoAt(v, set.ID, pw)
 		out = append(out, target{view: v, repo: r, err: err})
 	}
@@ -239,9 +263,10 @@ func (s *Service) Handle(ctx context.Context, log Logger, p RunParams) error {
 		s.finish(ctx, p.Run, started, result{status: "failed", err: err.Error()})
 		return err
 	}
+	job := ctx
 	ctx, release, err := s.holdIDs(ctx, sp.Storages, 0, log)
 	if err != nil {
-		s.finish(ctx, p.Run, started, result{status: "failed", err: "canceled"})
+		s.finish(ctx, p.Run, started, result{status: "failed", err: "canceled", reason: stopReason(job)})
 		return err
 	}
 	defer release()
@@ -263,7 +288,7 @@ func (s *Service) Handle(ctx context.Context, log Logger, p RunParams) error {
 		res = result{status: "failed", err: "unknown run kind " + run.Kind}
 	}
 	if ctx.Err() != nil && res.status != "succeeded" {
-		res.status, res.err = "failed", "canceled"
+		res.status, res.err, res.reason = "failed", "canceled", stopReason(job)
 	}
 	s.finish(ctx, p.Run, started, res)
 	switch {
@@ -607,12 +632,12 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 	res := result{warnings: st.warnings}
 	errs := slices.Clone(st.missing)
 	var retention []string
-	ok := 0
+	ok, reason := 0, ""
 	for _, t := range tgts {
 		log.Logf("== %s", t.view.name)
 		if t.err != nil {
 			log.Logf("error: %v", t.err)
-			errs = append(errs, t.view.name+": "+t.err.Error())
+			errs, reason = append(errs, t.view.name+": "+t.err.Error()), failReason(t.err)
 			continue
 		}
 		var out targetOutcome
@@ -624,7 +649,7 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 		res.warnings = append(res.warnings, out.warnings...)
 		if err != nil {
 			log.Logf("error: %s: %v", t.view.name, err)
-			errs = append(errs, t.view.name+": "+err.Error())
+			errs, reason = append(errs, t.view.name+": "+err.Error()), failReason(err)
 			continue
 		}
 		ok++
@@ -644,7 +669,7 @@ func (s *Service) backup(ctx context.Context, log Logger, set db.BackupSet, sp B
 	res.err = strings.Join(all, "\n")
 	switch {
 	case ok == 0:
-		res.status = "failed"
+		res.status, res.reason = "failed", reason
 	case len(errs) > 0:
 		res.status = "partial"
 	case len(retention) > 0:
@@ -669,6 +694,10 @@ type targetOutcome struct {
 	retention  string
 }
 
+func lasting(err error) bool {
+	return exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) || errors.Is(err, ErrDeviceOffline) || errors.Is(err, errDeviceFull)
+}
+
 func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp BackupSetSpec, st *staged, t target, newRepo bool) (targetOutcome, error) {
 	var out targetOutcome
 	key := "backup." + set.ID + "." + t.view.id
@@ -676,6 +705,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	if rec, err := s.deps.Store.Q.GetBackupRepo(ctx, db.GetBackupRepoParams{SetID: set.ID, StorageID: t.view.id}); err == nil && !newRepo {
 		held = rec.Snapshots
 	}
+	var saved map[string]bool
 	attempt := func() error {
 		out = targetOutcome{}
 		created, err := s.ensureRepo(ctx, t.repo, log, held > 0)
@@ -695,8 +725,12 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 		for _, e := range sp.Excludes {
 			args = append(args, "--exclude", e)
 		}
+		pw := &progressWriter{log: log, last: -5, under: st.dir + "/"}
+		if t.view.kind == KindDevice {
+			pw.saved = map[string]bool{}
+			args = append(args, "--verbose=2")
+		}
 		args = append(args, st.paths...)
-		pw := &progressWriter{log: log, last: -5}
 		unpause := s.pauseFor(ctx, log, st.pause, &out, t.view.name+": the snapshot was taken with running containers: ")
 		err = s.restic(ctx, t.repo.backing(st.paths), pw, log, args...)
 		if unpause != nil {
@@ -706,7 +740,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 		if err != nil && (exitCode(err) != exitIncomplete || pw.summary.SnapshotID == "") {
 			return err
 		}
-		out.sum = pw.summary
+		out.sum, saved = pw.summary, pw.saved
 		if exitCode(err) == exitIncomplete {
 			out.incomplete = append(out.incomplete, t.view.name+": some files could not be read")
 		}
@@ -715,7 +749,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	}
 	var err error
 	for i := 0; ; i++ {
-		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || exitCode(err) == exitBadPass || errors.Is(err, errRepoLost) {
+		if err = attempt(); err == nil || ctx.Err() != nil || i >= len(s.delay) || lasting(err) {
 			break
 		}
 		log.Logf("Attempt %d failed: %v; retrying in %s", i+1, err, s.delay[i])
@@ -728,14 +762,17 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	if err != nil {
 		return out, err
 	}
-	if lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st); err != nil {
+	if lost, err := s.stagedLost(ctx, t, out.sum.SnapshotID, st, saved); err != nil {
 		out.incomplete = append(out.incomplete, t.view.name+": cannot list the snapshot: "+err.Error())
 	} else if len(lost) > 0 {
 		out.incomplete = append(out.incomplete, t.view.name+": excluded from the snapshot: "+strings.Join(lost, ", "))
 	}
-	if len(st.missing) > 0 || len(out.incomplete) > 0 {
+	switch {
+	case t.view.kind == KindDevice:
+		log.Logf("Old copies are removed by the app on the computer")
+	case len(st.missing) > 0 || len(out.incomplete) > 0:
 		log.Logf("Retention skipped: the snapshot is incomplete")
-	} else {
+	default:
 		log.Logf("Applying retention")
 		fargs := append([]string{"forget", "--prune", "--tag", "set:" + set.ID, "--group-by", "tags"}, keepArgs(sp.Keep)...)
 		if err := s.restic(ctx, t.repo, nil, log, fargs...); err != nil {
@@ -749,7 +786,7 @@ func (s *Service) backupTo(ctx context.Context, log Logger, set db.BackupSet, sp
 	return out, nil
 }
 
-func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st *staged) ([]string, error) {
+func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st *staged, saved map[string]bool) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(st.dir, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
@@ -759,6 +796,9 @@ func (s *Service) stagedLost(ctx context.Context, t target, snapshot string, st 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if saved != nil {
+		return slices.DeleteFunc(files, func(p string) bool { return saved[p] }), nil
 	}
 	var out bytes.Buffer
 	if err := s.restic(ctx, t.repo, &out, discard{}, "ls", "--json", "--no-lock", "--recursive", snapshot, st.dir); err != nil {
@@ -780,6 +820,7 @@ func (s *Service) refreshStats(ctx context.Context, log Logger, setID string, t 
 	var snaps []resticSnapshot
 	if err := s.resticJSON(ctx, t.repo, &snaps, "snapshots", "--no-lock"); err != nil {
 		log.Logf("warning: list snapshots: %v", err)
+		store.LogErr("record the new snapshot", s.deps.Store.Q.AddBackupRepoSnapshot(ctx, db.AddBackupRepoSnapshotParams{SetID: setID, StorageID: t.view.id}))
 		return
 	}
 	var raw, latest resticStats
@@ -1860,8 +1901,20 @@ func (s *Service) tick(ctx context.Context) {
 	for _, a := range act {
 		busy[a.SetID] = true
 	}
+	s.sweepOffers()
+	devices, err := s.deviceSets(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("list computers that keep backups", "err", err)
+		}
+		return
+	}
 	now := s.now()
 	for _, r := range rows {
+		if dev, ok := devices[r.ID]; ok {
+			s.tickDevice(ctx, r, dev, now, held || busy[r.ID])
+			continue
+		}
 		if r.Enabled != 1 || busy[r.ID] {
 			continue
 		}
@@ -1869,18 +1922,7 @@ func (s *Service) tick(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		kind := ""
-		if sp.Schedule != "" && !held {
-			if next, err := s.nextRun(ctx, r, sp); err == nil && !next.After(now) {
-				kind = "backup"
-			}
-		}
-		if kind == "" && sp.Check && s.due(ctx, r.ID, "check", checkEvery, now) {
-			kind = "check"
-		}
-		if kind == "" && sp.TestRestore && s.due(ctx, r.ID, "test", testEvery, now) {
-			kind = "test"
-		}
+		kind := s.dueKind(ctx, r, sp, now, held)
 		if kind == "" {
 			continue
 		}
@@ -1888,6 +1930,21 @@ func (s *Service) tick(ctx context.Context) {
 			slog.Error("start backup "+kind, "set", r.Name, "err", err)
 		}
 	}
+}
+
+func (s *Service) dueKind(ctx context.Context, set db.BackupSet, sp BackupSetSpec, now time.Time, held bool) string {
+	if sp.Schedule != "" && !held {
+		if next, err := s.nextRun(ctx, set, sp); err == nil && !next.After(now) {
+			return "backup"
+		}
+	}
+	switch {
+	case sp.Check && s.due(ctx, set.ID, "check", checkEvery, now):
+		return "check"
+	case sp.TestRestore && s.due(ctx, set.ID, "test", testEvery, now):
+		return "test"
+	}
+	return ""
 }
 
 func (s *Service) due(ctx context.Context, setID, kind string, every time.Duration, now time.Time) bool {

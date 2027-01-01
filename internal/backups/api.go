@@ -201,6 +201,8 @@ func apiErr(err error) error {
 		return api.NotFound()
 	case errors.As(err, &fe):
 		return api.Invalid("invalid", "body."+fe.Field, fe.Msg, fe.Error())
+	case errors.Is(err, ErrDeviceOffline):
+		return api.Conflict("device_offline", err.Error())
 	case errors.Is(err, ErrExportExpired):
 		return api.Conflict("export_expired", err.Error())
 	case errors.Is(err, ErrExportIncomplete):
@@ -256,7 +258,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 		}, Canceled: func(ctx context.Context, j *jobs.Job) {
 			var p RunParams
 			if err := json.Unmarshal(j.Params, &p); err == nil {
-				svc.finish(ctx, p.Run, j.CreatedAt, result{status: "failed", err: "canceled before start"})
+				svc.finish(ctx, p.Run, j.CreatedAt, result{status: "failed", err: "canceled before start", reason: ReasonCanceled})
 			}
 		}})
 	}
@@ -606,6 +608,7 @@ func Register(r *api.Registry, svc *Service, runner *jobs.Runner, timezone func(
 	registerCopies(r, svc, tag)
 	registerPanelRestore(r, svc, runner, tag)
 	registerForeign(r, svc, runner, tag)
+	registerDevices(r, svc, tag)
 
 	api.Register(r, api.Op{
 		ID: "exportBackupKeys", Produces: []string{"text/plain"}, Method: http.MethodGet, Path: "/backups/keys", Tag: tag, Scope: "backups:write", Sudo: true, NoMCP: true,

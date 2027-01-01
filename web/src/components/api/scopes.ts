@@ -7,13 +7,14 @@ export interface Area {
 
 export const DESTRUCTIVE = "mcp:destructive";
 export const SUDO = "sudo";
+export const DEVICE_BACKUPS = "backups:device";
 const ROOT_AREAS = new Set(["ssh", "firewall", "system", "panel", "runtime"]);
 
 export function areasOf(scopes: string[]): Area[] {
   const map = new Map<string, Area>();
   for (const s of scopes) {
     const [area, level] = s.split(":");
-    if (!area || !level || area === "*" || s === DESTRUCTIVE) continue;
+    if (!area || !level || area === "*" || s === DESTRUCTIVE || s === DEVICE_BACKUPS) continue;
     const a = map.get(area) ?? { key: area, write: false };
     if (level === "write") a.write = true;
     map.set(area, a);
@@ -46,6 +47,7 @@ export function scopesFrom(
   areas: Area[],
   destructive: boolean,
   sudo: boolean,
+  device = false,
 ): string[] {
   const values = areas.map((a) => levels[a.key] ?? "none");
   let out: string[];
@@ -55,6 +57,7 @@ export function scopesFrom(
   else out = areas.flatMap((a, i) => (values[i] === "none" ? [] : [`${a.key}:${values[i]}`]));
   if (destructive) out.push(DESTRUCTIVE);
   if (sudo) out.push(SUDO);
+  if (device) out.push(DEVICE_BACKUPS);
   return out;
 }
 
@@ -63,7 +66,7 @@ export function rootAccess(levels: Record<string, Level>) {
 }
 
 export function scopeTone(scope: string) {
-  if (scope === "*" || scope === "*:write" || scope === DESTRUCTIVE || scope === SUDO)
+  if (["*", "*:write", DESTRUCTIVE, SUDO, DEVICE_BACKUPS].includes(scope))
     return "bg-destructive-bg text-destructive-fg";
   if (scope.endsWith(":write")) return "bg-warning-bg text-warning-fg";
   return "bg-muted text-foreground/80";

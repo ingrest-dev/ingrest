@@ -73,6 +73,17 @@ func (q *Queries) CountPendingMCPPlans(ctx context.Context, arg CountPendingMCPP
 	return count, err
 }
 
+const countWaitingMCPPlans = `-- name: CountWaitingMCPPlans :one
+SELECT count(*) FROM mcp_plans WHERE status = 'pending' AND expires_at > ?
+`
+
+func (q *Queries) CountWaitingMCPPlans(ctx context.Context, expiresAt time.Time) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingMCPPlans, expiresAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMCPPlan = `-- name: CreateMCPPlan :exec
 INSERT INTO mcp_plans (id, tool, summary, owner, actor, method, path, args, args_hash, status, created_at, expires_at, target, preview)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -22,6 +22,7 @@ type APIToken struct {
 	CreatedAt      time.Time
 	GrantID        sql.NullString
 	BlockedSources string
+	App            string
 }
 
 type AcmeAccount struct {
@@ -226,6 +227,7 @@ type BackupRun struct {
 	FinishedAt sql.NullTime
 	DurationMs int64
 	Details    string
+	Reason     string
 }
 
 type BackupSet struct {

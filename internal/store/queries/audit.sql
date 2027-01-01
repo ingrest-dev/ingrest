@@ -50,7 +50,7 @@ LIMIT 20;
 -- name: ListAccountChanges :many
 SELECT * FROM audit_log
 WHERE id > sqlc.arg(after_id) AND status < 400
-  AND (operation IN ('changePassword', 'disableTOTP', 'finishTOTPReplace', 'finishPasskeyRegistration', 'deletePasskey', 'regenerateRecoveryCodes', 'createToken', 'updateToken', 'approveOAuthRequest')
+  AND (operation IN ('changePassword', 'disableTOTP', 'finishTOTPReplace', 'finishPasskeyRegistration', 'deletePasskey', 'regenerateRecoveryCodes', 'createToken', 'updateToken', 'approveOAuthRequest', 'pairApp', 'createBackupDevice')
     OR operation IN ('finishPasskeyLogin', 'finishPasskeySudo') AND json_extract(details, '$.clone_warning') = 1)
 ORDER BY id
 LIMIT 20;

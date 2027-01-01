@@ -129,7 +129,7 @@ func (s *Server) RemoteHandler() http.Handler {
 			return
 		}
 		if NodeLocal(r.URL.Path) {
-			writeProblem(w, api.NotFound())
+			api.WriteProblem(w, api.NotFound())
 			return
 		}
 		inner.ServeHTTP(w, r)

@@ -47,7 +47,7 @@ func scriptHashes(html []byte) string {
 func (s *Server) spa(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if name == "api" || strings.HasPrefix(name, "api/") {
-		writeProblem(w, api.NotFound())
+		api.WriteProblem(w, api.NotFound())
 		return
 	}
 	if name == "" || !strings.Contains(path.Base(name), ".") {

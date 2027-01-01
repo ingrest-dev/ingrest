@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ingrest-dev/ingrest/internal/alerts"
+	"github.com/ingrest-dev/ingrest/internal/backups"
 	"github.com/ingrest-dev/ingrest/internal/egress"
 	"github.com/ingrest-dev/ingrest/internal/firewall"
 	"github.com/ingrest-dev/ingrest/internal/logs"
@@ -968,7 +969,7 @@ type ReportBackups struct {
 	Sets      int               `json:"sets,omitempty"`
 	Scheduled int               `json:"scheduled,omitempty"`
 	Failing   []ReportBackupSet `json:"failing,omitempty"`
-	Stale     []ReportBackupSet `json:"stale,omitempty" doc:"Scheduled sets without a successful run for 48 hours"`
+	Stale     []ReportBackupSet `json:"stale,omitempty" doc:"Scheduled sets without a successful run for 48 hours, or 7 days when a computer keeps the copies"`
 }
 
 func (s *Sources) backups(ctx context.Context, w Window, r *ReportBackups) error {
@@ -996,7 +997,11 @@ func (s *Sources) backups(ctx context.Context, w Window, r *ReportBackups) error
 		if h.LastSuccess != nil {
 			last = *h.LastSuccess
 		}
-		if h.Scheduled && w.To.Sub(last) > backupStale {
+		stale := backupStale
+		if h.Device {
+			stale = backups.DeviceStale
+		}
+		if h.Scheduled && w.To.Sub(last) > stale {
 			r.Stale = append(r.Stale, set)
 			r.flag("warning", "backups", "backups_get", "backup %s has no successful run for %d hours", h.Name, int(w.To.Sub(last).Hours()))
 		}

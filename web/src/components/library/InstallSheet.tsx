@@ -1,3 +1,4 @@
+import { ownStorages } from "@/components/backups/backups";
 import { type ElementType, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Draft } from "immer";
 import { useTranslation } from "react-i18next";
@@ -111,7 +112,7 @@ export default function InstallSheet({
     ...queries.backups(),
     enabled: open,
   });
-  const storages = backups.data?.storages ?? [];
+  const storages = ownStorages(backups.data?.storages ?? []);
   const [form, updateForm] = useImmer({
     name: "",
     domain: "",

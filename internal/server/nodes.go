@@ -24,7 +24,7 @@ const (
 
 var nodeHookTargets = []string{"hooks/git/"}
 
-var controllerOnly = []string{"/auth", "/account", "/tokens", "/oauth", "/nodes", "/agent", "/mcp", "/replication"}
+var controllerOnly = []string{"/auth", "/account", "/tokens", "/oauth", "/nodes", "/agent", "/mcp", "/replication", "/pair", "/summary"}
 
 func NodeLocal(path string) bool {
 	if !strings.HasPrefix(path, api.Prefix+"/") {
@@ -89,16 +89,16 @@ func (s *Server) nodeProxy(next http.Handler) http.Handler {
 		}
 		p := auth.PrincipalFrom(r.Context())
 		if p == nil {
-			writeProblem(w, api.Unauthorized())
+			api.WriteProblem(w, api.Unauthorized())
 			return
 		}
 		if p.IsSession() && p.Source == auth.SourceUI && !api.SafeMethod(r.Method) && !api.CSRFValid(r.Header.Get(api.CSRFHeader), p.CSRFToken) {
-			writeProblem(w, api.Forbidden("csrf", "missing or invalid CSRF token"))
+			api.WriteProblem(w, api.Forbidden("csrf", "missing or invalid CSRF token"))
 			return
 		}
 		h, ok := s.nodes(id)
 		if !ok {
-			writeProblem(w, api.NewError(http.StatusNotFound, "node_not_found", "node not found"))
+			api.WriteProblem(w, api.NewError(http.StatusNotFound, "node_not_found", "node not found"))
 			return
 		}
 		upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")

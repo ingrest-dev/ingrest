@@ -2,10 +2,12 @@ package metrics
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -128,9 +130,9 @@ func TestProcFeedRunsOnlyWhileSubscribed(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ch := p.subscribe(ctx)
 	select {
-	case items := <-ch:
-		if len(items) != 1 || items[0].PID != 1 {
-			t.Fatalf("items: %+v", items)
+	case smp := <-ch:
+		if len(smp.items) != 1 || smp.items[0].PID != 1 || smp.total != 1 || smp.at.IsZero() {
+			t.Fatalf("sample: %+v", smp)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no processes after the warmup")
@@ -145,6 +147,34 @@ func TestProcFeedRunsOnlyWhileSubscribed(t *testing.T) {
 			t.Fatal("feed keeps running after the last subscriber left")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestTopProcesses(t *testing.T) {
+	root := t.TempDir()
+	for pid, pages := range map[int]uint64{1: 5, 2: 900, 3: 70} {
+		writeProc(t, root, pid, statLine(pid, "p"+strconv.Itoa(pid), "S", 1, 0, 0, 1, pages), "p\x00--password=secret\x00")
+	}
+	svc := &Service{procs: newProcFeed(root)}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			top, err := svc.TopProcesses(t.Context(), 2)
+			if err != nil || top.Total != 3 || top.CPUs < 1 || len(top.ByCPU) != 2 || len(top.ByMemory) != 2 || top.ByMemory[0].PID != 2 || top.ByMemory[1].PID != 3 {
+				t.Errorf("top %+v: %v", top, err)
+				return
+			}
+			if b, _ := json.Marshal(top); strings.Contains(string(b), "secret") {
+				t.Errorf("command line leaked: %s", b)
+			}
+		})
+	}
+	wg.Wait()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	idle := &Service{procs: newProcFeed(root)}
+	if _, err := idle.TopProcesses(ctx, 2); err == nil {
+		t.Fatal("a cancelled read gave processes")
 	}
 }
 

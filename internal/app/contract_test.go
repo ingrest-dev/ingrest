@@ -24,7 +24,9 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/server"
 )
 
-var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "setup"}
+var deviceOps = []string{"createBackupDevice", "updateBackupDevice", "runBackupDevice", "deleteBackupDevice", "createBackupOffer", "deleteBackupOffer"}
+
+var publicOps = []string{"beginPasskeyLogin", "finishPasskeyLogin", "getAuthStatus", "login", "loginRecovery", "loginTOTP", "pairApp", "setup"}
 
 var denialCodes = []string{"unauthorized", "scope", "sudo_required", "session_required"}
 
@@ -83,7 +85,11 @@ func (k *contract) token(scopes ...string) string {
 	if raw, ok := k.tokens[key]; ok {
 		return raw
 	}
-	raw, _, err := k.a.Auth.CreateToken(k.t.Context(), auth.TokenSpec{Name: fmt.Sprintf("contract %d", len(k.tokens)), Scopes: scopes})
+	spec := auth.TokenSpec{Name: fmt.Sprintf("contract %d", len(k.tokens)), Scopes: scopes}
+	if slices.Contains(scopes, auth.ScopeBackupsDevice) {
+		spec.App = "linux"
+	}
+	raw, _, err := k.a.Auth.CreateToken(k.t.Context(), spec)
 	if err != nil {
 		k.t.Fatalf("token %v: %v", scopes, err)
 	}
@@ -150,7 +156,7 @@ func TestEveryOperationKeepsItsAuthContract(t *testing.T) {
 		if op.Destructive && op.ReadOnly {
 			t.Errorf("%s: destructive and read-only", op.ID)
 		}
-		if !op.ReadOnly && !op.SessionOnly && !strings.HasSuffix(op.Scope, ":write") {
+		if !op.ReadOnly && !op.SessionOnly && !strings.HasSuffix(op.Scope, ":write") && !slices.Contains(deviceOps, op.ID) {
 			t.Errorf("%s: changes state with scope %q", op.ID, op.Scope)
 		}
 	}
@@ -172,6 +178,11 @@ func TestEveryOperationKeepsItsAuthContract(t *testing.T) {
 			}
 		}
 		check("no credentials", k.call(ctx, op, "", false), http.StatusUnauthorized, "unauthorized")
+		if op.Scope == auth.ScopeBackupsDevice {
+			if err := op.Permit(&auth.Principal{Source: auth.SourceUI, SessionID: "s", SudoUntil: time.Now().Add(time.Hour)}); err == nil {
+				t.Errorf("%s: open to a browser session, it is only for a paired app", op.ID)
+			}
+		}
 		if op.SessionOnly {
 			check("a token", k.call(ctx, op, unrelated, false), http.StatusForbidden, "session_required")
 		} else {

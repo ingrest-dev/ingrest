@@ -39,6 +39,7 @@ let exports: Record<string, { status: number; body: unknown }>;
 let saves: { kind: string; body: unknown }[];
 let hold: unknown;
 let failed: unknown;
+let more: { sets: unknown[]; storages: unknown[] };
 let resumed: number;
 let dismissed: number;
 
@@ -54,6 +55,7 @@ beforeEach(() => {
   saves = [];
   hold = undefined;
   failed = undefined;
+  more = { sets: [], storages: [] };
   resumed = 0;
   dismissed = 0;
   vi.stubGlobal("fetch", async (input: Request) => {
@@ -61,8 +63,8 @@ beforeEach(() => {
     if (path === "/account/download-link") return respond({ url: (await input.json()).path });
     if (path === "/backups")
       return respond({
-        sets: [set],
-        storages: [storage],
+        sets: [set, ...more.sets],
+        storages: [storage, ...more.storages],
         keys: { stale: false, exported_at: "2026-11-13T00:00:00Z" },
         access,
         restore_hold: hold,
@@ -386,4 +388,55 @@ it("opens the panel restore from the menu on this server only", async () => {
   } finally {
     setCurrentNode(LOCAL_NODE);
   }
+});
+
+it("shows computers that keep copies", async () => {
+  access = { needed: false, stale: false };
+  const pc = (id: string, name: string, platform: string, connected: boolean) => {
+    more.storages.push({
+      id: `st-${id}`,
+      name,
+      kind: "device",
+      url: "",
+      features: {},
+      device: { platform, connected },
+    });
+    more.sets.push({
+      ...set,
+      id,
+      name,
+      repos: [{ storage_id: `st-${id}`, storage_name: name }],
+      last_run: connected
+        ? undefined
+        : {
+            status: "failed",
+            kind: "backup",
+            started_at: "2026-12-30T03:00:00Z",
+            error: "Desktop: the computer is not connected: open Ingrest Desktop on it",
+            reason: "device_offline",
+            warnings: [],
+          },
+      spec: { ...set.spec, storages: [`st-${id}`] },
+    });
+  };
+  pc("a", "MacBook", "darwin", true);
+  pc("b", "Desktop", "linux", false);
+  await using screen = await render(<BackupsPage />);
+  await expect.element(screen.getByText("MacBook", { exact: true })).toBeVisible();
+  const row = (name: string) =>
+    [...document.querySelectorAll("tr")].find((r) => r.textContent?.includes(name))?.textContent;
+  expect(row("MacBook")).toContain("Connected");
+  expect(row("MacBook")).toContain("in the app");
+  expect(row("Desktop")).toContain("Not connected");
+  expect(row("files")).toContain("d7");
+  expect(row("Desktop")).toContain("cut short");
+  await screen.getByRole("tab", { name: "Storages", exact: false }).click();
+  await expect.element(screen.getByText("Computer · macOS")).toBeVisible();
+  await expect.element(screen.getByText("Computer · Linux")).toBeVisible();
+  const menus = (name: string) =>
+    [...document.querySelectorAll("tr")]
+      .find((r) => r.textContent?.includes(name))
+      ?.querySelectorAll("button").length;
+  await expect.poll(() => menus("Nextcloud") ?? menus("dav")).toBe(1);
+  expect(menus("MacBook")).toBe(0);
 });

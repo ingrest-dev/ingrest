@@ -33,7 +33,8 @@ const unsafe = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 client.setConfig({ baseUrl: "/api/v1", credentials: "same-origin", throwOnError: true });
 
-const CONTROLLER_ONLY = /^\/(auth|account|tokens|oauth|nodes|agent|mcp|replication)(\/|$)/;
+const CONTROLLER_ONLY =
+  /^\/(auth|account|tokens|oauth|nodes|agent|mcp|replication|pair|summary)(\/|$)/;
 
 type Bound = { boundNode?: string };
 

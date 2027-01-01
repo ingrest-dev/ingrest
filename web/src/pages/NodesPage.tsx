@@ -34,6 +34,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { formatRelative } from "@/composables/datetime";
 import { describeError, notifySuccess, notifyWarning } from "@/composables/feedback";
 import { currentNode, LOCAL_NODE, nodeLabel, useNode } from "@/composables/node";
+import { useNodeQuery } from "@/composables/nodeQuery";
 import { useNodes, useSwitchNode } from "@/composables/nodeSwitch";
 import { isSudoCanceled, withSudo } from "@/composables/sudo";
 import SkeletonRows from "@/components/SkeletonRows";
@@ -60,6 +61,7 @@ export default function NodesPage(_props: Props) {
     refetchInterval: addOpen || endpointOpen ? 5_000 : 30_000,
   });
   const switchNode = useSwitchNode();
+  useNodeQuery(nodes.isFetchedAfterMount ? nodes.data : undefined);
   const node = useNode();
   const [removing, updateRemoving] = useImmer({
     open: false,

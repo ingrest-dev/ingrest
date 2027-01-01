@@ -34,6 +34,7 @@ import {
   type AppPick,
   type Pick,
 } from "@/components/backups/MigrateRows";
+import RestoreOffers from "@/components/backups/RestoreOffers";
 import PanelRestoreText, {
   type PanelRestoreTextValue,
 } from "@/components/backups/PanelRestoreText";
@@ -225,44 +226,53 @@ export default function MigrateView({
     );
   if (!round)
     return (
-      <FormSection
-        title={t("backups.panelRestore.move.keysTitle")}
-        description={t("backups.panelRestore.move.keysHint")}
-      >
-        <form
-          id="migrate-keys"
-          onSubmit={(e) => {
-            e.preventDefault();
+      <div className="flex flex-col gap-6">
+        <RestoreOffers
+          disabled={discarding}
+          onUse={(v) => {
+            onKeys(v);
             setRound(1);
           }}
+        />
+        <FormSection
+          title={t("backups.panelRestore.move.keysTitle")}
+          description={t("backups.panelRestore.move.keysHint")}
         >
-          <FieldGroup>
-            <PanelRestoreText
-              id="mv-keys"
-              label={t("backups.panelRestore.keys.keys")}
-              hint={t("backups.panelRestore.keys.keysHint")}
-              value={keys}
-              onChange={onKeys}
-            />
-            <PanelRestoreText
-              id="mv-access"
-              label={t("backups.panelRestore.keys.access")}
-              hint={t("backups.panelRestore.keys.accessHint")}
-              value={access}
-              onChange={onAccess}
-            />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="outline" disabled={discarding} onClick={onDiscard}>
-                {discarding && <Spinner />}
-                {t("backups.panelRestore.move.discard")}
-              </Button>
-              <Button type="submit" disabled={!keys.text.trim()}>
-                {t("backups.panelRestore.move.read")}
-              </Button>
-            </div>
-          </FieldGroup>
-        </form>
-      </FormSection>
+          <form
+            id="migrate-keys"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setRound(1);
+            }}
+          >
+            <FieldGroup>
+              <PanelRestoreText
+                id="mv-keys"
+                label={t("backups.panelRestore.keys.keys")}
+                hint={t("backups.panelRestore.keys.keysHint")}
+                value={keys}
+                onChange={onKeys}
+              />
+              <PanelRestoreText
+                id="mv-access"
+                label={t("backups.panelRestore.keys.access")}
+                hint={t("backups.panelRestore.keys.accessHint")}
+                value={access}
+                onChange={onAccess}
+              />
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" disabled={discarding} onClick={onDiscard}>
+                  {discarding && <Spinner />}
+                  {t("backups.panelRestore.move.discard")}
+                </Button>
+                <Button type="submit" disabled={!keys.text.trim()}>
+                  {t("backups.panelRestore.move.read")}
+                </Button>
+              </div>
+            </FieldGroup>
+          </form>
+        </FormSection>
+      </div>
     );
   if (inv.isPending)
     return (

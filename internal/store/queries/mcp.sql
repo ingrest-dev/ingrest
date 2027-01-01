@@ -97,3 +97,6 @@ DELETE FROM mcp_windows;
 
 -- name: ExpireMCPWindows :execrows
 DELETE FROM mcp_windows WHERE expires_at <= ?;
+
+-- name: CountWaitingMCPPlans :one
+SELECT count(*) FROM mcp_plans WHERE status = 'pending' AND expires_at > ?;

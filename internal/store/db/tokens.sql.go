@@ -12,8 +12,8 @@ import (
 )
 
 const createAPIToken = `-- name: CreateAPIToken :exec
-INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, blocked_sources, expires_at, grant_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, allowed_cidrs, blocked_sources, expires_at, grant_id, app, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAPITokenParams struct {
@@ -26,6 +26,7 @@ type CreateAPITokenParams struct {
 	BlockedSources string
 	ExpiresAt      sql.NullTime
 	GrantID        sql.NullString
+	App            string
 	CreatedAt      time.Time
 }
 
@@ -40,6 +41,7 @@ func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) 
 		arg.BlockedSources,
 		arg.ExpiresAt,
 		arg.GrantID,
+		arg.App,
 		arg.CreatedAt,
 	)
 	return err
@@ -67,7 +69,7 @@ func (q *Queries) DeleteAllAPITokens(ctx context.Context) error {
 }
 
 const getAPIToken = `-- name: GetAPIToken :one
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE id = ?
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources, app FROM api_tokens WHERE id = ?
 `
 
 func (q *Queries) GetAPIToken(ctx context.Context, id string) (APIToken, error) {
@@ -86,12 +88,13 @@ func (q *Queries) GetAPIToken(ctx context.Context, id string) (APIToken, error) 
 		&i.CreatedAt,
 		&i.GrantID,
 		&i.BlockedSources,
+		&i.App,
 	)
 	return i, err
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE token_hash = ?
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources, app FROM api_tokens WHERE token_hash = ?
 `
 
 func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (APIToken, error) {
@@ -110,12 +113,13 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (APIT
 		&i.CreatedAt,
 		&i.GrantID,
 		&i.BlockedSources,
+		&i.App,
 	)
 	return i, err
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources FROM api_tokens WHERE grant_id IS NULL ORDER BY created_at DESC
+SELECT id, name, prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, last_used_ip, created_at, grant_id, blocked_sources, app FROM api_tokens WHERE grant_id IS NULL ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
@@ -140,6 +144,7 @@ func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
 			&i.CreatedAt,
 			&i.GrantID,
 			&i.BlockedSources,
+			&i.App,
 		); err != nil {
 			return nil, err
 		}

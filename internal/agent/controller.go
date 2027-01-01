@@ -37,6 +37,7 @@ import (
 	"github.com/ingrest-dev/ingrest/internal/httpx"
 	"github.com/ingrest-dev/ingrest/internal/store"
 	"github.com/ingrest-dev/ingrest/internal/store/db"
+	"github.com/ingrest-dev/ingrest/internal/summary"
 	"github.com/ingrest-dev/ingrest/internal/textx"
 )
 
@@ -107,6 +108,7 @@ type RemoteStatus struct {
 	ConnectedAt time.Time
 	Node        json.RawMessage
 	Panel       *PanelPolicy
+	Summary     *summary.Part
 }
 
 type PanelPolicy struct {
@@ -567,6 +569,7 @@ func (c *Controller) check(ctx context.Context, r *remote) {
 		APILevel    int             `json:"api_level"`
 		Node        json.RawMessage `json:"node"`
 		PanelUpdate json.RawMessage `json:"panel_update"`
+		Summary     json.RawMessage `json:"summary"`
 	}
 	c.mu.RLock()
 	id, sess := r.row.ID, r.sess
@@ -581,7 +584,7 @@ func (c *Controller) check(ctx context.Context, r *remote) {
 		st.Error = err.Error()
 	} else {
 		st.Online, st.Version, st.APILevel, st.Node = true, clipTo(res.Version, maxVersion), min(max(res.APILevel, 0), maxAPILevel), cleanInfo(res.Node)
-		st.Panel = cleanPanel(res.PanelUpdate)
+		st.Panel, st.Summary = cleanPanel(res.PanelUpdate), summary.Parse(res.Summary)
 	}
 	c.mu.Lock()
 	if r.sess != sess {
@@ -589,6 +592,9 @@ func (c *Controller) check(ctx context.Context, r *remote) {
 		return
 	}
 	was := r.status.Online
+	if !st.Online {
+		st.Summary = r.status.Summary
+	}
 	r.status = st
 	name := r.row.Name
 	c.mu.Unlock()
